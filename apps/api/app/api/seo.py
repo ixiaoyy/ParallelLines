@@ -124,7 +124,11 @@ async def seo_meta(
     )
     # 仅论坛内容使用固定论坛来源；请求头不能注入任意规范地址。
     forum_target = forum_path or (forum and normalized == "/")
-    origin = forum_base_url(request, settings) if forum_target else catalog_base_url(request, settings)
+    origin = (
+        forum_base_url(request, settings)
+        if forum_target
+        else catalog_base_url(request, settings)
+    )
     if settings.public_forum_url is not None and forum_target:
         meta = await SeoService(session).meta_for_path(path, origin, forum_home=True)
     else:
@@ -361,7 +365,9 @@ def is_games_request(request: Request, settings: Settings | None = None) -> bool
     """Only recognize the exact deployed Games origin's host, never a forwarded request value."""
 
     configured = (settings or get_settings()).public_games_url
-    return configured is not None and request.url.netloc.lower() == urlsplit(configured).netloc.lower()
+    if configured is None:
+        return False
+    return request.url.netloc.lower() == urlsplit(configured).netloc.lower()
 
 
 def catalog_base_url(request: Request, settings: Settings | None = None) -> str:
