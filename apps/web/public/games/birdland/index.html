@@ -954,28 +954,28 @@ tabulate = function(){
 贝尔：在树林里散散步听起来不错。
 
 * [[cassidy7&lt;-那就去树林里散步吧。]]</tw-passagedata>
-<tw-passagedata pid="14" name="west1" tags="" position="350,350">*(你梦见自己成了狂野西部一座小镇的警长，镇上的居民全都是鸟人。当你在亮粉色的天空下慢悠悠地踱步时，你的鸟人副警长正目不转睛地打量着你。)*
+<tw-passagedata pid="14" name="west1" tags="" position="350,350">*(你梦见自己成了一座西部小镇的警长。镇上住的全是鸟人。你在亮粉色的天空下慢悠悠地走，鸟人副警长一路盯着你看。)*
 
-副警长：*(语调毫无起伏地)* 请陈述你的职位名称。
+副警长：*(毫无起伏地)* 请陈述你的职位名称。
 
 你：警长。
 
-副警长：那么警长的职能是什么？
+副警长：请说明警长的职责。
 
-* [[west2&lt;-维护法律。]]
-* [[west3&lt;-维持秩序。]]
-* [[west4&lt;-帮助百姓。]]</tw-passagedata>
-<tw-passagedata pid="15" name="west2" tags="" position="200,500">&lt;% s.tenacityup += 1; s.west2 = true %&gt;你：咱的职责就是确保那边镇子上的乡亲们奉公守法。
+* [[west2&lt;-让大伙儿守法。]]
+* [[west3&lt;-让镇上别乱套。]]
+* [[west4&lt;-护着镇上的乡亲。]]</tw-passagedata>
+<tw-passagedata pid="15" name="west2" tags="" position="200,500">&lt;% s.tenacityup += 1; s.west2 = true %&gt;你：咱得让镇上的乡亲都守规矩。
 
 副警长：警长的目的在于维护该聚居地的法律体系吗？
 
 &lt;%= display(&quot;west5&quot;) %&gt;</tw-passagedata>
-<tw-passagedata pid="16" name="west3" tags="" position="350,500">&lt;% s.vigilanceup += 1; s.west3 = true %&gt;你：狂野西部是个乱糟糟的地方，咱的职责就是确保凡事井井有条。
+<tw-passagedata pid="16" name="west3" tags="" position="350,500">&lt;% s.vigilanceup += 1; s.west3 = true %&gt;你：西部这地方乱得很，咱得看着点，别让它乱套。
 
 副警长：警长的目的在于维持社会稳定吗？
 
 &lt;%= display(&quot;west5&quot;) %&gt;</tw-passagedata>
-<tw-passagedata pid="17" name="west4" tags="" position="500,500">&lt;% s.melancholyup += 1; s.west4 = true %&gt;你：那边镇子上的乡亲们需要咱的保护，而咱们就是要去保护他们的人。
+<tw-passagedata pid="17" name="west4" tags="" position="500,500">&lt;% s.melancholyup += 1; s.west4 = true %&gt;你：镇上的乡亲得有人护着。咱就是干这个的。
 
 副警长：警长的目的在于确保社区的安全吗？
 
@@ -984,32 +984,32 @@ tabulate = function(){
 
 副警长：很好。请演示人类警长的行为模式。
 
-*(你把嘴里嚼着的东西一口吐了出来。它不偏不倚落进了路中央一个你之前压根没注意到的痰盂里。一只栖息在杂货铺门外的老鸟听见“叮”的一声，赞许地点了点头。)*
+*(你把嘴里嚼着的东西一口吐了出来。路中间居然有个痰盂，你先前压根没看见，这一口倒是吐得正准。杂货铺门外蹲着一只老鸟，听见“叮”的一声，满意地点了点头。)*
 
 镇上的酒鬼：*(冷不丁凑到你脸跟前)* 人类！你就是这地方的警长吗？
 
 你：没错。
 
-镇上的酒鬼：那我可要通知你一声，我还不习惯受制于一名人类警长的威权。嗝。
+镇上的酒鬼：那我可要通知你一声，我尚未适应被人类警长管辖。嗝。
 
 *(你的副警长手按枪套上前一步。)*
 
-副警长：放稳重些，酗酒者。在执法人员面前处于醉酒游荡状态属于不可接受的违规行为。
+副警长：请保持端正，醉酒人员。在执法人员面前醉酒游荡，属于不可接受的违规行为。
 
-* [[west6&lt;-给他立立规矩。]]
+* [[west6&lt;-叫他守规矩。]]
 * [[west7&lt;-别搭理他。]]</tw-passagedata>
 <tw-passagedata pid="19" name="west6" tags="" position="200,800">&lt;% s.vigilanceup += 1; s.west6 = true %&gt;你：副警长说得对，小子。咱这儿不许酒鬼在大街上撒野。
 
-镇上的酒鬼：是吗？嘿，同胞们！咱们的新任警长声明她不希望有任何酒鬼出现在公共场合。
+镇上的酒鬼：是吗？嘿，同胞们！新任警长宣布，她不希望任何酒鬼出现在公共场合。
 
-*(你这才注意到他身后黑压压跟着大概三十来个酒鬼。他们交头接耳，哄笑着东倒西歪。)*
+*(你这才看见，他身后黑压压地跟着三十来个酒鬼，东倒西歪地咬耳朵、笑个不停。)*
 
-镇上的酒鬼：那么，年轻的人类……*(他试图用爪指去戳你的警徽，但戳偏了。)* 我们*酒鬼*还不希望有任何*警长*出现在公共场合呢。对此作何回答？
+镇上的酒鬼：那么，年轻的人类……*(他试图用爪尖戳你的警徽，戳了个空。)* 我们*酒鬼*还不希望有任何*警长*出现在公共场合呢。对此作何回答？
 
 * [[west9&lt;-来硬的。]]
 * [[west8&lt;-跟他讲道理。]]
 * [[west7&lt;-走开。]]</tw-passagedata>
-<tw-passagedata pid="20" name="west7" tags="" position="500,950">&lt;% s.serenityup += 1 %&gt;你：这种酒鬼不值得咱们浪费工夫。走吧。
+<tw-passagedata pid="20" name="west7" tags="" position="500,950">&lt;% s.serenityup += 1 %&gt;你：跟酒鬼费什么工夫。走吧。
 
 *(你从他身边径直走过。)*
 
@@ -1017,32 +1017,32 @@ tabulate = function(){
 
 你：可咱没在跟你说话。
 
-副警长：警长，你打算放任这名醉汉继续在街道上制造骚乱吗？
+副警长：警长，你打算允许这名醉酒人员继续扰乱街道秩序吗？
 
 你：*(掸了掸警徽上的灰尘)* 咱寻思他折腾累了自然就消停了。
 
-*(你们俩回头看去。&lt;% if (s.west6) { %&gt;那三十个酒鬼现在全都&lt;% } else { %&gt;那个酒鬼已经&lt;% } %&gt;脸朝下趴在路中央昏死过去了。)*
+*(你们俩回头看去。&lt;% if (s.west6) { %&gt;那三十个酒鬼现在全都&lt;% } else { %&gt;那个酒鬼已经&lt;% } %&gt;脸朝下趴在路中央，不省人事。)*
 
 你：再说了，咱们还有别的地方要去。
 
 副警长：比方说？
 
 * [[west12&lt;-去酒馆。]]
-* [[west13&lt;-挫败一起抢劫案。]]</tw-passagedata>
-<tw-passagedata pid="21" name="west8" tags="" position="50,950">&lt;% s.guileup += 1 %&gt;你：冷静点，小子。犯不着为这点小事动粗。
+* [[west13&lt;-去阻止抢劫。]]</tw-passagedata>
+<tw-passagedata pid="21" name="west8" tags="" position="50,950">&lt;% s.guileup += 1 %&gt;你：冷静点，小子。这点小事，犯不着动手。
 
-镇上的酒鬼：错误。确实有必要为这种事展开格斗。
+镇上的酒鬼：错误。此事确有进行格斗的必要。
 
 *(酒鬼软绵绵地挥出一拳，被你轻巧地侧身闪过。他扑通一声摔在地上。)*
 
-镇上的酒鬼：看来我已被警长击败。酒友们，我们撤退吧。
+镇上的酒鬼：看来我已被警长击败。酒友们，开始撤退。
 
 *(他昏死了过去。身后那三十个酒鬼也齐刷刷倒地，跟他一起昏了过去。)*
 
 副警长：高效的人群管控。我对此印象深刻。
 
 * [[west11&lt;-去酒馆。]]
-* [[west10&lt;-挫败一起抢劫案。]]</tw-passagedata>
+* [[west10&lt;-去阻止抢劫。]]</tw-passagedata>
 <tw-passagedata pid="22" name="west9" tags="" position="200,950">&lt;% s.serenityup -= 1 %&gt;*(你一把抓住他的爪指，猛地一拧。中空的鸟骨轻易就折断了。)*
 
 镇上的酒鬼：我正在经历疼痛！！！
@@ -1058,17 +1058,17 @@ tabulate = function(){
 副警长：高效的人群管控。我对此印象深刻。
 
 * [[west11&lt;-去酒馆。]]
-* [[west10&lt;-挫败一起抢劫案。]]</tw-passagedata>
-<tw-passagedata pid="23" name="west10" tags="" position="50,1100">&lt;% s.west10 = true %&gt;你：回头再印象深刻吧。咱们手头上有状况了。
+* [[west10&lt;-去阻止抢劫。]]</tw-passagedata>
+<tw-passagedata pid="23" name="west10" tags="" position="50,1100">&lt;% s.west10 = true %&gt;你：等会儿再感慨。咱俩手上有活了。
 
-副警长：*(低头看了看)* 我在我们手头上只看到了牛皮手套。
+副警长：*(低头看了看)* 我只观察到我们手上戴着牛皮手套。
 
 你：麦克伯德福德兄弟那帮家伙飞回镇上了，咱寻思他们正盘算着犯点事儿。跟我来。
 
 &lt;%= display(&quot;west14&quot;) %&gt;</tw-passagedata>
-<tw-passagedata pid="24" name="west11" tags="" position="200,1100">你：职责所在罢了。走，咱们去卸下担子歇会儿。
+<tw-passagedata pid="24" name="west11" tags="" position="200,1100">你：职责所在罢了。走，咱们把担子卸了，歇口气。
 
-副警长：*(四下张望)* 我们将从何处移除负载？
+副警长：*(四下张望)* 请问要卸下哪一项负载？
 
 &lt;%= display(&quot;west15&quot;) %&gt;</tw-passagedata>
 <tw-passagedata pid="25" name="west13" tags="" position="350,1100">你：去老储蓄信贷银行。
@@ -1383,11 +1383,11 @@ TJ·游泳：*(摇了摇头)* 极其不合格。允许我演示标准姿态。
 麦克伯德福德&lt;% if (s.west14) { %&gt; #1&lt;% } %&gt;：我正在丧失意识。
 
 &lt;%= display(&quot;west22&quot;) %&gt;</tw-passagedata>
-<tw-passagedata pid="42" name="west-out" tags="" position="650,2150">&lt;% setcard() %&gt;*(你醒来时，感觉自己和昨天稍微有些不太一样了。)*
+<tw-passagedata pid="42" name="west-out" tags="" position="650,2150">&lt;% setcard() %&gt;*(你醒过来，觉得今天的自己和昨天有点不一样。)*
 &lt;% tabulate() %&gt;
 &lt;%= display(&quot;newstats&quot;) %&gt;
 
-[**梦境的品质将会影响你醒来时的心境。**]{.freestat}
+[**你在梦里怎么选，会影响你醒来时的心境。**]{.freestat}
 
 * [[west-end&lt;-继续 →]]</tw-passagedata>
 <tw-passagedata pid="43" name="west22" tags="" position="500,2000">&lt;% setdream() %&gt;*(麦克伯德福德身子一歪，扑通一声栽倒在地。你走上前，用牛仔靴踢了踢他软绵绵的身体。)*
@@ -1413,13 +1413,13 @@ TJ·游泳：*(摇了摇头)* 极其不合格。允许我演示标准姿态。
 &lt;%= display(&quot;west1&quot;) %&gt;
 ]{.delay1s}
 &lt;% autosave() %&gt;</tw-passagedata>
-<tw-passagedata pid="45" name="west23" tags="" position="500,1250">&lt;% s.vigilanceup -=1 %&gt;你：依我看，这叫享受一回受之无愧的休息。*(你美美地喝了一大口沙士汽水。)* 啊——
+<tw-passagedata pid="45" name="west23" tags="" position="500,1250">&lt;% s.vigilanceup -=1 %&gt;你：咱忙了一通，这会儿可该歇歇了。*(你有滋有味地灌了一大口沙士汽水。)* 啊——
 
 *(副警长把双手交叠放在膝盖上，目不斜视地盯着正前方。)*
 
 副警长：很好。我将参与这项放松活动。
 
-*(酒馆大门被猛地撞开。一只头戴黑帽的鸟人大摇大摆地晃进了酒吧。)*
+*(酒馆大门被猛地撞开。一只戴黑帽的鸟人大摇大摆走了进来。)*
 
 你：哟呵，瞧瞧是谁飞回镇上来了。
 
@@ -1435,13 +1435,13 @@ TJ·游泳：*(摇了摇头)* 极其不合格。允许我演示标准姿态。
 副警长：你认识这名进入者吗？
 
 &lt;%= display(&quot;west29&quot;) %&gt;</tw-passagedata>
-<tw-passagedata pid="47" name="west26" tags="" position="650,1550">&lt;% s.melancholyup -=1 %&gt;你：&lt;% if (s.west27) { %&gt;你说得对。&lt;% } %&gt;看来咱们还是按规矩把这事办妥比较好。
+<tw-passagedata pid="47" name="west26" tags="" position="650,1550">&lt;% s.melancholyup -=1 %&gt;你：&lt;% if (s.west27) { %&gt;你说得对。&lt;% } %&gt;咱还是照规矩办吧。
 
 *(你走到吧台前，把手搭在麦克伯德福德的肩膀上。)*
 
-你：行了，麦克伯德福德。你偷牛的日子到头了。何不乖乖跟我们走一趟呢？
+你：行了，麦克伯德福德。你偷牛的日子到头了。乖乖跟咱走一趟，怎么样？
 
-麦克伯德福德：噢，我当然会乖乖跟你们走。在我把你击毙之后。
+麦克伯德福德：噢，我当然愿意配合。请等我先把你击毙。
 
 * [[west32&lt;-逮捕他。]]
 * [[west31&lt;-来场枪战。]]</tw-passagedata>
@@ -1515,7 +1515,7 @@ TJ·游泳：*(摇了摇头)* 极其不合格。允许我演示标准姿态。
 &lt;%= display(&quot;west18&quot;) %&gt;</tw-passagedata>
 <tw-passagedata pid="54" name="west32" tags="" position="800,1700">&lt;% s.tenacityup -=1 %&gt;你：别逼我再说第二遍，麦克伯德福德。
 
-麦克伯德福德：不然怎样？你打算就在这家酒馆里当场将我击毙吗？
+麦克伯德福德：不然怎样？你打算当场在酒馆里把我击毙吗？
 
 * [[west33&lt;-没准我还真会。]]
 * [[west34&lt;-算了，当我没说。]]</tw-passagedata>
@@ -1527,13 +1527,13 @@ TJ·游泳：*(摇了摇头)* 极其不合格。允许我演示标准姿态。
 
 *(你眯起眼盯着他。)*
 
-麦克伯德福德：这正是我所敬重的那种执法官态度。*(他主动伸出双腕。)* 请立即将我关进监狱。
+麦克伯德福德：这种执法态度值得尊敬。*(他主动伸出双腕。)* 请立即将我关进监狱。
 
 *(你给他戴上了手铐。)*
 
-副警长：我必须说，这项战术居然能够奏效，令我感到由衷的惊讶。
+副警长：我必须承认，这项战术竟然有效，令我十分意外。
 
-你：这不过是咱们牛仔压箱底的众多绝活之一罢了。
+你：这才哪儿到哪儿。咱当牛仔的，压箱底的绝活还多着呢。
 
 副警长：非常耐人寻味。感谢你的演示，警长。祝你度过一个愉快的早晨。
 
@@ -2032,26 +2032,26 @@ TJ·游泳：*(摇了摇头)* 极其不合格。允许我演示标准姿态。
 &lt;%= display(&quot;likeabird1&quot;) %&gt;
 ]{.delay1s}
 &lt;% autosave() %&gt;</tw-passagedata>
-<tw-passagedata pid="99" name="intro2" tags="" position="950,650">&lt;% setevening() %&gt;你：只是在数夏令营还剩多少天。
+<tw-passagedata pid="99" name="intro2" tags="" position="950,650">&lt;% setevening() %&gt;你：我在数离夏令营结束还有几天。
 
-麦肯齐：噢，哇。就这么多天了吗？时间过得好快啊……
+麦肯齐：哇，只剩这么几天啦？过得好快啊……
 
-你：差不多吧。晚安，麦肯齐。
+你：嗯，差不多。晚安，麦肯齐。
 
 麦肯齐：晚安，布里奇特。
 
-*(你关掉手电筒，闭上眼睛时，感到胸口传来一阵沉闷的悸动。)*
+*(你关了手电筒。闭上眼时，胸口闷闷地一跳。)*
 
 * [[intro-end&lt;-继续 →]]</tw-passagedata>
-<tw-passagedata pid="100" name="intro3" tags="" position="800,650">&lt;% setevening() %&gt;你：没什么。只是在自己默念数字而已。
+<tw-passagedata pid="100" name="intro3" tags="" position="800,650">&lt;% setevening() %&gt;你：没事。我就自己数数。
 
-麦肯齐：唔。好吧，也说得通。
+麦肯齐：噢。行吧。
 
 你：晚安，麦肯齐。
 
 麦肯齐：晚安，布里奇特。
 
-*(你关掉手电筒，闭上眼睛时，感到胸口传来一阵沉闷的悸动。)*
+*(你关了手电筒。闭上眼时，胸口闷闷地一跳。)*
 
 * [[intro-end&lt;-继续 →]]</tw-passagedata>
 <tw-passagedata pid="101" name="intro1" tags="" position="800,500">&lt;% setevening() %&gt;&lt;%= display(&quot;intro-portrait&quot;) %&gt;
@@ -2060,11 +2060,11 @@ TJ·游泳：*(摇了摇头)* 极其不合格。允许我演示标准姿态。
 
 你：二十。
 
-*(你的上下铺室友麦肯齐·辛格从床沿探出头来。)*
+*(和你睡上下铺的麦肯齐·辛格从床沿探出头来。)*
 
 麦肯齐：二十什么？
 
-* [[intro2&lt;-剩下的天数。]]
+* [[intro2&lt;-告诉她还剩多少天。]]
 * [[intro3&lt;-没什么。]]</tw-passagedata>
 <tw-passagedata pid="102" name="intro-end" tags="" position="800,800">&lt;%= display(&quot;west-start&quot;) %&gt;</tw-passagedata>
 <tw-passagedata pid="103" name="tip1" tags="" position="1400,500">*(往码头走的路上，你、麦肯齐和贝尔遇到了你们营区的其他几个女孩。)*
@@ -4304,18 +4304,18 @@ TJ·游泳：这与第三条准则相吻合。
 * [[ready3&lt;-我不明白。]]
 * [[ready24&lt;-可我们不下水怎么才能进步呢？]]
 * [[ready25&lt;-最坏能发生什么事？]]</tw-passagedata>
-<tw-passagedata pid="288" name="ready23" tags="" position="1700,1850">你：我们到底什么时候才能真正……*坐进*独木舟里？
+<tw-passagedata pid="288" name="ready23" tags="" position="1700,1850">你：所以咱们到底什么时候才能……*坐进*独木舟里？
 
 *(丹走到你坐着的圆木旁，把手搭在你的肩膀上。)*
 
-丹·独木舟：听着，我知道你很想上船，但在你在陆地上把技术练到炉火纯青之前，我是不会让你下水的。把这当成《功夫梦》就行了。
+丹·独木舟：听着，我知道你想上船。可你得先在岸上练熟，我才会让你下水。就当是《功夫梦》那一套吧。
 
-你：我不知道那是什么。
+你：那是什么？
 
-丹·独木舟：贾登·史密斯演的。经典之作。重点在于，如果你希望有一天能真正驾驭独木舟，你就必须先学会在*不划船*的情况下划船。
+丹·独木舟：贾登·史密斯演的，经典。我的意思是，想划好独木舟，得先学会*不划船*也能划船。
 
 * [[ready3&lt;-我不明白。]]
-* [[ready2&lt;-那要是我不指望驾驭独木舟呢？]]</tw-passagedata>
+* [[ready2&lt;-可我要是没打算练成划船高手呢？]]</tw-passagedata>
 <tw-passagedata pid="289" name="ready24" tags="" position="1550,2000">你：可是……如果我们从来都不划独木舟，怎么才能把独木舟划得更好呢？
 
 丹·独木舟：精进独木舟技术的秘诀不在于划独木舟，而在于*懂得*如何划独木舟。你明白了吗？
@@ -9185,9 +9185,9 @@ localStorage.removeItem(&#39;birdlandautosave&#39;);
 %&gt;
 &lt;p class=&quot;hide intro&quot;&gt;*亲爱的布里奇特：*&lt;/p&gt;
 
-&lt;p class=&quot;hide intro&quot;&gt;*听说你在夏令营过得不太开心，我们真替你难过。我们知道整整一个月没有手机可用一点也不好玩，但还是尽量往好处想、好好享受吧。相信我们：虽然现在看起来可能度日如年，但等你长大成人之后回首往事，这一定会是你人生中最美好的夏天之一。毕竟，人这一辈子只有一次十四岁。更别忘了，你现在身处地球上最美丽的地方之一呢！*&lt;/p&gt;
+&lt;p class=&quot;hide intro&quot;&gt;*听说你在夏令营过得不太开心，我们听了也不好受。一个月都没手机用，当然不好玩。可也试着往好处想想，说不定能玩得开心呢。相信我们：现在也许觉得日子过得特别慢，等你长大回头看，说不定会想，这可是你过得最好的几个夏天之一呢。毕竟，人这辈子只有一次十四岁。更别忘了，你现在身处地球上最美丽的地方之一呢！*&lt;/p&gt;
 
-&lt;p class=&quot;hide intro&quot;&gt;*山里的邮件慢得要命，我们也不知道这封信什么时候才能寄到你手上，所以只好祝你“好好享受在夏令营剩下的无论多少天吧”。爱你，宝贝。*&lt;/p&gt;
+&lt;p class=&quot;hide intro&quot;&gt;*山里的邮件慢得要命，我们也不知道你什么时候才能收到信。反正，不管还剩几天，祝你好好玩。爱你，宝贝。*&lt;/p&gt;
 
 &lt;p class=&quot;hide intro&quot;&gt;*——爸爸妈妈*&lt;/p&gt;
 

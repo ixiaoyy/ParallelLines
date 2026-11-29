@@ -9,7 +9,7 @@
   },
   "628": {
     "name": "newgame",
-    "body": "<%\nsetwhite();\n\nsetTimeout(function(){\n    $(\".intro\").fadeTo(400, 1);\n\tsetcard();\n},1500);\n\nlocalStorage.removeItem('birdlandautosave');\n%>\n<p class=\"hide intro\">*亲爱的布里奇特：*</p>\n\n<p class=\"hide intro\">*听说你在夏令营过得不太开心，我们真替你难过。我们知道整整一个月没有手机可用一点也不好玩，但还是尽量往好处想、好好享受吧。相信我们：虽然现在看起来可能度日如年，但等你长大成人之后回首往事，这一定会是你人生中最美好的夏天之一。毕竟，人这一辈子只有一次十四岁。更别忘了，你现在身处地球上最美丽的地方之一呢！*</p>\n\n<p class=\"hide intro\">*山里的邮件慢得要命，我们也不知道这封信什么时候才能寄到你手上，所以只好祝你“好好享受在夏令营剩下的无论多少天吧”。爱你，宝贝。*</p>\n\n<p class=\"hide intro\">*——爸爸妈妈*</p>\n\n<ul class=\"hide intro\">\n<li>[[intro1<-继续 →]]</li>\n</ul>"
+    "body": "<%\nsetwhite();\n\nsetTimeout(function(){\n    $(\".intro\").fadeTo(400, 1);\n\tsetcard();\n},1500);\n\nlocalStorage.removeItem('birdlandautosave');\n%>\n<p class=\"hide intro\">*亲爱的布里奇特：*</p>\n\n<p class=\"hide intro\">*听说你在夏令营过得不太开心，我们听了也不好受。一个月都没手机用，当然不好玩。可也试着往好处想想，说不定能玩得开心呢。相信我们：现在也许觉得日子过得特别慢，等你长大回头看，说不定会想，这可是你过得最好的几个夏天之一呢。毕竟，人这辈子只有一次十四岁。更别忘了，你现在身处地球上最美丽的地方之一呢！*</p>\n\n<p class=\"hide intro\">*山里的邮件慢得要命，我们也不知道你什么时候才能收到信。反正，不管还剩几天，祝你好好玩。爱你，宝贝。*</p>\n\n<p class=\"hide intro\">*——爸爸妈妈*</p>\n\n<ul class=\"hide intro\">\n<li>[[intro1<-继续 →]]</li>\n</ul>"
   },
   "629": {
     "name": "hockey10",
