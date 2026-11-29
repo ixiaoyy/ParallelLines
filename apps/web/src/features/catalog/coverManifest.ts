@@ -259,9 +259,9 @@ const CATALOG_COVER_PATHS: Readonly<Record<string, string>> = {
   sandspiel: "/catalog/2026-11-26-v1/covers/sandspiel.webp",
   "we-become-what-we-behold": "/catalog/2026-11-26-v1/covers/we-become-what-we-behold.webp",
   "net-puzzle": "/catalog/2026-11-26-v1/covers/net-puzzle.webp",
-  "clear-field": "/catalog/2026-11-29-v1/covers/clear-field.webp",
-  "crowd-wisdom": "/catalog/2026-11-29-v1/covers/crowd-wisdom.webp",
-  "untangle": "/catalog/2026-11-29-v1/covers/untangle.webp",
+  "clear-field": "/catalog/2026-11-29-v1/covers/clear-field.webp?release=8a91463",
+  "crowd-wisdom": "/catalog/2026-11-29-v1/covers/crowd-wisdom.webp?release=8a91463",
+  "untangle": "/catalog/2026-11-29-v1/covers/untangle.webp?release=8a91463",
 };
 
 export function getCatalogCoverPath(slug: string): string | null {

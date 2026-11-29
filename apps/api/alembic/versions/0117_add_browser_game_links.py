@@ -59,7 +59,9 @@ def upgrade() -> None:
     )
     categories = dict(
         bind.execute(
-            sa.text("SELECT slug, id FROM catalog_categories WHERE slug IN ('simulation', 'puzzle')")
+            sa.text(
+                "SELECT slug, id FROM catalog_categories WHERE slug IN ('simulation', 'puzzle')"
+            )
         ).all()
     )
     if set(categories) != {"simulation", "puzzle"}:
