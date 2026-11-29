@@ -15,13 +15,15 @@
     <transition name="zoomIn" :css="!isLowPreformance">
       <div
         v-if="visible"
-        :class="['easy-dialog-main', customClass]"
+        :class="['easy-dialog-main', fitContent && 'easy-dialog-fit-content', customClass]"
+        v-bind="panelAttrs"
         :style="{
-          width: rectInfo.width + 'px',
-          height: rectInfo.height + 'px',
-          top: rectInfo.top + 'px',
-          left: rectInfo.left + 'px',
-          transformOrigin: transformOriginStr,
+          width: fitContent ? width : rectInfo.width + 'px',
+          height: fitContent ? undefined : rectInfo.height + 'px',
+          minHeight: fitContent ? `min(${height}, calc(100dvh - 24px))` : undefined,
+          top: fitContent ? undefined : rectInfo.top + 'px',
+          left: fitContent ? undefined : rectInfo.left + 'px',
+          transformOrigin: fitContent ? undefined : transformOriginStr,
           zIndex: zIndex ? zIndex + 1 : undefined
         }"
       >
@@ -57,7 +59,7 @@
   </teleport>
 </template>
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, type PropType, type HTMLAttributes } from 'vue'
 import { useStore } from '@/store'
 const props = defineProps({
   width: {
@@ -68,6 +70,8 @@ const props = defineProps({
     type: String,
     default: '70vh'
   },
+  fitContent: Boolean,
+  panelAttrs: Object as PropType<HTMLAttributes>,
   customWrapperClass: String,
   customClass: String,
   closeOnClickOutside: {
@@ -272,6 +276,22 @@ const close = (needEmit = false) => {
     font-size: 16px;
   }
 }
+.easy-dialog-main.easy-dialog-fit-content {
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+
+  .easy-dialog-body {
+    height: auto;
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+}
+
 .easy-dialog-static {
   position: fixed;
   left: -9999px;
