@@ -1,10 +1,12 @@
 Sandspiel — copyright (c) 2018 Max Bittker
 
-Net — copyright 2004-2024 Simon Tatham.
+Net and Untangle — copyright 2004-2024 Simon Tatham.
 Portions copyright Richard Boulton, James Harvey, Mike Pinna, Jonas Kölker,
 Dariusz Olszewski, Michael Schierl, Lambros Lambrou, Bernd Schmidt,
 Steffen Bauer, Lennard Sprong, Rogier Goossens, Michael Quevillon, Asher Gordon,
 Didi Kohen, and Ben Harris.
+
+ClearField — copyright (c) 2026 ClearField contributors.
 
 MIT License
 
