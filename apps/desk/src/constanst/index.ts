@@ -34,6 +34,8 @@ export const MATERIAL_LIST_MAP: Record<string, MaterialConstanst> = {
     text: '闹钟与定时',
     img: badgeSvg('闹钟与定时', '#a78bfa')
   },
+  GameLibrary: { label: 'GameLibrary', text: '我的游戏', img: badgeSvg('我的游戏', '#4f46e5') },
+  CircleHot: { label: 'CircleHot', text: '圈子热帖', img: badgeSvg('圈子热帖', '#2563eb') },
   HotBoard: {
     label: 'HotBoard',
     text: '实时热榜',

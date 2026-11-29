@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { readFile } from 'node:fs/promises'
+import { resolve, extname, relative, isAbsolute } from 'node:path'
+import { fileURLToPath } from 'node:url'
+const requireBrowser = createRequire(process.env.DESK_BROWSER_PACKAGE || new URL('../../web/package.json', import.meta.url))
+const { chromium } = requireBrowser('@playwright/test')
+const dist = fileURLToPath(new URL('../dist-stage2/', import.meta.url))
+const requested = []
+const json = {
+  '/api/v1/catalog': { data: { categories: [{ projects: [{ id: 'g1', name: 'Mock Recent', url: '/play/mock-recent' }, { id: 'g2', name: 'Mock Wanted', url: 'https://example.invalid/mock-wanted' }] }] } },
+  '/api/v1/topics?sort=hot&limit=8': { data: [{ id: 't1', title: 'Mock Public', board_visibility: 'public' }, { id: 't2', title: 'Mock Private', board_visibility: 'private' }] },
+}
+const host = createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://127.0.0.1')
+  if (u.pathname.startsWith('/api/')) {
+    requested.push([req.method, u.pathname + u.search, req.headers.cookie, req.headers.authorization])
+    if (json[u.pathname + u.search]) { res.setHeader('Content-Type','application/json'); return res.end(JSON.stringify(json[u.pathname + u.search])) }
+    res.writeHead(404); return res.end()
+  }
+  if (!u.pathname.startsWith('/desk/')) { res.writeHead(404); return res.end() }
+  const file = resolve(dist, u.pathname.slice('/desk/'.length) || 'index.html')
+  const rel = relative(dist, file)
+  if (isAbsolute(rel) || rel.startsWith('..')) { res.writeHead(404); return res.end() }
+  try {
+    const MIME = { '.js':'text/javascript', '.css':'text/css', '.html':'text/html', '.json':'application/json' }
+    res.setHeader('Content-Type', MIME[extname(file)] || 'application/octet-stream')
+    res.end(await readFile(file))
+  } catch { res.writeHead(404); res.end() }
+})
+await new Promise(res => host.listen(0, '127.0.0.1', res))
+let browser
+try {
+  browser = await chromium.launch({ executablePath: process.env.DESK_BROWSER_EXE || undefined })
+  const context = await browser.newContext({ viewport: { width: Number(process.env.DESK_SMOKE_WIDTH || 1366), height: 850 } })
+  await context.route('**/*', route => route.request().url().startsWith('http://127.0.0.1:') ? route.continue() : route.abort())
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    document.cookie = 'stage2_fixture=1; Path=/'
+    localStorage.setItem('parallellines.catalog-library.v1', JSON.stringify({version:1,wantedIds:['g2'],recent:[{projectId:'g1',lastOpenedAt:10}]}))
+  })
+  await page.goto('http://127.0.0.1:' + host.address().port + '/desk/')
+  async function addCard(name) {
+    await page.getByRole('button', { name: '添加组件', exact:true }).click()
+    await page.locator('.sidebar-item').filter({hasText:name}).click()
+    await page.locator('.footer-btn.primary').click()
+  }
+  await addCard('我的游戏')
+  const games = page.getByRole('region', { name:'我的游戏' })
+  await games.getByRole('link', {name:'Mock Recent'}).waitFor()
+  assert.equal(await games.getByRole('link', {name:'Mock Recent'}).getAttribute('href'), '/play/mock-recent')
+  await games.getByRole('button', {name:'想玩清单'}).click()
+  assert.equal(await games.getByRole('link', {name:'Mock Wanted'}).getAttribute('href'), 'https://example.invalid/mock-wanted')
+  await addCard('圈子热帖')
+  const circle = page.getByRole('region', { name:'圈子热帖' })
+  await circle.getByRole('link', {name:'Mock Public'}).waitFor()
+  assert.equal(await circle.getByRole('link', {name:'Mock Public'}).getAttribute('href'), 'https://forum.pingxingxian.space/topics/t1')
+  assert.equal(await circle.getByText('Mock Private').count(), 0)
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('parallellines.catalog-library.v1')).recent[0].lastOpenedAt), 10)
+  for(const [method, path, cookie, auth] of requested.filter(x => x[1] in json)) {
+    assert.equal(method,'GET',path); assert.equal(cookie,undefined,path); assert.equal(auth,undefined,path)
+  }
+  assert.equal(requested.filter(x => x[1] === '/api/v1/catalog').length, 1)
+  assert.equal(requested.filter(x => x[1].startsWith('/api/v1/topics?')).length, 1)
+  console.log('PASS /desk/ picker → game tabs and public Circle, anonymous GET only')
+} finally {
+  await browser?.close()
+  await new Promise(res => host.close(res))
+}

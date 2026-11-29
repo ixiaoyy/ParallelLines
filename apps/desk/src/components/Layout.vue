@@ -310,6 +310,8 @@ export default defineComponent({
     AiSearch: defineAsyncComponent(() => import('@/parallellines/materials/AiSearch/index.vue')),
     WeatherCard: defineAsyncComponent(() => import('@/parallellines/materials/WeatherCard/index.vue')),
     AlarmTimer: defineAsyncComponent(() => import('@/parallellines/materials/AlarmTimer/index.vue')),
+    GameLibrary: defineAsyncComponent(() => import('@/parallellines/materials/GameLibrary/index.vue')),
+    CircleHot: defineAsyncComponent(() => import('@/parallellines/materials/CircleHot/index.vue')),
     HotBoard: defineAsyncComponent(() => import('@/parallellines/materials/HotBoard/index.vue')),
     Search: defineAsyncComponent(() => import('@/materials/Search/index.vue')),
     Collection: defineAsyncComponent(() => import('@/materials/Collection/index.vue')),

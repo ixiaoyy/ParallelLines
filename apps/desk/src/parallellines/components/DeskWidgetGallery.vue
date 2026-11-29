@@ -543,6 +543,8 @@ interface CatalogWidget {
 
 const featured: CatalogWidget[] = [
   { material: 'Clock', name: '时钟', icon: '◷', iconColor: '#6366f1', w: 6, h: 4, transparentBg: true },
+  { material: 'GameLibrary', name: '我的游戏', icon: '游', iconColor: '#4f46e5', w: 5, h: 7 },
+  { material: 'CircleHot', name: '圈子热帖', icon: '圈', iconColor: '#2563eb', w: 5, h: 7 },
   { material: 'HotBoard', name: '实时热榜', icon: '🔥', iconColor: '#ef4444', w: 5, h: 7 },
   { material: 'EventCountdown', name: '事件倒计时', icon: '⧗', iconColor: '#0ea5e9', w: 5, h: 6 },
   { material: 'SlackCountdown', name: '下班倒计时', icon: '⌛', iconColor: '#f59e0b', w: 5, h: 7 },
