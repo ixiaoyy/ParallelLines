@@ -35,7 +35,7 @@ export function renderBirdland({ assetBaseUrl = process.env.VITE_STATIC_ASSET_BA
   }
   if (passages.size !== 927) throw new Error(`Expected 927 passages, received ${passages.size}`);
 
-  let html = fs.readFileSync(path.join(sourceRoot, "birdland_en.html"), "utf8");
+  let html = fs.readFileSync(path.join(sourceRoot, "birdland_en.html"), "utf8").replaceAll("\r\n", "\n");
   html = html.replace("<html>", '<html lang="zh-CN">')
     .replace("<title>BIRDLAND</title>", "<title>BIRDLAND · 鸟之国度（中文汉化版）</title>")
     .replace("<meta charset=utf-8>", '<meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">')
@@ -64,7 +64,10 @@ export function renderBirdland({ assetBaseUrl = process.env.VITE_STATIC_ASSET_BA
   html = html.replace(passagePattern, (_match, id, name, tags, position) => {
     if (!passages.has(id)) throw new Error(`Missing passage ${id} (${name})`);
     replaced++;
-    return `<tw-passagedata pid="${id}" name="${name}" tags="${tags}" position="${position}">${escapeHtml(passages.get(id))}</tw-passagedata>`;
+    const body = passages.get(id);
+    // The chapter and credits passages already load their own images.
+    const visibleContent = name === "title" ? body.replace(/<div id="preload">[^<]*(?:<img [^>]+>)*<\/div>/, "") : body;
+    return `<tw-passagedata pid="${id}" name="${name}" tags="${tags}" position="${position}">${escapeHtml(visibleContent)}</tw-passagedata>`;
   });
   if (replaced !== passages.size) throw new Error(`Replaced ${replaced} of ${passages.size} passages`);
 
@@ -86,7 +89,7 @@ export function renderBirdland({ assetBaseUrl = process.env.VITE_STATIC_ASSET_BA
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { html, passageCount, imageCount } = renderBirdland();
   if (process.argv.includes("--check")) {
-    if (fs.readFileSync(outputPath, "utf8") !== html) throw new Error("Birdland generated entry is stale");
+    if (fs.readFileSync(outputPath, "utf8").replaceAll("\r\n", "\n") !== html) throw new Error("Birdland generated entry is stale");
   } else {
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     fs.writeFileSync(outputPath, html, "utf8");

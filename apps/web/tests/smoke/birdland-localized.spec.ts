@@ -91,19 +91,12 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await expect(game.locator('#menu a[data-passage="newgame"]')).toHaveText("开始游戏");
     await expect.poll(() => game.locator("#menu a").evaluateAll((elements) => elements.every((element) =>
       getComputedStyle(element).whiteSpace === "nowrap" && element.getBoundingClientRect().height >= 44))).toBe(true);
-    await expect.poll(() => images.size, { timeout: 40_000 }).toBe(20);
-    await Promise.all(bodyChecks);
-    await writeFile(path.join(output, `cdn-browser-${viewport.width}.json`), JSON.stringify(Object.fromEntries(images), null, 2));
     await waitForPassage(game);
     await game.screenshot({ path: path.join(output, `title-${viewport.width}.png`), fullPage: true });
-    for (const [filename, response] of images) {
-      expect(response.status, filename).toBe(200);
-      expect(response.mime, filename).toContain("image/webp");
-      expect(response.matchesLocal, filename).toBe(true);
-    }
-    expect([...images.values()].reduce((sum, image) => sum + image.bytes, 0)).toBe(435272);
     await expect.poll(() => game.locator("#birdland img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
 
+    await Promise.all(bodyChecks);
+    expect([...images.keys()]).toEqual(["title.webp"]);
     await game.locator('#menu a[data-passage="about"]').click();
     await expect(game.locator("#passage")).toContainText("Brendan Patrick Hennessy");
     await expect(game.locator("#passage")).toContainText("Izzy Marbella");
@@ -111,6 +104,15 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await expect.poll(() => game.locator(".characters img").evaluateAll((elements) => elements.every((element) => (element as HTMLImageElement).complete && (element as HTMLImageElement).naturalWidth > 0))).toBe(true);
     await waitForPassage(game);
     await game.screenshot({ path: path.join(output, `about-${viewport.width}.png`), fullPage: true });
+    await expect.poll(() => images.size).toBe(20);
+    await Promise.all(bodyChecks);
+    await writeFile(path.join(output, `cdn-browser-${viewport.width}.json`), JSON.stringify(Object.fromEntries(images), null, 2));
+    for (const [filename, response] of images) {
+      expect(response.status, filename).toBe(200);
+      expect(response.mime, filename).toContain("image/webp");
+      expect(response.matchesLocal, filename).toBe(true);
+    }
+    expect([...images.values()].reduce((sum, image) => sum + image.bytes, 0)).toBe(435272);
     await game.locator('.close a[data-passage="title"]').click();
     await game.locator('#menu a[data-passage="options"]').focus();
     await game.keyboard.press("Enter");

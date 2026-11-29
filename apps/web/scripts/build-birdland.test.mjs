@@ -56,6 +56,9 @@ test("927 个段落标识、剧情跳转与条件链接保留，全部模板可�
 });
 
 test("20 张图片全部指向版本化 CDN，无本地 PNG 或 Base64 回退", () => {
+  const title = passages(html).find((passage) => passage.name === "title");
+  assert.deepEqual([...title.body.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src),
+    [`${cdnPrefix}title.webp`]);
   assert.equal(Object.keys(imageMap).length, 20);
   assert.equal(new Set([...html.matchAll(/https:\/\/img\.pingxingxian\.space\/static\/web\/games\/birdland\/2026-11-05-v1\/[\w.-]+\.webp/g)].map(([url]) => url)).size, 20);
   for (const filename of Object.values(imageMap)) assert(html.includes(`${cdnPrefix}${filename}`));
@@ -66,7 +69,7 @@ test("20 张图片全部指向版本化 CDN，无本地 PNG 或 Base64 回退", 
 
 test("生成入口可复现，并保留原存档键、原作者、中文菜单及手机 viewport", () => {
   const output = fileURLToPath(new URL("../public/games/birdland/index.html", import.meta.url));
-  assert.equal(fs.readFileSync(output, "utf8"), html);
+  assert.equal(fs.readFileSync(output, "utf8").replaceAll("\r\n", "\n"), html);
   assert(html.includes("birdlandautosave"));
   assert(html.includes("Brendan Patrick Hennessy"));
   assert(html.includes("Izzy Marbella"));
