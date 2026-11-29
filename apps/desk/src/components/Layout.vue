@@ -30,6 +30,7 @@
           v-if="!item.refresh"
           v-mouse-menu="{ disabled: () => isLock, params: item, menuList, iconType: 'vnode-icon' }"
           class="item-content"
+          @contextmenu="handleLockedContextMenu(item, $event)"
           :class="!isLock && 'show-outline-1'"
           :style="{
             boxShadow: item.boxShadow,
@@ -73,6 +74,21 @@
               ✕
             </button>
           </div>
+          <button
+            v-if="isLock"
+            type="button"
+            class="card-edit-shortcut"
+            :aria-label="$t('编辑组件')"
+            :title="$t('编辑组件')"
+            @mousedown.stop
+            @pointerdown.stop
+            @click.stop="editCompactItem(item)"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20H4v-8L15.5 4.5a2 2 0 0 1 3 3L12 20z" />
+              <path d="m14 6 4 4" />
+            </svg>
+          </button>
           <component
             :is="item.material"
             :element="item"
@@ -133,6 +149,7 @@
         v-if="!item.refresh"
         v-mouse-menu="{ disabled: () => isLock, params: item, menuList, iconType: 'vnode-icon' }"
         class="item-content"
+        @contextmenu="handleLockedContextMenu(item, $event)"
         :class="!isLock && 'show-outline-1'"
         :style="{
           boxShadow: item.boxShadow,
@@ -151,6 +168,21 @@
             backdropFilter: !item.background.includes('url') && item.backdropFilter
           }"
         />
+        <button
+          v-if="isLock"
+          type="button"
+          class="card-edit-shortcut"
+          :aria-label="$t('编辑组件')"
+          :title="$t('编辑组件')"
+          @mousedown.stop
+          @pointerdown.stop
+          @click.stop="editCompactItem(item)"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20H4v-8L15.5 4.5a2 2 0 0 1 3 3L12 20z" />
+            <path d="m14 6 4 4" />
+          </svg>
+        </button>
         <component
           :is="item.material"
           :element="item"
@@ -191,6 +223,7 @@
         v-if="!element.refresh"
         v-mouse-menu="{ disabled: () => isLock, params: element, menuList, iconType: 'vnode-icon' }"
         class="affix-item-content"
+        @contextmenu="handleLockedContextMenu(element, $event)"
         :style="{
           boxShadow: element.boxShadow,
           borderRadius: element.borderRadius + 'px',
@@ -234,6 +267,21 @@
             ✕
           </button>
         </div>
+        <button
+          v-if="isLock"
+          type="button"
+          class="card-edit-shortcut"
+          :aria-label="$t('编辑组件')"
+          :title="$t('编辑组件')"
+          @mousedown.stop
+          @pointerdown.stop
+          @click.stop="editCompactItem(element)"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20H4v-8L15.5 4.5a2 2 0 0 1 3 3L12 20z" />
+            <path d="m14 6 4 4" />
+          </svg>
+        </button>
         <component
           :is="element.material"
           :element="element"
@@ -364,6 +412,16 @@ export default defineComponent({
 
     const editCompactItem = (item: ComponentOptions) => {
       emit('edit', item.i)
+    }
+
+    const handleLockedContextMenu = (item: ComponentOptions, event: MouseEvent) => {
+      if (!isLock.value || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+      if (!(event.target instanceof Element)) return
+      const controls = 'a, button, input, textarea, select, label, summary, audio, video, canvas, [tabindex], [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="textbox"], [role="menuitem"], [data-desk-native-context]'
+      if (event.target.closest(controls) || window.getSelection()?.isCollapsed === false) return
+      event.preventDefault()
+      event.stopPropagation()
+      editCompactItem(item)
     }
 
     const deleteCompactItem = async (item: ComponentOptions) => {
@@ -568,6 +626,7 @@ export default defineComponent({
       sortedList,
       getMaterialLabel,
       editCompactItem,
+      handleLockedContextMenu,
       deleteCompactItem,
       moveCompactItem,
       isLock,
@@ -762,6 +821,46 @@ export default defineComponent({
   user-select: none;
   cursor: move;
 }
+.card-edit-shortcut {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-end: 5px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+}
+
+.item-content:hover > .card-edit-shortcut,
+.affix-item-content:hover > .card-edit-shortcut,
+.card-edit-shortcut:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.card-edit-shortcut:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+
+@media (any-pointer: coarse), (hover: none) {
+  .card-edit-shortcut {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .card-edit-overlay {
   position: absolute;
   top: 8px;

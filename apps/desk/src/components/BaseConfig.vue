@@ -2,15 +2,16 @@
   <easy-dialog
     v-model="dialogVisible"
     :title="editId ? $t('编辑组件') : $t('添加组件')"
-    width="min(800px, 98vw)"
-    height="min(600px, 90vh)"
+    custom-class="desk-config-dialog"
+    width="min(840px, calc(100vw - 24px))"
+    height="min(640px, calc(100dvh - 24px))"
   >
     <div class="main-config">
       <div class="base-config-wrapper">
-        <div class="config-title">
+        <h2 class="config-title">
           {{ $t('基础配置') }}
-        </div>
-        <WarnLock />
+        </h2>
+        <WarnLock v-if="!isLayoutLocked" />
         <div class="form-wrapper scrollbar1">
           <el-form ref="form" label-position="top" :model="state.formData">
             <el-form-item :label="$t('物料组件')">
@@ -80,13 +81,14 @@
               </div>
             </el-form-item>
             <el-form-item :label="$t('组件尺寸')">
-              <div class="form-row-control">
+              <div class="form-row-control size-control">
                 <div class="label">
-                  Width
+                  {{ $t('宽度') }}
                 </div>
                 <div class="content">
                   <el-input-number
                     v-model="state.formData.w"
+                    :aria-label="$t('宽度')"
                     controls-position="right"
                     :min="state.formData.position === 1 ? 1 : 40"
                     :max="state.formData.position === 1 ? 12 : 1920"
@@ -102,13 +104,14 @@
                   </Tips>
                 </div>
               </div>
-              <div class="form-row-control">
+              <div class="form-row-control size-control">
                 <div class="label">
-                  Height
+                  {{ $t('高度') }}
                 </div>
                 <div class="content">
                   <el-input-number
                     v-model="state.formData.h"
+                    :aria-label="$t('高度')"
                     controls-position="right"
                     :min="state.formData.position === 1 ? 1 : 40"
                     :max="state.formData.position === 1 ? 24 : 1920"
@@ -195,9 +198,9 @@
         </div>
       </div>
       <div class="component-config-wrapper">
-        <div class="config-title">
+        <h2 class="config-title">
           {{ $t('组件配置') }}<span class="material-text">#{{ state.formData.material }}</span>
-        </div>
+        </h2>
         <div v-if="state.formData.componentSetting" class="form-wrapper scrollbar1">
           <StandardForm
             ref="form"
@@ -209,11 +212,11 @@
       </div>
     </div>
     <template #footer>
-      <div class="footer" style="text-align: right; padding: 12px">
-        <button class="btn" type="button" @click="close">
+      <div class="config-footer">
+        <button class="config-action" type="button" @click="close">
           {{ $t('取消') }}
         </button>
-        <button class="btn btn-primary" type="button" @click="submit">
+        <button class="config-action config-action--primary" type="button" @click="submit">
           {{ $t('确认') }}
         </button>
       </div>
@@ -283,12 +286,13 @@ export default defineComponent({
     const { t } = useI18n()
 
     const dialogVisible = ref(false)
+    const isLayoutLocked = computed(() => store.isLock)
     /** 编辑既有组件，或打开组件库交接来的完整添加草稿；两种入口均保留原值。 */
     const open = (_editId?: string, addDraft?: ComponentOptions) => {
       dialogVisible.value = true
       if (_editId) {
         const _getSetting = store.getComponentSetting(_editId)
-        state.formData = { ..._getSetting }
+        state.formData = clone(_getSetting)
         state.formData.componentSetting = { ...Setting[state.formData.material].formData, ...JSON.parse(JSON.stringify(_getSetting.componentSetting))}
         editId.value = _editId
         updateComponentSetting(true)
@@ -340,7 +344,7 @@ export default defineComponent({
         boxShadow: store.global.background.includes('http') ? '' : DEFAULT_SETTING.boxShadow
       }
       updateComponentSetting()
-      if (store.isLock) {
+      if (!editId.value && store.isLock) {
         store.updateIsLock(false)
         ElNotification({
           title: t('提示'),
@@ -394,116 +398,235 @@ export default defineComponent({
       resetSizeForPosition,
       updateComponentSetting,
       updateDefaultSetting,
-      dialogVisible
+      dialogVisible,
+      isLayoutLocked
     }
   }
 })
 </script>
 <style lang="scss" scoped>
-.main-config {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  display: flex;
-  flex-wrap: wrap;
-  .base-config-wrapper,
-  .component-config-wrapper {
-    width: 50%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    position: relative;
-    padding-left: 10px;
-    padding-right: 4px;
-    .config-title {
-      font-size: 20px;
-      font-weight: bold;
-      color: #3c2554;
-      margin-bottom: 10px;
-    }
-    .form-wrapper {
-      height: 100%;
-      flex: 1;
-      overflow-y: auto;
-      padding-top: 5px;
-      padding-right: 8px;
-    }
-  }
-  .base-config-wrapper {
-    border-right: 2px solid #eee;
-  }
-}
-.form-control {
-  @include flex-center-y;
-  .divider {
-    margin: 0 8px;
-  }
-}
-.form-row-control {
-  @include flex-center-y;
-  margin-bottom: 8px;
-  .label {
-    width: 84px;
-    text-align: right;
-    color: rgb(43, 43, 43);
-    font-weight: bold;
-    font-size: 14px;
-    margin-right: 8px;
-  }
-}
-.tips {
-  font-size: 18px;
-  margin-left: 8px;
-  cursor: pointer;
-}
-.font-control {
-  font-size: 14px;
-  font-weight: bold;
-  margin-left: 4px;
-}
-.unit {
-  margin-left: 6px;
-  font-size: 14px;
-  color: #787885;
-}
-.base-config-wrapper {
-  :deep(.el-form-item__label) {
-    display: inline-flex !important;
-    color: rgb(43, 43, 43);
-    font-weight: bold;
-    line-height: 1 !important;
-    font-size: 16px;
-    position: relative;
-    &:after {
-      position: absolute;
-      content: '';
-      left: 0;
-      width: 100%;
-      bottom: 0;
-      height: 8px;
-      background: rgba($color-warning, 0.2);
-    }
-  }
-}
-.material-text {
-  font-size: 14px;
-  text-transform: uppercase;
-  color: #aaa;
-  margin-left: 8px;
+:global(.easy-dialog-main.desk-config-dialog .easy-dialog-title) {
+  padding: 8px 20px !important;
 }
 
-@media screen and (max-width: 900px) {
+:global(.easy-dialog-main.desk-config-dialog .easy-dialog-static-title::after) {
+  display: none !important;
+}
+
+:global(.easy-dialog-main.desk-config-dialog .easy-dialog-body) {
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+  padding: 0 !important;
+}
+
+:global(.easy-dialog-main.desk-config-dialog .easy-dialog-footer) {
+  flex: none;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+.main-config {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  color: #0f172a;
+}
+
+.base-config-wrapper,
+.component-config-wrapper {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px 0;
+}
+
+.base-config-wrapper {
+  background: rgba(241, 245, 249, 0.55);
+  border-inline-end: 1px solid #e2e8f0;
+}
+
+.config-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 650;
+  margin: 0 0 14px;
+}
+
+.material-text {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.form-wrapper {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 4px 16px 0;
+}
+
+.base-config-wrapper :deep(.el-form-item) {
+  margin-bottom: 16px;
+}
+
+.base-config-wrapper :deep(.el-form-item__label) {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.base-config-wrapper :deep(.el-radio-group) {
+  gap: 4px 14px;
+}
+
+.base-config-wrapper :deep(.el-radio) {
+  margin-inline-end: 0;
+}
+
+.base-config-wrapper :deep(.flex-center-y) {
+  flex-wrap: wrap;
+}
+
+.base-config-wrapper :deep(.material-selector-wrapper) {
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.base-config-wrapper :deep(.material-selector-wrapper > .current-selected) {
+  max-width: 100%;
+  margin-inline-end: 0;
+}
+
+.base-config-wrapper :deep(.material-selector-wrapper > .btn) {
+  min-height: 36px;
+  border: 1px solid #cbd5e1 !important;
+  background: #fff !important;
+  box-shadow: none;
+  color: #334155 !important;
+}
+
+.base-config-wrapper :deep(.material-selector-wrapper > .btn:hover:not(:disabled)),
+.base-config-wrapper :deep(.material-selector-wrapper > .btn:disabled) {
+  color: #475569 !important;
+  background: #f1f5f9 !important;
+}
+
+.form-row-control {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, 6rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+  width: 100%;
+
+  .label {
+    color: #334155;
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+    gap: 6px;
+  }
+}
+
+.form-row-control.size-control {
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+}
+
+.font-control,
+.unit {
+  font-size: 12px;
+  color: #475569;
+}
+
+.config-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid #e2e8f0;
+  padding: 12px 20px;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.config-action {
+  min-height: 40px;
+  min-width: 76px;
+  padding: 6px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  color: #334155;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.config-action:hover {
+  background: #f1f5f9;
+}
+
+.config-action--primary {
+  border-color: $color-primary;
+  background: $color-primary;
+  color: #fff;
+
+  &:hover {
+    background: darken($color-primary, 8%);
+  }
+}
+
+.config-action:focus-visible,
+.base-config-wrapper :deep(.material-selector-wrapper > .btn:focus-visible) {
+  outline: 2px solid $color-primary;
+  outline-offset: 2px;
+}
+
+@media (max-width: 680px) {
+  :global(.easy-dialog-main.desk-config-dialog .easy-dialog-body) {
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
   .main-config {
-    overflow: auto;
+    display: block;
     height: auto;
-    .base-config-wrapper,
-    .component-config-wrapper {
-      width: 100%;
-      padding: 0 10px;
-      border-right: none;
-      margin-bottom: 20px;
-    }
+  }
+  .base-config-wrapper,
+  .component-config-wrapper {
+    display: block;
+    padding: 14px 16px 4px;
+  }
+  .base-config-wrapper {
+    border-inline-end: 0;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .form-wrapper {
+    overflow: visible;
+    padding-inline-end: 0;
+  }
+  .config-footer {
+    padding: 10px 16px;
   }
 }
 </style>
