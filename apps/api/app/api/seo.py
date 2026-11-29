@@ -43,7 +43,11 @@ async def sitemap_xml(request: Request, session: SessionDep) -> Response:
     settings = get_settings()
     forum = is_forum_request(request, settings)
     origin = forum_base_url(request, settings) if forum else catalog_base_url(request, settings)
-    moved_games = settings.public_games_url is not None and not is_games_request(request, settings)
+    moved_games = (
+        settings.games_legacy_redirect_enabled
+        and settings.public_games_url is not None
+        and not is_games_request(request, settings)
+    )
     # 两站独立缓存，避免论坛公开索引与游戏目录相互覆盖。
     cache_key = f"forum:{origin}" if forum else f"catalog:{origin}:{moved_games}"
     cache_control = (

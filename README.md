@@ -60,6 +60,19 @@ pnpm dev:web
 
 本地上传默认保存在 `apps/api/var/uploads`；Compose 将上传文件映射到宿主机的 `/opt/parallellines/var/uploads`。如使用 S3 兼容存储，在 `apps/api/.env` 配置 `UPLOAD_STORAGE_BACKEND=s3` 及对应连接参数，不要把密钥提交到仓库。
 
+## 游戏站与工作台切流（Stage 4）
+
+发布使用已验收的 40 位 Git SHA，不用 latest。生产标记、镜像别名与网关切换均复用 `deploy/nginx/run-deploy-with-tls-lock.py`。每一步重新 source `.github/scripts/select_compose_files.sh` 保留现场 overlays，先 Compose `config --quiet` 再用不发布端口的一次性 Nginx 容器执行 `nginx -t`；保留切前镜像 ID，不打印完整配置或环境。
+
+1. **先上线迁移入口**：三项切流开关都关闭时，验证旧主站、`/desk/`、API 和旧域 `/game-library-transfer`。清单由用户手动导出与合并，不上传或自动同步。
+2. **预览 Games**：确认 DNS 与公网 HTTP-01 探针到达正确源站，复用现有 Certbot webroot 签发。证书和密钥位于 `/opt/parallellines/var/letsencrypt/live/games.pingxingxian.space/{fullchain.pem,privkey.pem}`。校验加载 `parallellines-games-web:$SHA` 后将同一镜像标记为 `parallellines-games-web:local`（防 sudo 清除变量；选择器核对两标签镜像 ID）。写普通文件 `.deployment/games-enabled`，内容为 SHA；先启动并确认 Games 容器健康，再应用 API 和 Nginx 配置。验证源站与公网 TLS（不用 -k）、目录/游戏、登录和旧域导出/新域合并；旧域路由与 sitemap 不切换。
+3. **切旧路径 302**：预览验收后才创建普通文件 `.deployment/games-redirect-enabled`。应用 Nginx 跳转挂载与 API 旧 sitemap 开关；验证旧域 `/games`、`/play/` 和已登记深链 302、保留查询串，迁移入口仍在。首期不要设 301。
+4. **最后切主域首页**：验收 `.deployment/desk-enabled` 的版本后，再创建普通文件 `.deployment/desk-root-enabled`，只重建 Nginx；验证根页与 `/desk/assets/`，并确认登录和旧迁移路由不变。
+
+**独立回退**：仅撤 `desk-root-enabled` 并重建 Nginx 可还原首页。仅撤 `games-redirect-enabled` 并重建 Nginx 可先停止 302，再重建 API 恢复旧 sitemap；保留 Games 预览。退出预览须先撤旧路径跳转，再撤 `games-enabled` 并重建 Nginx/API。每次都重新解析 overlays；Nginx 用 `up -d --no-deps --no-build --force-recreate nginx`，仅 reload 不会解除旧挂载。不要全栈 down、清理无关 overlay 或删除两域用户清单。
+
+**续期验收**：既有 Certbot renew 不等于 Nginx 已加载新证书。独立核验 Games lineage 的续签与 reload 入口；将真实源站 SNI 返回的叶证书序列号或 SHA-256 指纹与磁盘链比对。证书更新只在现有 TLS 锁内通过 `nginx -t` 后 reload，再核源站与公网；CDN 证书不能证明源站已更新。自动加载未验证前，应将续签后的检查与加载纳入运维台账。
+
 ## 检查与部署
 
 站内游戏的目录、图片 CDN、数据迁移、分阶段发布及验收要求见 [站内游戏开发与部署规范](docs/INTERNAL_GAME_DEVELOPMENT_DEPLOYMENT.md)。开始此类任务前先读项目 `AGENTS.md` 和该文档，不把本地完成当成已经上线。

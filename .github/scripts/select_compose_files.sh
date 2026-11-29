@@ -181,7 +181,7 @@ select_parallellines_compose_files() {
 
     # 可选独立游戏站（games.pingxingxian.space）：需已备证书与镜像，缺任一前置即停止。
     GAMES_ENABLED=false
-    if test -e .deployment/games-enabled; then
+    if test -e .deployment/games-enabled || test -L .deployment/games-enabled; then
         test ! -L .deployment/games-enabled && test -f .deployment/games-enabled || {
             echo "[deploy] games-enabled must be a regular image-tag file" >&2
             return 1
@@ -197,7 +197,7 @@ select_parallellines_compose_files() {
             echo "[deploy] games image tag exceeds 128 characters" >&2
             return 1
         fi
-        for recipe in docker-compose.games.yml deploy/nginx/games.conf deploy/nginx/games-main-redirects.conf; do
+        for recipe in docker-compose.games.yml deploy/nginx/games.conf; do
             test -s "$recipe" || {
                 echo "[deploy] enabled games site is missing recipe: $recipe" >&2
                 return 1
@@ -209,13 +209,42 @@ select_parallellines_compose_files() {
                 return 1
             }
         done
-        sudo docker image inspect "parallellines-games-web:$GAMES_IMAGE_TAG" >/dev/null || {
+        games_pinned_id=$(sudo docker image inspect --format '{{.Id}}' "parallellines-games-web:$GAMES_IMAGE_TAG") || {
             echo "[deploy] enabled games image is not loaded" >&2
             return 1
         }
+        # sudo can strip exported variables; its :local fallback must name the same image.
+        games_local_id=$(sudo docker image inspect --format '{{.Id}}' parallellines-games-web:local) || {
+            echo "[deploy] enabled games requires a local alias for the pinned image" >&2
+            return 1
+        }
+        if test -z "$games_pinned_id" || test "$games_pinned_id" != "$games_local_id"; then
+            echo "[deploy] games local alias does not match the pinned image" >&2
+            return 1
+        fi
         export GAMES_IMAGE_TAG
         COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.games.yml"
         GAMES_ENABLED=true
+    fi
+
+    GAMES_REDIRECT_ENABLED=false
+    if test -e .deployment/games-redirect-enabled || test -L .deployment/games-redirect-enabled; then
+        test ! -L .deployment/games-redirect-enabled && test -f .deployment/games-redirect-enabled || {
+            echo "[deploy] games-redirect-enabled must be a regular marker file" >&2
+            return 1
+        }
+        if test "$GAMES_ENABLED" != true; then
+            echo "[deploy] games-redirect-enabled requires an active games-enabled deployment" >&2
+            return 1
+        fi
+        for recipe in docker-compose.games-redirect.yml deploy/nginx/games-main-redirects.conf; do
+            test -s "$recipe" || {
+                echo "[deploy] enabled games redirect is missing recipe: $recipe" >&2
+                return 1
+            }
+        done
+        COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.games-redirect.yml"
+        GAMES_REDIRECT_ENABLED=true
     fi
 
     # 只在已验收私网存在时保留 AI 覆盖；配置或网络失效时不退回到未挂载的基础栈。
