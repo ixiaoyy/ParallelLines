@@ -1,6 +1,8 @@
 # 显式启用时才附加专用内网；保留 API 和 Nginx 的原有网络及端口。
 services:
   api:
+    env_file:
+      - ./.deployment/workspace-ai-service.env
     environment:
       WORKSPACE_AI_GATEWAY_URL: https://www.pingxingxian.space:8443
     networks:
@@ -9,6 +11,7 @@ services:
         ipv4_address: ${WORKSPACE_AI_MAIN_IP:?Set the reviewed Workspace AI Main address}
   nginx:
     networks:
+      default: {}
       workspace_ai:
         ipv4_address: ${WORKSPACE_AI_EDGE_IP:?Set the reviewed Workspace AI edge address}
         aliases: [www.pingxingxian.space]

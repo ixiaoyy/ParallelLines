@@ -230,7 +230,19 @@ select_parallellines_compose_files() {
             echo "[deploy] workspace-ai requires the approved internal Docker network" >&2
             return 1
         fi
-        COMPOSE_FILES="$COMPOSE_FILES -f deploy/docker-compose.workspace-ai.yml"
+        # Compose is invoked through sudo; do not depend on a caller's exported variables.
+        workspace_ai_profile=.deployment/workspace-ai-compose.env
+        workspace_ai_secret=.deployment/workspace-ai-service.env
+        if test -L "$workspace_ai_profile" || ! test -s "$workspace_ai_profile" ||
+           ! test -f "$workspace_ai_profile" || sudo test -L "$workspace_ai_secret" ||
+           ! sudo test -f "$workspace_ai_secret" || ! sudo test -s "$workspace_ai_secret"; then
+            echo "[deploy] workspace-ai requires the persisted Compose profile and private service env file" >&2
+            return 1
+        fi
+        if test -f .env; then
+            COMPOSE_FILES="$COMPOSE_FILES --env-file .env"
+        fi
+        COMPOSE_FILES="$COMPOSE_FILES --env-file $workspace_ai_profile -f deploy/docker-compose.workspace-ai.yml"
         if ! timeout 25 $COMPOSE $COMPOSE_FILES config --quiet; then
             echo "[deploy] workspace-ai Compose preflight failed" >&2
             return 1
