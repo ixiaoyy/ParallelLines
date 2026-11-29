@@ -64,12 +64,14 @@ const editorRef = ref()
 const updateFlag = ref(true)
 
 const tooltipObserver = ref<MutationObserver>()
+let tooltipTimer: number | undefined
 
 onMounted(async () => {
   await setEditorCtx()
+  if (!props.enableTooltip || !editorRef.value) return
 
-  setTimeout(() => {
-    const tooltipDom = editorRef.value.querySelector('.tooltip')
+  tooltipTimer = window.setTimeout(() => {
+    const tooltipDom = editorRef.value?.querySelector('.tooltip')
     if (tooltipDom) {
       tooltipObserver.value = new MutationObserver(() => {
         if (parseInt(tooltipDom.style.top) < 4) {
@@ -82,6 +84,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (tooltipTimer !== undefined) window.clearTimeout(tooltipTimer)
   if (tooltipObserver.value) {
     tooltipObserver.value.disconnect()
   }
