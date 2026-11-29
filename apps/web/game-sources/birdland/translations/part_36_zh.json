@@ -29,7 +29,7 @@
   },
   "498": {
     "name": "detective45",
-    "body": "<% s.detective45 = true %>你：你究竟为什么（Why on earth，地球上为什么）要把一把上了膛的枪带进这栋宅子里？\n\n上校：你提问的前提中存在一处事实性错误：我带进这栋宅子里的是多把上了膛的枪，而不是一把。每当我进入我打算谋杀的对象家中时，我总是这么做的。此外，我看不出“身处地球这颗行星上”与本次讨论有什么关联。\n\n<% if (!s.detective47) { %>* [[是你谋杀了他吗？|detective47]]\n<% } %><% if (!s.detective40) { %>* [[你对死者有什么看法？|detective40]]\n<% } %>* <a href=\"javascript:void(0)\" data-passage=\"detective41\">我就问这些。</a>"
+    "body": "<% s.detective45 = true %>你：老天，你怎么会带一把上了膛的枪进这栋宅子？\n\n上校：你提问的前提中存在一处事实性错误：我带进这栋宅子里的是多把上了膛的枪，而不是一把。每当我进入我打算谋杀的对象家中时，我总是这么做的。此外，我不明白此事与天空有何关联。\n\n<% if (!s.detective47) { %>* [[是你谋杀了他吗？|detective47]]\n<% } %><% if (!s.detective40) { %>* [[你对死者有什么看法？|detective40]]\n<% } %>* <a href=\"javascript:void(0)\" data-passage=\"detective41\">我就问这些。</a>"
   },
   "499": {
     "name": "detective46",

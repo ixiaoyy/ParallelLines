@@ -87,6 +87,17 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     } else {
       await game.goto(gamePath);
     }
+    const english = game.getByRole("button", { name: "English", exact: true });
+    const chinese = game.getByRole("button", { name: "中文", exact: true });
+    await expect(game).toHaveTitle("BIRDLAND");
+    await expect(game.locator("html")).toHaveAttribute("lang", "en");
+    await expect(game.locator('#menu a[data-passage="newgame"]')).toHaveText("Start");
+    await expect(english).toHaveAttribute("aria-pressed", "true");
+    for (const button of [english, chinese]) {
+      expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    await chinese.click();
+    await expect(chinese).toHaveAttribute("aria-pressed", "true");
     await expect(game).toHaveTitle("BIRDLAND · 鸟之国度（中文汉化版）");
     await expect(game.locator('#menu a[data-passage="newgame"]')).toHaveText("开始游戏");
     await expect.poll(() => game.locator("#menu a").evaluateAll((elements) => elements.every((element) =>
@@ -150,7 +161,15 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     }
     expect(await game.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(await game.locator("#passage").evaluate((element) => parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(16);
+    await english.click();
+    await expect(game.locator("#passage")).toContainText("Sheriff");
+    await expect(game.locator('a[data-passage="west2"]')).toBeVisible();
+    expect(await game.evaluate(() => localStorage.getItem("birdlandautosave"))).toBe(save);
+    await chinese.click();
+    await expect(game.locator('a[data-passage="west2"]')).toHaveText("让大伙儿守法。");
+    expect(await game.evaluate(() => localStorage.getItem("birdlandautosave"))).toBe(save);
     await game.reload();
+    await expect(game.locator("html")).toHaveAttribute("lang", "zh-CN");
     await expect(game.locator('#menu a[data-passage="continue"]')).toHaveText("继续游戏");
     await game.locator('#menu a[data-passage="continue"]').click();
     await expect(game.locator("#passage")).toContainText("警长");
@@ -159,6 +178,19 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await game.locator('#menu a[data-passage="newgame"]').click();
     await expect(game.locator(".intro").first()).toBeVisible();
     expect(await game.evaluate(() => localStorage.getItem("birdlandautosave"))).toBeNull();
+    // This choice is revealed by the passage's own script.
+    await game.goto(gamePath);
+    await game.locator('#menu a[data-passage="chapters"]').click();
+    await game.locator('a[data-passage="follow-start"]').click();
+    await game.locator('a[data-passage="follow17"]').click();
+    await game.locator("#follow17a2link").click();
+    await expect(game.locator("#follow17b2link")).toBeVisible();
+    await english.click();
+    await expect(game.locator("#follow17a2link")).toBeHidden();
+    await game.locator("#follow17b2link").click();
+    await expect(game.locator("#follow17c2link")).toBeVisible();
+    await chinese.click();
+    await expect(game.locator("#follow17c2link")).toBeVisible();
     expect(localImageRequests).toEqual([]);
     expect(errors).toEqual([]);
     await writeFile(path.join(output, `game-${viewport.width}-evidence.json`), JSON.stringify({ viewport, cdnImages: images.size,
