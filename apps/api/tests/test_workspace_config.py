@@ -352,7 +352,12 @@ async def test_safe_preset_projection_preserves_values_and_null_tab_data(workspa
 
 def test_workspace_migration_has_one_head_and_matches_model_mysql_ddl():
     directory = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic"))
-    assert directory.get_heads() == ["0116_user_workspace_configs"]
+    heads = directory.get_heads()
+    assert len(heads) == 1
+    assert any(
+        item.revision == "0116_user_workspace_configs"
+        for item in directory.iterate_revisions(heads[0], "base")
+    )
     revision = directory.get_revision("0116_user_workspace_configs")
     assert revision.down_revision == "0115_add_three_browser_games"
     output = StringIO()

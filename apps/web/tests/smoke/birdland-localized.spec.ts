@@ -93,11 +93,13 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await expect(game.locator("html")).toHaveAttribute("lang", "en");
     await expect(game.locator('#menu a[data-passage="newgame"]')).toHaveText("Start");
     await expect(english).toHaveAttribute("aria-pressed", "true");
+    await expect(chinese).toHaveAttribute("aria-pressed", "false");
     for (const button of [english, chinese]) {
       expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     }
     await chinese.click();
     await expect(chinese).toHaveAttribute("aria-pressed", "true");
+    await expect(english).toHaveAttribute("aria-pressed", "false");
     await expect(game).toHaveTitle("BIRDLAND · 鸟之国度（中文汉化版）");
     await expect(game.locator('#menu a[data-passage="newgame"]')).toHaveText("开始游戏");
     await expect.poll(() => game.locator("#menu a").evaluateAll((elements) => elements.every((element) =>
