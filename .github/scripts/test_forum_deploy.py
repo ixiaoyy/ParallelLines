@@ -146,6 +146,122 @@ printf '%s\n%s\n%s\n' "$COMPOSE_FILES" "$FORUM_ENABLED" "${FORUM_IMAGE_TAG:-unse
         self.assertIn("-f docker-compose.gateway-sites.yml", passed.stdout.splitlines()[0])
 
 
+
+@unittest.skipUnless(SHELL, "POSIX shell is required")
+class GamesComposeSelectionTests(unittest.TestCase):
+    SHA = "a" * 40
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        for name in (
+            "deploy/docker-compose.migration.yml",
+            "docker-compose.games.yml",
+            "docker-compose.games-redirect.yml",
+            "deploy/nginx/games.conf",
+            "deploy/nginx/games-main-redirects.conf",
+            "docker-compose.desk.yml",
+            "docker-compose.desk-root.yml",
+            "deploy/nginx/desk-main.conf",
+            "deploy/nginx/desk-root-switch.conf",
+        ):
+            self.write(name)
+
+    def write(self, name, value="fixture\n"):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value, encoding="utf-8")
+        return path
+
+    def enable_games(self):
+        self.write(".deployment/games-enabled", self.SHA + "\n")
+
+    def run_selection(self, *, local="sha256:pinned", certificate="yes", pinned="sha256:pinned"):
+        script = '''
+set -eu
+sudo() {
+    case "$1:$2" in
+        test:-s)
+            case "$3" in
+                /opt/parallellines/var/letsencrypt/live/games.pingxingxian.space/fullchain.pem|/opt/parallellines/var/letsencrypt/live/games.pingxingxian.space/privkey.pem)
+                    test "$FIXTURE_CERTIFICATE" = yes ;;
+                *) return 99 ;;
+            esac ;;
+        docker:image)
+            if test "$#" = 4 && test "$4" = parallellines-desk-web:desk-test; then
+                return 0
+            fi
+            test "$#" = 6 && test "$3" = inspect && test "$4" = --format &&
+                test "$5" = '{{.Id}}' || return 99
+            case "$6" in
+                "parallellines-games-web:$FIXTURE_SHA")
+                    test -n "$FIXTURE_PINNED" && printf '%s\n' "$FIXTURE_PINNED" ;;
+                parallellines-games-web:local)
+                    test -n "$FIXTURE_LOCAL" && printf '%s\n' "$FIXTURE_LOCAL" ;;
+                *) return 99 ;;
+            esac ;;
+        *) return 99 ;;
+    esac
+}
+. "$HELPER"
+printf '%s\n%s\n%s\n' "$COMPOSE_FILES" "$GAMES_ENABLED" "$GAMES_REDIRECT_ENABLED"
+'''
+        return subprocess.run(
+            [SHELL, "-c", script], cwd=self.root, text=True, capture_output=True,
+            timeout=10,
+            env={**os.environ, "HELPER": HELPER.as_posix(), "FIXTURE_SHA": self.SHA,
+                 "FIXTURE_LOCAL": local, "FIXTURE_CERTIFICATE": certificate, "FIXTURE_PINNED": pinned},
+        )
+
+    def assert_selection(self, states, present=(), absent=(), **kwargs):
+        result = self.run_selection(**kwargs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        compose, *actual = result.stdout.splitlines()
+        self.assertEqual(actual, list(states))
+        for path in present:
+            self.assertIn(path, compose.split())
+        for path in absent:
+            self.assertNotIn(path, compose.split())
+
+    def test_off_preview_cutover_desk_and_back_to_preview(self):
+        preview, redirect = "docker-compose.games.yml", "docker-compose.games-redirect.yml"
+        self.assert_selection(("false", "false"), absent=(preview, redirect), pinned="", certificate="no")
+        self.enable_games()
+        self.assert_selection(("true", "false"), present=(preview,), absent=(redirect,))
+        marker = self.write(".deployment/games-redirect-enabled", "")
+        self.assert_selection(("true", "true"), present=(preview, redirect))
+        self.write(".deployment/desk-enabled", "desk-test\n")
+        self.write(".deployment/desk-root-enabled", "")
+        self.assert_selection(("true", "true"), present=(preview, redirect, "docker-compose.desk-root.yml"))
+        marker.unlink()
+        self.assert_selection(("true", "false"), present=(preview, "docker-compose.desk-root.yml"), absent=(redirect,))
+
+    def test_redirect_fails_closed_without_preview_and_without_recipe(self):
+        self.write(".deployment/games-redirect-enabled", "")
+        self.assertIn("requires an active games-enabled", self.run_selection().stderr)
+        self.enable_games()
+        (self.root / "docker-compose.games-redirect.yml").unlink()
+        self.assertIn("redirect is missing recipe", self.run_selection().stderr)
+
+    def test_preview_fails_closed_on_invalid_marker_certificate_or_image(self):
+        self.enable_games()
+        for kwargs, message in (
+            ({"certificate": "no"}, "certificate is missing"),
+            ({"pinned": ""}, "image is not loaded"),
+            ({"local": ""}, "requires a local alias"),
+            ({"local": "sha256:different"}, "does not match the pinned image"),
+        ):
+            with self.subTest(kwargs=kwargs):
+                result = self.run_selection(**kwargs)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+        marker = self.root / ".deployment/games-redirect-enabled"
+        marker.mkdir()
+        result = self.run_selection()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must be a regular marker file", result.stderr)
+
 @unittest.skipUnless(SHELL, "需要本地 POSIX shell；不安装或启动外部运行环境")
 class GatewayTlsActivationTests(unittest.TestCase):
     def setUp(self):

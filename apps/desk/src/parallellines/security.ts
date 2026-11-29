@@ -18,6 +18,10 @@ export const ALLOWED_MATERIALS = new Set<string>([
   'SlackCountdown',
   'WeatherCard',
   'AlarmTimer',
+  'GameLibrary',
+  'CircleHot',
+  'TimestampConverter',
+  'JsonFormatter',
   'HotBoard',
 ])
 

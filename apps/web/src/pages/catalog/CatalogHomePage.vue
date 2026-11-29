@@ -355,6 +355,7 @@ function recordGameOpen(project: CatalogProject, event: MouseEvent): void {
   recordGameOpenTraffic(project.slug);
 }
 
+const isIndependentGames = import.meta.env.VITE_SITE_MODE === "games";
 const libraryTransferInput = ref<HTMLInputElement | null>(null);
 const libraryTransferNotice = ref("");
 
@@ -388,15 +389,22 @@ function handleImportLibraryFile(event: Event): void {
   reader.onload = () => {
     try {
       const result = importPersonalLibrarySnapshot(String(reader.result || ""));
+      if (!result.persisted) {
+        libraryTransferNotice.value = uiText("无法保存游戏清单，原记录未改动。");
+        return;
+      }
       personalLibrary.value = result.merged;
       libraryTransferNotice.value = uiText("已导入合并：新增 {wanted} 款想玩、{recent} 条最近记录。", {
         wanted: result.addedWanted,
         recent: result.addedRecent,
       });
-    } catch {
-      libraryTransferNotice.value = uiText("导入失败，请确认选择的是有效的平行线游戏清单 JSON 文件。");
+    } catch (error) {
+      libraryTransferNotice.value = error instanceof RangeError && error.message === "personal-library-import-capacity"
+        ? uiText("合并后超过容量，原记录未改动。请先整理现有清单。")
+        : uiText("导入失败，请确认选择的是有效的平行线游戏清单 JSON 文件。");
     }
   };
+  reader.onerror = () => { libraryTransferNotice.value = uiText("无法读取游戏清单文件。"); };
   reader.readAsText(file, "UTF-8");
 }
 
@@ -454,6 +462,7 @@ FORM: 用户选定 Library 玉青＋温灰参考；推荐和分类来自当前 A
                 <button type="button" :class="{ 'is-active': libraryScope === 'recent' }" :aria-pressed="libraryScope === 'recent'" @click="selectLibraryScope('recent')"><CatalogIcon name="recent" /><span>{{ uiText("最近打开") }}</span></button>
                 <template v-if="libraryScope === 'wanted' || libraryScope === 'recent'">
                   <button type="button" :title="uiText('导出本地想玩与最近记录，便于跨域名迁移')" @click="handleExportLibrary"><span>{{ uiText("导出清单") }}</span></button>
+                  <a v-if="isIndependentGames" href="https://pingxingxian.space/game-library-transfer">{{ uiText("导出旧站清单") }}</a>
                   <button type="button" :title="uiText('导入并无损合并旧域导出的游戏清单')" @click="triggerImportLibrary"><span>{{ uiText("导入清单") }}</span></button>
                   <input ref="libraryTransferInput" type="file" accept=".json,application/json" style="display: none" @change="handleImportLibraryFile" />
                 </template>

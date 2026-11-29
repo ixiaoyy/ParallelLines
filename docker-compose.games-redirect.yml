@@ -1,0 +1,8 @@
+# 独立游戏站验收后再启用旧域 302，并同步收口旧域游戏 sitemap。
+services:
+  api:
+    environment:
+      GAMES_LEGACY_REDIRECT_ENABLED: "true"
+  nginx:
+    volumes:
+      - ./deploy/nginx/games-main-redirects.conf:/etc/nginx/games-main/redirects.conf:ro

@@ -13,7 +13,10 @@ ARG VITE_DESK_BASE=/desk/
 ARG VITE_API_BASE_URL=/api/v1
 ENV VITE_DESK_BASE=$VITE_DESK_BASE
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
-RUN pnpm run build
+# The hosted Desk is not a browser extension; keep these files in source only.
+RUN pnpm run build \
+    && rm -f dist-desk/manifest.json dist-desk/popup.html dist-desk/popup.js dist-desk/sw.js \
+    && rm -rf dist-desk/workbox
 
 FROM nginx:1.27-alpine
 ARG SOURCE_REVISION

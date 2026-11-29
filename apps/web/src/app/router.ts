@@ -11,7 +11,7 @@ import { queryKeys } from "@/shared/api/queryKeys";
 import { readRouteParam } from "@/shared/router/params";
 import type { RouteSeoMeta } from "@/shared/seo/meta";
 import { buildSeoSiteDescription, SEO_PINYIN_NAME, SEO_SITE_TAGLINE } from "@/shared/seo/structuredData";
-import { IS_FORUM_SITE, SITE_LINKS } from "@/shared/site/links";
+import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
 import { mainAuthOrigin, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { ensureUnifiedForProtectedRoute } from "@/features/auth/unified/session";
 
@@ -92,6 +92,12 @@ export const router = createRouter({
         },
       },
     },
+    ...(!IS_SUBDOMAIN_SITE ? [{
+      path: "/game-library-transfer",
+      name: "game-library-transfer",
+      component: () => import("@/pages/catalog/GameLibraryTransferPage.vue"),
+      meta: { seo: { title: "迁移游戏清单", description: "导出此浏览器的游戏清单。", robots: NOINDEX_ROBOTS } },
+    }] : []),
     {
       path: "/play/generals-soldiers",
       name: "play-generals-soldiers",

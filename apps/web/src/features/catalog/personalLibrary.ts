@@ -110,7 +110,8 @@ export function recordRecentProject(library: PersonalLibrary, projectId: string,
 
 /** 导出旧域个人清单快照，便于游戏站切到 games.pingxingxian.space 后无损迁移。 */
 export function exportPersonalLibrarySnapshot(): string {
-  const { library } = readPersonalLibrary();
+  const { library, canPersist } = readPersonalLibrary();
+  if (!canPersist) throw new Error("personal-library-export-read");
   return JSON.stringify(
     {
       format: "parallellines.catalog-library.export.v1",
@@ -137,12 +138,14 @@ export function importPersonalLibrarySnapshot(rawJson: string): {
       ? (parsed as { library: unknown }).library
       : parsed;
   const incoming = decodeLibrary(JSON.stringify(candidate));
-  const { library: current } = readPersonalLibrary();
+  const { library: current, canPersist } = readPersonalLibrary();
+  if (!canPersist) return { merged: current, addedWanted: 0, addedRecent: 0, persisted: false };
 
   const wantedSet = new Set<string>(current.wantedIds);
   let addedWanted = 0;
   for (const id of incoming.wantedIds) {
-    if (!wantedSet.has(id) && wantedSet.size < WANTED_LIMIT) {
+    if (!wantedSet.has(id)) {
+      if (wantedSet.size >= WANTED_LIMIT) throw new RangeError("personal-library-import-capacity");
       wantedSet.add(id);
       addedWanted += 1;
     }
@@ -162,6 +165,8 @@ export function importPersonalLibrarySnapshot(rawJson: string): {
       recentMap.set(entry.projectId, entry.lastOpenedAt);
     }
   }
+
+  if (recentMap.size > RECENT_LIMIT) throw new RangeError("personal-library-import-capacity");
 
   const merged: PersonalLibrary = {
     version: 1,

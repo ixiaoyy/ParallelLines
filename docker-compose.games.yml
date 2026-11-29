@@ -1,4 +1,4 @@
-# 显式启用独立游戏站时与原部署文件合并；基础 Compose 不依赖游戏站证书或新服务。
+# 独立游戏站预览，旧域继续服务原路径。切流使用独立 overlay。
 services:
   api:
     environment:
@@ -30,9 +30,7 @@ services:
 
   nginx:
     volumes:
-      # 两份只读挂载分别启用独立游戏域名与主域旧入口首期 302 跳转，不覆盖原有网关配置。
       - ./deploy/nginx/games.conf:/etc/nginx/conf.d/games.conf:ro
-      - ./deploy/nginx/games-main-redirects.conf:/etc/nginx/games-main/redirects.conf:ro
     depends_on:
       games-web:
         condition: service_healthy

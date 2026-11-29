@@ -9,7 +9,7 @@ export interface HolidayRange {
   end: string   // YYYY-MM-DD
 }
 
-export const SUPPORTED_HOLIDAY_YEARS = [2025, 2026] as const
+export const SUPPORTED_HOLIDAY_YEARS = [2025, 2026, 2027] as const
 
 // 中国法定节假日放假安排（按国务院办公厅正式通知维护）
 export const HOLIDAY_RANGES: HolidayRange[] = [
@@ -28,6 +28,15 @@ export const HOLIDAY_RANGES: HolidayRange[] = [
   { name: '端午节', start: '2026-06-19', end: '2026-06-21' },
   { name: '中秋节', start: '2026-09-25', end: '2026-09-27' },
   { name: '国庆节', start: '2026-10-01', end: '2026-10-07' },
+  // 2027: 国办发明电〔2026〕10号
+  // https://www.gov.cn/zhengce/content/202611/content_7085101.htm
+  { name: '元旦', start: '2027-01-01', end: '2027-01-03' },
+  { name: '春节', start: '2027-02-05', end: '2027-02-13' },
+  { name: '清明节', start: '2027-04-03', end: '2027-04-05' },
+  { name: '劳动节', start: '2027-05-01', end: '2027-05-05' },
+  { name: '端午节', start: '2027-06-09', end: '2027-06-09' },
+  { name: '中秋节', start: '2027-09-15', end: '2027-09-15' },
+  { name: '国庆节', start: '2027-10-01', end: '2027-10-07' },
 ]
 
 // 调休补班工作日（原本是周末但需要上班的日期）
@@ -45,6 +54,12 @@ export const MAKEUP_WORKDAYS = new Set<string>([
   '2026-05-09',
   '2026-09-20',
   '2026-10-10',
+  // 2027
+  '2027-01-31',
+  '2027-02-14',
+  '2027-05-08',
+  '2027-09-26',
+  '2027-10-09',
 ])
 
 const HOLIDAY_DATE_MAP = new Map<string, string>()
@@ -142,8 +157,8 @@ export function calcOffWorkState(
     return {
       status: 'before',
       badge: dayInfo.label,
-      headline: formatDurationHMS(startSec - nowSec),
-      subtext: `距离上班（${workStart || '09:00'}）`,
+      headline: formatDurationHMS(endSec - nowSec),
+      subtext: `距离下班（${workEnd || '18:00'}）· 尚未上班`,
       progress: 0,
     }
   }
@@ -276,7 +291,7 @@ export function calcNextHoliday(now: Date): NextHolidayResult {
     }
   }
 
-  const nextYear = today.getFullYear() + 1
+  const nextYear = Math.max(today.getFullYear(), Math.max(...SUPPORTED_HOLIDAY_YEARS) + 1)
   return {
     covered: false,
     inHoliday: false,

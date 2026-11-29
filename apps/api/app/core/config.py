@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     public_forum_url: str | None = None
     forum_web_app_shell_url: str | None = None
     public_games_url: str | None = None
+    games_legacy_redirect_enabled: bool = False
     games_web_app_shell_url: str | None = None
     baidu_site_verification: str | None = None
 

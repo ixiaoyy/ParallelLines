@@ -33,6 +33,7 @@ SITE_NAMES = {"games": "游戏", "forum": "圈子", "tools": "工具", "chat": "
 HOST_SITES: dict[str, set[str]] = {
     "pingxingxian.space": {"games", "forum", "tools"},
     "www.pingxingxian.space": {"games", "forum", "tools"},
+    "games.pingxingxian.space": {"games"},
     "forum.pingxingxian.space": {"forum"},
     "tools.pingxingxian.space": {"tools"},
     "chat.pingxingxian.space": {"chat"},
