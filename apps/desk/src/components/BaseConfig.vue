@@ -347,6 +347,7 @@ export default defineComponent({
       if (!editId.value && store.isLock) {
         store.updateIsLock(false)
         ElNotification({
+          position: 'bottom-right',
           title: t('提示'),
           type: 'success',
           message: t('已自动进入编辑模式，编辑模式可进行组件拖拽与右键菜单配置')

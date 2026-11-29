@@ -839,6 +839,7 @@ const handleAddToDesktop = () => {
   if (store.isLock) store.updateIsLock(false)
   emit('update:modelValue', false)
   ElNotification({
+    position: 'bottom-right',
     title: '已添加到桌面',
     type: 'success',
     message: `「${current?.name || selectedMaterial.value}」已添加到桌面`,
