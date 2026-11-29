@@ -1,0 +1,5 @@
+# 仅在恢复时叠加到切换前完整文件链末尾，不作为常规覆盖自动加载。
+services:
+  nginx:
+    image: sha256:21d8527830e3e2a2c5fdd2115725ce6cdb9f14c0fa2f7482cc032678b99ef17b
+    pull_policy: never

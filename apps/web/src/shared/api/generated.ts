@@ -1728,6 +1728,10 @@ export interface components {
       persona_kind?: "editorial" | "automation" | "fictional" | null;
       username: string;
     };
+    ModelPolicy: {
+      default_model: string;
+      models: Array<string>;
+    };
     ModerationActionResponse: {
       hidden: boolean;
       status?: string | null;
@@ -3581,6 +3585,12 @@ export interface paths {
     };
     "/api/v1/users/privacy/retention": {
       get: { response: components["schemas"]["ApiResponse_RetentionPolicyResponse_"]; operationId: "privacy_retention_policy_api_v1_users_privacy_retention_get" };
+    };
+    "/api/v1/workspace/ai/models": {
+      get: { response: components["schemas"]["ModelPolicy"]; operationId: "model_policy_api_v1_workspace_ai_models_get" };
+    };
+    "/api/v1/workspace/ai/stream": {
+      post: { response: unknown; operationId: "stream_answer_api_v1_workspace_ai_stream_post" };
     };
     "/api/v1/workspace/config": {
       get: { response: components["schemas"]["ApiResponse_WorkspaceConfigSnapshot_"]; operationId: "get_workspace_config_api_v1_workspace_config_get" };

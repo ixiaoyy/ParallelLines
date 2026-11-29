@@ -1,0 +1,261 @@
+import asyncio
+import hmac
+import json
+import re
+import secrets
+import time
+from collections.abc import AsyncIterator
+from typing import Annotated
+
+import httpx
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.dependencies import SettingsDep, TokenDep
+from app.core.exceptions import AppError
+from app.core.security import decode_token
+from app.db.session import get_session
+from app.services.unified_auth import resolve_main_bearer_session, revalidate_main_session
+from app.services.workspace_ai import (
+    MAX_REPLY_BYTES,
+    MODEL_ID,
+    PROOF,
+    STREAM_SECONDS,
+    WorkspaceAi,
+    ai_content_policy,
+    reviewed_reply,
+    unavailable,
+)
+
+Session = Annotated[AsyncSession, Depends(get_session, scope="function")]
+router = APIRouter(prefix="/workspace/ai", tags=["workspace"])
+
+
+class PreviousExchange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str
+    answer: str
+
+
+class Prompt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str
+    model: str | None = None
+    previous: PreviousExchange | None = None
+
+
+class ModelPolicy(BaseModel):
+    default_model: str
+    models: list[str]
+
+
+def _prompt_schema() -> dict:
+    """手动读取限长请求体，文档内联上一轮结构以免产生悬空的 OpenAPI 引用。"""
+    schema = Prompt.model_json_schema()
+    previous = schema.pop("$defs")["PreviousExchange"]
+    schema["properties"]["previous"]["anyOf"] = [previous, {"type": "null"}]
+    return schema
+
+
+async def _json_body(request: Request, max_bytes: int) -> bytes:
+    """按接收字节限制请求，不回显解析失败的正文。"""
+    media = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    encoding = request.headers.get("content-encoding", "identity")
+    if media != "application/json" or encoding != "identity":
+        raise AppError("workspace_ai_json_required", "仅支持 UTF-8 JSON。", status_code=415)
+    body = bytearray()
+    try:
+        async with asyncio.timeout(10):
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > max_bytes:
+                    raise AppError(
+                        "workspace_ai_request_too_large", "请求超过大小上限。", status_code=413,
+                    )
+                body.extend(chunk)
+    except TimeoutError:
+        raise AppError("workspace_ai_body_timeout", "读取请求超时。", status_code=408) from None
+    return bytes(body)
+
+
+@router.get("/models", response_model=ModelPolicy)
+async def model_policy(
+    response: Response, settings: SettingsDep, session: Session, token: TokenDep
+):
+    """读平台白名单与默认项，不调用模型或扣费。"""
+    await resolve_main_bearer_session(session, settings, token)
+    broker = WorkspaceAi(settings)
+    async with broker.client() as client:
+        response.headers["Cache-Control"] = "private, no-store"
+        return await broker.models(client)
+
+
+def _event(name: str, data: dict) -> str:
+    return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+async def _upstream_status(response: httpx.Response) -> AppError:
+    """识别 New API 原生额度错误；只消费有界的机器错误码，不透传上游信息。"""
+    status = response.status_code
+    code = None
+    media = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if status in {401, 403} and media == "application/json":
+        body = bytearray()
+        async for chunk in response.aiter_bytes(chunk_size=1024):
+            body.extend(chunk)
+            if len(body) > 4096:
+                break
+        if len(body) <= 4096:
+            try:
+                code = json.loads(body)["error"]["code"]
+            except (ValueError, KeyError, TypeError):
+                pass  # 非约定错误正文只按 HTTP 状态处理。
+    if status == 402 or (status == 403 and code == "insufficient_user_quota"):
+        return AppError(
+            "workspace_ai_insufficient_quota", "请联系管理员开通 AI 额度。", status_code=402,
+        )
+    if status == 403:
+        if code == "workspace_ai_account_unbound":
+            return AppError(
+                "workspace_ai_account_unbound", "请先绑定 New API 钱包。", status_code=403,
+            )
+        if code == "workspace_ai_account_denied":
+            return AppError(
+                "workspace_ai_account_denied", "当前账号无法使用 AI，请联系管理员。",
+                status_code=403,
+            )
+        return AppError(
+            "workspace_ai_model_denied",
+            "当前账号无权使用此模型。",
+            status_code=403,
+        )
+    if status == 401 and code == "workspace_ai_session_invalid":
+        return AppError("workspace_ai_session_invalid", "登录已失效，请重新登录。", status_code=401)
+    if status == 401 and code == "workspace_ai_ticket_invalid":
+        return AppError("workspace_ai_interrupted", "回答中断，未自动重试。", status_code=502)
+    if status == 429:
+        return AppError("workspace_ai_rate_limited", "模型请求过多，请稍后重试。", status_code=429)
+    return unavailable()
+
+
+@router.post(
+    "/stream",
+    response_class=StreamingResponse,
+    openapi_extra={
+        "requestBody": {
+            "required": True, "content": {"application/json": {"schema": _prompt_schema()}}
+        },
+        "responses": {"200": {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+    },
+)
+async def stream_answer(request: Request, settings: SettingsDep, session: Session, token: TokenDep):
+    """接受纯文本问题和可选的上一轮上下文；断开时关闭上游流，不重试付费调用。"""
+    login = await resolve_main_bearer_session(session, settings, token)
+    auth = decode_token(token, settings=settings)
+    expires = auth.get("exp")
+    if type(expires) is not int or expires <= time.time():
+        raise AppError("workspace_ai_session_invalid", "请重新登录主站。", status_code=401)
+    sub, sid = str(login.user.id), auth["sid"]
+    body = await _json_body(request, 96 * 1024)
+    try:
+        data = Prompt.model_validate_json(body)
+        prompt = data.prompt.strip()
+        if not prompt or len(prompt.encode()) > 8 * 1024:
+            raise ValueError
+        if data.model is not None and not MODEL_ID.fullmatch(data.model):
+            raise ValueError
+        previous = data.previous
+        if previous is not None and (
+            not previous.prompt.strip() or len(previous.prompt.encode()) > 8 * 1024
+            or not previous.answer.strip() or len(previous.answer.encode()) > MAX_REPLY_BYTES
+        ):
+            raise ValueError
+    except (ValidationError, ValueError):
+        raise AppError(
+            "workspace_ai_invalid_prompt", "问题或追问上下文无效。", status_code=422,
+        ) from None
+    ai_content_policy().check_input(prompt)
+    messages = []
+    if previous is not None:
+        # 上下文由客户端提供，不视为可信模型产物；复用输入审核，不在服务端持久化。
+        ai_content_policy().check_input(previous.prompt)
+        ai_content_policy().check_input(previous.answer)
+        messages.extend((
+            {"role": "user", "content": previous.prompt},
+            {"role": "assistant", "content": previous.answer},
+        ))
+    messages.append({"role": "user", "content": prompt})
+    broker = WorkspaceAi(settings)
+    async with broker.client() as client:
+        policy = await broker.models(client)
+    model = data.model if data.model is not None else policy["default_model"]
+    if model not in policy["models"]:
+        raise AppError("workspace_ai_model_denied", "所选模型不在平台白名单内。", status_code=403)
+    wire = json.dumps({
+        "model": model, "stream": True, "stream_options": {"include_usage": True},
+        "messages": messages, "max_completion_tokens": 2048,
+    }, ensure_ascii=False, separators=(",", ":")).encode()
+    owner = secrets.token_urlsafe(18)
+    await broker.acquire(sub, owner)
+
+    async def events() -> AsyncIterator[str]:
+        try:
+            async with asyncio.timeout(STREAM_SECONDS), broker.client() as client:
+                ticket = await broker.issue({"sub": sub, "sid": sid, "exp": expires}, wire)
+                async with client.stream(
+                    "POST", broker.url + "/workspace-ai/internal/v1/chat/completions",
+                    content=wire,
+                    headers={
+                        "Authorization": f"Bearer {broker.secret}",
+                        "X-Workspace-AI-Ticket": ticket, "Content-Type": "application/json",
+                        "Accept": "text/event-stream", "Accept-Encoding": "identity",
+                    },
+                ) as upstream:
+                    if upstream.status_code != 200:
+                        raise await _upstream_status(upstream)
+                    media = upstream.headers.get("content-type", "").split(";", 1)[0]
+                    if media != "text/event-stream":
+                        raise unavailable()
+                    yield _event("model", {"id": model})
+                    async for safe in reviewed_reply(upstream):
+                        yield _event("delta", {"text": safe})
+                    yield _event("done", {})
+        except AppError as exc:
+            yield _event("error", {"code": exc.code, "message": exc.message})
+        except (httpx.HTTPError, TimeoutError):
+            yield _event("error", {
+                "code": "workspace_ai_interrupted", "message": "回答中断，未自动重试。",
+            })
+        finally:
+            await broker.release(sub, owner)
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream",
+        headers={"Cache-Control": "private, no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/redeem", include_in_schema=False)
+async def redeem(request: Request, settings: SettingsDep, session: Session, response: Response):
+    """仅对有独立服务凭据的网关原子兑换；票据被消费后仍复核会话。"""
+    broker = WorkspaceAi(settings)
+    auths = request.headers.getlist("authorization")
+    if len(auths) != 1 or not hmac.compare_digest(
+        auths[0].encode(), ("Bearer " + broker.secret).encode()
+    ):
+        raise AppError("workspace_ai_service_denied", "服务授权无效。", status_code=401)
+    body = await _json_body(request, 512)
+    try:
+        data = json.loads(body)
+        ticket, digest = data["ticket"], data["digest"]
+        if not PROOF.fullmatch(ticket) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError
+    except (ValueError, TypeError, KeyError):
+        raise AppError("workspace_ai_ticket_invalid", "服务授权已失效。", status_code=401) from None
+    claim = await broker.consume(ticket, digest)
+    if claim["exp"] <= time.time():
+        raise AppError("workspace_ai_session_invalid", "请重新登录主站。", status_code=401)
+    await revalidate_main_session(session, settings, claim["sub"], claim["sid"])
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"sub": claim["sub"]}

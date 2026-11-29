@@ -217,6 +217,25 @@ select_parallellines_compose_files() {
         COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.games.yml"
         GAMES_ENABLED=true
     fi
+
+    # 只在已验收私网存在时保留 AI 覆盖；配置或网络失效时不退回到未挂载的基础栈。
+    if test -e .deployment/workspace-ai-enabled || test -L .deployment/workspace-ai-enabled; then
+        if test -L .deployment/workspace-ai-enabled || ! test -f .deployment/workspace-ai-enabled ||
+           test -L .deployment/workspace-ai-private.conf || ! test -s .deployment/workspace-ai-private.conf ||
+           ! test -f .deployment/workspace-ai-private.conf || ! test -s deploy/docker-compose.workspace-ai.yml; then
+            echo "[deploy] workspace-ai marker, listener or Compose recipe is invalid" >&2
+            return 1
+        fi
+        if test "$(timeout 10 sudo docker network inspect --format '{{.Internal}}' parallellines-workspace-ai 2>/dev/null)" != true; then
+            echo "[deploy] workspace-ai requires the approved internal Docker network" >&2
+            return 1
+        fi
+        COMPOSE_FILES="$COMPOSE_FILES -f deploy/docker-compose.workspace-ai.yml"
+        if ! timeout 25 $COMPOSE $COMPOSE_FILES config --quiet; then
+            echo "[deploy] workspace-ai Compose preflight failed" >&2
+            return 1
+        fi
+    fi
 }
 
 select_parallellines_compose_files

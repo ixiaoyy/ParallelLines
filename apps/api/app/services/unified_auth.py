@@ -90,6 +90,13 @@ async def resolve_main_bearer_session(
     return await _resolve_main_session(session, settings, data["sub"], data["sid"], lock=lock)
 
 
+async def revalidate_main_session(
+    session: AsyncSession, settings: Settings, user_id: str, sid: str
+) -> BrowserLogin:
+    """复核已经由受信服务凭据绑定的主站身份；调用方仍负责验证凭据及其有效期。"""
+    return await _resolve_main_session(session, settings, user_id, sid, lock=False)
+
+
 @dataclass(frozen=True)
 class BrowserPointer:
     """浏览器句柄对应的串行指针；旧代际不能读取指针后来绑定的另一个身份。"""

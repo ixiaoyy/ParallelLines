@@ -8777,6 +8777,27 @@
         "title": "MigrationUserRecord",
         "type": "object"
       },
+      "ModelPolicy": {
+        "properties": {
+          "default_model": {
+            "title": "Default Model",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "default_model",
+          "models"
+        ],
+        "title": "ModelPolicy",
+        "type": "object"
+      },
       "ModerationActionResponse": {
         "properties": {
           "hidden": {
@@ -28865,6 +28886,118 @@
         "summary": "List User Topics",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/api/v1/workspace/ai/models": {
+      "get": {
+        "description": "读平台白名单与默认项，不调用模型或扣费。",
+        "operationId": "model_policy_api_v1_workspace_ai_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Model Policy",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/ai/stream": {
+      "post": {
+        "description": "接受纯文本问题和可选的上一轮上下文；断开时关闭上游流，不重试付费调用。",
+        "operationId": "stream_answer_api_v1_workspace_ai_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Model"
+                  },
+                  "previous": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "answer": {
+                            "title": "Answer",
+                            "type": "string"
+                          },
+                          "prompt": {
+                            "title": "Prompt",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "prompt",
+                          "answer"
+                        ],
+                        "title": "PreviousExchange",
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "prompt": {
+                    "title": "Prompt",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "prompt"
+                ],
+                "title": "Prompt",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Stream Answer",
+        "tags": [
+          "workspace"
         ]
       }
     },
