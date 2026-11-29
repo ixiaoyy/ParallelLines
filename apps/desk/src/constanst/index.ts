@@ -36,6 +36,8 @@ export const MATERIAL_LIST_MAP: Record<string, MaterialConstanst> = {
   },
   GameLibrary: { label: 'GameLibrary', text: '我的游戏', img: badgeSvg('我的游戏', '#4f46e5') },
   CircleHot: { label: 'CircleHot', text: '圈子热帖', img: badgeSvg('圈子热帖', '#2563eb') },
+  TimestampConverter: { label: 'TimestampConverter', text: '时间戳换算', img: badgeSvg('时间戳换算', '#2563eb') },
+  JsonFormatter: { label: 'JsonFormatter', text: 'JSON 格式化', img: badgeSvg('JSON 格式化', '#2563eb') },
   HotBoard: {
     label: 'HotBoard',
     text: '实时热榜',

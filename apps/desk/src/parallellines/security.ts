@@ -20,6 +20,8 @@ export const ALLOWED_MATERIALS = new Set<string>([
   'AlarmTimer',
   'GameLibrary',
   'CircleHot',
+  'TimestampConverter',
+  'JsonFormatter',
   'HotBoard',
 ])
 

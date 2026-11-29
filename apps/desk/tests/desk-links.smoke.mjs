@@ -6,7 +6,7 @@ import { resolve, extname, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const requireBrowser = createRequire(process.env.DESK_BROWSER_PACKAGE || new URL('../../web/package.json', import.meta.url))
 const { chromium } = requireBrowser('@playwright/test')
-const dist = fileURLToPath(new URL('../dist-stage2/', import.meta.url))
+const dist = process.env.DESK_SMOKE_DIST || fileURLToPath(new URL('../dist-stage2/', import.meta.url))
 const requested = []
 const json = {
   '/api/v1/catalog': { data: { categories: [{ projects: [{ id: 'g1', name: 'Mock Recent', url: '/play/mock-recent' }, { id: 'g2', name: 'Mock Wanted', url: 'https://example.invalid/mock-wanted' }] }] } },
@@ -64,6 +64,28 @@ try {
   assert.equal(requested.filter(x => x[1] === '/api/v1/catalog').length, 1)
   assert.equal(requested.filter(x => x[1].startsWith('/api/v1/topics?')).length, 1)
   console.log('PASS /desk/ picker → game tabs and public Circle, anonymous GET only')
+  const requestsBeforeTools = requested.length
+  await addCard('JSON 格式化')
+  const formatter = page.getByRole('region', {name:'JSON 格式化'})
+  await formatter.getByRole('textbox', {name:'输入 JSON'}).fill('{"veryLarge":1234567890123456789}')
+  await formatter.getByRole('button', {name:'格式化', exact:true}).click()
+  assert.equal(await formatter.getByRole('textbox', {name:'转换结果'}).inputValue(), '{\n  "veryLarge": 1234567890123456789\n}')
+  await formatter.getByRole('button', {name:'压缩', exact:true}).click()
+  assert.equal(await formatter.getByRole('textbox', {name:'转换结果'}).inputValue(), '{"veryLarge":1234567890123456789}')
+  await formatter.getByRole('textbox', {name:'输入 JSON'}).fill('{')
+  await formatter.getByRole('button', {name:'格式化', exact:true}).click()
+  await formatter.getByRole('status').getByText('请输入有效的 JSON').waitFor()
+  await addCard('时间戳换算')
+  const timestamp = page.getByRole('region', {name:'时间戳换算'})
+  await timestamp.getByRole('combobox', {name:'输入格式'}).selectOption('iso')
+  await timestamp.getByRole('textbox', {name:'输入日期或时间戳'}).fill('1970-01-01T08:00:00+08:00')
+  await timestamp.getByRole('button', {name:'换算', exact:true}).click()
+  assert.equal(await timestamp.getByRole('textbox', {name:'转换结果'}).inputValue(), 'UTC: 1970-01-01T00:00:00.000Z\nUnix 秒: 0\nUnix 毫秒: 0')
+  await timestamp.getByRole('button', {name:'当前时间', exact:true}).click()
+  assert.match(await timestamp.getByRole('textbox', {name:'转换结果'}).inputValue(), /Unix 毫秒: \d{13}/)
+  assert.equal(requested.length, requestsBeforeTools)
+  assert.equal(await page.evaluate(() => Object.values(localStorage).some(v => v.includes('1234567890123456789'))), false)
+  console.log('PASS /desk/ picker, JSON and timestamps with no input upload or storage')
 } finally {
   await browser?.close()
   await new Promise(res => host.close(res))

@@ -14,6 +14,8 @@ import WeatherCard from '@/parallellines/materials/WeatherCard/setting'
 import AlarmTimer from '@/parallellines/materials/AlarmTimer/setting'
 import GameLibrary from '@/parallellines/materials/GameLibrary/setting'
 import CircleHot from '@/parallellines/materials/CircleHot/setting'
+import TimestampConverter from '@/parallellines/materials/TimestampConverter/setting'
+import JsonFormatter from '@/parallellines/materials/JsonFormatter/setting'
 import HotBoard from '@/parallellines/materials/HotBoard/setting'
 
 const Setting: Record<string, ComponentSetting> = {
@@ -26,6 +28,8 @@ const Setting: Record<string, ComponentSetting> = {
   AlarmTimer,
   GameLibrary,
   CircleHot,
+  TimestampConverter,
+  JsonFormatter,
   HotBoard,
   Search,
   Collection,

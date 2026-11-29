@@ -312,6 +312,8 @@ export default defineComponent({
     AlarmTimer: defineAsyncComponent(() => import('@/parallellines/materials/AlarmTimer/index.vue')),
     GameLibrary: defineAsyncComponent(() => import('@/parallellines/materials/GameLibrary/index.vue')),
     CircleHot: defineAsyncComponent(() => import('@/parallellines/materials/CircleHot/index.vue')),
+    TimestampConverter: defineAsyncComponent(() => import('@/parallellines/materials/TimestampConverter/index.vue')),
+    JsonFormatter: defineAsyncComponent(() => import('@/parallellines/materials/JsonFormatter/index.vue')),
     HotBoard: defineAsyncComponent(() => import('@/parallellines/materials/HotBoard/index.vue')),
     Search: defineAsyncComponent(() => import('@/materials/Search/index.vue')),
     Collection: defineAsyncComponent(() => import('@/materials/Collection/index.vue')),
