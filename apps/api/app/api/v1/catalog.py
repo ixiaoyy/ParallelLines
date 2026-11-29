@@ -27,6 +27,7 @@ from app.schemas.catalog import (
 from app.schemas.common import ApiResponse
 from app.services.catalog import CatalogService, parse_catalog_slug_list
 from app.services.catalog_cache import (
+    PublicCatalogPayload,
     public_catalog_json_response,
     read_public_catalog_cache,
     store_public_catalog_cache,
@@ -67,7 +68,7 @@ async def get_catalog_overview(
     data = await CatalogService(session, settings).public_overview(
         hero_slugs=slugs, hero_offset=hero_offset,
     )
-    content = ApiResponse(data=data).model_dump_json()
+    content = PublicCatalogPayload.from_json(ApiResponse(data=data).model_dump_json())
     store_public_catalog_cache(key, content, generation)
     return public_catalog_json_response(
         content, if_none_match=request.headers.get("if-none-match"), cache_status="miss",
@@ -95,7 +96,7 @@ async def get_catalog_category_projects(
     data = await CatalogService(session, settings).public_category_projects(
         slug, limit=limit, cursor=cursor, priority_slugs=priorities,
     )
-    content = ApiResponse(data=data).model_dump_json()
+    content = PublicCatalogPayload.from_json(ApiResponse(data=data).model_dump_json())
     store_public_catalog_cache(key, content, generation)
     return public_catalog_json_response(
         content, if_none_match=request.headers.get("if-none-match"), cache_status="miss",

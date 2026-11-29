@@ -5,6 +5,7 @@ import json
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -62,15 +63,7 @@ HOT_SOURCES: dict[str, HotSourceSpec] = {
 }
 
 _MEMORY_CACHE: dict[str, tuple[float, HotListSnapshot]] = {}
-_SOURCE_LOCKS: dict[str, asyncio.Lock] = {}
-
-
-def _get_lock(source: str) -> asyncio.Lock:
-    lock = _SOURCE_LOCKS.get(source)
-    if lock is None:
-        lock = asyncio.Lock()
-        _SOURCE_LOCKS[source] = lock
-    return lock
+_SOURCE_LOADS: dict[str, asyncio.Task[tuple[HotListSnapshot, bool]]] = {}
 
 
 def _safe_http_url(url: object, fallback: str) -> str:
@@ -308,6 +301,56 @@ async def _write_redis_snapshot(
         await client.aclose()
 
 
+async def _load_hot_list(
+    settings: Settings, source: str, spec: HotSourceSpec, *, force_refresh: bool
+) -> tuple[HotListSnapshot, bool]:
+    """Return the snapshot and whether this load attempted the upstream."""
+    now = time.time()
+    cached = _MEMORY_CACHE.get(source)
+    redis_cached = await _read_redis_snapshot(settings, source)
+    if redis_cached and not force_refresh and (now - redis_cached[0]) < FRESH_TTL_SECONDS:
+        _MEMORY_CACHE[source] = redis_cached
+        return redis_cached[1], False
+
+    stale_candidate = cached or redis_cached
+    try:
+        items = await _fetch_upstream(source, spec)
+        snapshot = HotListSnapshot(
+            source=spec.id,
+            label=spec.label,
+            site_url=spec.site_url,
+            updated_at=datetime.now(UTC),
+            stale=False,
+            items=items,
+        )
+        _MEMORY_CACHE[source] = (now, snapshot)
+        await _write_redis_snapshot(settings, source, now, snapshot)
+        return snapshot, True
+    except Exception as exc:
+        _LOGGER.warning(
+            "workspace_hot_list_fetch_failed",
+            source=source,
+            error_type=type(exc).__name__,
+        )
+        if stale_candidate is not None:
+            return stale_candidate[1].model_copy(update={"stale": True}), True
+        raise AppError(
+            "hot_list_unavailable",
+            f"暂时无法获取{spec.label}，请稍后重试或直接访问原站",
+            status_code=503,
+        ) from None
+
+
+def _finish_source_load(
+    source: str, task: asyncio.Task[tuple[HotListSnapshot, bool]]
+) -> None:
+    if _SOURCE_LOADS.get(source) is task:
+        del _SOURCE_LOADS[source]
+    # Every caller may have disconnected while the shared load was running.
+    if not task.cancelled():
+        task.exception()
+
+
 async def get_hot_list_snapshot(
     settings: Settings, source: str, *, force_refresh: bool = False
 ) -> HotListSnapshot:
@@ -321,41 +364,15 @@ async def get_hot_list_snapshot(
     if cached and not force_refresh and (now - cached[0]) < FRESH_TTL_SECONDS:
         return cached[1]
 
-    async with _get_lock(normalized):
-        now = time.time()
-        cached = _MEMORY_CACHE.get(normalized)
-        if cached and not force_refresh and (now - cached[0]) < FRESH_TTL_SECONDS:
-            return cached[1]
-
-        redis_cached = await _read_redis_snapshot(settings, normalized)
-        if redis_cached and not force_refresh and (now - redis_cached[0]) < FRESH_TTL_SECONDS:
-            _MEMORY_CACHE[normalized] = redis_cached
-            return redis_cached[1]
-
-        stale_candidate = cached or redis_cached
-        try:
-            items = await _fetch_upstream(normalized, spec)
-            snapshot = HotListSnapshot(
-                source=spec.id,
-                label=spec.label,
-                site_url=spec.site_url,
-                updated_at=datetime.now(UTC),
-                stale=False,
-                items=items,
+    while True:
+        load = _SOURCE_LOADS.get(normalized)
+        if load is None or load.done():
+            load = asyncio.create_task(
+                _load_hot_list(settings, normalized, spec, force_refresh=force_refresh)
             )
-            _MEMORY_CACHE[normalized] = (now, snapshot)
-            await _write_redis_snapshot(settings, normalized, now, snapshot)
+            _SOURCE_LOADS[normalized] = load
+            load.add_done_callback(partial(_finish_source_load, normalized))
+        snapshot, attempted_upstream = await asyncio.shield(load)
+        if not force_refresh or attempted_upstream:
             return snapshot
-        except Exception as exc:
-            _LOGGER.warning(
-                "workspace_hot_list_fetch_failed",
-                source=normalized,
-                error_type=type(exc).__name__,
-            )
-            if stale_candidate is not None:
-                return stale_candidate[1].model_copy(update={"stale": True})
-            raise AppError(
-                "hot_list_unavailable",
-                f"暂时无法获取{spec.label}，请稍后重试或直接访问原站",
-                status_code=503,
-            ) from None
+        # A regular read can finish with a Redis hit. A manual refresh still fetches upstream.

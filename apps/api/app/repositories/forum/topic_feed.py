@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import case, desc, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import contains_eager, joinedload, noload, selectinload
+from sqlalchemy.orm import contains_eager, joinedload, noload, raiseload, selectinload
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -57,6 +57,8 @@ class TopicFeedRepository:
             select(Topic)
             .join(Topic.board)
             .options(
+                # Backrefs can load unrelated topic, board, and vote data.
+                raiseload("*"),
                 contains_eager(Topic.board),
                 joinedload(Topic.author),
                 selectinload(Topic.tags),
@@ -90,7 +92,10 @@ class TopicFeedRepository:
         topic_cursor = parse_topic_cursor(cursor)
         statement = self._apply_sort(statement, sort=sort, relevance=relevance, cursor=topic_cursor)
 
-        result = await self.session.scalars(statement.distinct().limit(limit))
+        # Only the tag join can match multiple rows for one topic (name and slug).
+        if normalized_tag:
+            statement = statement.distinct()
+        result = await self.session.scalars(statement.limit(limit))
         return list(result)
 
     def _apply_sort(
