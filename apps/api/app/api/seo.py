@@ -374,7 +374,7 @@ def catalog_base_url(request: Request, settings: Settings | None = None) -> str:
     settings = settings or get_settings()
     if settings.public_games_url is not None and is_games_request(request, settings):
         return settings.public_games_url.rstrip("/")
-    return base_url(request, settings)
+    return base_url(request)
 
 
 def forum_base_url(request: Request, settings: Settings | None = None) -> str:

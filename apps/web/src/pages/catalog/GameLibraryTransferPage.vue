@@ -22,7 +22,7 @@ function exportLibrary(): void {
   <main class="game-library-transfer">
     <h1>迁移游戏清单</h1>
     <p>在保存清单的原浏览器中打开此页。导出本机「想玩」和「最近打开」，不上传文件，也不删除旧记录。</p>
-    <button type="button" @click="exportLibrary">导出旧站清单</button>
+    <button type="button" @click="exportLibrary">导出旧站清单（JSON）</button>
     <p role="status">{{ notice }}</p>
     <p>只会导出当前浏览器中保存的清单。导入时与目标浏览器的清单合并，不会覆盖整份清单。</p>
     <p><a href="https://games.pingxingxian.space/">前往新游戏站导入</a></p>
