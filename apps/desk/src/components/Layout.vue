@@ -671,7 +671,7 @@ export default defineComponent({
       background-size: cover;
       pointer-events: none;
     }
-    > :not(.bg) {
+    > :not(:is(.bg, .card-edit-overlay, .card-edit-shortcut)) {
       position: relative;
       z-index: 1;
     }
@@ -760,7 +760,7 @@ export default defineComponent({
       pointer-events: none;
     }
 
-    > :not(.bg) {
+    > :not(:is(.bg, .card-edit-overlay, .card-edit-shortcut)) {
       position: relative;
       z-index: 1;
     }
@@ -788,7 +788,7 @@ export default defineComponent({
         background-size: cover;
         pointer-events: none;
       }
-      > :not(.bg) {
+      > :not(:is(.bg, .card-edit-overlay, .card-edit-shortcut)) {
         position: relative;
         z-index: 1;
       }

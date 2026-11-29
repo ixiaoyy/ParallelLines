@@ -1,6 +1,9 @@
 <template>
   <div
     class="wrapper material-collection"
+    role="region"
+    :aria-label="$t('导航收藏')"
+    tabindex="0"
     :style="{
       ...positionCSS,
       padding: componentSetting.padding + 'px',
@@ -74,8 +77,8 @@
     </div>
     <easy-dialog
       v-model="dialogVisible"
-      width="400px"
-      height="400px"
+      width="min(400px, calc(100vw - 24px))"
+      height="min(400px, calc(100dvh - 24px))"
       close-on-click-outside
       @close="handleDialogClose"
     >
@@ -169,7 +172,16 @@ const props = defineProps({
 const store = useStore()
 const userSettingKeyMap = computed(() => props.componentSetting.userSettingKeyMap || {})
 
-const positionCSS = computed(() => mapPosition(props.componentSetting.position))
+const positionCSS = computed(() => {
+  const position = mapPosition(props.componentSetting.position)
+  return {
+    ...position,
+    // Fall back to the start edge when the keyboard is larger than the card.
+    // Center/end alignment would otherwise put the first keys outside the scrollable area.
+    justifyContent: position.justifyContent ? `safe ${position.justifyContent}` : undefined,
+    alignItems: position.alignItems ? `safe ${position.alignItems}` : undefined
+  }
+})
 
 const vMouseMenu = {
   ...MouseMenuDirective,
@@ -427,11 +439,21 @@ const showIconPicker = async () => {
   display: flex;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
   position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.wrapper:focus-visible {
+  outline: 2px solid $color-primary;
+  outline-offset: -2px;
 }
 .keyboard-mode {
   display: flex;
   flex-wrap: wrap;
+  flex: 0 0 auto;
   width: 100%;
   overflow: hidden;
   position: relative;
