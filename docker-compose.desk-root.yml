@@ -1,5 +1,5 @@
 # Phase 4 根首页切换覆盖：必须配合 docker-compose.desk.yml 使用。
-# 仅挂载精确根路径 / 到 desk-web/index.html；撤掉 .deployment/desk-root-enabled 即可秒级回退原首页。
+# 仅挂载精确根路径；撤标记后按原 Compose 重建 nginx，实际卸载切换片段。
 services:
   nginx:
     volumes:

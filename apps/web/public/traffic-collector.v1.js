@@ -6,7 +6,7 @@
   var data = script.dataset;
   var site = data.site || (data.websiteId === "api" ? "api" : "");
   var hosts = {
-    games: ["pingxingxian.space", "www.pingxingxian.space"],
+    games: ["pingxingxian.space", "www.pingxingxian.space", "games.pingxingxian.space"],
     forum: ["forum.pingxingxian.space", "pingxingxian.space"],
     tools: ["tools.pingxingxian.space"],
     chat: ["chat.pingxingxian.space"],
@@ -17,8 +17,11 @@
       (!local && hosts[site].indexOf(location.hostname) === -1)) return;
   var endpoint;
   try {
-    endpoint = new URL(data.endpoint || "https://pingxingxian.space/api/v1/site/traffic", location.href);
-    if (!local && endpoint.href !== "https://pingxingxian.space/api/v1/site/traffic") return;
+    var expected = site === "games" && location.hostname === "games.pingxingxian.space"
+      ? "https://games.pingxingxian.space/api/v1/site/traffic"
+      : "https://pingxingxian.space/api/v1/site/traffic";
+    endpoint = new URL(data.endpoint || expected, location.href);
+    if (!local && endpoint.href !== expected) return;
     if (local && !/^(localhost|127\.0\.0\.1)$/.test(endpoint.hostname)) return;
   } catch { return; }
   window.__parallelLinesTrafficInstalled = true;

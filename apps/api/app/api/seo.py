@@ -40,10 +40,12 @@ def invalidate_sitemap_response_cache() -> None:
 
 @public_seo_router.get("/sitemap.xml", response_class=Response)
 async def sitemap_xml(request: Request, session: SessionDep) -> Response:
-    forum = is_forum_request(request)
-    origin = forum_base_url(request) if forum else base_url(request)
+    settings = get_settings()
+    forum = is_forum_request(request, settings)
+    origin = forum_base_url(request, settings) if forum else catalog_base_url(request, settings)
+    moved_games = settings.public_games_url is not None and not is_games_request(request, settings)
     # 两站独立缓存，避免论坛公开索引与游戏目录相互覆盖。
-    cache_key = f"forum:{origin}" if forum else origin
+    cache_key = f"forum:{origin}" if forum else f"catalog:{origin}:{moved_games}"
     cache_control = (
         f"public, max-age={SITEMAP_CACHE_TTL_SECONDS}, "
         f"stale-while-revalidate={SITEMAP_CACHE_TTL_SECONDS}"
@@ -61,6 +63,8 @@ async def sitemap_xml(request: Request, session: SessionDep) -> Response:
 
     service = SeoService(session)
     urls = await service.forum_sitemap_urls(origin) if forum else await service.sitemap_urls(origin)
+    if moved_games and not forum:
+        urls = [url for url in urls if url.loc == f"{origin}/"]
     xml = service.build_sitemap_xml(urls)
     _SITEMAP_XML_RESPONSE_CACHE.set(cache_key, xml)
     return Response(
@@ -75,7 +79,7 @@ async def sitemap_xml(request: Request, session: SessionDep) -> Response:
 
 @public_seo_router.get("/robots.txt", response_class=PlainTextResponse)
 async def robots_txt(request: Request, session: SessionDep) -> PlainTextResponse:
-    origin = forum_base_url(request) if is_forum_request(request) else base_url(request)
+    origin = forum_base_url(request) if is_forum_request(request) else catalog_base_url(request)
     content = await SeoService(session).robots_txt(origin)
     return PlainTextResponse(content=content)
 
@@ -116,7 +120,7 @@ async def seo_meta(
     )
     # 仅论坛内容使用固定论坛来源；请求头不能注入任意规范地址。
     forum_target = forum_path or (forum and normalized == "/")
-    origin = forum_base_url(request, settings) if forum_target else base_url(request)
+    origin = forum_base_url(request, settings) if forum_target else catalog_base_url(request, settings)
     if settings.public_forum_url is not None and forum_target:
         meta = await SeoService(session).meta_for_path(path, origin, forum_home=True)
     else:
@@ -132,7 +136,7 @@ async def home_page(request: Request, session: SessionDep) -> Response:
         # 独立论坛仅接管其已配置来源的根页，主域目录首页保持原行为。
         document = await SeoService(session).forum_page(forum_base_url(request), canonical_path="/")
     else:
-        document = await SeoService(session).home_page(base_url(request))
+        document = await SeoService(session).home_page(catalog_base_url(request))
     return await html_page_response(document)
 
 
@@ -144,7 +148,7 @@ async def games_page(request: Request, session: SessionDep) -> Response:
     public catalog. The response does not record views or change game links.
     """
 
-    document = await SeoService(session).home_page(base_url(request))
+    document = await SeoService(session).home_page(catalog_base_url(request))
     return await html_page_response(document)
 
 
@@ -159,7 +163,7 @@ async def game_page(request: Request, session: SessionDep) -> Response:
     ``request`` 选择已登记路径及规范域名，``session`` 只读站点品牌；响应不启动游戏或写计数。
     """
 
-    document = await SeoService(session).game_page(request.url.path, base_url(request))
+    document = await SeoService(session).game_page(request.url.path, catalog_base_url(request))
     return await html_page_response(document)
 
 
@@ -307,6 +311,13 @@ async def html_page_response(document: SeoPageDocument) -> HTMLResponse:
         # 论坛必须使用独立构建外壳，缺配置明确失败，不静默加载主站目录应用。
         shell_url = settings.forum_web_app_shell_url
         document = replace(document, home_path="/")
+    elif (
+        settings.public_games_url is not None
+        and urlsplit(document.meta.canonical_url).netloc.lower()
+        == urlsplit(settings.public_games_url).netloc.lower()
+    ):
+        shell_url = settings.games_web_app_shell_url
+        document = replace(document, home_path="/")
     if shell_url is None:
         raise AppError(
             "seo_shell_not_configured",
@@ -340,6 +351,20 @@ def base_url(request: Request, settings: Settings | None = None) -> str:
     if configured is not None:
         return configured.rstrip("/")
     return str(request.base_url).rstrip("/")
+
+
+def is_games_request(request: Request, settings: Settings | None = None) -> bool:
+    """Only recognize the exact deployed Games origin's host, never a forwarded request value."""
+
+    configured = (settings or get_settings()).public_games_url
+    return configured is not None and request.url.netloc.lower() == urlsplit(configured).netloc.lower()
+
+
+def catalog_base_url(request: Request, settings: Settings | None = None) -> str:
+    settings = settings or get_settings()
+    if settings.public_games_url is not None and is_games_request(request, settings):
+        return settings.public_games_url.rstrip("/")
+    return base_url(request, settings)
 
 
 def forum_base_url(request: Request, settings: Settings | None = None) -> str:
