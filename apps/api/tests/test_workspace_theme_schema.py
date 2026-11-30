@@ -7,9 +7,8 @@ from app.schemas.workspace import parse_workspace_update
 
 class WorkspaceThemeSchemaTest(TestCase):
     def _parse(self, config):
-        return parse_workspace_update(
-            bytearray(json.dumps({"expected_revision": "1", "schema_version": 1, "config": config}), "utf-8")
-        ).config
+        payload = {"expected_revision": "1", "schema_version": 1, "config": config}
+        return parse_workspace_update(bytearray(json.dumps(payload), "utf-8")).config
 
     def test_accepts_old_settings_and_round_trips_optional_theme_in_current_and_tab_settings(self):
         theme = {"mode": "light", "color": "#E5CB57", "preset": "pale-yellow"}
@@ -17,7 +16,10 @@ class WorkspaceThemeSchemaTest(TestCase):
         self.assertEqual(self._parse(old), old)
         current = {
             "global": {**old["global"], "deskTheme": theme},
-            "tabList": [{"id": "tab-1", "data": {"global": {"deskTheme": {"mode": "dark", "color": "#123456"}}}}],
+            "tabList": [{
+                "id": "tab-1",
+                "data": {"global": {"deskTheme": {"mode": "dark", "color": "#123456"}}},
+            }],
         }
         self.assertEqual(self._parse(current), current)
 

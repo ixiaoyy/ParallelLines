@@ -168,8 +168,13 @@ def _desk_theme(value: object) -> bool:
             value,
             {
                 "mode": lambda item: item in ("light", "dark"),
-                "color": lambda item: isinstance(item, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", item) is not None,
-                "preset": lambda item: isinstance(item, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,31}", item) is not None,
+                "color": lambda item: (
+                    isinstance(item, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", item) is not None
+                ),
+                "preset": lambda item: (
+                    isinstance(item, str)
+                    and re.fullmatch(r"[a-z][a-z0-9-]{0,31}", item) is not None
+                ),
             },
         )
     )
