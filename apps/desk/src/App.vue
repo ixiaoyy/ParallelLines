@@ -9,7 +9,13 @@
   >
     <BackgroundImage ref="bg" :background="palette?.canvas ?? global.background" :filter="global.backgroundFilter" />
     <BackgroundEffect v-if="!palette" />
-    <DeskQuickBar :office-pet-enabled="officePetEnabled" @add-component="showAddDialog" @toggle-office-pet="setOfficePet(!officePetEnabled)" @preview-theme="themePreview = $event" />
+    <DeskQuickBar
+      :office-pet-enabled="officePetEnabled"
+      :palette="toolbarPalette"
+      @add-component="showAddDialog"
+      @toggle-office-pet="setOfficePet(!officePetEnabled)"
+      @preview-theme="themePreview = $event"
+    />
     <GooeyMenu
       v-if="global.showMenuBtn !== false || isMobile"
       @add-component="showAddDialog"
@@ -57,13 +63,17 @@ import DeskOfficePet from '@/parallellines/components/DeskOfficePet.vue'
 import DeskQuickBar from '@/parallellines/components/DeskQuickBar.vue'
 import DeskWidgetGallery from '@/parallellines/components/DeskWidgetGallery.vue'
 import { startCloudSync } from '@/parallellines/cloudSync'
-import { deskPalette, type DeskThemeSetting } from '@/parallellines/deskTheme'
+import { DEFAULT_DESK_PRESET, deskPalette, type DeskThemeSetting } from '@/parallellines/deskTheme'
 const store = useStore()
 const global = computed(() => store.global)
 // undefined 表示没有预览，null 则明确预览未被修改的原背景。
 const themePreview = ref<DeskThemeSetting | null | undefined>(undefined)
 const activeDeskTheme = computed(() => themePreview.value === undefined ? global.value.deskTheme : themePreview.value)
 const palette = computed(() => activeDeskTheme.value ? deskPalette(activeDeskTheme.value) : undefined)
+// 未手动选主题但仍使用默认背景时，导航也沿用默认调色板，不覆盖卡片或用户壁纸。
+const toolbarPalette = computed(() =>
+  palette.value ?? (global.value.background === DEFAULT_DESK_PRESET.canvas ? DEFAULT_DESK_PRESET : undefined)
+)
 const useDeskPalette = computed(() => !!palette.value && activeDeskTheme.value?.preset !== 'default')
 const deskPageStyle = computed(() => {
   const theme = palette.value

@@ -6,7 +6,7 @@ export interface DeskThemeSetting {
   preset?: string
 }
 
-interface Palette {
+export interface DeskPalette {
   canvas: string
   surface: string
   canvasText: string
@@ -14,7 +14,7 @@ interface Palette {
   accent: string
 }
 
-interface DeskThemePreset extends Palette, DeskThemeSetting {
+interface DeskThemePreset extends DeskPalette, DeskThemeSetting {
   preset: string
   label: string
 }
@@ -27,6 +27,9 @@ const preset = (
   canvas: string, surface: string, text: string, accent: string, canvasText = text
 ): DeskThemePreset => ({ preset: id, label, mode, color, canvas, surface, canvasText, text, accent })
 
+export const DEFAULT_DESK_PRESET =
+  preset('default', '默认', 'dark', '#5185B8', DEFAULT_DESK_BACKGROUND, '#2D465A', '#F8FAFC', '#7DD3FC')
+
 export const DESK_THEME_PRESETS = [
   preset('cloud-paper', '云纸', 'light', '#B27B58', '#F3EDE3', '#FCF8F1', '#302921', '#9A492A'),
   preset('sea-salt', '海盐', 'light', '#6596C8', '#E4F0FB', '#F5F9FF', '#20394F', '#315EA5'),
@@ -35,7 +38,7 @@ export const DESK_THEME_PRESETS = [
   preset('lavender-mist', '薰衣草雾', 'light', '#8E79CD', '#EEE9FA', '#FAF8FF', '#29243E', '#6752AE'),
   preset('grape-soda', '葡萄汽水', 'light', '#7657C8', '#6747B8', '#F4EDFE', '#342151', '#6B41BD', '#FFFFFF'),
   preset('pale-yellow', '淡黄', 'light', '#E5CB57', '#FFF5B8', '#FFFBE6', '#292B21', '#725900'),
-  preset('default', '默认', 'dark', '#5185B8', DEFAULT_DESK_BACKGROUND, '#2D465A', '#F8FAFC', '#7DD3FC'),
+  DEFAULT_DESK_PRESET,
   preset('obsidian', '曜石', 'dark', '#D3A958', '#17191D', '#24262B', '#F7F4EF', '#F3BD58'),
   preset('deep-tide', '深潮', 'dark', '#4C98AD', '#0F1D2B', '#1A3042', '#EDF8FC', '#78C9D5'),
   preset('mauve', '暧昧紫', 'dark', '#A879AA', '#2B2035', '#393046', '#F4EDF8', '#D4AEEC'),
@@ -69,7 +72,7 @@ const mix = (from: string, to: string, amount: number) => {
 }
 
 /** 从选色生成浅/深调色板；正文和交互色向基准墨色/白色混合，避免淡底淡字。 */
-export function deskPalette(setting: DeskThemeSetting): Palette {
+export function deskPalette(setting: DeskThemeSetting): DeskPalette {
   const existing = DESK_THEME_PRESETS.find(item => item.preset === setting.preset)
   if (existing) return existing
   const { mode, color } = setting

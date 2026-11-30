@@ -1,5 +1,12 @@
 <template>
-  <div class="desk-quick-bar" role="group" aria-label="工作台工具栏" @click.stop>
+  <div
+    class="desk-quick-bar"
+    :class="{ 'has-toolbar-palette': palette }"
+    :style="toolbarStyle"
+    role="group"
+    aria-label="工作台工具栏"
+    @click.stop
+  >
     <!-- 云同步状态胶囊 -->
     <button
       type="button"
@@ -262,7 +269,7 @@ import { ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import { uid } from '@/utils'
 import DeskThemePanel from './DeskThemePanel.vue'
-import type { DeskThemeSetting } from '../deskTheme'
+import type { DeskPalette, DeskThemeSetting } from '../deskTheme'
 import {
   cloudSyncState,
   getApiBase,
@@ -275,7 +282,7 @@ import {
   type ShortcutCategory, type ShortcutEntry,
 } from '@/parallellines/shortcutCatalog'
 
-defineProps<{ officePetEnabled: boolean }>()
+const props = defineProps<{ officePetEnabled: boolean; palette?: DeskPalette }>()
 const emit = defineEmits<{
   (event: 'add-component'): void
   (event: 'toggle-office-pet'): void
@@ -283,6 +290,15 @@ const emit = defineEmits<{
 }>()
 
 const store = useStore()
+const toolbarStyle = computed(() => {
+  const theme = props.palette
+  if (!theme) return
+  return {
+    '--desk-toolbar-surface': theme.surface,
+    '--desk-toolbar-text': theme.text,
+    '--desk-toolbar-accent': theme.accent
+  }
+})
 const isLock = computed(() => store.isLock)
 const showThemePanel = ref(false)
 const themeTrigger = ref<HTMLButtonElement>()
@@ -601,6 +617,25 @@ onUnmounted(() => {
 
   &.sync-synced {
     border-color: rgba(52, 211, 153, 0.45);
+  }
+}
+
+.desk-quick-bar.has-toolbar-palette {
+  background: var(--desk-toolbar-surface);
+  border-color: color-mix(in srgb, var(--desk-toolbar-text) 25%, var(--desk-toolbar-surface));
+  box-shadow: 0 5px 18px rgb(0 0 0 / .12);
+  color: var(--desk-toolbar-text);
+
+  .quick-pill {
+    color: var(--desk-toolbar-text);
+
+    &:hover, &.active, &[aria-expanded='true'] {
+      background: color-mix(in srgb, var(--desk-toolbar-accent) 11%, var(--desk-toolbar-surface));
+      border-color: transparent;
+    }
+
+    &[aria-expanded='true'] { color: var(--desk-toolbar-accent); }
+    &:focus-visible { outline-color: var(--desk-toolbar-accent); }
   }
 }
 

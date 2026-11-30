@@ -42,23 +42,8 @@ body {
     color: var(--desk-theme-text) !important;
   }
 
-  :is(.desk-quick-bar, .ai-search-wrapper) {
+  .ai-search-wrapper {
     color: var(--desk-theme-text) !important;
-  }
-
-  .desk-quick-bar {
-    background: var(--desk-theme-surface);
-    border-color: var(--desk-theme-line);
-    box-shadow: 0 5px 18px rgb(0 0 0 / .12);
-
-    .quick-pill {
-      color: var(--desk-theme-text);
-      &:hover, &.active, &[aria-expanded='true'] {
-        background: var(--desk-theme-hover);
-        border-color: transparent;
-      }
-      &[aria-expanded='true'] { color: var(--desk-theme-accent); }
-    }
   }
 
   .card-edit-bar {
@@ -133,8 +118,7 @@ body {
     .hot-tag { color: var(--desk-theme-text); background: var(--desk-theme-hover); }
   }
 
-  .slack-edit:focus-visible,
-  .quick-pill:focus-visible { outline-color: var(--desk-theme-accent); }
+  .slack-edit:focus-visible { outline-color: var(--desk-theme-accent); }
 }
 
 .page.has-desk-palette[data-desk-theme='cyber'] .ai-search-wrapper .search-bar:focus-within {
