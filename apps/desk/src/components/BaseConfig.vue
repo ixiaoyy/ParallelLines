@@ -3,8 +3,8 @@
     v-model="dialogVisible"
     custom-class="component-editor-dialog"
     :panel-attrs="{ role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'desk-component-editor-title', onKeydown: keepFocusInside }"
-    width="min(620px, 94vw)"
-    height="min(580px, 88vh)"
+    width="min(94vw, max(620px, 70vw), 1044px)"
+    height="min(88vh, max(580px, 62vw), 868px)"
   >
     <template #title>
       <div class="editor-header">
@@ -87,7 +87,7 @@
           :form-data="state.formData.componentSetting"
           :form-conf="state.componentFormConf"
           label-position="left"
-          label-width="196px"
+          label-width="var(--desk-editor-label-width, 196px)"
         />
       </div>
 
@@ -305,7 +305,7 @@ import { MATERIAL_LIST_MAP } from '@/constanst'
 import { useI18n } from 'vue-i18n'
 
 const MATERIAL_VISUALS: Record<string, { icon: string; color: string; bg: string }> = {
-  AiSearch: { icon: '✦', color: '#2563eb', bg: '#e6eeff' },
+  AiSearch: { icon: '✦', color: '#2e5be1', bg: '#e0e8fb' },
   Clock: { icon: '◷', color: '#4f46e5', bg: '#eef2ff' },
   HotBoard: { icon: '🔥', color: '#ef4444', bg: '#fef2f2' },
   EventCountdown: { icon: '⧗', color: '#0284c7', bg: '#e0f2fe' },
@@ -606,7 +606,7 @@ export default defineComponent({
 .editor-material-name {
   font-size: 20px;
   font-weight: 700;
-  color: #0f172a;
+  color: #1c2943;
   letter-spacing: -0.02em;
   line-height: 1.25;
 }
@@ -623,7 +623,7 @@ export default defineComponent({
   align-items: center;
   gap: 28px;
   margin: 16px 28px 0;
-  border-bottom: 1px solid #e5e9f0;
+  border-bottom: 1px solid var(--desk-editor-rule);
   flex-shrink: 0;
 }
 
@@ -643,13 +643,13 @@ export default defineComponent({
   }
 
   &:focus-visible {
-    outline: 2px solid #2563eb;
+    outline: 2px solid var(--desk-editor-tab);
     outline-offset: 4px;
     border-radius: 3px;
   }
 
   &.active {
-    color: #2563eb;
+    color: var(--desk-editor-tab);
     font-weight: 600;
 
     &::after {
@@ -660,7 +660,7 @@ export default defineComponent({
       bottom: -1px;
       height: 2.5px;
       border-radius: 2px;
-      background: #2563eb;
+      background: var(--desk-editor-tab);
     }
   }
 }
@@ -682,7 +682,7 @@ export default defineComponent({
 
 .editor-section-divider {
   height: 1px;
-  background: #e5e9f0;
+  background: var(--desk-editor-rule);
   margin: 22px 0;
 }
 
@@ -741,6 +741,29 @@ export default defineComponent({
   justify-content: flex-end;
   gap: 10px;
   padding: 14px 28px 22px;
+}
+
+@media (min-width: 1050px) {
+  .editor-header { gap: 10px; }
+  .editor-subtitle { font-size: 20px; font-weight: 600; color: #475569; }
+  .editor-material-row { gap: 18px; }
+  .editor-material-badge { width: 49px; height: 49px; border-radius: 12px; }
+  .editor-material-badge svg { width: 32px; height: 32px; }
+  .editor-material-glyph { font-size: 23px; }
+  .editor-material-name { font-size: 32px; }
+  .editor-tabs { gap: 25px; margin: 42px 30px 0; }
+  .editor-tab {
+    min-width: 132px;
+    padding: 0 12px 16px;
+    font-size: 21px;
+    font-weight: 600;
+  }
+  .editor-tab.active::after { height: 3px; }
+  .editor-tab-panel { padding: 31px 36px 26px; }
+  .editor-section-title { font-size: 25px; margin-bottom: 18px; }
+  .editor-section-divider { margin: 29px 0; }
+  .editor-section-fields { padding-left: 22px; }
+  .editor-footer { gap: 14px; padding: 23px 28px 28px; }
 }
 
 @media screen and (max-width: 600px) {

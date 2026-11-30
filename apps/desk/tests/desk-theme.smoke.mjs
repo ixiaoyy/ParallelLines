@@ -78,6 +78,16 @@ try {
   await editSearch.click()
   const componentEditor = page.getByRole('dialog', { name: 'AI 智能搜索' })
   await componentEditor.waitFor()
+  assert.equal(await componentEditor.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 245, 250)')
+  assert.equal(await componentEditor.getByRole('button', { name: '确认' }).evaluate(
+    el => getComputedStyle(el).backgroundColor
+  ), 'rgb(46, 91, 225)')
+  if (width >= 1050) {
+    assert.ok(await componentEditor.evaluate(el => el.offsetWidth >= window.innerWidth * .68))
+    assert.equal(await componentEditor.locator('.editor-material-name').evaluate(el => getComputedStyle(el).fontSize), '32px')
+    assert.equal(await componentEditor.locator('.easy-dialog-footer').evaluate(el => getComputedStyle(el).borderTopWidth), '1px')
+    assert.equal(await componentEditor.locator('.el-select input').evaluate(el => getComputedStyle(el).fontSize), '20px')
+  }
   const settingsTab = componentEditor.getByRole('tab', { name: '组件配置' })
   const layoutTab = componentEditor.getByRole('tab', { name: '布局与外观' })
   assert.equal(await settingsTab.evaluate(el => el === document.activeElement), true)
@@ -101,10 +111,14 @@ try {
   await componentEditor.getByRole('button', { name: '确认' }).press('Tab')
   assert.equal(await closeEditor.evaluate(el => el === document.activeElement), true)
   await closeEditor.press('Escape')
-  await componentEditor.waitFor({ state: 'hidden' })
+  await componentEditor.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.ai-search-container').first().evaluate(el => el.style.maxWidth), beforeWidth + 'px')
   assert.equal(await editSearch.evaluate(el => el === document.activeElement), true)
   await editSearch.click()
-  assert.equal(await searchWidth.inputValue(), beforeWidth)
+  await componentEditor.waitFor()
+  await page.waitForFunction(
+    ({ input, value }) => input.value === value, { input: await searchWidth.elementHandle(), value: beforeWidth }
+  )
   await searchWidth.fill('740')
   await searchWidth.press('Tab')
   await componentEditor.getByRole('button', { name: '确认' }).click()

@@ -453,8 +453,12 @@ body {
 
 /* 新版「编辑组件」弹窗 1:1 精简双页签风格 */
 .easy-dialog-main.component-editor-dialog {
+  // 从设计稿取样的面板、边线和交互色，只供组件编辑弹窗使用。
+  --desk-editor-rule: #d7deeb;
+  --desk-editor-tab: #2455e5;
+  --desk-editor-primary: #2e5be1;
   border-radius: 18px !important;
-  background: #f8f9fc !important;
+  background: #f4f5fa !important;
   backdrop-filter: none !important;
   border: 1px solid rgba(255, 255, 255, 0.85) !important;
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.36), 0 4px 16px rgba(15, 23, 42, 0.14) !important;
@@ -470,7 +474,7 @@ body {
     right: 20px !important;
     width: 32px !important;
     height: 32px !important;
-    color: #64748b !important;
+    color: #606c82 !important;
 
     &:hover {
       background: #eef2f6 !important;
@@ -488,7 +492,7 @@ body {
     background: transparent;
     cursor: pointer;
 
-    &:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+    &:focus-visible { outline: 2px solid var(--desk-editor-tab); outline-offset: 2px; }
   }
 
   .easy-dialog-body {
@@ -499,8 +503,8 @@ body {
   }
 
   .easy-dialog-footer {
-    border-top: none !important;
-    background: transparent !important;
+    border-top: 1px solid var(--desk-editor-rule) !important;
+    background: #f7f8fd !important;
     padding: 0 !important;
   }
 
@@ -515,7 +519,7 @@ body {
 
     .sf-section-divider {
       height: 1px;
-      background: #e5e9f0;
+      background: var(--desk-editor-rule);
       margin: 22px 0;
     }
 
@@ -545,7 +549,7 @@ body {
   .el-form-item__label {
     font-size: 14px !important;
     font-weight: 500 !important;
-    color: #334155 !important;
+    color: #233047 !important;
     margin-bottom: 0 !important;
     padding-right: 16px !important;
     line-height: 1.4 !important;
@@ -630,8 +634,8 @@ body {
   }
 
   .el-switch {
-    --el-switch-off-color: #cbd5e1;
-    --el-switch-on-color: #2563eb;
+    --el-switch-off-color: #d0d3db;
+    --el-switch-on-color: var(--desk-editor-primary);
     height: 24px;
   }
 
@@ -725,13 +729,78 @@ body {
   }
 
   .btn.btn-primary {
-    background: #2563eb !important;
-    border-color: #2563eb !important;
+    background: var(--desk-editor-primary) !important;
+    border-color: var(--desk-editor-primary) !important;
     color: #ffffff !important;
 
     &:hover {
       background: #1d4ed8 !important;
       border-color: #1d4ed8 !important;
+    }
+  }
+
+  // 桌面按设计稿放大标题、字段列和底部按钮，不改变表单数据或窄屏排列。
+  @media (min-width: 1050px) {
+    --desk-editor-label-width: 322px;
+    border-radius: 25px !important;
+
+    .easy-dialog-title { padding: 29px 36px 0 !important; }
+    .easy-dialog-close {
+      top: 20px !important;
+      right: 22px !important;
+      width: 41px !important;
+      height: 41px !important;
+      svg { width: 24px; height: 24px; }
+    }
+    .standard-form {
+      .sf-section-title { font-size: 25px; margin-bottom: 18px; }
+      .sf-section-fields { padding-left: 22px; }
+      .sf-section-divider { margin: 30px 0 24px; }
+      .el-select { width: 362px; }
+      .el-input-number { width: 156px !important; }
+      .unit { font-size: 19px !important; margin-left: 14px !important; }
+    }
+    .el-form-item {
+      min-height: 42px;
+      margin-bottom: 20px !important;
+    }
+    .el-form-item__label { font-size: 20px !important; font-weight: 600 !important; }
+    .el-select .el-input__wrapper,
+    .el-input-number .el-input__wrapper {
+      height: 42px;
+      box-sizing: border-box;
+    }
+    .el-select .el-select__selected-item,
+    .el-select .el-input__wrapper .el-input__inner,
+    .el-input-number .el-input__inner { font-size: 20px; }
+    .el-input-number {
+      height: 42px;
+      line-height: 42px;
+      .el-input__wrapper { padding-right: 53px; }
+      .el-input-number__increase, .el-input-number__decrease { width: 49px; }
+    }
+    .el-switch { height: 32px; }
+    .el-switch__core {
+      min-width: 60px;
+      height: 30px;
+      border-radius: 999px;
+      .el-switch__action { width: 24px; height: 24px; top: 2px; }
+    }
+    .el-switch.is-checked .el-switch__action { left: calc(100% - 26px); }
+    .color-picker-wrapper {
+      .el-color-picker, .el-color-picker__trigger { height: 36px; }
+      .el-color-picker__trigger { width: 36px; }
+      label { font-size: 19px; padding-left: 16px; }
+    }
+    .editor-footer .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 54px;
+      min-width: 116px;
+      border-radius: 10px !important;
+      font-size: 19px !important;
+      font-weight: 600 !important;
     }
   }
 
