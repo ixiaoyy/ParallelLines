@@ -10,7 +10,7 @@
       <template v-else>
         <p>它偶尔会溜号，拎回来就接着打字。</p>
         <div class="office-pet-actions">
-          <button type="button" :disabled="loading" @click="controller?.wanderOut()">放个风</button>
+          <button type="button" :disabled="loading" @click="controller?.wanderOut(true)">放个风</button>
           <button type="button" :disabled="loading" @click="controller?.returnToDesk()">叫它回来</button>
         </div>
       </template>
@@ -20,13 +20,14 @@
 
 <script lang="ts" setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { findOfficePetHideout } from './officePetHideout.mjs'
 
 defineEmits<{ (event: 'hide'): void }>()
 const mount = ref<HTMLElement>()
 const loading = ref(true)
 const failed = ref(false)
 let disposed = false
-let controller: { destroy(): void; wanderOut(): void; returnToDesk(): void } | undefined
+let controller: { destroy(): void; wanderOut(preferHideout?: boolean): void; returnToDesk(): void } | undefined
 
 onMounted(async () => {
   try {
@@ -40,6 +41,7 @@ onMounted(async () => {
       roam: true,
       clock: false,
       lunch: false,
+      findHideout: findOfficePetHideout,
       messages: { working: '', done: '', error: '', seat: '咳，接着干活。' }
     })
   } catch {

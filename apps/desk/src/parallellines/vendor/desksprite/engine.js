@@ -360,6 +360,8 @@ const DeskSprite = (function (global) {
     if (!cfg.desk) pet.loc = 'roaming';  // deskless: it lives on the floor
     let lastSceneTime = -Infinity;
     let tick = 0, sceneRAF = null, petRAF = null, bubbleTimer = null, wanderTimer = null;
+    let hideout = null, hidingSince = 0, coverSince = 0, hideAt = 0;
+    let hopFrom = null, hideGeometry = null;
     let dragging = false, lastPX = 0, lastPY = 0, destroyed = false;
 
     // DOM -----------------------------------------------------------------------
@@ -516,6 +518,8 @@ const DeskSprite = (function (global) {
       const ctx = free.getContext('2d'); ctx.clearRect(0, 0, free.width, free.height);
       const P = PX, frameW = skin.size.w * P;
       const scared = pet.loc === 'held' || pet.loc === 'falling';
+      const hiding = pet.loc === 'hiding';
+      const covering = hiding && coverSince > 0;
       const walking = pet.loc === 'roaming' && pet.pauseFor <= 0 && status !== 'error';
       const jit = (scared && !reduceMotion) ? pet.fear * 2.2 : 0;
       const jx = jit ? Math.round((Math.random()*2-1)*jit) : 0;
@@ -529,7 +533,7 @@ const DeskSprite = (function (global) {
       const grid = gridFor(skin, rows);
       ctx.save();
       ctx.translate(free.width/2 + jx, 4 + jy);
-      if (pet.dir < 0 && !scared) ctx.scale(-1, 1);
+      if (pet.dir < 0 && !scared && !hiding) ctx.scale(-1, 1);
       if (pet.squash > 0) { ctx.translate(0, pet.squash*8); ctx.scale(1 + pet.squash*0.35, 1 - pet.squash*0.35); }
       ctx.translate(-frameW/2, 0);
       drawFrame(ctx, grid, 0, (bob + droop) * P, P);
@@ -538,6 +542,14 @@ const DeskSprite = (function (global) {
       // 'working' here so droop is 0 too).
       if (walking && status === 'working' && skin.frames.carry) {
         drawFrame(ctx, gridFor(skin, skin.frames.carry), 0, 0, P);
+      }
+      if (covering) {
+        // A pixel folder held up over the uniform; stays within the sprite hitbox.
+        const x = 28, y = 27;
+        ctx.fillStyle = '#704c2b'; ctx.fillRect(x, y + 4, 24, 15); ctx.fillRect(x + 2, y, 10, 5);
+        ctx.fillStyle = '#ffd177'; ctx.fillRect(x + 2, y + 6, 20, 11); ctx.fillRect(x + 4, y + 2, 7, 4);
+        ctx.fillStyle = '#fff0b0'; ctx.fillRect(x + 5, y + 8, 13, 2);
+        ctx.fillStyle = '#e99f78'; ctx.fillRect(x - 1, y + 11, 4, 4); ctx.fillRect(x + 19, y + 11, 4, 4);
       }
       // Scared sweat drop — an engine overlay, not a skin frame.
       if (scared && pet.fear > 0.45) { ctx.fillStyle = '#9FE0FF'; ctx.fillRect(12*P, 3*P, 2, 4); }
@@ -578,8 +590,10 @@ const DeskSprite = (function (global) {
       pet.loc = loc;
       const atDesk = loc === 'desk';
       free.style.display = atDesk ? 'none' : 'block';
-      free.style.pointerEvents = loc === 'roaming' ? 'auto' : 'none';
-      free.style.cursor = loc === 'held' ? 'grabbing' : loc === 'roaming' ? 'grab' : 'default';
+      const canGrab = loc === 'hiding' || loc === 'roaming';
+      free.style.pointerEvents = canGrab ? 'auto' : 'none';
+      free.style.cursor = loc === 'held' ? 'grabbing' : canGrab ? 'grab' : 'default';
+      if (loc !== 'hiding') clearPeek();
       drawScene(tick);
       if (atDesk) { pet.returning = false; scheduleWander(); if (deskNeedsAnim() && !sceneRAF && !reduceMotion) sceneLoop(); }
       else startPetLoop();
@@ -603,13 +617,18 @@ const DeskSprite = (function (global) {
         }
       } else if (pet.loc === 'seating') {
         seatStep();
-      } else if (pet.loc === 'roaming' && !reduceMotion) {
-        roamStep();
+      } else if (pet.loc === 'hopping') {
+        hopToHideout();
+      } else if (pet.loc === 'hiding') {
+        hideStep();
+      } else if (pet.loc === 'roaming') {
+        if (hideout && pet.t >= hideAt) beginHide();
+        else if (!reduceMotion) roamStep();
       }
       placeFreePet();
       if (bubble.classList.contains('show')) positionBubble();
       drawFreePet();
-      if (reduceMotion && pet.loc === 'roaming') { petRAF = null; return; }
+      if (reduceMotion && pet.loc === 'roaming' && !hideout) { petRAF = null; return; }
       petRAF = requestAnimationFrame(petLoop);
     }
     function land() {
@@ -638,6 +657,68 @@ const DeskSprite = (function (global) {
       if (pet.t % walkFrameTicks === 0) pet.frame++;
     }
 
+    // ── optional card hideout; hide with a real hit-test clip, not a transparent overlay ──
+    function clearPeek() {
+      free.style.clipPath = '';
+      if (free.dataset.deskPetPose) {
+        delete free.dataset.deskPetPose;
+        free.removeAttribute('tabindex');
+        free.removeAttribute('role');
+        free.removeAttribute('aria-label');
+      }
+    }
+    function leaveHideout() {
+      hideout = hideGeometry = hopFrom = null;
+      coverSince = 0;
+      pet.y = floorY();
+      setLoc('roaming');
+    }
+    function beginHide() {
+      hideGeometry = hideout?.();
+      if (!hideGeometry) { leaveHideout(); return; }
+      if (reduceMotion) { enterHideout(); return; }
+      hopFrom = { x: pet.x, y: pet.y, t: pet.t };
+      setLoc('hopping');
+    }
+    function hopToHideout() {
+      const pct = Math.min(1, (pet.t - hopFrom.t) / 24);
+      if (pct === 1) { enterHideout(); return; }
+      const target = hideGeometry.cover;
+      pet.x = hopFrom.x + (target.x - hopFrom.x) * pct;
+      pet.y = hopFrom.y + (target.y - hopFrom.y) * pct - Math.sin(pct * Math.PI) * 24;
+    }
+    function enterHideout() {
+      hideGeometry = hideout?.();
+      if (!hideGeometry) { leaveHideout(); return; }
+      coverSince = 0;
+      hidingSince = pet.t;
+      setLoc('hiding');
+      free.tabIndex = 0;
+      free.setAttribute('role', 'button');
+      free.setAttribute('aria-label', '点一下发现躲起来的小人，按 Escape 叫它回来');
+      placeHideoutPose();
+    }
+    function placeHideoutPose() {
+      const cover = coverSince > 0;
+      const pos = cover ? hideGeometry.cover : hideGeometry.peek;
+      pet.x = pos.x; pet.y = pos.y;
+      free.style.clipPath = cover ? '' : hideGeometry.clip;
+      free.dataset.deskPetPose = cover ? 'cover-story' : 'peeking';
+    }
+    function hideStep() {
+      if (pet.t % 8 === 0) {
+        hideGeometry = hideout?.();
+        if (!hideGeometry) { leaveHideout(); return; }
+        placeHideoutPose();
+      }
+      if (coverSince ? pet.t - coverSince > 220 : pet.t - hidingSince > 760) leaveHideout();
+    }
+    function putOnCover() {
+      if (pet.loc !== 'hiding' || coverSince > 0) return;
+      coverSince = pet.t;
+      placeHideoutPose(); placeFreePet(); drawFreePet();
+    }
+
     // ── sit-down glide ────────────────────────────────────────────────────────
     function seatTarget() {
       if (!petCanvas) return { x: homeX(), y: floorY() };
@@ -646,6 +727,9 @@ const DeskSprite = (function (global) {
       return { x: p.left + 20*(p.width/220) - 4, y: p.top + 56*(p.height/150) - 4 };
     }
     function seatInto() {
+      hideout = hideGeometry = hopFrom = null;
+      coverSince = 0;
+      clearPeek();
       if (!cfg.desk) { setLoc('roaming'); return; }    // no desk → nowhere to sit
       if (reduceMotion) { setLoc('desk'); say(msg('seat')); return; }
       const t = seatTarget(); pet.seatX = t.x; pet.seatY = t.y; pet.returning = false;
@@ -668,11 +752,15 @@ const DeskSprite = (function (global) {
         else scheduleWander();
       }, 28000 + Math.random() * 22000);
     }
-    function wanderOut() {
+    function wanderOut(preferHideout = false) {
       if (destroyed || pet.loc !== 'desk' || dragging) return;
+      clearTimeout(bubbleTimer); bubble.classList.remove('show');
       pet.x = Math.max(0, Math.min(homeX(), global.innerWidth - PET_W)); pet.y = floorY();
       pet.dir = pet.x < global.innerWidth / 2 ? 1 : -1; pet.vx = 0; pet.vy = 0; pet.pauseFor = 0; pet.returning = false;
       pet.roamUntil = pet.t + 1200 + Math.floor(Math.random() * 1200);
+      hideout = (preferHideout || Math.random() < 0.35) && cfg.findHideout
+        ? cfg.findHideout(PET_W, PET_H) : null;
+      hideAt = pet.t + (reduceMotion ? 1 : 65);
       setLoc('roaming');
     }
     function sendHome() { if (cfg.desk && (pet.loc === 'roaming' || pet.loc === 'falling')) pet.returning = true; }
@@ -687,6 +775,8 @@ const DeskSprite = (function (global) {
     function dropTarget(on) { if (screenEl) screenEl.classList.toggle('drop', !!on); }
     function updateFear() { const fy = floorY(); pet.fear = Math.max(0, Math.min(1, (fy - pet.y) / Math.max(1, fy))); }
     function grab(cx, cy, fromDesk) {
+      hideout = hideGeometry = hopFrom = null;
+      coverSince = 0;
       dragging = true;
       if (fromDesk) { pet.grabDX = PET_W/2; pet.grabDY = PET_H/2; pet.x = cx - pet.grabDX; pet.y = cy - pet.grabDY; }
       else { pet.grabDX = cx - pet.x; pet.grabDY = cy - pet.y; }
@@ -755,7 +845,18 @@ const DeskSprite = (function (global) {
     }
 
     // ── wiring ──────────────────────────────────────────────────────────────
-    free.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0 && pet.loc === 'roaming') { e.preventDefault(); grab(e.clientX, e.clientY, false); } });
+    free.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' || e.pointerType === 'pen') putOnCover(); });
+    free.addEventListener('keydown', e => {
+      if (pet.loc !== 'hiding') return;
+      if (e.key === 'Escape') { e.preventDefault(); seatInto(); }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); putOnCover(); }
+    });
+    free.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0 || (pet.loc !== 'roaming' && pet.loc !== 'hiding')) return;
+      e.preventDefault();
+      if (pet.loc === 'hiding' && !coverSince && e.pointerType === 'touch') { putOnCover(); return; }
+      grab(e.clientX, e.clientY, false);
+    });
     if (screenEl) screenEl.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0 && pet.loc === 'desk') { e.preventDefault(); grab(e.clientX, e.clientY, true); } });
     const onResize = () => {
       if (pet.loc === 'seating') { const t = seatTarget(); pet.seatX = t.x; pet.seatY = t.y; }
