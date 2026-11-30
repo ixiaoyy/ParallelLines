@@ -90,14 +90,7 @@
             </svg>
           </button>
           <span v-if="companionTargets[item.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[item.i].dataset.originHeight }">随行中</span>
-          <Teleport :to="companionTargets?.[item.i] || 'body'" :disabled="!companionTargets?.[item.i]">
-            <component
-              :is="item.material"
-              :element="item"
-              :component-setting="item.componentSetting"
-              @click="!companionTargets?.[item.i] && handleComponentClick(item, $event)"
-            />
-          </Teleport>
+          <div :ref="outletRef(item.i, 'wide')" class="widget-outlet" />
         </div>
       </grid-item>
     </grid-layout>
@@ -182,16 +175,23 @@
               </svg>
             </button>
             <span v-if="companionTargets[item.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[item.i].dataset.originHeight }">随行中</span>
-            <Teleport :to="companionTargets?.[item.i] || 'body'" :disabled="!companionTargets?.[item.i]">
-              <component
-                :is="item.material"
-                :element="item"
-                :component-setting="item.componentSetting"
-                @click="!companionTargets?.[item.i] && handleComponentClick(item, $event)"
-              />
-            </Teleport>
+            <div :ref="outletRef(item.i, 'compact')" class="widget-outlet" />
           </div>
         </div>
+    </template>
+  </div>
+  <!-- Keep one widget instance per grid card; only its DOM destination changes. -->
+  <div v-if="windowWidth > 0" hidden>
+    <template v-for="item in list" :key="item.i">
+      <Teleport :to="widgetDestination(item.i) || 'body'" :disabled="!widgetDestination(item.i)">
+        <component
+          v-if="!item.refresh"
+          :is="item.material"
+          :element="item"
+          :component-setting="item.componentSetting"
+          @click="!companionTargets[item.i] && handleComponentClick(item, $event)"
+        />
+      </Teleport>
     </template>
   </div>
   <div class="affix-wrapper">
@@ -332,6 +332,7 @@
 import {
   defineComponent,
   ref,
+  shallowReactive,
   computed,
   defineAsyncComponent,
   nextTick,
@@ -461,6 +462,31 @@ export default defineComponent({
 
     const { companionTargets, toggleCompanion, reconcileCompanion } = useDeskCompanion()
     watchEffect(() => reconcileCompanion([...store.list, ...store.affix].map(item => item.i)))
+    type OutletMode = 'wide' | 'compact'
+    const outlets = {
+      wide: shallowReactive(new Map<string, HTMLElement>()),
+      compact: shallowReactive(new Map<string, HTMLElement>()),
+    }
+    const outletRefs = {
+      wide: new Map<string, (element: unknown) => void>(),
+      compact: new Map<string, (element: unknown) => void>(),
+    }
+    function outletRef(id: string, mode: OutletMode) {
+      const known = outletRefs[mode].get(id)
+      if (known) return known
+      const update = (element: unknown) => {
+        if (element instanceof HTMLElement) outlets[mode].set(id, element)
+        else {
+          outlets[mode].delete(id)
+          outletRefs[mode].delete(id)
+        }
+      }
+      outletRefs[mode].set(id, update)
+      return update
+    }
+    function widgetDestination(id: string) {
+      return companionTargets.value[id] || outlets[isCompactViewport.value ? 'compact' : 'wide'].get(id)
+    }
     const companionMenuItem = {
       label: (item: ComponentOptions) => companionTargets.value[item.i] ? '从随行窗放回' : '随行',
       fn: (item: ComponentOptions) => toggleCompanion(item, getMaterialLabel(item.material)),
@@ -639,6 +665,8 @@ export default defineComponent({
       editCompactItem,
       skipWidgetMenu,
       companionTargets,
+      outletRef,
+      widgetDestination,
       lockedMenuList,
       deleteCompactItem,
       moveCompactItem,
@@ -778,6 +806,8 @@ export default defineComponent({
     }
   }
 }
+.widget-outlet { display: contents; }
+.widget-outlet > :deep(*) { position: relative; z-index: 1; }
 .companion-origin-note { display: grid; place-items: center; color: #f1f5f9; padding: 8px; }
 .flip-list-move {
   transition: transform 0.4s;
