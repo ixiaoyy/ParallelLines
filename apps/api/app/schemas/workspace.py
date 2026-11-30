@@ -310,6 +310,7 @@ _MATERIAL_FIELDS: dict[str, dict[str, _Check]] = {
     },
     "WeatherCard": {},
     "AlarmTimer": {"fontFamily": _font, "textColor": _style},
+    "DailyNonogram": {},
     "HotBoard": {
         **_TEXT_APPEARANCE,
         "defaultSource": lambda value: value in ("weibo", "baidu", "bilibili", "hackernews"),

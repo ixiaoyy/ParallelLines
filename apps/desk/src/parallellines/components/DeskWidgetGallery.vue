@@ -516,6 +516,7 @@ let opener: HTMLElement | null = null
 let handingOff = false
 
 const PREVIEW_COMPONENTS: Record<string, any> = {
+  DailyNonogram: defineAsyncComponent(() => import('@/parallellines/materials/DailyNonogram/index.vue')),
   Clock: defineAsyncComponent(() => import('@/materials/Clock/index.vue')),
   SlackCountdown: defineAsyncComponent(() => import('@/parallellines/materials/SlackCountdown/index.vue')),
   EventCountdown: defineAsyncComponent(() => import('@/parallellines/materials/EventCountdown/index.vue')),
@@ -543,6 +544,7 @@ interface CatalogWidget {
 
 const featured: CatalogWidget[] = [
   { material: 'Clock', name: '时钟', icon: '◷', iconColor: '#6366f1', w: 6, h: 4, transparentBg: true },
+  { material: 'DailyNonogram', name: '5×5 每日涂格', icon: '▦', iconColor: '#60a5fa', w: 4, h: 10 },
   { material: 'GameLibrary', name: '我的游戏', icon: '游', iconColor: '#4f46e5', w: 5, h: 7 },
   { material: 'CircleHot', name: '圈子热帖', icon: '圈', iconColor: '#2563eb', w: 5, h: 7 },
   { material: 'TimestampConverter', name: '时间戳换算', icon: '时', iconColor: '#2563eb', w: 5, h: 8 },

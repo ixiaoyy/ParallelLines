@@ -34,6 +34,7 @@ export const MATERIAL_LIST_MAP: Record<string, MaterialConstanst> = {
     text: '闹钟与定时',
     img: badgeSvg('闹钟与定时', '#a78bfa')
   },
+  DailyNonogram: { label: 'DailyNonogram', text: '5×5 每日涂格', img: badgeSvg('5×5 每日涂格', '#2563eb') },
   GameLibrary: { label: 'GameLibrary', text: '我的游戏', img: badgeSvg('我的游戏', '#4f46e5') },
   CircleHot: { label: 'CircleHot', text: '圈子热帖', img: badgeSvg('圈子热帖', '#2563eb') },
   TimestampConverter: { label: 'TimestampConverter', text: '时间戳换算', img: badgeSvg('时间戳换算', '#2563eb') },
