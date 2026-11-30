@@ -272,4 +272,5 @@ export const CATALOG_COVER_ASPECTS_BY_PATH: Readonly<Record<string, number>> = {
   "/catalog/2026-11-29-v1/covers/clear-field.webp?release=8a91463": 4 / 3,
   "/catalog/2026-11-29-v1/covers/crowd-wisdom.webp?release=8a91463": 4 / 3,
   "/catalog/2026-11-29-v1/covers/untangle.webp?release=8a91463": 4 / 3,
+  "/catalog/2026-11-30-v1/covers/double-pendulum.webp": 4 / 3,
 };

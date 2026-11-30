@@ -176,6 +176,7 @@ CATALOG_ASSET_KEYS = (
     "catalog/2026-11-29-v1/covers/clear-field.webp",
     "catalog/2026-11-29-v1/covers/crowd-wisdom.webp",
     "catalog/2026-11-29-v1/covers/untangle.webp",
+    "catalog/2026-11-30-v1/covers/double-pendulum.webp",
 ) + CATALOG_ASTRA_COVER_KEYS + CATALOG_ASTRA_ILLUSTRATION_KEYS
 
 # 压缩后的目录装饰来自 Web public；仍用原版本目录，保留 PNG 和旧对象便于恢复。

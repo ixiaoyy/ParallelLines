@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="拖动摆锤、松手，看双摆在夜色中画出每次都不一样的光迹。">
+<title>双摆：光迹画室 | 平行线</title>
+<link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+<main>
+<header>
+<a href="/" class="back">← 游戏目录</a>
+<p class="eyebrow">平行线实验室 <span>01 / 动力</span></p>
+<h1>双摆<span>光迹画室</span></h1>
+<p class="intro">拖住任一颗摆锤，松手，让重力来画。</p>
+</header>
+<section class="sheet" aria-label="双摆画室">
+<div class="stage" id="stage">
+<canvas id="ink" aria-hidden="true"></canvas>
+<svg viewBox="0 0 640 500" id="rig" role="img" aria-label="由两根连杆和两颗可拖动摆锤组成的双摆">
+<path id="arms"></path><circle cx="320" cy="250" r="5" class="pivot"></circle>
+<circle id="bob-one" r="13" class="bob one"></circle><circle id="bob-two" r="17" class="bob two"></circle>
+</svg>
+<span class="stage-label">LIVE TRACE / 轨迹</span>
+</div>
+<div class="controls">
+<button type="button" id="run" class="primary">开始摆动</button>
+<button type="button" id="nudge">换个起点</button>
+<button type="button" id="reset">重置</button>
+</div>
+<p id="status" role="status">准备就绪 · 可直接拖动摆锤</p>
+<p class="hint">键盘：用 Tab 选中按钮，再按 Enter 或空格。也可以先换个起点，再开始摆动。</p>
+</section>
+</main>
+<script type="module" src="./studio.js"></script>
+</body>
+</html>

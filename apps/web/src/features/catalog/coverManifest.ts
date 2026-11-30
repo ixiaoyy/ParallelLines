@@ -262,6 +262,7 @@ const CATALOG_COVER_PATHS: Readonly<Record<string, string>> = {
   "clear-field": "/catalog/2026-11-29-v1/covers/clear-field.webp?release=8a91463",
   "crowd-wisdom": "/catalog/2026-11-29-v1/covers/crowd-wisdom.webp?release=8a91463",
   "untangle": "/catalog/2026-11-29-v1/covers/untangle.webp?release=8a91463",
+  "double-pendulum": "/catalog/2026-11-30-v1/covers/double-pendulum.webp",
 };
 
 export function getCatalogCoverPath(slug: string): string | null {
