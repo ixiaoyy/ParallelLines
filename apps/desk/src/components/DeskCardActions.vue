@@ -46,8 +46,13 @@ defineEmits<{
   gap: 6px;
   padding: 0 6px;
   box-sizing: border-box;
-  background: rgba(15, 23, 42, 0.75);
+  background: var(--desk-theme-surface, rgba(15, 23, 42, 0.75));
   color: #f8fafc;
+}
+
+// 锁定时只显示操作按钮，旧主题、导入配置或自定义壁纸也不应铺横带。
+.card-edit-bar.is-locked {
+  background: transparent;
 }
 
 .card-edit-actions {
@@ -108,6 +113,5 @@ svg { display: block; width: 16px; height: 16px; max-width: 100%; max-height: 10
   justify-content: flex-end;
   padding: 0;
   border: 0;
-  background: none;
 }
 </style>

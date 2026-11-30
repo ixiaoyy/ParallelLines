@@ -62,6 +62,14 @@ try {
   const defaultBackground = await backgroundImage()
   const searchEditBar = page.locator('.grid-item-AiSearch .card-edit-bar')
   const editBarColor = () => searchEditBar.evaluate(el => getComputedStyle(el).backgroundColor)
+  const setOriginalBackground = async background => {
+    await page.evaluate(value => {
+      const saved = JSON.parse(localStorage.getItem('global') || '{}')
+      localStorage.setItem('global', JSON.stringify({ ...saved, background: value }))
+    }, background)
+    await page.reload()
+    await clock.waitFor()
+  }
   assert.match(defaultBackground, /radial-gradient/)
   assert.equal((await current()).deskTheme, undefined)
   assert.equal(await toolbarBackground(), 'rgb(45, 70, 90)')
@@ -76,11 +84,19 @@ try {
   assert.equal(await searchEditBar.getByRole('button', { name: '删除组件' }).isVisible(), true)
   await toolbar.getByRole('button', { name: '锁定布局' }).click()
   assert.equal(await editBarColor(), 'rgba(0, 0, 0, 0)')
-  await page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem('global') || '{}')
-    localStorage.setItem('global', JSON.stringify({ ...saved, background: '#62747B' }))
-  })
-  await page.reload()
+  // 旧版的极光深海和云同步背景都保留原值，不靠切换到新版默认消除横带。
+  const legacyBackgrounds = [
+    'radial-gradient(ellipse at 20% 18%, rgba(56, 189, 248, 0.28), transparent 50%), radial-gradient(ellipse at 82% 22%, rgba(99, 102, 241, 0.26), transparent 48%), radial-gradient(ellipse at 50% 95%, rgba(20, 184, 166, 0.22), transparent 55%), linear-gradient(160deg, #0b1220 0%, #162238 52%, #132c33 100%)',
+    'radial-gradient(ellipse at 20% 18%, rgba(56, 189, 248, 0.26), transparent 50%), radial-gradient(ellipse at 82% 22%, rgba(99, 102, 241, 0.24), transparent 48%), linear-gradient(160deg, #0b1220 0%, #162238 52%, #132c33 100%)',
+  ]
+  for (const background of legacyBackgrounds) {
+    await setOriginalBackground(background)
+    assert.equal((await current()).background, background)
+    assert.equal((await current()).deskTheme, undefined)
+    assert.equal(await editBarColor(), 'rgba(0, 0, 0, 0)', 'locked edit bar with a legacy background')
+  }
+  if (prefix) await page.screenshot({ path: `${prefix}-${width}-legacy.png`, animations: 'disabled' })
+  await setOriginalBackground('#62747B')
   const root = page.locator('.page')
   const panel = page.locator('#desk-theme-panel')
   const theme = page.getByRole('button', { name: '主题', exact: true })

@@ -4,7 +4,7 @@
     id="desk-page"
     class="page"
     :class="{ 'has-desk-palette': useDeskPalette }"
-    :data-desk-theme="isDefaultDeskTheme ? DEFAULT_DESK_PRESET.preset : activeDeskTheme?.preset"
+    :data-desk-theme="activeDeskTheme?.preset"
     :style="deskPageStyle"
   >
     <BackgroundImage ref="bg" :background="palette?.canvas ?? global.background" :filter="global.backgroundFilter" />
@@ -70,7 +70,7 @@ const global = computed(() => store.global)
 const themePreview = ref<DeskThemeSetting | null | undefined>(undefined)
 const activeDeskTheme = computed(() => themePreview.value === undefined ? global.value.deskTheme : themePreview.value)
 const palette = computed(() => activeDeskTheme.value ? deskPalette(activeDeskTheme.value) : undefined)
-// 首次打开和手动选默认共用同一个识别；自定义主题和原壁纸不算默认。
+// 首次打开和手动选默认共用导航配色；自定义主题和原壁纸不算默认。
 const isDefaultDeskTheme = computed(() => activeDeskTheme.value
   ? activeDeskTheme.value.preset === DEFAULT_DESK_PRESET.preset
   : global.value.background === DEFAULT_DESK_PRESET.canvas
