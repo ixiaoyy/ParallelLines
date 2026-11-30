@@ -54,6 +54,22 @@
       <span class="pill-text">组件</span>
     </button>
 
+    <button
+      type="button"
+      class="quick-pill"
+      :class="{ active: officePetEnabled }"
+      title="桌宠"
+      aria-label="桌宠"
+      :aria-pressed="officePetEnabled"
+      @click="$emit('toggle-office-pet')"
+    >
+      <svg width="15" height="15" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2.5" y="3.5" width="15" height="10" rx="1.5" />
+        <path d="M10 14v3m-4 0h8M6 8h8" />
+      </svg>
+      <span class="pill-text pet-label">桌宠</span>
+    </button>
+
     <!-- 极简主题切换浮层 -->
     <transition name="quick-fade">
       <div v-if="showThemePanel" class="theme-popover" @click.stop>
@@ -203,7 +219,8 @@ import {
   pushCloudConfig,
 } from '@/parallellines/cloudSync'
 
-defineEmits(['add-component'])
+defineProps<{ officePetEnabled: boolean }>()
+defineEmits(['add-component', 'toggle-office-pet'])
 
 const store = useStore()
 const isLock = computed(() => store.isLock)
@@ -840,6 +857,10 @@ onUnmounted(() => window.removeEventListener('click', handleOutsideClick))
     white-space: nowrap;
     flex-shrink: 0;
   }
+}
+
+@media (max-width: 420px) {
+  .pet-label { display: none; }
 }
 
 @media (max-width: 340px) {

@@ -6,13 +6,14 @@
   >
     <BackgroundImage ref="bg" :background="global.background" :filter="global.backgroundFilter" />
     <BackgroundEffect />
-    <DeskQuickBar @add-component="showAddDialog" />
+    <DeskQuickBar :office-pet-enabled="officePetEnabled" @add-component="showAddDialog" @toggle-office-pet="setOfficePet(!officePetEnabled)" />
     <GooeyMenu
       v-if="global.showMenuBtn !== false || isMobile"
       @add-component="showAddDialog"
       @show-global-config="showGlobalConfig"
       @show-auxiliary-config="showAuxiliaryConfig"
     />
+    <DeskOfficePet v-if="officePetEnabled" @hide="setOfficePet(false)" />
     <div class="desk-widget-layer">
       <Layout @edit="showEditDialog" />
     </div>
@@ -49,6 +50,7 @@ import {
 } from '@/parallellines/default-preset'
 import { sanitizeComponent, sanitizeComponentList, sanitizeGlobal } from '@/parallellines/security'
 import { handleIncomingPinShortcut } from '@/parallellines/pinShortcut'
+import DeskOfficePet from '@/parallellines/components/DeskOfficePet.vue'
 import DeskQuickBar from '@/parallellines/components/DeskQuickBar.vue'
 import DeskWidgetGallery from '@/parallellines/components/DeskWidgetGallery.vue'
 import { startCloudSync } from '@/parallellines/cloudSync'
@@ -72,6 +74,17 @@ const bg = ref()
 
 const baseConfig = ref()
 const widgetGalleryVisible = ref(false)
+const officePetKey = 'pl_desk_office_pet_enabled'
+const officePetEnabled = ref(false)
+try { officePetEnabled.value = localStorage.getItem(officePetKey) === '1' } catch { /* session only */ }
+const setOfficePet = (enabled: boolean) => {
+  officePetEnabled.value = enabled
+  try {
+    if (enabled) localStorage.setItem(officePetKey, '1')
+    else localStorage.removeItem(officePetKey)
+  } catch { /* session only */ }
+}
+
 const showAddDialog = () => {
   widgetGalleryVisible.value = true
 }
