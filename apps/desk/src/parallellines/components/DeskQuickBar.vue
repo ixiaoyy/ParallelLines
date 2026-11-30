@@ -368,6 +368,14 @@ const catalogItems: CatalogEntry[] = [
     category: 'games',
   },
   {
+    title: '双摆：光迹画室',
+    desc: '拖动摆锤，用双摆的轨迹画一张光迹',
+    url: 'https://games.pingxingxian.space/games/double-pendulum/index.html',
+    icon: '摆',
+    color: '#6d28d9',
+    category: 'games',
+  },
+  {
     title: '游戏目录',
     desc: '平行线全站小游戏与目录合集',
     url: 'https://pingxingxian.space/games',
