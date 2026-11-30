@@ -75,10 +75,10 @@ function moveMonth(delta: -1 | 1) {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #0f172a;
+  color: #f8fafc;
   cursor: pointer;
 
-  &:hover { background: #e8f2fc; }
+  &:hover { background: #293950; }
   &:focus-visible { outline: 2px solid #409eff; outline-offset: -2px; }
 }
 .calendar-heading button {
@@ -93,7 +93,7 @@ function moveMonth(delta: -1 | 1) {
 }
 .weekday {
   padding: 4px 0;
-  color: #526176;
+  color: #aebed3;
   font-size: 12px;
 }
 .calendar__number {
@@ -102,7 +102,7 @@ function moveMonth(delta: -1 | 1) {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 
-  &.outside { color: #64748b; }
+  &.outside { color: #9fb0c7; }
   &[aria-pressed='true'] {
     background: #409eff;
     color: #fff;
@@ -116,7 +116,8 @@ function moveMonth(delta: -1 | 1) {
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: #128756;
+    background: #6ee7b7;
   }
+  &.marked[aria-pressed='true']::after { background: #064e3b; }
 }
 </style>

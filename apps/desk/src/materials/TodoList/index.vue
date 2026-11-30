@@ -27,7 +27,9 @@
           <path d="M8 2.5v3.5M16 2.5v3.5M3 9.5h18" stroke-linecap="round" />
         </svg>
         <span>{{ shortDateLabel }} · {{ weekDay }}</span>
-        <span class="caret" aria-hidden="true">⌄</span>
+        <svg class="caret" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+          <path d="m4 6 4 4 4-4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
       </button>
     </div>
 
@@ -695,9 +697,11 @@ export default defineComponent({
 }
 
 .caret {
-  font-size: 12px;
-  opacity: 0.65;
-  transform: translateY(-1px);
+  display: block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  opacity: 0.8;
 }
 
 .add-bar {

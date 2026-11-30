@@ -211,7 +211,9 @@ body {
       border-left: none !important;
       letter-spacing: -0.01em;
 
-      &::before {
+      // 旧弹窗的标题竖线由 ::after 绘制，去掉左边距后不能继续显示。
+      &::before,
+      &::after {
         display: none !important;
       }
     }

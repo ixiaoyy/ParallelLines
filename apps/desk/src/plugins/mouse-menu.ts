@@ -77,7 +77,7 @@ const mounted = (el: HTMLElement, binding: any) => {
         const target = e.target as HTMLElement | null
         if (
           target?.closest(
-            'input, textarea, select, button, a, label, [contenteditable="true"], .desk-quick-bar, .widget-studio-modal, .easy-dialog-main, .compact-edit-bar'
+            'input, textarea, select, button, a, label, [contenteditable="true"], .desk-quick-bar, .widget-studio-modal, .easy-dialog-main, .card-edit-bar'
           )
         ) {
           return

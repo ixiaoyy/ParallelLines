@@ -34,9 +34,11 @@
     </button>
 
     <button
+      ref="catalogTrigger"
       type="button"
       class="quick-pill"
-      title="一键添加平行线单个游戏或工具到桌面"
+      title="搜索并固定游戏、工具或站点"
+      aria-haspopup="dialog"
       @click="showCatalogDialog = true; showThemePanel = false"
     >
       <span>📌</span>
@@ -89,50 +91,83 @@
       </div>
     </transition>
 
-    <!-- 平行线单个游戏 / 工具快捷库弹窗 -->
-    <easy-dialog
-      v-model="showCatalogDialog"
-      title="添加平行线单项快捷入口"
-      width="min(560px, 94vw)"
-      height="min(480px, 86vh)"
+    <!-- 快捷库使用现有固定流程；搜索和目录请求只在弹窗内生效。 -->
+    <dialog
+      ref="catalogDialog"
+      class="desk-shortcut-dialog"
+      aria-label="添加快捷入口"
+      @close="showCatalogDialog = false"
     >
+      <header class="catalog-header">
+        <h2>添加快捷入口</h2>
+        <button type="button" class="catalog-close" aria-label="关闭快捷库" @click="showCatalogDialog = false">×</button>
+      </header>
       <div class="catalog-body">
-        <div class="catalog-tabs">
+        <input
+          ref="catalogSearch"
+          autofocus
+          v-model="catalogQuery"
+          class="catalog-search"
+          type="search"
+          aria-label="搜索快捷入口"
+          placeholder="搜索游戏、工具或站点"
+          maxlength="120"
+        />
+        <div class="catalog-tabs" aria-label="筛选入口类型">
           <button
             v-for="tab in catalogTabs"
             :key="tab.key"
             type="button"
             class="catalog-tab"
-            :class="{ active: activeCatalogTab === tab.key }"
+            :aria-pressed="activeCatalogTab === tab.key"
             @click="activeCatalogTab = tab.key"
           >
             {{ tab.label }}
           </button>
         </div>
 
-        <div class="catalog-grid">
-          <div
-            v-for="entry in currentCatalogItems"
-            :key="entry.url"
-            class="catalog-item"
-          >
-            <span class="catalog-icon" :style="{ background: entry.color }">{{ entry.icon }}</span>
-            <div class="catalog-info">
-              <div class="catalog-name">{{ entry.title }}</div>
-              <div class="catalog-desc">{{ entry.desc }}</div>
-            </div>
-            <button
-              type="button"
-              class="catalog-pin-btn"
-              :disabled="isPinned(entry.url)"
-              @click="pinEntry(entry)"
-            >
-              {{ isPinned(entry.url) ? '已添加' : '＋ 固定' }}
-            </button>
+        <div ref="catalogScroll" class="catalog-results">
+          <div class="catalog-summary" v-if="isRecommendation || activeCatalogTab === 'tools'">
+            <span v-if="isRecommendation">推荐入口</span>
+            <span v-else>精选工具</span>
+            <a :href="toolboxUrl" target="_blank" rel="noopener noreferrer">查看全部工具 ↗</a>
           </div>
+          <p v-if="showGameStatus && gamesLoading" class="catalog-status" role="status">正在加载游戏目录…</p>
+          <p v-if="showGameStatus && gamesFailed" class="catalog-status" role="status">
+            游戏目录暂时不可用 <button type="button" @click="loadGames">重试</button>
+          </p>
+          <p
+            v-if="!currentCatalogItems.length && !(showGameStatus && (gamesLoading || gamesFailed))"
+            class="catalog-status"
+            role="status"
+          >
+            {{ catalogQuery.trim() ? '没有找到匹配的入口，试试别的关键词。' : isRecommendation ? '暂无新的推荐入口，可以切换分类浏览。' : '暂无可添加的入口。' }}
+          </p>
+          <ul v-else-if="currentCatalogItems.length" class="catalog-grid">
+            <li
+              v-for="entry in currentCatalogItems"
+              :key="entry.url"
+              class="catalog-item"
+            >
+              <span class="catalog-icon" aria-hidden="true" :style="{ background: entry.color }">{{ entry.icon }}</span>
+              <div class="catalog-info">
+                <div class="catalog-name">{{ entry.title }}</div>
+                <div class="catalog-desc">{{ categoryLabels[entry.category] }}{{ entry.desc ? ' · ' + entry.desc : '' }}</div>
+              </div>
+              <button
+                type="button"
+                class="catalog-pin-btn"
+                :disabled="isPinned(entry.url)"
+                :aria-label="isPinned(entry.url) ? `${entry.title}已添加` : `固定${entry.title}`"
+                @click="pinEntry(entry)"
+              >
+                {{ isPinned(entry.url) ? '已添加' : '＋ 固定' }}
+              </button>
+            </li>
+          </ul>
         </div>
       </div>
-    </easy-dialog>
+    </dialog>
 
     <!-- 云同步与冲突处理弹窗 -->
     <easy-dialog
@@ -208,16 +243,21 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import { uid } from '@/utils'
 import {
   cloudSyncState,
+  getApiBase,
   initCloudSync,
   pullLatestCloudConfig,
   pushCloudConfig,
 } from '@/parallellines/cloudSync'
+import {
+  gameShortcuts, pendulumShortcut, searchShortcuts, shortcutUrl, siteShortcuts, toolShortcuts, toolboxUrl,
+  type ShortcutCategory, type ShortcutEntry,
+} from '@/parallellines/shortcutCatalog'
 
 defineProps<{ officePetEnabled: boolean }>()
 defineEmits(['add-component', 'toggle-office-pet'])
@@ -227,7 +267,17 @@ const isLock = computed(() => store.isLock)
 const showThemePanel = ref(false)
 const showCatalogDialog = ref(false)
 const showSyncDialog = ref(false)
-const activeCatalogTab = ref<'games' | 'tools' | 'sites'>('games')
+const activeCatalogTab = ref<'all' | ShortcutCategory>('all')
+const catalogTrigger = ref<HTMLButtonElement>()
+const catalogDialog = ref<HTMLDialogElement>()
+const catalogSearch = ref<HTMLInputElement>()
+const catalogScroll = ref<HTMLDivElement>()
+const catalogQuery = ref('')
+const gameEntries = ref<ShortcutEntry[]>([])
+const gamesLoading = ref(false)
+const gamesFailed = ref(false)
+let gamesReady = false
+let gameRequest: AbortController | null = null
 
 const syncIcon = computed(() => {
   switch (cloudSyncState.status) {
@@ -353,134 +403,91 @@ const themes: ThemePreset[] = [
   },
 ]
 
-interface CatalogEntry {
-  title: string
-  desc: string
-  url: string
-  icon: string
-  color: string
-  category: 'games' | 'tools' | 'sites'
+const categoryLabels: Record<ShortcutCategory, string> = { games: '游戏', tools: '工具', sites: '站点' }
+const catalogTabs = [
+  { key: 'all' as const, label: '全部' },
+  { key: 'games' as const, label: categoryLabels.games },
+  { key: 'tools' as const, label: categoryLabels.tools },
+  { key: 'sites' as const, label: categoryLabels.sites },
+]
+
+const entriesByCategory = computed<Record<ShortcutCategory, ShortcutEntry[]>>(() => ({
+  games: gameEntries.value, tools: toolShortcuts, sites: siteShortcuts,
+}))
+const isRecommendation = computed(() => activeCatalogTab.value === 'all' && !catalogQuery.value.trim())
+const showGameStatus = computed(() => activeCatalogTab.value === 'all' || activeCatalogTab.value === 'games')
+
+/** 打开快捷库时按需读取完整公开目录，搜索本地匹配，不逐键请求。 */
+async function loadGames() {
+  if (gamesReady || gameRequest) return
+  const request = gameRequest = new AbortController()
+  gamesLoading.value = true
+  gamesFailed.value = false
+  const timeout = window.setTimeout(() => request.abort(), 5000)
+  try {
+    const response = await fetch(getApiBase() + '/catalog', {
+      signal: request.signal, credentials: 'omit', headers: { Accept: 'application/json' },
+    })
+    if (!response.ok) throw new Error('Catalog request failed')
+    const payload: unknown = await response.json()
+    if (gameRequest !== request) return
+    gameEntries.value = gameShortcuts(payload)
+    gamesReady = true
+  } catch {
+    if (gameRequest === request) gamesFailed.value = true
+  } finally {
+    window.clearTimeout(timeout)
+    if (gameRequest === request) {
+      gamesLoading.value = false
+      gameRequest = null
+    }
+  }
 }
 
-const catalogItems: CatalogEntry[] = [
-  {
-    title: '蛇蛇出洞',
-    desc: '益智解谜小游戏，顺序放走彩色小蛇',
-    url: 'https://pingxingxian.space/play/snake-escape',
-    icon: '蛇',
-    color: '#10b981',
-    category: 'games',
-  },
-  {
-    title: '将军战小兵',
-    desc: '经典人机策略棋盘对弈',
-    url: 'https://pingxingxian.space/play/generals-soldiers',
-    icon: '将',
-    color: '#ef4444',
-    category: 'games',
-  },
-  {
-    title: '双摆：光迹画室',
-    desc: '拖动摆锤，用双摆的轨迹画一张光迹',
-    url: 'https://games.pingxingxian.space/games/double-pendulum/index.html',
-    icon: '摆',
-    color: '#6d28d9',
-    category: 'games',
-  },
-  {
-    title: '游戏目录',
-    desc: '平行线全站小游戏与目录合集',
-    url: 'https://pingxingxian.space/games',
-    icon: '游',
-    color: '#2563eb',
-    category: 'games',
-  },
-  {
-    title: 'Excel 公式速查',
-    desc: '常用函数公式教程与在线演示',
-    url: 'https://pingxingxian.space/tools/excel-formulas',
-    icon: '表',
-    color: '#16a34a',
-    category: 'tools',
-  },
-  {
-    title: '拼豆图纸工具',
-    desc: '图片一键转拼豆色号图纸',
-    url: 'https://pingxingxian.space/tools/bead-pattern',
-    icon: '豆',
-    color: '#ec4899',
-    category: 'tools',
-  },
-  {
-    title: '列表对比工具',
-    desc: '快速核对两份名单/数据的交集与差异',
-    url: 'https://pingxingxian.space/tools/list-compare',
-    icon: '比',
-    color: '#0284c7',
-    category: 'tools',
-  },
-  {
-    title: '全部在线工具',
-    desc: 'PDF / 音视频 / 图片 / 文本本地工具箱',
-    url: 'https://tools.pingxingxian.space/',
-    icon: '工',
-    color: '#d97706',
-    category: 'tools',
-  },
-  {
-    title: '圈子社区',
-    desc: '平行线公开版块与成员讨论',
-    url: 'https://forum.pingxingxian.space/',
-    icon: '圈',
-    color: '#059669',
-    category: 'sites',
-  },
-  {
-    title: '个人 AI 聊天',
-    desc: '多模型对话与个人连接',
-    url: 'https://chat.pingxingxian.space/',
-    icon: 'AI',
-    color: '#7c3aed',
-    category: 'sites',
-  },
-  {
-    title: '多人聊天频道',
-    desc: '端到端加密多人聊天与角色互动',
-    url: 'https://tavern.pingxingxian.space/',
-    icon: '聊',
-    color: '#db2777',
-    category: 'sites',
-  },
-  {
-    title: '模型额度中心',
-    desc: '查看钱包余额与调用计费',
-    url: 'https://api.pingxingxian.space/',
-    icon: '额',
-    color: '#0ea5e9',
-    category: 'sites',
-  },
-]
-
-const catalogTabs = [
-  { key: 'games' as const, label: '单项游戏' },
-  { key: 'tools' as const, label: '单项工具' },
-  { key: 'sites' as const, label: '平行线频道' },
-]
-
-const currentCatalogItems = computed(() =>
-  catalogItems.filter((item) => item.category === activeCatalogTab.value)
-)
+watch(showCatalogDialog, open => {
+  if (open) {
+    catalogQuery.value = ''
+    activeCatalogTab.value = 'all'
+    catalogDialog.value?.showModal()
+    void loadGames()
+  } else {
+    const request = gameRequest
+    gameRequest = null
+    request?.abort()
+    gamesLoading.value = false
+    catalogDialog.value?.close()
+    catalogTrigger.value?.focus()
+  }
+})
+watch([catalogQuery, activeCatalogTab], () => { if (catalogScroll.value) catalogScroll.value.scrollTop = 0 })
 
 const bookmarkComponent = computed(() =>
   (store.list || []).find((item: any) => item?.material === 'Bookmark')
 )
 
-const isPinned = (url: string) => {
-  const list: any[] = bookmarkComponent.value?.componentSetting?.bookmark || []
-  return list.some((b: any) => b?.url === url)
-}
+const pinnedUrls = computed(() => {
+  const list: Array<{ url?: unknown }> = bookmarkComponent.value?.componentSetting?.bookmark || []
+  return new Set(Array.isArray(list) ? list.map(bookmark => shortcutUrl(bookmark?.url)) : [])
+})
+const isPinned = (url: string) => pinnedUrls.value.has(shortcutUrl(url))
 
-const pinEntry = (entry: CatalogEntry) => {
+const currentCatalogItems = computed(() => {
+  const { games, tools, sites } = entriesByCategory.value
+  if (isRecommendation.value) {
+    // 已固定项不占推荐位；交替展示三类入口，首屏不会被单一类别占满。
+    const groups = [games, tools, sites].map((entries, index) =>
+      entries.filter(item => !isPinned(item.url)).slice(0, [5, 4, 2][index]))
+    return Array.from({ length: 5 }, (_, index) =>
+      groups.flatMap(entries => entries[index] ? [entries[index]] : [])).flat()
+  }
+  // 双摆直达入口不依赖目录可用性；无浏览量数据时不混入热门推荐。
+  const browsableGames = games.some(item => item.url === pendulumShortcut.url) ? games : [...games, pendulumShortcut]
+  const entries = activeCatalogTab.value === 'all' ? [...browsableGames, ...tools, ...sites]
+    : activeCatalogTab.value === 'games' ? browsableGames : entriesByCategory.value[activeCatalogTab.value]
+  return searchShortcuts(entries, catalogQuery.value)
+})
+
+const pinEntry = (entry: ShortcutEntry) => {
   if (!bookmarkComponent.value) {
     ElNotification({
       title: '提示',
@@ -505,6 +512,7 @@ const pinEntry = (entry: CatalogEntry) => {
     type: 'icon',
   })
   store.editComponent(nextComp)
+  catalogSearch.value?.focus({ preventScroll: true })
   ElNotification({
     title: '已固定',
     type: 'success',
@@ -526,7 +534,12 @@ const handleOutsideClick = () => {
 }
 
 onMounted(() => window.addEventListener('click', handleOutsideClick))
-onUnmounted(() => window.removeEventListener('click', handleOutsideClick))
+onUnmounted(() => {
+  window.removeEventListener('click', handleOutsideClick)
+  const request = gameRequest
+  gameRequest = null
+  request?.abort()
+})
 </script>
 
 <style lang="scss" scoped>
@@ -732,18 +745,80 @@ onUnmounted(() => window.removeEventListener('click', handleOutsideClick))
   display: block;
 }
 
+.desk-shortcut-dialog {
+  width: min(560px, calc(100vw - 24px));
+  height: min(560px, 86dvh);
+  max-width: none;
+  margin: auto;
+  padding: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  background: #f8fafc;
+  color: #0f172a;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.34);
+
+  &[open] { display: flex; flex-direction: column; }
+  &::backdrop { background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(8px); }
+  :is(button, a, input):focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+}
+
+.catalog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 6px 20px;
+  border-bottom: 1px solid #e2e8f0;
+
+  h2 { margin: 0; font-size: 17px; font-weight: 650; }
+}
+
+.catalog-close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: #475569;
+  font-size: 23px;
+  cursor: pointer;
+  &:hover { background: #e2e8f0; }
+}
+
 .catalog-body {
-  padding: 4px 12px 14px;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px clamp(12px, 4vw, 20px) 0;
+}
+
+.catalog-search {
+  flex: none;
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font-size: 16px;
 }
 
 .catalog-tabs {
   display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .catalog-tab {
-  padding: 6px 14px;
+  min-height: 44px;
+  padding: 0 13px;
   border-radius: 999px;
   border: 1px solid #e2e8f0;
   background: #f8fafc;
@@ -751,28 +826,61 @@ onUnmounted(() => window.removeEventListener('click', handleOutsideClick))
   font-size: 13px;
   cursor: pointer;
 
-  &.active {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #fff;
+  &[aria-pressed='true'] {
+    background: #dbeafe;
+    border-color: #93c5fd;
+    color: #1e40af;
     font-weight: 600;
   }
+}
+
+.catalog-results {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 3px 14px;
+}
+
+.catalog-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  a { color: #1d4ed8; font-weight: 500; }
+}
+
+.catalog-status {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eef2f7;
+  color: #334155;
+  font-size: 13px;
+  button { margin-left: 6px; color: #1d4ed8; cursor: pointer; }
 }
 
 .catalog-grid {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .catalog-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 6px 8px;
   border-radius: 12px;
   border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  background: #fff;
 }
 
 .catalog-icon {
@@ -797,6 +905,7 @@ onUnmounted(() => window.removeEventListener('click', handleOutsideClick))
   font-size: 14px;
   font-weight: 600;
   color: #0f172a;
+  overflow-wrap: anywhere;
 }
 
 .catalog-desc {
@@ -809,8 +918,9 @@ onUnmounted(() => window.removeEventListener('click', handleOutsideClick))
 }
 
 .catalog-pin-btn {
-  padding: 6px 12px;
-  border-radius: 999px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
   border: none;
   background: #2563eb;
   color: #fff;
@@ -820,8 +930,8 @@ onUnmounted(() => window.removeEventListener('click', handleOutsideClick))
   flex-shrink: 0;
 
   &:disabled {
-    background: #cbd5e1;
-    color: #64748b;
+    background: #e2e8f0;
+    color: #475569;
     cursor: default;
   }
 }

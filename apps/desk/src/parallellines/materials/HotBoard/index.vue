@@ -23,7 +23,7 @@
           <span>{{ tab.shortLabel }}</span>
         </button>
       </div>
-      <div class="hot-actions">
+      <div class="hot-actions" @pointerdown.stop @mousedown.stop @touchstart.stop @click.stop>
         <span v-if="updatedLabel" class="hot-updated" :class="{ stale: isStale }">
           {{ updatedLabel }}
         </span>
@@ -218,6 +218,8 @@ export default defineComponent({
     const switchSource = (source: HotSourceId) => {
       if (activeSource.value === source) return
       activeSource.value = source
+      // 新来源加载时先用其默认原站地址，不能点到上一个榜单的原站。
+      siteUrl.value = ''
       items.value = []
       updatedAt.value = null
       isStale.value = false
@@ -282,6 +284,7 @@ export default defineComponent({
   width: 100%;
   height: 100%;
   box-sizing: border-box;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -300,6 +303,7 @@ export default defineComponent({
 .hot-tabs {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -351,6 +355,17 @@ export default defineComponent({
   flex-shrink: 0;
 }
 
+// 窄卡片把来源和操作分开，保留触控面积时也不会挤掉来源标签。
+@container (max-width: 340px) {
+  .hot-board-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .hot-actions { justify-self: end; }
+}
+
 .hot-updated {
   font-size: 11px;
   opacity: 0.62;
@@ -362,8 +377,9 @@ export default defineComponent({
 }
 
 .hot-icon-btn {
-  width: 24px;
-  height: 24px;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.08);
@@ -380,6 +396,11 @@ export default defineComponent({
     background: rgba(255, 255, 255, 0.18);
   }
 
+  &:focus-visible {
+    outline: 2px solid #93c5fd;
+    outline-offset: -2px;
+  }
+
   &:disabled {
     opacity: 0.5;
     cursor: default;
@@ -387,6 +408,13 @@ export default defineComponent({
 
   &.spinning {
     animation: hot-spin 0.8s linear infinite;
+  }
+}
+
+@media (pointer: coarse) {
+  .hot-icon-btn {
+    width: 44px;
+    height: 44px;
   }
 }
 

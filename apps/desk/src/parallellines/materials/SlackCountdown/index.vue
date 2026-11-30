@@ -74,7 +74,7 @@
 
       <div class="metric-card">
         <div class="metric-label">
-          {{ holiday.covered ? holiday.name : '下个假期' }}
+          {{ holiday.covered ? (holiday.inHoliday ? holiday.name : `距${holiday.name}假期`) : '下个假期' }}
         </div>
         <div class="metric-value" :class="{ 'is-notice': !holiday.covered }">
           <template v-if="!holiday.covered">
@@ -247,11 +247,6 @@ export default defineComponent({
   justify-content: space-between;
   gap: 12px;
   overflow: auto;
-}
-
-// 解锁时网格和固定组件会出现右上角的编辑按钮，给时间按钮留出独立点击区域。
-:global(.card-edit-overlay + .slack-countdown-wrapper) {
-  padding-top: max(var(--slack-padding, 18px), 42px);
 }
 
 .slack-header {

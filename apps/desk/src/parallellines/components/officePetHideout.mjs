@@ -51,7 +51,7 @@ export function findOfficePetHideout(width, height) {
       const style = bg ? getComputedStyle(bg) : null
       return [{ element, rect, preferred: Boolean(style && (style.backgroundImage !== 'none' || style.backgroundColor !== 'rgba(0, 0, 0, 0)')) }]
     })
-  const reserved = [...document.querySelectorAll('.desk-quick-bar, .gooey-menu, .compact-edit-bar')]
+  const reserved = [...document.querySelectorAll('.desk-quick-bar, .gooey-menu, .card-edit-actions')]
     .map(element => ({ rect: element.getBoundingClientRect() }))
     .filter(({ rect }) => rect.width && rect.height && rect.bottom > 0 && rect.top < viewport.height)
   const visibleCards = cards.filter(card => card.preferred || card.element.classList.contains('office-pet-card'))

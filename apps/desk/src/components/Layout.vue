@@ -29,7 +29,7 @@
         <div
           v-if="!item.refresh"
           v-mouse-menu="{ disabled: skipWidgetMenu, params: item, menuList: isLock ? lockedMenuList : menuList, iconType: 'vnode-icon' }"
-          class="item-content"
+          class="item-content has-card-edit"
           :data-companion-origin="item.i"
           :class="!isLock && 'show-outline-1'"
           :style="{
@@ -49,46 +49,12 @@
               backdropFilter: !item.background.includes('url') && item.backdropFilter
             }"
           />
-          <div
-            v-if="!isLock"
-            class="card-edit-overlay"
-            @mousedown.stop
-            @pointerdown.stop
-            @click.stop
-          >
-            <button
-              type="button"
-              class="card-edit-pill"
-              title="编辑该组件"
-              @click="editCompactItem(item)"
-            >
-              ✎ 编辑
-            </button>
-            <button
-              type="button"
-              class="card-edit-pill danger"
-              title="删除该组件"
-              aria-label="删除组件"
-              @click="deleteCompactItem(item)"
-            >
-              ✕
-            </button>
-          </div>
-          <button
-            v-if="isLock"
-            type="button"
-            class="card-edit-shortcut"
-            :aria-label="$t('编辑组件')"
-            :title="$t('编辑组件')"
-            @mousedown.stop
-            @pointerdown.stop
-            @click.stop="editCompactItem(item)"
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 20H4v-8L15.5 4.5a2 2 0 0 1 3 3L12 20z" />
-              <path d="m14 6 4 4" />
-            </svg>
-          </button>
+          <DeskCardActions
+            :locked="isLock"
+            :label="getMaterialLabel(item.material)"
+            @edit="editCompactItem(item)"
+            @remove="deleteCompactItem(item)"
+          />
           <span v-if="companionTargets[item.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[item.i].dataset.originHeight }">随行中</span>
           <div :ref="outletRef(item.i, 'wide')" class="widget-outlet" />
         </div>
@@ -99,43 +65,17 @@
   <div v-else-if="windowWidth > 0" class="compact-flow-wrapper">
     <template v-for="(item, idx) in sortedList" :key="item.i">
       <div :id="item.customId || undefined" class="compact-flow-item" :class="`grid-item-${item.material}`">
-          <div v-if="!isLock" class="compact-edit-bar" @click.stop>
-            <span class="compact-edit-name">{{ getMaterialLabel(item.material) }}</span>
-            <div class="compact-edit-actions">
-              <button
-                type="button"
-                class="compact-edit-btn"
-                :disabled="idx === 0"
-                title="上移"
-                @click="moveCompactItem(item, -1)"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                class="compact-edit-btn"
-                :disabled="idx === sortedList.length - 1"
-                title="下移"
-                @click="moveCompactItem(item, 1)"
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                class="compact-edit-btn primary"
-                @click="editCompactItem(item)"
-              >
-                ✎ 编辑
-              </button>
-              <button
-                type="button"
-                class="compact-edit-btn danger"
-                @click="deleteCompactItem(item)"
-              >
-                ✕ 删除
-              </button>
-            </div>
-          </div>
+          <DeskCardActions
+            v-if="!item.refresh"
+            compact
+            :locked="isLock"
+            :label="getMaterialLabel(item.material)"
+            :can-move-up="idx > 0"
+            :can-move-down="idx < sortedList.length - 1"
+            @move="moveCompactItem(item, $event)"
+            @edit="editCompactItem(item)"
+            @remove="deleteCompactItem(item)"
+          />
           <div
             v-if="!item.refresh"
             v-mouse-menu="{ disabled: skipWidgetMenu, params: item, menuList: isLock ? lockedMenuList : menuList, iconType: 'vnode-icon' }"
@@ -159,21 +99,6 @@
                 backdropFilter: !item.background.includes('url') && item.backdropFilter
               }"
             />
-            <button
-              v-if="isLock"
-              type="button"
-              class="card-edit-shortcut"
-              :aria-label="$t('编辑组件')"
-              :title="$t('编辑组件')"
-              @mousedown.stop
-              @pointerdown.stop
-              @click.stop="editCompactItem(item)"
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 20H4v-8L15.5 4.5a2 2 0 0 1 3 3L12 20z" />
-                <path d="m14 6 4 4" />
-              </svg>
-            </button>
             <span v-if="companionTargets[item.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[item.i].dataset.originHeight }">随行中</span>
             <div :ref="outletRef(item.i, 'compact')" class="widget-outlet" />
           </div>
@@ -224,7 +149,7 @@
       <div
         v-if="!element.refresh"
         v-mouse-menu="{ disabled: skipWidgetMenu, params: element, menuList: isLock ? lockedMenuList : menuList, iconType: 'vnode-icon' }"
-        class="affix-item-content"
+        class="affix-item-content has-card-edit"
         :data-companion-origin="element.i"
         :style="{
           boxShadow: element.boxShadow,
@@ -244,46 +169,12 @@
             backdropFilter: !element.background.includes('url') ? element.backdropFilter : ''
           }"
         />
-        <div
-          v-if="!isLock"
-          class="card-edit-overlay"
-          @mousedown.stop
-          @pointerdown.stop
-          @click.stop
-        >
-          <button
-            type="button"
-            class="card-edit-pill"
-            title="编辑该组件"
-            @click="editCompactItem(element)"
-          >
-            ✎ 编辑
-          </button>
-          <button
-            type="button"
-            class="card-edit-pill danger"
-            title="删除该组件"
-            aria-label="删除组件"
-            @click="deleteCompactItem(element)"
-          >
-            ✕
-          </button>
-        </div>
-        <button
-          v-if="isLock"
-          type="button"
-          class="card-edit-shortcut"
-          :aria-label="$t('编辑组件')"
-          :title="$t('编辑组件')"
-          @mousedown.stop
-          @pointerdown.stop
-          @click.stop="editCompactItem(element)"
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 20H4v-8L15.5 4.5a2 2 0 0 1 3 3L12 20z" />
-            <path d="m14 6 4 4" />
-          </svg>
-        </button>
+        <DeskCardActions
+          :locked="isLock"
+          :label="getMaterialLabel(element.material)"
+          @edit="editCompactItem(element)"
+          @remove="deleteCompactItem(element)"
+        />
         <span v-if="companionTargets[element.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[element.i].dataset.originHeight }">随行中</span>
         <Teleport :to="companionTargets?.[element.i] || 'body'" :disabled="!companionTargets?.[element.i]">
           <component
@@ -329,6 +220,7 @@
 </template>
 
 <script lang="ts">
+import DeskCardActions from './DeskCardActions.vue'
 import {
   defineComponent,
   ref,
@@ -355,6 +247,7 @@ import { useDeskCompanion } from '@/parallellines/components/useDeskCompanion'
 export default defineComponent({
   name: 'Layout',
   components: {
+    DeskCardActions,
     ActionConfig: defineAsyncComponent(() => import('@/components/ActionConfig.vue')),
     ActionPopover: defineAsyncComponent(() => import('@/components/Action/ActionPopover.vue')),
     Confirm: defineAsyncComponent(() => import('@/components/Tools/Confirm.vue')),
@@ -712,7 +605,7 @@ export default defineComponent({
       background-size: cover;
       pointer-events: none;
     }
-    > :not(:is(.bg, .card-edit-overlay, .card-edit-shortcut)) {
+    > :not(.bg, .card-edit-bar) {
       position: relative;
       z-index: 1;
     }
@@ -736,57 +629,6 @@ export default defineComponent({
     flex-direction: column;
     gap: 6px;
 
-  .compact-edit-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 12px;
-    background: rgba(15, 23, 42, 0.72);
-    backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    color: #f8fafc;
-  }
-
-  .compact-edit-name {
-    font-size: 12px;
-    font-weight: 600;
-    opacity: 0.92;
-  }
-
-  .compact-edit-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .compact-edit-btn {
-    height: 28px;
-    padding: 0 9px;
-    border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(255, 255, 255, 0.1);
-    color: #f8fafc;
-    font-size: 12px;
-    cursor: pointer;
-
-    &:disabled {
-      opacity: 0.35;
-      cursor: default;
-    }
-
-    &.primary {
-      background: rgba(59, 130, 246, 0.35);
-      border-color: rgba(96, 165, 250, 0.55);
-    }
-
-    &.danger {
-      background: rgba(239, 68, 68, 0.32);
-      border-color: rgba(248, 113, 113, 0.55);
-    }
-  }
-
   .item-content {
     width: 100%;
     position: relative;
@@ -800,7 +642,7 @@ export default defineComponent({
       pointer-events: none;
     }
 
-    > :not(:is(.bg, .card-edit-overlay, .card-edit-shortcut)) {
+    > :not(.bg, .card-edit-bar) {
       position: relative;
       z-index: 1;
     }
@@ -831,7 +673,7 @@ export default defineComponent({
         background-size: cover;
         pointer-events: none;
       }
-      > :not(:is(.bg, .card-edit-overlay, .card-edit-shortcut)) {
+      > :not(.bg, .card-edit-bar) {
         position: relative;
         z-index: 1;
       }
@@ -864,87 +706,30 @@ export default defineComponent({
   user-select: none;
   cursor: move;
 }
-.card-edit-shortcut {
-  position: absolute;
-  inset-block-start: 5px;
-  inset-inline-end: 5px;
-  z-index: 40;
+// 固定尺寸的卡片把工具栏放在独立网格行；挂载点仍保留，切屏和随行时不重建组件。
+.has-card-edit {
   display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.36);
-  border-radius: 9px;
-  background: rgba(15, 23, 42, 0.88);
-  color: #fff;
-  opacity: 0;
-  pointer-events: none;
-  cursor: pointer;
-}
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: min(36px, 55%) minmax(0, 1fr);
+  box-sizing: border-box;
 
-.item-content:hover > .card-edit-shortcut,
-.affix-item-content:hover > .card-edit-shortcut,
-.card-edit-shortcut:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
+  > .card-edit-bar {
+    grid-row: 1;
+    border-radius: inherit;
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
+    z-index: 4;
+  }
 
-.card-edit-shortcut:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: -4px;
-}
-
-@media (any-pointer: coarse), (hover: none) {
-  .card-edit-shortcut {
-    width: 44px;
-    height: 44px;
-    opacity: 1;
-    pointer-events: auto;
+  > :not(.bg, .card-edit-bar),
+  > .widget-outlet > :deep(*) {
+    grid-area: 2 / 1;
+    min-height: 0;
   }
 }
 
-.card-edit-overlay {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 40;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  pointer-events: auto;
-}
-.card-edit-pill {
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(15, 23, 42, 0.82);
-  backdrop-filter: blur(12px);
-  color: #f8fafc;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
-
-  &:hover {
-    background: rgba(37, 99, 235, 0.92);
-    border-color: rgba(147, 197, 253, 0.7);
-  }
-
-  &.danger {
-    width: 26px;
-    padding: 0;
-    &:hover {
-      background: rgba(239, 68, 68, 0.92);
-      border-color: rgba(252, 165, 165, 0.75);
-    }
-  }
+@media (any-pointer: coarse) {
+  .has-card-edit { grid-template-rows: min(46px, 55%) minmax(0, 1fr); }
 }
 </style>
 <style>

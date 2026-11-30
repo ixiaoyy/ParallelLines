@@ -1,0 +1,108 @@
+export type ShortcutCategory = 'games' | 'tools' | 'sites'
+
+export interface ShortcutEntry {
+  title: string
+  desc: string
+  url: string
+  icon: string
+  color: string
+  category: ShortcutCategory
+  keywords?: string
+}
+
+const mainSite = 'https://pingxingxian.space'
+export const toolboxUrl = 'https://tools.pingxingxian.space/'
+
+// 双摆已有独立游戏站直达入口；目录中同一作品继续用这个地址。
+export const pendulumShortcut: ShortcutEntry = {
+  title: '双摆：光迹画室', desc: '拖动摆锤，用双摆的轨迹画一张光迹',
+  url: 'https://games.pingxingxian.space/games/double-pendulum/index.html',
+  icon: '摆', color: '#6d28d9', category: 'games', keywords: 'double-pendulum',
+}
+
+// 只推荐已核对到工具箱实际路由的单项；旧主站工具仍保留原链接和搜索入口。
+export const toolShortcuts: ShortcutEntry[] = [
+  { title: '合并 PDF', desc: '把多份 PDF 合成一份', url: toolboxUrl + 'pdf/merge-pdf', icon: 'PDF', color: '#b91c1c', category: 'tools', keywords: '拼接 文件 merge' },
+  { title: '图片压缩', desc: '减小图片文件体积', url: toolboxUrl + 'image-generic/compress', icon: '图', color: '#1d4ed8', category: 'tools', keywords: '照片 缩图 JPG PNG WebP compress' },
+  { title: 'JSON 格式化', desc: '整理缩进，让 JSON 更易读', url: toolboxUrl + 'json/prettify', icon: '{}', color: '#6d28d9', category: 'tools', keywords: '美化 排版 formatter prettify' },
+  { title: '二维码生成', desc: '把文字或链接生成二维码', url: toolboxUrl + 'image-generic/qr-code', icon: '码', color: '#0e7490', category: 'tools', keywords: 'QR 扫码' },
+  { title: '拆分 PDF', desc: '按页拆分 PDF 文档', url: toolboxUrl + 'pdf/split-pdf', icon: 'PDF', color: '#b91c1c', category: 'tools', keywords: '分页 文件 split' },
+  { title: 'Excel 公式速查', desc: '常用函数公式教程与在线演示', url: mainSite + '/tools/excel-formulas', icon: '表', color: '#15803d', category: 'tools', keywords: '表格 函数' },
+  { title: '拼豆图纸工具', desc: '图片转拼豆色号图纸', url: mainSite + '/tools/bead-pattern', icon: '豆', color: '#be185d', category: 'tools' },
+  { title: '列表对比工具', desc: '核对两份名单的交集与差异', url: mainSite + '/tools/list-compare', icon: '比', color: '#0369a1', category: 'tools', keywords: '去重 名单' },
+]
+
+export const siteShortcuts: ShortcutEntry[] = [
+  { title: '圈子社区', desc: '平行线公开版块与成员讨论', url: 'https://forum.pingxingxian.space/', icon: '圈', color: '#047857', category: 'sites', keywords: '论坛 帖子' },
+  { title: '个人 AI 聊天', desc: '多模型对话与个人连接', url: 'https://chat.pingxingxian.space/', icon: 'AI', color: '#6d28d9', category: 'sites', keywords: '问答 对话' },
+  { title: '游戏目录', desc: '浏览平行线游戏与目录合集', url: mainSite + '/games', icon: '游', color: '#1d4ed8', category: 'sites' },
+  { title: '全部在线工具', desc: '打开独立工具箱的完整目录', url: toolboxUrl, icon: '工', color: '#b45309', category: 'sites', keywords: '工具箱' },
+  { title: '多人聊天频道', desc: '端到端加密多人聊天与角色互动', url: 'https://tavern.pingxingxian.space/', icon: '聊', color: '#be185d', category: 'sites', keywords: '酒馆 群聊' },
+  { title: '模型额度中心', desc: '查看钱包余额与调用计费', url: 'https://api.pingxingxian.space/', icon: '额', color: '#0369a1', category: 'sites', keywords: '余额 用量' },
+]
+
+const object = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' ? value as Record<string, unknown> : {}
+
+/** 将公开目录的站内路径解析为主站链接，并校验可固定的 HTTP(S) 地址。 */
+export function shortcutUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || !value || /[\\\x00-\x20\x7f]/.test(value) || value.startsWith('//')) return null
+  try {
+    const url = value.startsWith('/') ? new URL(value, mainSite) : new URL(value)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
+      ? url.href
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** 展开完整公开目录，依浏览量排序；同地址只保留排名靠前的一项。 */
+export function gameShortcuts(payload: unknown): ShortcutEntry[] {
+  const categories = object(object(payload).data).categories
+  if (!Array.isArray(categories)) throw new Error('Invalid catalog')
+  const entries: Array<ShortcutEntry & { views: number }> = []
+  for (const value of categories) {
+    const category = object(value)
+    if (!Array.isArray(category.projects)) continue
+    for (const item of category.projects) {
+      const project = object(item)
+      const url = project.slug === 'double-pendulum' ? pendulumShortcut.url : shortcutUrl(project.url)
+      if (typeof project.name !== 'string' || !project.name.trim() || !url) continue
+      const title = project.name.trim()
+      const categoryName = typeof category.name === 'string' ? category.name : ''
+      entries.push({
+        title, url, icon: Array.from(title)[0], color: '#1d4ed8', category: 'games',
+        desc: typeof project.description === 'string' && project.description.trim()
+          ? project.description.trim() : categoryName,
+        keywords: [project.slug, project.author_name, categoryName].filter(part => typeof part === 'string').join(' '),
+        views: typeof project.view_count === 'number' ? project.view_count : 0,
+      })
+    }
+  }
+  const seen = new Set<string>()
+  return entries.sort((a, b) => b.views - a.views).filter(({ url }) => {
+    if (seen.has(url)) return false
+    seen.add(url)
+    return true
+  })
+}
+
+const normalize = (text: string) => text.normalize('NFKC').trim().toLowerCase()
+
+/** 所有词均须匹配；同分保持原目录顺序，标题优先于别名、简介与网址。 */
+export function searchShortcuts(entries: ShortcutEntry[], query: string): ShortcutEntry[] {
+  const phrase = normalize(query)
+  if (!phrase) return entries
+  const terms = phrase.split(/\s+/)
+  return entries.flatMap(entry => {
+    const title = normalize(entry.title)
+    const searchable = normalize(`${entry.keywords || ''} ${entry.desc} ${entry.url}`)
+    if (!terms.every(term => title.includes(term) || searchable.includes(term))) return []
+    const score = title === phrase ? 4
+      : title.startsWith(phrase) ? 3
+      : terms.every(term => title.includes(term)) ? 2
+      : terms.some(term => title.includes(term)) ? 1 : 0
+    return [{ entry, score }]
+  }).sort((a, b) => b.score - a.score).map(({ entry }) => entry)
+}
