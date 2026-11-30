@@ -1,6 +1,6 @@
 <template>
-  <section ref="surface" class="work-view" :class="{ 'has-work-dock': widgetsOpen }" aria-label="工作视图" @contextmenu.stop>
-    <header class="work-top">
+  <section ref="surface" class="work-view" :class="{ 'has-work-dock': widgetsOpen, 'work-toolbar-collapsed': toolbarHidden }" aria-label="工作视图" @contextmenu.stop>
+    <header v-show="!toolbarHidden" id="desk-work-toolbar" class="work-top">
       <div class="work-identity"><span aria-hidden="true">▣</span><strong>工作视图</strong><span v-if="target" class="work-host">{{ target.hostname }}</span></div>
       <nav class="work-nav" aria-label="工作视图操作">
         <a v-if="target" :href="target.href" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">打开原站 ↗</a>
@@ -8,9 +8,13 @@
         <button v-if="frameUrl" ref="floatingButton" type="button" aria-controls="desk-work-overlay"
           :aria-expanded="!floatingHidden" @click="toggleFloating">{{ floatingHidden ? '显示浮动组件' : '隐藏浮动组件' }}</button>
         <button v-if="canFullscreen" type="button" @click="toggleFullscreen">{{ fullscreen ? '退出全屏' : '全屏' }}</button>
+        <button v-if="frameUrl" ref="collapseToolbarButton" type="button"
+          aria-controls="desk-work-toolbar" :aria-expanded="!toolbarHidden" @click="setToolbarHidden(true)">收起工具栏</button>
         <button ref="returnButton" type="button" class="work-back" @click="$emit('close')">返回工作台</button>
       </nav>
     </header>
+    <button v-if="toolbarHidden" ref="expandToolbarButton" type="button" class="work-toolbar-reveal"
+      aria-controls="desk-work-toolbar" aria-expanded="false" @click="setToolbarHidden(false)">展开工具栏</button>
     <div class="work-main">
       <div v-show="frameUrl" ref="canvas" class="work-canvas" :class="{ 'is-dragging': dragActive }">
         <iframe v-if="frameUrl" class="work-frame" :src="frameUrl" title="工作网页"
@@ -34,7 +38,7 @@
       </div>
       <div v-if="frameUrl" class="work-page-actions">
         <button type="button" class="work-change" @click="closePage">更换网页</button>
-        <span class="work-fallback-note">空白、需要登录或打不开？点顶部「打开原站」。</span>
+        <span class="work-fallback-note">{{ toolbarHidden ? '空白或打不开？展开工具栏后可打开原站。' : '空白、需要登录或打不开？点顶部「打开原站」。' }}</span>
         <button v-if="canRestoreLegacy" type="button" class="work-change" @click="restoreLegacyLayout">沿用旧布局</button>
       </div>
     </div>
@@ -165,6 +169,17 @@ const canFullscreen = ref(false)
 const fullscreen = ref(false)
 const notice = ref('')
 const frameUrl = ref('')
+const toolbarHidden = ref(false)
+const collapseToolbarButton = ref<HTMLButtonElement>()
+const expandToolbarButton = ref<HTMLButtonElement>()
+function setToolbarHidden(hidden: boolean) {
+  if (hidden && !frameUrl.value) return
+  toolbarHidden.value = hidden
+  void nextTick().then(() => {
+    const action = hidden ? expandToolbarButton.value : collapseToolbarButton.value
+    action?.focus({ preventScroll: true })
+  })
+}
 function openPage(address: string) {
   const key = workPageKey(address, window.location.href)
   if (!key) return
@@ -182,6 +197,7 @@ function openPage(address: string) {
 function closePage() {
   dragCancel()
   frameUrl.value = ''
+  toolbarHidden.value = false
   pageKey.value = null
   pins.value = readWorkPins(null)
   void nextTick().then(() => surface.value?.querySelector<HTMLInputElement>('#desk-work-url')?.focus({ preventScroll: true }))
@@ -254,12 +270,15 @@ onUnmounted(() => {
 <style scoped>
 .work-view { --work-rail: min(440px, 35vw); display: grid; grid-template: auto minmax(0,1fr) / minmax(0,1fr); position: fixed; inset: 0; z-index: 180; background: #f1f5f9; color: #0f172a; }
 .work-view.has-work-dock { grid-template-columns: minmax(0,1fr) var(--work-rail); }
+.work-view.work-toolbar-collapsed { grid-template-rows: 0 minmax(0,1fr); }
 .work-top { grid-column: 1/-1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 9px 14px; background: #fff; border-bottom: 1px solid #cbd5e1; }
 .work-identity, .work-nav, .work-form-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .work-identity { min-width: 0; }
 .work-host { overflow-wrap: anywhere; color: #475569; font-size: .82rem; }
 .work-nav a, .work-nav button, .work-form button, .work-load, .work-change { min-height: 36px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 6px 10px; border: 1px solid #94a3b8; border-radius: 7px; background: #fff; font: inherit; font-size: .82rem; color: #0f172a; cursor: pointer; text-decoration: none; }
 .work-nav .work-back, .work-form button, .work-load { border-color: #1d4ed8; background: #1d4ed8; color: #fff; }
+.work-toolbar-reveal { position: absolute; z-index: 10; inset-block-start: 4px; inset-inline-end: 10px; min-height: 32px; padding: 4px 9px; border: 1px solid #94a3b8; border-radius: 7px; color: #0f172a; background: #fff; font: inherit; font-size: .8rem; cursor: pointer; box-shadow: 0 2px 5px #0f172a24; }
+@media (pointer: coarse) { .work-toolbar-reveal { min-height: 44px; } }
 .work-view :is(a, button, input):focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 .work-main { position: relative; grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: auto; }
 .work-empty { max-width: 540px; margin: clamp(48px,12vh,120px) auto 30px; padding: 0 18px; }
