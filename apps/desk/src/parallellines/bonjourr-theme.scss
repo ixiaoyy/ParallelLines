@@ -125,6 +125,11 @@ body {
   box-shadow: -4px 0 15px rgb(94 230 224 / .16), 4px 0 15px rgb(239 116 192 / .16);
 }
 
+// 默认主题锁定时只露出铅笔，不铺编辑栏底色；保留编辑栏占位和解锁样式。
+.page[data-desk-theme='default'] .card-edit-bar.is-locked {
+  background: transparent;
+}
+
 .grid-wrapper {
   box-sizing: border-box;
   padding-top: 18px;
