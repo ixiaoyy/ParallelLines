@@ -447,5 +447,12 @@
   "巴黎": "Europe/Paris",
   "悉尼": "Australia/Sydney",
   "迪拜": "Asia/Dubai",
-  "洛杉矶": "America/Los_Angeles"
+  "洛杉矶": "America/Los_Angeles",
+  "布局与外观": "Layout & Appearance",
+  "搜索行为": "Search Behavior",
+  "显示": "Display",
+  "内边距": "Padding",
+  "组件与定位": "Widget & Position",
+  "背景与外观": "Background & Appearance",
+  "高级": "Advanced"
 }

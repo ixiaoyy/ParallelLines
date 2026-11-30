@@ -43,8 +43,10 @@ export default {
     ]
   },
   formConf(formData: any) {
+    const baseFields = pick(formData, ['textColor', 'padding'])
     return {
       defaultMode: {
+        section: '搜索行为',
         label: '默认模式',
         type: 'select',
         option: {
@@ -60,21 +62,35 @@ export default {
         }
       },
       autoSaveSearchToShortcut: {
+        section: '搜索行为',
         label: '搜索后自动添加快捷入口',
         type: 'switch'
       },
       maxWidth: {
+        section: '显示',
         label: '最大宽度',
         type: 'input-number',
         attrs: {
           'controls-position': 'right',
           min: 360,
           max: 1080,
-          style: 'width: 110px'
+          style: 'width: 112px'
         },
         unit: 'px'
       },
-      ...pick(formData, ['textColor', 'padding'])
+      textColor: {
+        ...baseFields.textColor,
+        section: '显示'
+      },
+      padding: {
+        ...baseFields.padding,
+        section: '显示',
+        label: '内边距',
+        attrs: {
+          ...baseFields.padding.attrs,
+          style: 'width: 112px'
+        }
+      }
     }
   }
 }

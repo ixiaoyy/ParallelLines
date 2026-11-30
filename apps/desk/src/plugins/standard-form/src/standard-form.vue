@@ -5,91 +5,97 @@
     :rules="formRules"
     ref="form"
     class="standard-form">
-    <el-form-item
-      v-for="(item, key) in filterFormConf"
-      :label="item.label && $t(item.label)"
-      :title="item.label && $t(item.label)"
-      :key="key"
-      :prop="key"
-      class="form-item-control"
-      :style="[item.tips && 'padding-right: 30px', item.formItemStyle]"
-    >
-      <template v-if="typeLimit.includes(item.type)">
-        <el-date-picker
-          v-if="item.type === 'date-picker'"
-          v-bind="{ ...item.attrs }"
-          v-on="{ ...item.events }"
-          v-model="formData[key]"
-        />
-        <component
-          v-else
-          :is="`el-${item.type}`"
-          :clearable="['input'].includes(item.type)"
-          v-bind="{ ...item.attrs }"
-          v-on="{ ...item.events }"
-          v-model="formData[key]"
+    <template v-for="(section, sIdx) in formSections" :key="section.title || sIdx">
+      <div v-if="sIdx > 0 && hasSections" class="sf-section-divider" />
+      <div v-if="section.title" class="sf-section-title">{{ $t(section.title) }}</div>
+      <div :class="{ 'sf-section-fields': hasSections }">
+        <el-form-item
+          v-for="{ key, item } in section.items"
+          :label="item.label && $t(item.label)"
+          :title="item.label && $t(item.label)"
+          :key="key"
+          :prop="key"
+          class="form-item-control"
+          :style="[item.tips && 'padding-right: 30px', item.formItemStyle]"
         >
-          <template v-if="item.text">{{ $t(item.text) }}</template>
-          <template v-if="item.type === 'select'">
-            <el-option
-              v-for="(option, index) in item.option.list"
-              :key="index"
-              :label="$t(item.option.label ? option[item.option.label] : option)"
-              :value="item.option.value ? option[item.option.value] : option"
-            ></el-option>
-          </template>
-          <template v-if="item.type === 'radio-group'">
-            <el-radio
-              v-for="(radio, index) in item.radio.list"
-              :key="index"
-              :label="item.radio.value ? radio[item.radio.value] : radio"
-              v-bind="{ ...item.radio.attrs }"
-              >{{
-                $t(item.radio.label
-                  ? radio[item.radio.label]
-                  : item.radio.value
-                  ? radio[item.radio.value]
-                  : radio)
-              }}</el-radio
+          <template v-if="typeLimit.includes(item.type)">
+            <el-date-picker
+              v-if="item.type === 'date-picker'"
+              v-bind="{ ...item.attrs }"
+              v-on="{ ...item.events }"
+              v-model="formData[key]"
+            />
+            <component
+              v-else
+              :is="`el-${item.type}`"
+              :clearable="['input'].includes(item.type)"
+              v-bind="{ ...item.attrs }"
+              v-on="{ ...item.events }"
+              v-model="formData[key]"
             >
+              <template v-if="item.text">{{ $t(item.text) }}</template>
+              <template v-if="item.type === 'select'">
+                <el-option
+                  v-for="(option, index) in item.option.list"
+                  :key="index"
+                  :label="$t(item.option.label ? option[item.option.label] : option)"
+                  :value="item.option.value ? option[item.option.value] : option"
+                ></el-option>
+              </template>
+              <template v-if="item.type === 'radio-group'">
+                <el-radio
+                  v-for="(radio, index) in item.radio.list"
+                  :key="index"
+                  :label="item.radio.value ? radio[item.radio.value] : radio"
+                  v-bind="{ ...item.radio.attrs }"
+                  >{{
+                    $t(item.radio.label
+                      ? radio[item.radio.label]
+                      : item.radio.value
+                      ? radio[item.radio.value]
+                      : radio)
+                  }}</el-radio
+                >
+              </template>
+              <template v-if="item.type === 'checkbox-group'">
+                <el-checkbox
+                  v-for="(checkbox, index) in item.checkbox.list"
+                  :key="index"
+                  :label="item.checkbox.value ? checkbox[item.checkbox.value] : checkbox"
+                  v-bind="{ ...item.checkbox.attrs }"
+                  >{{
+                    $t(item.checkbox.label
+                      ? checkbox[item.checkbox.label]
+                      : item.checkbox.value
+                      ? checkbox[item.checkbox.value]
+                      : checkbox)
+                  }}</el-checkbox
+                >
+              </template>
+            </component>
           </template>
-          <template v-if="item.type === 'checkbox-group'">
-            <el-checkbox
-              v-for="(checkbox, index) in item.checkbox.list"
-              :key="index"
-              :label="item.checkbox.value ? checkbox[item.checkbox.value] : checkbox"
-              v-bind="{ ...item.checkbox.attrs }"
-              >{{
-                $t(item.checkbox.label
-                  ? checkbox[item.checkbox.label]
-                  : item.checkbox.value
-                  ? checkbox[item.checkbox.value]
-                  : checkbox)
-              }}</el-checkbox
-            >
+          <template v-if="item.slot">
+            <slot v-if="!isFn(item.slot)" :name="item.slot"></slot>
+            <jsx-render v-if="typeof item.slot === 'function'" :render="item.slot"></jsx-render>
           </template>
-        </component>
-      </template>
-      <template v-if="item.slot">
-        <slot v-if="!isFn(item.slot)" :name="item.slot"></slot>
-        <jsx-render v-if="typeof item.slot === 'function'" :render="item.slot"></jsx-render>
-      </template>
-      <template v-if="item.unit">
-        <span class="unit">{{ item.unit }}</span>
-      </template>
-      <template v-if="item.tips">
-        <el-tooltip
-          effect="dark"
-          :show-after="200"
-          popper-class="tools-tips"
-          :content="$t(item.tips)"
-          placement="bottom">
-          <div class="form-item-tips">
-            <Icon name="infomation" size="20" />
-          </div>
-        </el-tooltip>
-      </template>
-    </el-form-item>
+          <template v-if="item.unit">
+            <span class="unit">{{ item.unit }}</span>
+          </template>
+          <template v-if="item.tips">
+            <el-tooltip
+              effect="dark"
+              :show-after="200"
+              popper-class="tools-tips"
+              :content="$t(item.tips)"
+              placement="bottom">
+              <div class="form-item-tips">
+                <Icon name="infomation" size="20" />
+              </div>
+            </el-tooltip>
+          </template>
+        </el-form-item>
+      </div>
+    </template>
   </el-form>
 </template>
 
@@ -143,6 +149,26 @@ export default defineComponent({
         }
       })
       return newConf
+    },
+    hasSections() {
+      return Object.values(this.filterFormConf).some((item) => Boolean(item && item.section))
+    },
+    formSections() {
+      const entries = Object.entries(this.filterFormConf)
+      if (!this.hasSections) {
+        return [{ title: '', items: entries.map(([key, item]) => ({ key, item })) }]
+      }
+      const sections = []
+      entries.forEach(([key, item]) => {
+        const title = item.section || ''
+        const prev = sections[sections.length - 1]
+        if (prev && prev.title === title) {
+          prev.items.push({ key, item })
+        } else {
+          sections.push({ title, items: [{ key, item }] })
+        }
+      })
+      return sections
     },
     formRules() {
       const rules = {}
