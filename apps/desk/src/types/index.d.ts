@@ -6,6 +6,7 @@ interface AffixInfo {
 
 interface GlobalOptions {
   background: string;
+  deskTheme?: import('@/parallellines/deskTheme').DeskThemeSetting;
   backgroundFilter?: string;
   lang?: string;
   gutter?: number;

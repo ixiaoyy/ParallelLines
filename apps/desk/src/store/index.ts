@@ -102,11 +102,14 @@ export const useStore = defineStore({
     },
     updateGlobalKey({ key, value }: { key: string; value: any; }) {
       if (key === 'css' || key === 'js') return
+      // 显式换背景时停用主题覆盖，让新壁纸立即生效。
+      if (key === 'background') delete this.global.deskTheme
       this.global[key] = value
       this.global = sanitizeGlobal(this.global)
       updateLocalGlobal(this.global)
     },
     resetGlobalBackground() {
+      delete this.global.deskTheme
       this.global.background =
         'radial-gradient(circle at 18% 20%, rgba(96, 165, 250, 0.34), transparent 44%), radial-gradient(circle at 82% 18%, rgba(52, 211, 153, 0.24), transparent 42%), linear-gradient(145deg, #0f172a 0%, #1e293b 52%, #134e4a 100%)'
       updateLocalGlobal(this.global)

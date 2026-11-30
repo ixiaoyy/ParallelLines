@@ -1,3 +1,5 @@
+import { DEFAULT_DESK_BACKGROUND } from './deskTheme'
+
 /**
  * 平行线工作台默认开机预设（Bonjourr 极简居中构图：大时钟 + AI 搜索栏 + 横向书签 + 双栏下班倒计时与待办）。
  */
@@ -6,8 +8,7 @@ export const DEFAULT_PRESET_VERSION = 'pl-desk-v4'
 export function createParallelLinesDefaultPreset() {
   return {
     global: {
-      background:
-        'radial-gradient(ellipse at 20% 18%, rgba(56, 189, 248, 0.26), transparent 50%), radial-gradient(ellipse at 82% 22%, rgba(99, 102, 241, 0.24), transparent 48%), radial-gradient(ellipse at 50% 95%, rgba(20, 184, 166, 0.2), transparent 55%), linear-gradient(160deg, #0b1220 0%, #162238 52%, #132c33 100%)',
+      background: DEFAULT_DESK_BACKGROUND,
       backgroundFilter: 'brightness(1)',
       lang: 'zh-cn',
       gutter: 16,

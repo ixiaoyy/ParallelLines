@@ -8,6 +8,139 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+// 仅用户应用或预览新主题时覆盖桌面的主控件；旧背景与独立弹窗沿用原样。
+.page.has-desk-palette {
+  --desk-theme-line: color-mix(in srgb, var(--desk-theme-text) 25%, var(--desk-theme-surface));
+  --desk-theme-muted: color-mix(in srgb, var(--desk-theme-text) 78%, var(--desk-theme-surface));
+  --desk-theme-hover: color-mix(in srgb, var(--desk-theme-accent) 11%, var(--desk-theme-surface));
+
+  .material-clock {
+    color: var(--desk-theme-canvas-text) !important;
+
+    .clock-digits { text-shadow: none !important; }
+  }
+
+  .material-bookmark .tile-title {
+    color: var(--desk-theme-canvas-text) !important;
+    text-shadow: none;
+  }
+
+  .material-bookmark .bookmark-wrapper .btn-add-wrapper {
+    color: var(--desk-theme-canvas-text);
+    border-color: color-mix(in srgb, var(--desk-theme-canvas-text) 60%, transparent);
+  }
+
+  :is(.grid-item-SlackCountdown, .grid-item-TodoList, .grid-item-HotBoard) .item-content {
+    border-color: var(--desk-theme-line);
+    box-shadow: 0 8px 24px rgb(0 0 0 / .10) !important;
+
+    &::after { display: none; }
+    > .bg { background: var(--desk-theme-surface) !important; }
+  }
+
+  :is(.slack-countdown-wrapper, .todo-list-card, .hot-board-card) {
+    color: var(--desk-theme-text) !important;
+  }
+
+  :is(.desk-quick-bar, .ai-search-wrapper) {
+    color: var(--desk-theme-text) !important;
+  }
+
+  .desk-quick-bar {
+    background: var(--desk-theme-surface);
+    border-color: var(--desk-theme-line);
+    box-shadow: 0 5px 18px rgb(0 0 0 / .12);
+
+    .quick-pill {
+      color: var(--desk-theme-text);
+      &:hover, &.active, &[aria-expanded='true'] {
+        background: var(--desk-theme-hover);
+        border-color: transparent;
+      }
+      &[aria-expanded='true'] { color: var(--desk-theme-accent); }
+    }
+  }
+
+  .card-edit-bar {
+    background: var(--desk-theme-surface);
+    border-color: var(--desk-theme-line);
+    color: var(--desk-theme-text);
+
+    &.is-locked { background: transparent; }
+    button {
+      background: var(--desk-theme-surface);
+      border-color: var(--desk-theme-line);
+      &:hover:not(:disabled):not(.danger) { background: var(--desk-theme-hover); }
+      &:focus-visible { outline-color: var(--desk-theme-accent); }
+    }
+  }
+
+  .menu-open-button { background: var(--desk-theme-accent); }
+  .menu-open-button .hamburger { background: var(--desk-theme-on-accent); }
+
+  .ai-search-wrapper {
+    :is(.search-bar, .engine-tab) {
+      background: var(--desk-theme-surface);
+      border-color: var(--desk-theme-line);
+      color: var(--desk-theme-text);
+      box-shadow: none;
+    }
+
+    .search-bar:focus-within,
+    .engine-tab:is(:hover, .active) {
+      border-color: var(--desk-theme-accent);
+      background: var(--desk-theme-hover);
+    }
+
+    .search-input::placeholder { color: var(--desk-theme-muted); }
+
+    .submit-btn {
+      background: var(--desk-theme-accent);
+      color: var(--desk-theme-on-accent);
+    }
+
+    :is(.shortcut-chip, .add-shortcut-btn) { background: var(--desk-theme-hover); border-color: var(--desk-theme-line); }
+  }
+
+  .slack-progress-track { background: var(--desk-theme-hover); }
+  .slack-progress-bar { background: var(--desk-theme-accent); }
+
+  .todo-list-card {
+    :is(.todo-heading, .date-trigger, .add-plus, .add-input, .task-text, .task-edit-input, .completed-toggle, .row-action-btn, .focus-task-title) {
+      color: var(--desk-theme-text);
+    }
+
+    .empty-hint, .add-input::placeholder { color: var(--desk-theme-muted); }
+    :is(.date-trigger, .add-bar, .task-edit-input) {
+      background: var(--desk-theme-hover);
+      border-color: var(--desk-theme-line);
+    }
+    .add-bar:focus-within { border-color: var(--desk-theme-accent); }
+    .task-row { border-color: var(--desk-theme-line); }
+    .add-submit { color: var(--desk-theme-accent); }
+    .task-checkbox { border-color: var(--desk-theme-muted); }
+    .task-checkbox.checked {
+      background: var(--desk-theme-accent);
+      border-color: var(--desk-theme-accent);
+      color: var(--desk-theme-on-accent);
+    }
+  }
+
+  .hot-board-card {
+    .hot-row { border-color: var(--desk-theme-line); }
+    .hot-updated.stale { color: var(--desk-theme-accent); }
+    .hot-tab.active, .hot-icon-btn:hover { background: var(--desk-theme-hover); border-color: var(--desk-theme-accent); }
+    .hot-tag { color: var(--desk-theme-text); background: var(--desk-theme-hover); }
+  }
+
+  .slack-edit:focus-visible,
+  .quick-pill:focus-visible { outline-color: var(--desk-theme-accent); }
+}
+
+.page.has-desk-palette[data-desk-theme='cyber'] .ai-search-wrapper .search-bar:focus-within {
+  box-shadow: -4px 0 15px rgb(94 230 224 / .16), 4px 0 15px rgb(239 116 192 / .16);
+}
+
 .grid-wrapper {
   box-sizing: border-box;
   padding-top: 18px;

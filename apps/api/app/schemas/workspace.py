@@ -159,9 +159,26 @@ def _check_list(value: object, check: _Check) -> bool:
     return isinstance(value, list) and all(check(item) for item in value)
 
 
+def _desk_theme(value: object) -> bool:
+    """同步可选的主题原色和明暗模式；只允许固定形状，不接收 CSS。"""
+    return (
+        isinstance(value, dict)
+        and {"mode", "color"} <= value.keys()
+        and _matches_fields(
+            value,
+            {
+                "mode": lambda item: item in ("light", "dark"),
+                "color": lambda item: isinstance(item, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", item) is not None,
+                "preset": lambda item: isinstance(item, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,31}", item) is not None,
+            },
+        )
+    )
+
+
 _GLOBAL_FIELDS: dict[str, _Check] = {
     "background": _style,
     "backgroundFilter": _style,
+    "deskTheme": _desk_theme,
     "gutter": _number,
     "lang": _text,
     "globalFontFamily": _font,

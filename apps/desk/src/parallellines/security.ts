@@ -1,3 +1,5 @@
+import { sanitizeDeskTheme } from './deskTheme'
+
 /**
  * ParallelLines Desk 同源安全与物料白名单校验模块。
  * 在本地读取、JSON 导入、剪贴板粘贴与布局渲染四处统一生效。
@@ -49,6 +51,9 @@ export function sanitizeGlobal(raw: any): any {
   src.css = ''
   src.js = ''
   src.loadHarmonyOSFont = false
+  const theme = sanitizeDeskTheme(src.deskTheme)
+  if (theme) src.deskTheme = theme
+  else delete src.deskTheme
 
   if (typeof src.background === 'string') {
     if (

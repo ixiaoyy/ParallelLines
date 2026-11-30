@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { isAllowedMaterial, isSafeHttpOrRelativeUrl } from './security'
+import { sanitizeDeskTheme } from './deskTheme'
 
 export const WORKSPACE_SCHEMA_VERSION = 1
 export const MAX_SYNC_CONFIG_BYTES = 128 * 1024
@@ -309,8 +310,10 @@ function sanitizeSyncElement(raw: any): any | null {
 
 function sanitizeSyncGlobal(raw: any): Record<string, any> {
   const g = raw && typeof raw === 'object' ? raw : {}
+  const theme = sanitizeDeskTheme(g.deskTheme)
   return {
     background: safeStyle(g.background, DEFAULT_SAFE_BG),
+    ...(theme && { deskTheme: theme }),
     backgroundFilter: safeStyle(g.backgroundFilter, 'brightness(1)'),
     gutter: safeNum(g.gutter, 16),
     lang: safeStr(g.lang, 'zh-cn'),

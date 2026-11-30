@@ -216,7 +216,9 @@ export default defineComponent({
     }
 
     const submit = () => {
-      store.updateGlobal(state.formData)
+      // 手动换壁纸时退出主题覆盖；保存其它设置时保留当前主题。
+      const changedBackground = state.formData.background !== store.global.background
+      store.updateGlobal(changedBackground ? { ...state.formData, deskTheme: undefined } : state.formData)
       document.title = state.formData.siteTitle || '平行线工作台'
       if (state.formData.siteIcon) {
         const iconDom = document.querySelector("link[rel='icon']") as HTMLLinkElement

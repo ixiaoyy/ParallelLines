@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { readFile } from 'node:fs/promises'
+import { resolve, extname, relative, isAbsolute } from 'node:path'
+
+const requireBrowser = createRequire(process.env.DESK_BROWSER_PACKAGE || new URL('../../web/package.json', import.meta.url))
+const { chromium } = requireBrowser('@playwright/test')
+const dist = resolve(process.env.DESK_SMOKE_DIST || 'dist-desk')
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' }
+const host = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1')
+  if (req.method === 'GET' && url.pathname === '/api/v1/workspace/hot-lists') {
+    res.setHeader('Content-Type', 'application/json')
+    return res.end(JSON.stringify({ data: {
+      source: 'weibo',
+      label: '微博热搜',
+      site_url: 'https://s.weibo.com/top/summary',
+      updated_at: '2026-12-01T18:24:00+08:00',
+      items: [
+        { rank: 1, title: '十二月的第一场雪', url: 'https://s.weibo.com/top/summary', hot_value: '示例' },
+        { rank: 2, title: '周末出门走走', url: 'https://s.weibo.com/top/summary', hot_value: '示例' },
+        { rank: 3, title: '今年最后一个月', url: 'https://s.weibo.com/top/summary', hot_value: '示例' },
+      ]
+    } }))
+  }
+  if (req.method !== 'GET' || !url.pathname.startsWith('/desk/')) return res.writeHead(404).end()
+  const file = resolve(dist, url.pathname.slice('/desk/'.length) || 'index.html')
+  const rel = relative(dist, file)
+  if (isAbsolute(rel) || rel.startsWith('..')) return res.writeHead(404).end()
+  try {
+    const content = await readFile(file)
+    res.setHeader('Content-Type', types[extname(file)] || 'application/octet-stream')
+    res.end(content)
+  } catch {
+    res.writeHead(404).end()
+  }
+})
+await new Promise(resolve => host.listen(0, '127.0.0.1', resolve))
+const address = 'http://127.0.0.1:' + host.address().port
+const width = Number(process.env.DESK_SMOKE_WIDTH || 1366)
+const prefix = process.env.DESK_THEME_SCREENSHOTS
+let browser
+try {
+  browser = await chromium.launch({ executablePath: process.env.DESK_BROWSER_EXE || undefined })
+  const context = await browser.newContext({ viewport: { width, height: width < 600 ? 850 : 1024 }, timezoneId: 'Asia/Shanghai' })
+  await context.route('**/*', route => route.request().url().startsWith(address) ? route.continue() : route.abort())
+  const page = await context.newPage()
+  page.on('pageerror', error => console.error(error.message))
+  page.on('console', msg => {
+    if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) console.error(msg.text())
+  })
+  page.setDefaultTimeout(10_000)
+  await page.clock.install({ time: new Date('2026-12-01T18:24:00+08:00') })
+  await page.goto(address + '/desk/')
+  const clock = page.locator('.material-clock')
+  await clock.waitFor()
+  const current = () => page.evaluate(() => JSON.parse(localStorage.getItem('global') || '{}'))
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('global') || '{}')
+    localStorage.setItem('global', JSON.stringify({ ...saved, background: '#62747B' }))
+  })
+  await page.reload()
+  const root = page.locator('.page')
+  const panel = page.locator('#desk-theme-panel')
+  const theme = page.getByRole('button', { name: '主题', exact: true })
+  const apply = panel.getByRole('button', { name: '应用', exact: true })
+  const shot = async name => {
+    if (prefix) await page.screenshot({ path: `${prefix}-${width}-${name}.png`, animations: 'disabled' })
+  }
+  await theme.click()
+  assert.equal(await theme.getAttribute('aria-expanded'), 'true')
+  assert.equal(await page.locator('#desk-page').count(), 1)
+  await panel.waitFor()
+  assert.equal(await panel.locator('.theme-swatch').count(), 13)
+  assert.equal(await panel.getByRole('button', { name: '墨松', exact: true }).count(), 0)
+  assert.equal(await panel.getByRole('button', { name: '极光深海', exact: true }).count(), 0)
+  await panel.getByRole('button', { name: '淡黄', exact: true }).click()
+  assert.equal(await root.getAttribute('data-desk-theme'), 'pale-yellow')
+  assert.equal((await current()).deskTheme, undefined)
+  const toolbar = page.getByRole('group', { name: '工作台工具栏' })
+  assert.equal(await toolbar.locator('.quick-icon').count(), 6)
+  assert.equal(await toolbar.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 251, 230)')
+  assert.equal(await toolbar.evaluate(el => {
+    const bounds = el.getBoundingClientRect()
+    return Array.from(el.querySelectorAll(':scope > button')).every(button => {
+      const item = button.getBoundingClientRect()
+      return item.left >= bounds.left && item.right <= bounds.right
+    })
+  }), true)
+  assert.equal(await apply.evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+  }), true)
+  await shot('examples')
+  await panel.getByRole('button', { name: '取消', exact: true }).click()
+  await panel.waitFor({ state: 'hidden' })
+  assert.equal(await root.getAttribute('data-desk-theme'), null)
+  assert.equal(await page.locator('.bg-img-wrapper').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(98, 116, 123)')
+  assert.equal(await theme.evaluate(el => el === document.activeElement), true)
+
+  await theme.click()
+  await panel.getByRole('button', { name: '淡黄', exact: true }).click()
+  await apply.click()
+  await page.reload()
+  await clock.waitFor()
+  assert.equal((await current()).deskTheme.preset, 'pale-yellow')
+  assert.equal(await clock.evaluate(el => getComputedStyle(el).color), 'rgb(41, 43, 33)')
+  const colorOnCard = await page.locator('.slack-countdown-wrapper').evaluate(el => getComputedStyle(el).color)
+  assert.equal(colorOnCard, 'rgb(41, 43, 33)')
+  const addBookmark = page.locator('.bookmark-wrapper .btn-add-wrapper').first()
+  assert.equal(await addBookmark.evaluate(el => getComputedStyle(el).color), 'rgb(41, 43, 33)')
+  await shot('light')
+
+  await theme.click()
+  await panel.getByRole('button', { name: '自定义色盘', exact: true }).click()
+  const hex = panel.getByRole('textbox', { name: '颜色值' })
+  assert.equal(await hex.inputValue(), '#E5CB57')
+  await hex.fill('#123')
+  assert.equal(await apply.isDisabled(), true)
+  await hex.fill('#FFFF00')
+  const wheel = panel.locator('.theme-wheel')
+  const bounds = await wheel.boundingBox()
+  await page.mouse.move(bounds.x + bounds.width * .62, bounds.y + bounds.height * .45)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + bounds.width * .32, bounds.y + bounds.height * .25, { steps: 4 })
+  await page.mouse.up()
+  assert.notEqual(await hex.inputValue(), '#FFFF00')
+  await panel.getByRole('button', { name: '深色', exact: true }).click()
+  await hex.fill('#7B4DC5')
+  assert.equal((await current()).deskTheme.preset, 'pale-yellow')
+  await shot('wheel')
+  await apply.click()
+  await page.reload()
+  await clock.waitFor()
+  assert.deepEqual((await current()).deskTheme, { mode: 'dark', color: '#7B4DC5' })
+  assert.notEqual(await toolbar.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 251, 230)')
+  await shot('custom')
+
+  await theme.click()
+  await panel.getByRole('button', { name: '默认', exact: true }).click()
+  assert.equal(await root.getAttribute('data-desk-theme'), 'default')
+  assert.equal(await root.evaluate(el => el.classList.contains('has-desk-palette')), false)
+  await panel.getByRole('button', { name: '原背景', exact: true }).click()
+  await apply.click()
+  await page.reload()
+  assert.equal((await current()).deskTheme, undefined)
+  assert.equal((await current()).background, '#62747B')
+  assert.equal(await page.locator('.bg-img-wrapper').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(98, 116, 123)')
+  console.log(`PASS ${width}px: theme groups, live preview, cancel, color wheel, mode, reload, and original background`)
+} finally {
+  await browser?.close()
+  await new Promise(resolve => host.close(resolve))
+}

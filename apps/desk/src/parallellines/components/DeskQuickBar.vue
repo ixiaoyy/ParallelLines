@@ -1,14 +1,20 @@
 <template>
-  <div class="desk-quick-bar" @click.stop>
+  <div class="desk-quick-bar" role="group" aria-label="工作台工具栏" @click.stop>
     <!-- 云同步状态胶囊 -->
     <button
       type="button"
       class="quick-pill sync-pill"
       :class="`sync-${cloudSyncState.status}`"
       :title="cloudSyncState.message"
+      :aria-label="syncLabel"
       @click="showSyncDialog = true; showThemePanel = false; showCatalogDialog = false"
     >
-      <span>{{ syncIcon }}</span>
+      <svg class="quick-icon" aria-hidden="true" viewBox="0 0 20 20">
+        <path v-if="syncIcon === 'refresh'" d="M16 8a6 6 0 1 0-.5 5m.5-9v4h-4" />
+        <path v-else-if="syncIcon === 'alert'" d="M10 3 18 16H2L10 3Zm0 5v3m0 2v.1" />
+        <path v-else-if="syncIcon === 'upload'" d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" />
+        <path v-else d="M5.5 15a3.5 3.5 0 0 1-.2-7 4.6 4.6 0 0 1 8.8 1.2h.4a2.9 2.9 0 0 1 0 5.8Z" />
+      </svg>
       <span class="pill-text">{{ syncLabel }}</span>
     </button>
 
@@ -16,20 +22,32 @@
       type="button"
       class="quick-pill"
       :class="{ active: !isLock }"
+      :aria-label="isLock ? '编辑布局' : '锁定布局'"
       :title="isLock ? '解锁以拖拽或调整组件大小' : '点击锁定布局'"
       @click="toggleLock"
     >
-      <span>{{ isLock ? '🔒' : '🔓' }}</span>
+      <svg class="quick-icon" aria-hidden="true" viewBox="0 0 20 20">
+        <rect x="4.5" y="9" width="11" height="7.5" rx="2" />
+        <path :d="isLock ? 'M7 9V6.5a3 3 0 0 1 6 0V9' : 'M7 9V6.5a3 3 0 0 1 5.7-1.3'" />
+      </svg>
       <span class="pill-text">{{ isLock ? '编辑' : '锁定' }}</span>
     </button>
 
     <button
+      ref="themeTrigger"
       type="button"
       class="quick-pill"
       title="切换工作台主题配色"
+      aria-label="主题"
+      aria-controls="desk-theme-panel"
+      :aria-expanded="showThemePanel"
       @click="showThemePanel = !showThemePanel; showCatalogDialog = false"
+      @keydown.esc.stop="closeThemePanel"
     >
-      <span>🎨</span>
+      <svg class="quick-icon" aria-hidden="true" viewBox="0 0 20 20">
+        <path d="M10 3a7 7 0 1 0 0 14h1a1.6 1.6 0 0 0 .8-3c-.7-.4-.5-1.5.4-1.5H14A3 3 0 0 0 17 9.5 7 7 0 0 0 10 3Z" />
+        <path d="M6 8h.1M9 6h.1m3.2.7h.1M6 12h.1" stroke-width="2.2" />
+      </svg>
       <span class="pill-text">主题</span>
     </button>
 
@@ -38,10 +56,13 @@
       type="button"
       class="quick-pill"
       title="搜索并固定游戏、工具或站点"
+      aria-label="快捷库"
       aria-haspopup="dialog"
       @click="showCatalogDialog = true; showThemePanel = false"
     >
-      <span>📌</span>
+      <svg class="quick-icon" aria-hidden="true" viewBox="0 0 20 20">
+        <path d="M4 4.5h12v11H4zM7 8h6m-6 3.5h4" />
+      </svg>
       <span class="pill-text">快捷库</span>
     </button>
 
@@ -52,7 +73,9 @@
       aria-label="添加组件"
       @click="$emit('add-component')"
     >
-      <span>＋</span>
+      <svg class="quick-icon" aria-hidden="true" viewBox="0 0 20 20">
+        <path d="M10 4v12m-6-6h12" />
+      </svg>
       <span class="pill-text">组件</span>
     </button>
 
@@ -65,31 +88,22 @@
       :aria-pressed="officePetEnabled"
       @click="$emit('toggle-office-pet')"
     >
-      <svg width="15" height="15" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <svg class="quick-icon" aria-hidden="true" viewBox="0 0 20 20">
         <rect x="2.5" y="3.5" width="15" height="10" rx="1.5" />
         <path d="M10 14v3m-4 0h8M6 8h8" />
       </svg>
       <span class="pill-text pet-label">桌宠</span>
     </button>
 
-    <!-- 极简主题切换浮层 -->
-    <transition name="quick-fade">
-      <div v-if="showThemePanel" class="theme-popover" @click.stop>
-        <div class="popover-title">选择默认主题氛围</div>
-        <div class="theme-grid">
-          <button
-            v-for="theme in themes"
-            :key="theme.id"
-            type="button"
-            class="theme-swatch"
-            @click="applyTheme(theme)"
-          >
-            <span class="swatch-preview" :style="{ background: theme.background }" />
-            <span class="swatch-name">{{ theme.name }}</span>
-          </button>
-        </div>
-      </div>
-    </transition>
+    <!-- 移出工具栏的模糊定位层，让手机上的面板固定到视口。 -->
+    <Teleport v-if="showThemePanel" to="#desk-page">
+      <DeskThemePanel
+        :active-theme="store.global.deskTheme"
+        @preview="emit('preview-theme', $event)"
+        @apply="applyTheme"
+        @cancel="closeThemePanel"
+      />
+    </Teleport>
 
     <!-- 快捷库使用现有固定流程；搜索和目录请求只在弹窗内生效。 -->
     <dialog
@@ -247,6 +261,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import { uid } from '@/utils'
+import DeskThemePanel from './DeskThemePanel.vue'
+import type { DeskThemeSetting } from '../deskTheme'
 import {
   cloudSyncState,
   getApiBase,
@@ -260,11 +276,16 @@ import {
 } from '@/parallellines/shortcutCatalog'
 
 defineProps<{ officePetEnabled: boolean }>()
-defineEmits(['add-component', 'toggle-office-pet'])
+const emit = defineEmits<{
+  (event: 'add-component'): void
+  (event: 'toggle-office-pet'): void
+  (event: 'preview-theme', setting?: DeskThemeSetting | null): void
+}>()
 
 const store = useStore()
 const isLock = computed(() => store.isLock)
 const showThemePanel = ref(false)
+const themeTrigger = ref<HTMLButtonElement>()
 const showCatalogDialog = ref(false)
 const showSyncDialog = ref(false)
 const activeCatalogTab = ref<'all' | ShortcutCategory>('all')
@@ -281,19 +302,17 @@ let gameRequest: AbortController | null = null
 
 const syncIcon = computed(() => {
   switch (cloudSyncState.status) {
-    case 'synced':
-      return '☁'
     case 'saving':
     case 'checking':
-      return '↻'
+      return 'refresh'
     case 'conflict':
     case 'too_large':
     case 'error':
-      return '⚠'
+      return 'alert'
     case 'needs_first_upload':
-      return '⬆'
+      return 'upload'
     default:
-      return '☁'
+      return 'cloud'
   }
 })
 
@@ -363,45 +382,6 @@ const handleForceOverwriteCloud = async () => {
     showSyncDialog.value = false
   }
 }
-
-interface ThemePreset {
-  id: string
-  name: string
-  background: string
-}
-
-const themes: ThemePreset[] = [
-  {
-    id: 'aurora-night',
-    name: '极光深海',
-    background:
-      'radial-gradient(ellipse at 20% 18%, rgba(56, 189, 248, 0.28), transparent 50%), radial-gradient(ellipse at 82% 22%, rgba(99, 102, 241, 0.26), transparent 48%), radial-gradient(ellipse at 50% 95%, rgba(20, 184, 166, 0.22), transparent 55%), linear-gradient(160deg, #0b1220 0%, #162238 52%, #132c33 100%)',
-  },
-  {
-    id: 'nordic-mist',
-    name: '北欧晨雾',
-    background:
-      'radial-gradient(circle at 22% 20%, rgba(147, 197, 253, 0.35), transparent 48%), radial-gradient(circle at 80% 78%, rgba(167, 243, 208, 0.24), transparent 52%), linear-gradient(145deg, #1e293b 0%, #334155 55%, #1e3a5f 100%)',
-  },
-  {
-    id: 'dusk-amber',
-    name: '落日余晖',
-    background:
-      'radial-gradient(circle at 78% 18%, rgba(251, 146, 60, 0.32), transparent 46%), radial-gradient(circle at 18% 82%, rgba(192, 132, 252, 0.24), transparent 52%), linear-gradient(155deg, #1c1917 0%, #3b2434 54%, #27272a 100%)',
-  },
-  {
-    id: 'forest-jade',
-    name: '玉青林间',
-    background:
-      'radial-gradient(circle at 25% 18%, rgba(52, 211, 153, 0.26), transparent 48%), radial-gradient(circle at 80% 80%, rgba(45, 212, 191, 0.2), transparent 50%), linear-gradient(155deg, #0c1f1a 0%, #16372f 52%, #1e293b 100%)',
-  },
-  {
-    id: 'graphite-pure',
-    name: '静谧石墨',
-    background:
-      'radial-gradient(circle at 50% 0%, rgba(148, 163, 184, 0.16), transparent 52%), linear-gradient(180deg, #111827 0%, #18181b 100%)',
-  },
-]
 
 const categoryLabels: Record<ShortcutCategory, string> = { games: '游戏', tools: '工具', sites: '站点' }
 const catalogTabs = [
@@ -524,10 +504,20 @@ const toggleLock = () => {
   store.updateIsLock(!isLock.value)
 }
 
-const applyTheme = (theme: ThemePreset) => {
-  store.updateGlobalKey({ key: 'background', value: theme.background })
+const closeThemePanel = () => {
   showThemePanel.value = false
+  themeTrigger.value?.focus()
 }
+
+const applyTheme = (theme: DeskThemeSetting | null) => {
+  store.updateGlobal({ ...store.global, deskTheme: theme ?? undefined })
+  closeThemePanel()
+}
+
+// 点击外部、取消或切换到其它菜单，都只丢弃预览，不改已保存的主题。
+watch(showThemePanel, visible => {
+  if (!visible) emit('preview-theme')
+})
 
 const handleOutsideClick = () => {
   showThemePanel.value = false
@@ -550,8 +540,8 @@ onUnmounted(() => {
   z-index: 120;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
+  gap: 2px;
+  padding: 4px 5px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.48);
   backdrop-filter: blur(24px);
@@ -562,13 +552,24 @@ onUnmounted(() => {
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
+.quick-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .quick-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 999px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 16px;
   border: 1px solid transparent;
   background: transparent;
   color: rgba(248, 250, 252, 0.88);
@@ -688,61 +689,6 @@ onUnmounted(() => {
     opacity: 0.6;
     cursor: default;
   }
-}
-
-.theme-popover {
-  position: fixed;
-  top: 56px;
-  right: 14px;
-  width: 248px;
-  max-width: calc(100vw - 28px);
-  z-index: 130;
-  padding: 12px;
-  border-radius: 16px;
-  background: rgba(15, 23, 42, 0.92);
-  backdrop-filter: blur(22px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.38);
-  color: #f8fafc;
-}
-
-.popover-title {
-  font-size: 12px;
-  font-weight: 600;
-  opacity: 0.82;
-  margin-bottom: 10px;
-}
-
-.theme-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.theme-swatch {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 5px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: #e2e8f0;
-  font-size: 11px;
-  cursor: pointer;
-  text-align: center;
-
-  &:hover {
-    border-color: rgba(255, 255, 255, 0.4);
-    background: rgba(255, 255, 255, 0.14);
-  }
-}
-
-.swatch-preview {
-  width: 100%;
-  height: 36px;
-  border-radius: 7px;
-  display: block;
 }
 
 .desk-shortcut-dialog {
@@ -936,23 +882,12 @@ onUnmounted(() => {
   }
 }
 
-.quick-fade-enter-active,
-.quick-fade-leave-active {
-  transition: opacity 0.16s ease, transform 0.16s ease;
-}
-
-.quick-fade-enter-from,
-.quick-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-6px);
-}
-
 @media (max-width: 640px) {
   .desk-quick-bar {
     top: 10px;
     left: 10px;
     right: 10px;
-    justify-content: flex-end;
+    justify-content: space-between;
     overflow-x: auto;
     scrollbar-width: none;
     &::-webkit-scrollbar {
@@ -962,7 +897,7 @@ onUnmounted(() => {
 
   .quick-pill {
     height: 34px;
-    padding: 0 10px;
+    padding: 0 8px;
     font-size: 11px;
     white-space: nowrap;
     flex-shrink: 0;
@@ -970,7 +905,7 @@ onUnmounted(() => {
 }
 
 @media (max-width: 420px) {
-  .pet-label { display: none; }
+  .pet-label, .sync-pill .pill-text { display: none; }
 }
 
 @media (max-width: 340px) {
