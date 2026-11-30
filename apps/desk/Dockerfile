@@ -11,8 +11,10 @@ RUN --mount=type=cache,id=parallellines-desk-pnpm-11,target=/pnpm/store \
 COPY apps/desk ./
 ARG VITE_DESK_BASE=/desk/
 ARG VITE_API_BASE_URL=/api/v1
+ARG VITE_DESK_WORK_EMBED_ORIGINS=""
 ENV VITE_DESK_BASE=$VITE_DESK_BASE
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+ENV VITE_DESK_WORK_EMBED_ORIGINS=$VITE_DESK_WORK_EMBED_ORIGINS
 # The hosted Desk is not a browser extension; keep these files in source only.
 RUN pnpm run build \
     && rm -f dist-desk/manifest.json dist-desk/popup.html dist-desk/popup.js dist-desk/sw.js \

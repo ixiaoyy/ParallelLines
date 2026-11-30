@@ -55,6 +55,11 @@
     </button>
 
     <!-- 极简主题切换浮层 -->
+    <button type="button" class="quick-pill" data-open-work-view aria-label="进入工作视图" title="工作视图" @click="$emit('open-work-view')">
+      <span aria-hidden="true">▣</span>
+      <span class="pill-text">工作</span>
+    </button>
+
     <transition name="quick-fade">
       <div v-if="showThemePanel" class="theme-popover" @click.stop>
         <div class="popover-title">选择默认主题氛围</div>
@@ -203,7 +208,7 @@ import {
   pushCloudConfig,
 } from '@/parallellines/cloudSync'
 
-defineEmits(['add-component'])
+defineEmits(['add-component', 'open-work-view'])
 
 const store = useStore()
 const isLock = computed(() => store.isLock)

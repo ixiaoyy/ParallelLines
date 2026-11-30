@@ -108,7 +108,7 @@
       class="compact-flow-item"
       :class="[`grid-item-${item.material}`]"
     >
-      <div v-if="!isLock" class="compact-edit-bar" @click.stop>
+      <div v-if="!isLock && !workDock" class="compact-edit-bar" @click.stop>
         <span class="compact-edit-name">{{ getMaterialLabel(item.material) }}</span>
         <div class="compact-edit-actions">
           <button
@@ -192,7 +192,7 @@
       </div>
     </div>
   </div>
-  <div class="affix-wrapper">
+  <div v-if="!workDock" class="affix-wrapper">
     <div
       v-for="element in affix"
       :id="element.customId || undefined"
@@ -347,6 +347,7 @@ import { MATERIAL_LIST_MAP } from '@/constanst'
 import { isAllowedMaterial, sanitizeComponent } from '@/parallellines/security'
 export default defineComponent({
   name: 'Layout',
+  props: { workDock: Boolean },
   components: {
     ActionConfig: defineAsyncComponent(() => import('@/components/ActionConfig.vue')),
     ActionPopover: defineAsyncComponent(() => import('@/components/Action/ActionPopover.vue')),
@@ -402,10 +403,12 @@ export default defineComponent({
       list.value = (store.list || []).filter((item: any) => isAllowedMaterial(item?.material))
     })
 
-    const isCompactViewport = computed(() => windowWidth.value < 960)
-    const sortedList = computed(() =>
-      [...list.value].sort((a, b) => (a.y - b.y) || (a.x - b.x))
-    )
+    const isCompactViewport = computed(() => props.workDock || windowWidth.value < 960)
+    const sortedList = computed(() => {
+      const grid = [...list.value].sort((a, b) => (a.y - b.y) || (a.x - b.x))
+      if (!props.workDock) return grid
+      return [...grid, ...(store.affix || []).filter((item: any) => isAllowedMaterial(item?.material))]
+    })
 
     const getMaterialLabel = (material: string) =>
       MATERIAL_LIST_MAP[material]?.text || material
