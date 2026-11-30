@@ -124,7 +124,7 @@ export function formatDurationHMS(totalSeconds: number): string {
 }
 
 export interface OffWorkResult {
-  status: 'rest' | 'before' | 'working' | 'done'
+  status: 'rest' | 'before' | 'commute' | 'working' | 'done'
   badge: string
   headline: string
   subtext: string
@@ -152,13 +152,15 @@ export function calcOffWorkState(
   const rawEndSec = parseTimeToSeconds(workEnd, 18 * 3600)
   const endSec = rawEndSec > startSec ? rawEndSec : startSec + 8 * 3600
   const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
-
+  // 工作日最后一小时才倒数到上班；更早只显示设定的上班时间。
   if (nowSec < startSec) {
+    const untilStart = startSec - nowSec
+    const isCommute = untilStart <= 3600
     return {
-      status: 'before',
+      status: isCommute ? 'commute' : 'before',
       badge: dayInfo.label,
-      headline: formatDurationHMS(endSec - nowSec),
-      subtext: `距离下班（${workEnd || '18:00'}）· 尚未上班`,
+      headline: isCommute ? '赶路啦！' : '再睡会儿',
+      subtext: isCommute ? formatDurationHMS(untilStart) : `${formatDurationHMS(startSec).slice(0, 5)} 上班`,
       progress: 0,
     }
   }
@@ -167,8 +169,8 @@ export function calcOffWorkState(
     return {
       status: 'done',
       badge: dayInfo.label,
-      headline: '已下班',
-      subtext: '今日份搬砖已完成',
+      headline: '下班啦！',
+      subtext: '',
       progress: 100,
     }
   }

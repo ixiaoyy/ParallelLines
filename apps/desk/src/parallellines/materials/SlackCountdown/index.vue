@@ -7,33 +7,46 @@
       fontFamily: componentSetting.fontFamily || 'inherit'
     }"
   >
-    <div class="slack-main">
+    <div class="slack-main" :class="{ 'is-illustrated': illustratedStatus }">
       <div class="slack-header">
-        <span class="slack-title">下班倒计时</span>
+        <span v-if="!illustratedStatus" class="slack-title">下班倒计时</span>
         <div class="slack-header-right">
           <button
             ref="timePill"
             type="button"
             class="slack-edit"
             aria-haspopup="dialog"
+            :aria-label="illustratedStatus ? `修改下班时间（${currentWorkEnd}）` : undefined"
             title="修改下班时间"
             @click.stop="openEditor('workEnd')"
             @pointerdown.stop
             @mousedown.stop
             @touchstart.stop
           >
-            <span>下班 {{ currentWorkEnd }}</span><span aria-hidden="true">✎</span>
+            <svg v-if="illustratedStatus" width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+              <path d="m4 20 1.3-5 11-11a2 2 0 0 1 2.8 0l.9.9a2 2 0 0 1 0 2.8l-11 11L4 20Zm10.6-14.2 3.7 3.7M5.3 15l3.7 3.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <template v-else><span>下班 {{ currentWorkEnd }}</span><span aria-hidden="true">✎</span></template>
           </button>
 
         </div>
       </div>
-      <div class="slack-time-value">
-        {{ offWork.headline }}
+      <div v-if="illustratedStatus" class="slack-hero">
+        <div class="slack-hero-copy">
+          <div class="slack-time-value">{{ offWork.headline }}</div>
+          <div v-if="offWork.subtext" class="slack-hero-detail">{{ offWork.subtext }}</div>
+        </div>
+        <WorkdayCat :pose="illustratedStatus" />
       </div>
-      <div class="slack-subtext">
-        <span class="slack-status">{{ offWork.badge }}</span><span>{{ offWork.subtext }}</span>
-      </div>
-      <div class="slack-progress-track">
+      <template v-else>
+        <div class="slack-state-line">
+          <div class="slack-time-value">{{ offWork.headline }}</div>
+        </div>
+        <div v-if="offWork.subtext" class="slack-subtext">
+          <span class="slack-status">{{ offWork.badge }}</span><span>{{ offWork.subtext }}</span>
+        </div>
+      </template>
+      <div v-if="offWork.status === 'working'" class="slack-progress-track">
         <div
           class="slack-progress-bar"
           :style="{ width: `${offWork.progress}%` }"
@@ -118,6 +131,7 @@
 <script lang="ts">
 import { computed, defineComponent, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useStore } from '@/store'
+import WorkdayCat from './WorkdayCat.vue'
 import {
   calcNextHoliday,
   calcOffWorkState,
@@ -127,6 +141,7 @@ import {
 
 export default defineComponent({
   name: 'SlackCountdown',
+  components: { WorkdayCat },
   props: {
     element: {
       type: Object,
@@ -204,6 +219,11 @@ export default defineComponent({
       )
     )
 
+    const illustratedStatus = computed(() => {
+      const { status } = offWork.value
+      return status === 'before' || status === 'commute' || status === 'done' ? status : null
+    })
+
     const payday = computed(() =>
       calcPaydayCountdown(
         now.value,
@@ -228,6 +248,7 @@ export default defineComponent({
       restoreEditorFocus,
       saveEditor,
       offWork,
+      illustratedStatus,
       payday,
       holiday
     }
@@ -341,14 +362,68 @@ export default defineComponent({
 
 .slack-status { font-weight: 600; }
 
-.slack-time-value {
+.slack-state-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
   margin-top: 6px;
+}
+
+.slack-time-value {
   font-size: clamp(24px, 2.6vw, 32px);
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   overflow-wrap: anywhere;
+}
+
+.slack-main.is-illustrated {
+  position: relative;
+
+  .slack-header {
+    position: absolute;
+    inset: 0 0 auto auto;
+    z-index: 1;
+  }
+
+  .slack-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    align-items: center;
+    gap: 8px;
+    min-height: 96px;
+    padding-inline-end: 42px;
+  }
+
+  .slack-time-value {
+    font-size: clamp(22px, 3.3vw, 42px);
+    font-weight: 800;
+  }
+
+  .slack-hero-detail {
+    margin-top: 5px;
+    font-size: clamp(14px, 1.55vw, 21px);
+    font-variant-numeric: tabular-nums;
+    opacity: .88;
+  }
+
+  .slack-workday-cat {
+    width: 100%;
+    height: clamp(82px, 8vw, 106px);
+    background: radial-gradient(ellipse at 54% 56%, rgba(247, 206, 147, .14), transparent 72%);
+  }
+
+  .slack-edit {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    border: 1px solid color-mix(in srgb, currentColor 23%, transparent);
+    border-radius: 50%;
+    font-size: 14px;
+    line-height: 1;
+  }
 }
 
 .slack-subtext {

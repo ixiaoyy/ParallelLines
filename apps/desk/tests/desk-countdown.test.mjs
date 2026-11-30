@@ -4,18 +4,35 @@ import { calcOffWorkState, calcNextHoliday, getDayScheduleType } from '../src/pa
 
 const state = (date, end = '18:00') => calcOffWorkState(date, '09:00', end, 'double')
 
-test('the screenshot time counts down to the end of the shift, including before it starts', () => {
-  const before = state(new Date(2026, 10, 30, 2, 25, 58))
-  assert.equal(before.headline, '15:34:02')
-  assert.equal(before.subtext, '距离下班（18:00）· 尚未上班')
+test('early in the morning, show when work starts without a countdown', () => {
+  const before = state(new Date(2026, 11, 1, 0, 4, 57))
+  assert.equal(before.status, 'before')
+  assert.equal(before.headline, '再睡会儿')
+  assert.equal(before.subtext, '09:00 上班')
   assert.equal(before.progress, 0)
-  assert.equal(state(new Date(2026, 10, 30, 2, 25, 58), '17:30').headline, '15:04:02')
+  assert.equal(state(new Date(2026, 11, 1, 7, 59, 59)).status, 'before')
 })
 
-test('the displayed target is continuous when work starts and ends exactly on time', () => {
-  assert.equal(state(new Date(2026, 10, 30, 8, 59, 59)).headline, '09:00:01')
-  assert.equal(state(new Date(2026, 10, 30, 9)).headline, '09:00:00')
-  assert.equal(state(new Date(2026, 10, 30, 18)).headline, '已下班')
+test('the last hour counts down to the configured start, only on workdays', () => {
+  const commute = state(new Date(2026, 10, 30, 8))
+  assert.equal(commute.status, 'commute')
+  assert.equal(commute.headline, '赶路啦！')
+  assert.equal(commute.subtext, '01:00:00')
+  assert.equal(state(new Date(2026, 10, 30, 8, 59, 59)).subtext, '00:00:01')
+  assert.equal(calcOffWorkState(new Date(2026, 11, 1, 8, 30), '09:30', '18:00', 'double').subtext, '01:00:00')
+  assert.equal(state(new Date(2027, 0, 1, 8, 30)).status, 'rest')
+  assert.equal(state(new Date(2027, 0, 31, 8, 30)).status, 'commute')
+})
+
+test('from starting until finishing, the countdown targets the configured end time', () => {
+  const start = state(new Date(2026, 10, 30, 9))
+  assert.equal(start.status, 'working')
+  assert.equal(start.headline, '09:00:00')
+  assert.equal(state(new Date(2026, 10, 30, 17, 29, 59), '17:30').headline, '00:00:01')
+  const done = state(new Date(2026, 10, 30, 17, 30), '17:30')
+  assert.equal(done.status, 'done')
+  assert.equal(done.headline, '下班啦！')
+  assert.equal(done.subtext, '')
   assert.equal(state(new Date(2026, 10, 29, 12)).headline, '今日休息')
 })
 
