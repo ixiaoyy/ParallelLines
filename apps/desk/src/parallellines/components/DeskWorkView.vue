@@ -1,6 +1,7 @@
 <template>
   <section ref="surface" class="work-view" :class="{ 'has-work-dock': widgetsOpen, 'work-toolbar-collapsed': toolbarHidden }" aria-label="工作视图" @contextmenu.stop>
-    <header v-show="!toolbarHidden" id="desk-work-toolbar" class="work-top">
+    <header v-show="!toolbarHidden" id="desk-work-toolbar" ref="toolbar" class="work-top"
+      @pointerenter="cancelToolbarHide" @pointerleave="queueToolbarHide">
       <div class="work-identity"><span aria-hidden="true">▣</span><strong>工作视图</strong><span v-if="target" class="work-host">{{ target.hostname }}</span></div>
       <nav class="work-nav" aria-label="工作视图操作">
         <a v-if="target" :href="target.href" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">打开原站 ↗</a>
@@ -8,6 +9,10 @@
         <button v-if="frameUrl" ref="floatingButton" type="button" aria-controls="desk-work-overlay"
           :aria-expanded="!floatingHidden" @click="toggleFloating">{{ floatingHidden ? '显示浮动组件' : '隐藏浮动组件' }}</button>
         <button v-if="canFullscreen" type="button" @click="toggleFullscreen">{{ fullscreen ? '退出全屏' : '全屏' }}</button>
+        <label v-if="frameUrl" class="work-toolbar-auto">
+          <input v-model="toolbarAutoHide" type="checkbox" @change="saveToolbarPreference">
+          鼠标移开自动收起
+        </label>
         <button v-if="frameUrl" ref="collapseToolbarButton" type="button"
           aria-controls="desk-work-toolbar" :aria-expanded="!toolbarHidden" @click="setToolbarHidden(true)">收起工具栏</button>
         <button ref="returnButton" type="button" class="work-back" @click="$emit('close')">返回工作台</button>
@@ -170,11 +175,36 @@ const fullscreen = ref(false)
 const notice = ref('')
 const frameUrl = ref('')
 const toolbarHidden = ref(false)
+const toolbar = ref<HTMLElement>()
+const toolbarPreferenceKey = 'pl-desk-work-toolbar-auto-v1'
+const toolbarAutoHide = ref(false)
+try { toolbarAutoHide.value = localStorage.getItem(toolbarPreferenceKey) === '1' } catch { /* session only */ }
+let toolbarHideTimer: ReturnType<typeof setTimeout> | undefined
+
+function cancelToolbarHide() {
+  if (toolbarHideTimer !== undefined) clearTimeout(toolbarHideTimer)
+  toolbarHideTimer = undefined
+}
+function saveToolbarPreference() {
+  cancelToolbarHide()
+  try { localStorage.setItem(toolbarPreferenceKey, toolbarAutoHide.value ? '1' : '0') } catch { /* session only */ }
+}
+function queueToolbarHide(event: PointerEvent) {
+  cancelToolbarHide()
+  if (!toolbarAutoHide.value || toolbarHidden.value || !frameUrl.value || event.pointerType !== 'mouse') return
+  toolbarHideTimer = setTimeout(() => {
+    toolbarHideTimer = undefined
+    const focusedInToolbar = !!toolbar.value?.contains(document.activeElement)
+    setToolbarHidden(true, focusedInToolbar)
+  }, 520)
+}
 const collapseToolbarButton = ref<HTMLButtonElement>()
 const expandToolbarButton = ref<HTMLButtonElement>()
-function setToolbarHidden(hidden: boolean) {
+function setToolbarHidden(hidden: boolean, moveFocus = true) {
+  cancelToolbarHide()
   if (hidden && !frameUrl.value) return
   toolbarHidden.value = hidden
+  if (!moveFocus) return
   void nextTick().then(() => {
     const action = hidden ? expandToolbarButton.value : collapseToolbarButton.value
     action?.focus({ preventScroll: true })
@@ -195,6 +225,7 @@ function openPage(address: string) {
   void nextTick().then(() => floatingButton.value?.focus({ preventScroll: true }))
 }
 function closePage() {
+  cancelToolbarHide()
   dragCancel()
   frameUrl.value = ''
   toolbarHidden.value = false
@@ -262,6 +293,7 @@ onMounted(() => {
   document.addEventListener('fullscreenchange', syncFullscreen)
 })
 onUnmounted(() => {
+  cancelToolbarHide()
   dragCancel()
   document.removeEventListener('fullscreenchange', syncFullscreen)
 })
@@ -277,8 +309,10 @@ onUnmounted(() => {
 .work-host { overflow-wrap: anywhere; color: #475569; font-size: .82rem; }
 .work-nav a, .work-nav button, .work-form button, .work-load, .work-change { min-height: 36px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 6px 10px; border: 1px solid #94a3b8; border-radius: 7px; background: #fff; font: inherit; font-size: .82rem; color: #0f172a; cursor: pointer; text-decoration: none; }
 .work-nav .work-back, .work-form button, .work-load { border-color: #1d4ed8; background: #1d4ed8; color: #fff; }
+.work-toolbar-auto { display: inline-flex; align-items: center; gap: 5px; padding: 5px 4px; font-size: .82rem; cursor: pointer; }
 .work-toolbar-reveal { position: absolute; z-index: 10; inset-block-start: 4px; inset-inline-end: 10px; min-height: 32px; padding: 4px 9px; border: 1px solid #94a3b8; border-radius: 7px; color: #0f172a; background: #fff; font: inherit; font-size: .8rem; cursor: pointer; box-shadow: 0 2px 5px #0f172a24; }
-@media (pointer: coarse) { .work-toolbar-reveal { min-height: 44px; } }
+@media (pointer: coarse) { .work-toolbar-auto { display: inline-flex; align-items: center; gap: 5px; padding: 5px 4px; font-size: .82rem; cursor: pointer; }
+.work-toolbar-reveal { min-height: 44px; } }
 .work-view :is(a, button, input):focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 .work-main { position: relative; grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: auto; }
 .work-empty { max-width: 540px; margin: clamp(48px,12vh,120px) auto 30px; padding: 0 18px; }
