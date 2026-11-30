@@ -1,9 +1,9 @@
 <template>
   <section ref="surface" class="work-view" :class="{ 'has-work-dock': widgetsOpen }" aria-label="工作视图" @contextmenu.stop>
     <header class="work-top">
-      <div class="work-identity"><span aria-hidden="true">▣</span><strong>工作视图</strong><span v-if="currentSample || target" class="work-host">{{ currentSample?.label || target?.hostname }}</span></div>
+      <div class="work-identity"><span aria-hidden="true">▣</span><strong>工作视图</strong><span v-if="target" class="work-host">{{ target.hostname }}</span></div>
       <nav class="work-nav" aria-label="工作视图操作">
-        <a v-if="target && !currentSample" :href="target.href" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">打开原站 ↗</a>
+        <a v-if="target" :href="target.href" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">打开原站 ↗</a>
         <button type="button" :aria-expanded="widgetsOpen" aria-controls="desk-work-dock" @click="$emit('toggle-widgets')">{{ widgetsOpen ? '收起组件' : '显示组件' }}</button>
         <button v-if="frameUrl" ref="floatingButton" type="button" aria-controls="desk-work-overlay"
           :aria-expanded="!floatingHidden" @click="toggleFloating">{{ floatingHidden ? '显示浮动组件' : '隐藏浮动组件' }}</button>
@@ -13,31 +13,28 @@
     </header>
     <div class="work-main">
       <div v-show="frameUrl" ref="canvas" class="work-canvas" :class="{ 'is-dragging': dragActive }">
-        <iframe v-if="frameUrl" class="work-frame" :src="frameUrl" title="已允许嵌入的工作网页"
-          :sandbox="currentSample ? '' : 'allow-forms allow-scripts allow-same-origin'" referrerpolicy="no-referrer" />
+        <iframe v-if="frameUrl" class="work-frame" :src="frameUrl" title="工作网页"
+          sandbox="allow-scripts" referrerpolicy="no-referrer"
+          allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'" />
         <div v-show="!floatingHidden" id="desk-work-overlay" ref="overlay" class="work-overlay" aria-label="网页上的组件" />
         <div v-if="dropHint" class="work-drop-hint" :style="{ left: dropHint.x + 'px', top: dropHint.y + 'px' }" aria-hidden="true">松开放到网页</div>
       </div>
       <div v-if="!frameUrl" class="work-empty">
         <p class="work-kicker">平行线 · 工作视图</p>
         <h1>打开你的工作网页</h1>
-        <p>支持嵌入的网页可以在这里打开，右侧组件照常使用。若站点不允许嵌入，请用「打开原站」。</p>
-        <form class="work-form" @submit.prevent="save">
+        <p>粘贴你要用的网页地址。工作台会在当前浏览器尝试打开 HTTPS 网页，不需要事先放行域名。</p>
+        <form class="work-form" @submit.prevent="openAddress">
           <label for="desk-work-url">工作网页地址</label>
           <div class="work-form-controls">
             <input id="desk-work-url" v-model="draft" type="url" placeholder="https://..." maxlength="2048" autocomplete="off" required @input="notice = ''">
-            <button type="submit">{{ target ? '更新地址' : '保存地址' }}</button>
+            <button type="submit">在工作台打开</button>
           </div>
         </form>
-        <p class="work-note" aria-live="polite">{{ notice || (target && !embeddable ? '这个域名未开启嵌入，请在新标签页打开。' : '仅在本机记住不带参数的地址和每页布局，不上传或同步。') }}</p>
-        <div class="work-samples" aria-label="试用两个不含公司数据的示例">
-          <button v-for="sample in samples" :key="sample.url" type="button" class="work-load"
-            @click="openPage(sample.url)">{{ sample.label }}</button>
-        </div>
-        <button v-if="embeddable && target" type="button" class="work-load" @click="openPage(target.href)">在这里打开</button>
+        <p class="work-note" aria-live="polite">{{ notice || '地址与布局只保存在当前浏览器。需要登录、网页空白或禁止嵌入时，请点「打开原站」。' }}</p>
       </div>
       <div v-if="frameUrl" class="work-page-actions">
         <button type="button" class="work-change" @click="closePage">更换网页</button>
+        <span class="work-fallback-note">空白、需要登录或打不开？点顶部「打开原站」。</span>
         <button v-if="canRestoreLegacy" type="button" class="work-change" @click="restoreLegacyLayout">沿用旧布局</button>
       </div>
     </div>
@@ -167,12 +164,7 @@ const returnButton = ref<HTMLButtonElement>()
 const canFullscreen = ref(false)
 const fullscreen = ref(false)
 const notice = ref('')
-const samples = [
-  { url: import.meta.env.BASE_URL + 'work-sample.html', label: '示例 A · 交付清单' },
-  { url: import.meta.env.BASE_URL + 'work-sample-focus.html', label: '示例 B · 专注计划' },
-]
 const frameUrl = ref('')
-const currentSample = computed(() => samples.find((sample) => sample.url === frameUrl.value))
 function openPage(address: string) {
   const key = workPageKey(address, window.location.href)
   if (!key) return
@@ -213,16 +205,13 @@ function readSaved() {
     if (address !== value) {
       try { localStorage.setItem(WORK_LINK_KEY, address) } catch { /* browser storage may be blocked */ }
     }
-    return url.href
+    return address
   } catch { return '' }
 }
 const saved = ref(readSaved())
 const draft = ref(saved.value)
 const target = computed(() => workLink(saved.value))
-const embeddable = computed(() => target.value && canOpenInWorkView(
-  target.value, import.meta.env.VITE_DESK_WORK_EMBED_ORIGINS, window.location.origin
-))
-function save() {
+function openAddress() {
   const url = workLink(draft.value)
   if (!url) {
     notice.value = '请输入完整的 HTTP 或 HTTPS 网址。'
@@ -230,9 +219,17 @@ function save() {
   }
   saved.value = url.href
   draft.value = url.href
+  let stored = true
   try { localStorage.setItem(WORK_LINK_KEY, persistentWorkAddress(url)) }
-  catch { notice.value = '浏览器禁止保存地址，本次仍可使用。'; return }
-  notice.value = embeddable.value ? '地址已保存，可以在这里打开。' : '地址已保存，请在新标签页打开。'
+  catch { stored = false }
+  if (canOpenInWorkView(url, window.location.origin)) {
+    openPage(url.href)
+    return
+  }
+  notice.value = url.protocol === 'http:'
+    ? 'HTTP 网页请用「打开原站」。'
+    : '当前工作台不能嵌入自身，请用「打开原站」。'
+  if (!stored) notice.value += ' 地址没有保存。'
 }
 function syncFullscreen() { fullscreen.value = document.fullscreenElement === surface.value }
 async function toggleFullscreen() {
@@ -280,7 +277,7 @@ onUnmounted(() => {
 .is-dragging .work-overlay { outline: 2px dashed #3b82f6; outline-offset: -2px; }
 .work-drop-hint { position: absolute; z-index: 3; pointer-events: none; color: white; background: #1d4ed8; padding: 5px 8px; font-size: .85rem; border-radius: 6px; white-space: nowrap; }
 .work-page-actions { display: flex; gap: 8px; align-items: center; padding: 4px 8px; }
-.work-samples { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+.work-fallback-note { margin: 8px; font-size: .85rem; color: #475569; }
 @media (max-width: 760px) {
   .work-view.has-work-dock { grid-template-columns: minmax(0,1fr); }
   .work-nav { gap: 6px; }

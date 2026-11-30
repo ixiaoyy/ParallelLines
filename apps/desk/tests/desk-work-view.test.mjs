@@ -10,16 +10,13 @@ test('the work address uses an absolute web URL and cannot carry user credential
   }
 })
 
-test('only exactly configured foreign origins can be embedded, with no implicit domain inheritance', () => {
-  const desktop = 'https://desk.example'
-  const site = workLink('https://work.example/tools/?q=1')
-  assert.equal(canOpenInWorkView(site, '', desktop), false)
-  assert.equal(canOpenInWorkView(site, 'https://work.example https://other.example', desktop), true)
-  assert.equal(canOpenInWorkView(site, 'https://work.example/subpath', desktop), false)
-  assert.equal(canOpenInWorkView(site, 'https://work.example:444', desktop), false)
-  assert.equal(canOpenInWorkView(workLink('https://sub.work.example/'), 'https://work.example', desktop), false)
-  assert.equal(canOpenInWorkView(workLink(desktop), desktop, desktop), false)
-  assert.equal(canOpenInWorkView(workLink('http://work.example'), 'http://work.example', desktop), false)
+test('user-chosen external HTTPS addresses are eligible without an allowlist', () => {
+  const desk = 'https://desk.example'
+  assert.equal(canOpenInWorkView(workLink('https://work.example/tools/?q=1'), desk), true)
+  assert.equal(canOpenInWorkView(workLink('https://sub.work.example:444/tools'), desk), true)
+  assert.equal(canOpenInWorkView(workLink(desk + '/desk/'), desk), false)
+  assert.equal(canOpenInWorkView(workLink('http://work.example'), desk), false)
+  assert.equal(canOpenInWorkView(new URL('https://u:p@work.example'), desk), false)
 })
 
 test('only the origin and path of a work address are retained', () => {

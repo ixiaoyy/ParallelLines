@@ -16,10 +16,6 @@ export function persistentWorkAddress(url: URL): string {
   return url.origin + url.pathname
 }
 
-export function canOpenInWorkView(url: URL, configured: unknown, deskOrigin: string): boolean {
-  if (url.protocol !== 'https:' || url.origin === deskOrigin || typeof configured !== 'string') return false
-  return configured.split(/[\s,]+/).some((value) => {
-    const allowed = workLink(value)
-    return allowed?.origin === url.origin && allowed.pathname === '/' && !allowed.search && !allowed.hash
-  })
+export function canOpenInWorkView(url: URL, deskOrigin: string): boolean {
+  return url.protocol === 'https:' && url.origin !== deskOrigin && !url.username && !url.password
 }
