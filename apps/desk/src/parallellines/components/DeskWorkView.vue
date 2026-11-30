@@ -1,10 +1,12 @@
 <template>
   <section ref="surface" class="work-view" :class="{ 'has-work-dock': widgetsOpen }" aria-label="工作视图" @contextmenu.stop>
     <header class="work-top">
-      <div class="work-identity"><span aria-hidden="true">▣</span><strong>工作视图</strong><span v-if="target" class="work-host">{{ target.hostname }}</span></div>
+      <div class="work-identity"><span aria-hidden="true">▣</span><strong>工作视图</strong><span v-if="currentSample || target" class="work-host">{{ currentSample?.label || target?.hostname }}</span></div>
       <nav class="work-nav" aria-label="工作视图操作">
-        <a v-if="target" :href="target.href" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">打开原站 ↗</a>
+        <a v-if="target && !currentSample" :href="target.href" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">打开原站 ↗</a>
         <button type="button" :aria-expanded="widgetsOpen" aria-controls="desk-work-dock" @click="$emit('toggle-widgets')">{{ widgetsOpen ? '收起组件' : '显示组件' }}</button>
+        <button v-if="frameUrl" ref="floatingButton" type="button" aria-controls="desk-work-overlay"
+          :aria-expanded="!floatingHidden" @click="toggleFloating">{{ floatingHidden ? '显示浮动组件' : '隐藏浮动组件' }}</button>
         <button v-if="canFullscreen" type="button" @click="toggleFullscreen">{{ fullscreen ? '退出全屏' : '全屏' }}</button>
         <button ref="returnButton" type="button" class="work-back" @click="$emit('close')">返回工作台</button>
       </nav>
@@ -12,8 +14,8 @@
     <div class="work-main">
       <div v-show="frameUrl" ref="canvas" class="work-canvas" :class="{ 'is-dragging': dragActive }">
         <iframe v-if="frameUrl" class="work-frame" :src="frameUrl" title="已允许嵌入的工作网页"
-          :sandbox="frameUrl === sampleUrl ? '' : 'allow-forms allow-scripts allow-same-origin'" referrerpolicy="no-referrer" />
-        <div id="desk-work-overlay" ref="overlay" class="work-overlay" aria-label="网页上的组件" />
+          :sandbox="currentSample ? '' : 'allow-forms allow-scripts allow-same-origin'" referrerpolicy="no-referrer" />
+        <div v-show="!floatingHidden" id="desk-work-overlay" ref="overlay" class="work-overlay" aria-label="网页上的组件" />
         <div v-if="dropHint" class="work-drop-hint" :style="{ left: dropHint.x + 'px', top: dropHint.y + 'px' }" aria-hidden="true">松开放到网页</div>
       </div>
       <div v-if="!frameUrl" class="work-empty">
@@ -27,11 +29,17 @@
             <button type="submit">{{ target ? '更新地址' : '保存地址' }}</button>
           </div>
         </form>
-        <p class="work-note" aria-live="polite">{{ notice || (target && !embeddable ? '这个域名未开启嵌入，请在新标签页打开。' : '地址只存在此浏览器，不上传或同步。') }}</p>
-        <button type="button" class="work-load" @click="frameUrl = sampleUrl">试用示例网页</button>
-        <button v-if="embeddable" type="button" class="work-load" @click="frameUrl = target?.href || ''">在这里打开</button>
+        <p class="work-note" aria-live="polite">{{ notice || (target && !embeddable ? '这个域名未开启嵌入，请在新标签页打开。' : '仅在本机记住不带参数的地址和每页布局，不上传或同步。') }}</p>
+        <div class="work-samples" aria-label="试用两个不含公司数据的示例">
+          <button v-for="sample in samples" :key="sample.url" type="button" class="work-load"
+            @click="openPage(sample.url)">{{ sample.label }}</button>
+        </div>
+        <button v-if="embeddable && target" type="button" class="work-load" @click="openPage(target.href)">在这里打开</button>
       </div>
-      <button v-if="frameUrl" type="button" class="work-change" @click="frameUrl = ''">更换网页</button>
+      <div v-if="frameUrl" class="work-page-actions">
+        <button type="button" class="work-change" @click="closePage">更换网页</button>
+        <button v-if="canRestoreLegacy" type="button" class="work-change" @click="restoreLegacyLayout">沿用旧布局</button>
+      </div>
     </div>
     <slot :overlay="overlay" :pins="pins" :can-pin="!!frameUrl" :place="place" :put-back="putBack"
       :drag-start="dragStart" :drag-move="dragMove" :drag-end="dragEnd" :drag-cancel="dragCancel" />
@@ -40,19 +48,29 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { WORK_LINK_KEY, canOpenInWorkView, workLink } from './deskWorkLink'
-import { WORK_PINS_KEY, readWorkPins, workDropPosition, type WorkPin } from './deskWorkPins'
+import { WORK_LINK_KEY, canOpenInWorkView, persistentWorkAddress, workLink } from './deskWorkLink'
+import { loadWorkPagePins, readLegacyWorkPins, readWorkPins, saveWorkPagePins, workPageKey, workDropPosition, type WorkPin } from './deskWorkPins'
 const props = defineProps<{ widgetsOpen: boolean }>()
 const emit = defineEmits(['close', 'toggle-widgets'])
 const canvas = ref<HTMLElement>()
 const overlay = ref<HTMLElement>()
-const pins = ref(readWorkPins(readSaved(WORK_PINS_KEY)))
+const pins = ref(readWorkPins(null))
+const pageKey = ref<string | null>(null)
+const legacyPins = ref(readWorkPins(null))
+try { legacyPins.value = readLegacyWorkPins(localStorage) } catch { /* storage unavailable */ }
+const canRestoreLegacy = computed(() => !!pageKey.value && Object.keys(pins.value).length === 0 && Object.keys(legacyPins.value).length > 0)
+const sessionLayouts = new Map<string, string>()
+const floatingHidden = ref(false)
+const floatingButton = ref<HTMLButtonElement>()
 const dragActive = ref(false)
 const dropHint = ref<WorkPin>()
 let drag: { id: string; pointerId: number; start: WorkPin; offset: WorkPin; handle: HTMLElement } | undefined
 
 function storePins() {
-  try { localStorage.setItem(WORK_PINS_KEY, JSON.stringify(pins.value)) } catch { /* session still works */ }
+  const key = pageKey.value
+  if (!key) return
+  sessionLayouts.set(key, JSON.stringify(pins.value))
+  try { saveWorkPagePins(localStorage, key, pins.value) } catch { /* in-memory page layout still works */ }
 }
 function cardIn(parent: HTMLElement | null | undefined, id: string) {
   return [...(parent?.querySelectorAll<HTMLElement>('[data-work-widget]') || [])]
@@ -65,7 +83,8 @@ function pin(id: string, position: WorkPin) {
   pins.value[id] = position
   storePins()
   if (props.widgetsOpen && window.matchMedia('(max-width: 760px)').matches) emit('toggle-widgets')
-  focusCard(overlay.value, id, '.work-card-grip')
+  if (floatingHidden.value) void nextTick().then(() => floatingButton.value?.focus({ preventScroll: true }))
+  else focusCard(overlay.value, id, '.work-card-grip')
 }
 function place(id: string) {
   if (!frameUrl.value) return
@@ -137,10 +156,54 @@ const returnButton = ref<HTMLButtonElement>()
 const canFullscreen = ref(false)
 const fullscreen = ref(false)
 const notice = ref('')
-const sampleUrl = import.meta.env.BASE_URL + 'work-sample.html'
+const samples = [
+  { url: import.meta.env.BASE_URL + 'work-sample.html', label: '示例 A · 交付清单' },
+  { url: import.meta.env.BASE_URL + 'work-sample-focus.html', label: '示例 B · 专注计划' },
+]
 const frameUrl = ref('')
-function readSaved(key = WORK_LINK_KEY) {
-  try { return localStorage.getItem(key) || '' } catch { return '' }
+const currentSample = computed(() => samples.find((sample) => sample.url === frameUrl.value))
+function openPage(address: string) {
+  const key = workPageKey(address, window.location.href)
+  if (!key) return
+  dragCancel()
+  const live = sessionLayouts.get(key)
+  let next = readWorkPins(live || null)
+  if (live === undefined) {
+    try { next = loadWorkPagePins(localStorage, key) } catch { /* session only */ }
+  }
+  pageKey.value = key
+  pins.value = next
+  frameUrl.value = address
+  void nextTick().then(() => floatingButton.value?.focus({ preventScroll: true }))
+}
+function closePage() {
+  dragCancel()
+  frameUrl.value = ''
+  pageKey.value = null
+  pins.value = readWorkPins(null)
+  void nextTick().then(() => surface.value?.querySelector<HTMLInputElement>('#desk-work-url')?.focus({ preventScroll: true }))
+}
+function restoreLegacyLayout() {
+  if (!canRestoreLegacy.value) return
+  pins.value = readWorkPins(JSON.stringify(legacyPins.value))
+  storePins()
+  void nextTick().then(() => floatingButton.value?.focus({ preventScroll: true }))
+}
+function toggleFloating() {
+  dragCancel()
+  floatingHidden.value = !floatingHidden.value
+}
+function readSaved() {
+  try {
+    const value = localStorage.getItem(WORK_LINK_KEY) || ''
+    const url = workLink(value)
+    if (!url) return ''
+    const address = persistentWorkAddress(url)
+    if (address !== value) {
+      try { localStorage.setItem(WORK_LINK_KEY, address) } catch { /* browser storage may be blocked */ }
+    }
+    return url.href
+  } catch { return '' }
 }
 const saved = ref(readSaved())
 const draft = ref(saved.value)
@@ -156,7 +219,7 @@ function save() {
   }
   saved.value = url.href
   draft.value = url.href
-  try { localStorage.setItem(WORK_LINK_KEY, url.href) }
+  try { localStorage.setItem(WORK_LINK_KEY, persistentWorkAddress(url)) }
   catch { notice.value = '浏览器禁止保存地址，本次仍可使用。'; return }
   notice.value = embeddable.value ? '地址已保存，可以在这里打开。' : '地址已保存，请在新标签页打开。'
 }
@@ -199,13 +262,14 @@ onUnmounted(() => {
 .work-form label { display: block; margin-bottom: 6px; font-size: .84rem; font-weight: 600; }
 .work-form input { flex: 1 1 200px; min-width: 0; min-height: 40px; box-sizing: border-box; padding: 7px 10px; border: 1px solid #94a3b8; border-radius: 7px; background: #fff; color: #0f172a; font: inherit; }
 .work-note { font-size: .82rem; }
-.work-canvas { position: relative; height: calc(100% - 42px); isolation: isolate; }
+.work-canvas { position: relative; height: calc(100% - 46px); isolation: isolate; }
 .work-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
 .work-overlay { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .is-dragging .work-frame { pointer-events: none; }
 .is-dragging .work-overlay { outline: 2px dashed #3b82f6; outline-offset: -2px; }
 .work-drop-hint { position: absolute; z-index: 3; pointer-events: none; color: white; background: #1d4ed8; padding: 5px 8px; font-size: .85rem; border-radius: 6px; white-space: nowrap; }
-.work-change { margin: 3px 8px; }
+.work-page-actions { display: flex; gap: 8px; align-items: center; padding: 4px 8px; }
+.work-samples { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
 @media (max-width: 760px) {
   .work-view.has-work-dock { grid-template-columns: minmax(0,1fr); }
   .work-nav { gap: 6px; }

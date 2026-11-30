@@ -1,5 +1,8 @@
 // Work-view placement is local to this browser and never changes the Desk layout.
 export const WORK_PINS_KEY = 'pl_desk_work_pins_v1'
+const PAGE_PREFIX = 'pl_desk_work_pins_v2:'
+const HASH_OFFSET = BigInt('14695981039346656037')
+const HASH_PRIME = BigInt('1099511628211')
 export type WorkPin = { x: number; y: number }
 export type WorkPins = Record<string, WorkPin>
 
@@ -17,6 +20,34 @@ export function readWorkPins(raw: string | null): WorkPins {
     }
   } catch { /* blocked or stale storage does not disable dragging */ }
   return pins
+}
+
+// The address key omits queries/fragments and is not stored in clear text.
+export function workPageKey(address: string, base: string): string | null {
+  try {
+    const url = new URL(address, base)
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null
+    let hash = HASH_OFFSET
+    for (const char of url.origin + url.pathname) {
+      hash = BigInt.asUintN(64, (hash ^ BigInt(char.codePointAt(0)!)) * HASH_PRIME)
+    }
+    return PAGE_PREFIX + hash.toString(16).padStart(16, '0')
+  } catch { return null }
+}
+
+type WorkPinStorage = Pick<Storage, 'getItem' | 'setItem'>
+
+export function loadWorkPagePins(storage: WorkPinStorage, key: string): WorkPins {
+  try { return readWorkPins(storage.getItem(key)) } catch { return readWorkPins(null) }
+}
+
+// The original single layout had no URL. Only an explicit restore may copy it.
+export function readLegacyWorkPins(storage: WorkPinStorage): WorkPins {
+  return loadWorkPagePins(storage, WORK_PINS_KEY)
+}
+
+export function saveWorkPagePins(storage: WorkPinStorage, key: string, pins: WorkPins) {
+  try { storage.setItem(key, JSON.stringify(pins)) } catch { /* the current session still works */ }
 }
 
 export function workDropPosition(

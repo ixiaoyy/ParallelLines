@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canOpenInWorkView, workLink } from '../src/parallellines/components/deskWorkLink.ts'
+import { canOpenInWorkView, workLink, persistentWorkAddress } from '../src/parallellines/components/deskWorkLink.ts'
 
 test('the work address uses an absolute web URL and cannot carry user credentials', () => {
   assert.equal(workLink('  https://example.com/desk?q=1#pane  ').href, 'https://example.com/desk?q=1#pane')
@@ -20,4 +20,10 @@ test('only exactly configured foreign origins can be embedded, with no implicit 
   assert.equal(canOpenInWorkView(workLink('https://sub.work.example/'), 'https://work.example', desktop), false)
   assert.equal(canOpenInWorkView(workLink(desktop), desktop, desktop), false)
   assert.equal(canOpenInWorkView(workLink('http://work.example'), 'http://work.example', desktop), false)
+})
+
+test('only the origin and path of a work address are retained', () => {
+  const opened = workLink('https://example.com:9443/work/daily?auth=private#private')
+  assert.equal(persistentWorkAddress(opened), 'https://example.com:9443/work/daily')
+  assert.equal(opened.search, '?auth=private')
 })
