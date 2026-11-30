@@ -17,9 +17,18 @@
       <Layout @edit="showEditDialog" />
     </div>
     <DeskWorkView v-else :widgets-open="workWidgetsOpen" @toggle-widgets="workWidgetsOpen = !workWidgetsOpen" @close="closeWorkView">
-      <aside id="desk-work-dock" v-show="workWidgetsOpen" class="work-dock" aria-label="工作台组件">
-        <Layout v-if="workWidgetsOpen" work-dock @edit="showEditDialog" />
-      </aside>
+      <template #default="{ overlay, pins, canPin, place, putBack, dragStart, dragMove, dragEnd, dragCancel }">
+        <aside id="desk-work-dock" v-show="workWidgetsOpen" class="work-dock" aria-label="工作台组件">
+          <p v-if="canPin" class="work-dock-tip">拖住组件标题放到网页上，也可以点「放到网页」。</p>
+          <Layout
+            work-dock :work-dock-open="workWidgetsOpen" :work-can-pin="canPin" :work-pins="pins" :work-overlay="overlay"
+            @work-place="place" @work-put-back="putBack"
+            @work-drag-start="dragStart" @work-drag-move="dragMove"
+            @work-drag-end="dragEnd" @work-drag-cancel="dragCancel"
+            @edit="showEditDialog"
+          />
+        </aside>
+      </template>
     </DeskWorkView>
     <DeskWidgetGallery
       v-model="widgetGalleryVisible"
@@ -280,6 +289,8 @@ onMounted(async () => {
 
   :deep(.compact-flow-wrapper) { padding: 12px 10px 24px; }
 }
+
+.work-dock-tip { margin: 12px 12px 0; font-size: .875rem; line-height: 1.45; }
 
 @media (max-width: 760px) {
   .work-dock {
