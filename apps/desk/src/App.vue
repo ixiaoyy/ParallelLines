@@ -17,14 +17,13 @@
       <Layout @edit="showEditDialog" />
     </div>
     <DeskWorkView v-else :widgets-open="workWidgetsOpen" @toggle-widgets="workWidgetsOpen = !workWidgetsOpen" @close="closeWorkView">
-      <template #default="{ overlay, pins, canPin, place, putBack, dragStart, dragMove, dragEnd, dragCancel }">
+      <template #default="{ overlay, pins, canPin, place, putBack, dragStart, dragCancel }">
         <aside id="desk-work-dock" v-show="workWidgetsOpen" class="work-dock" aria-label="工作台组件">
           <p v-if="canPin" class="work-dock-tip">拖住组件标题放到网页上，也可以点「放到网页」。</p>
           <Layout
             work-dock :work-dock-open="workWidgetsOpen" :work-can-pin="canPin" :work-pins="pins" :work-overlay="overlay"
             @work-place="place" @work-put-back="putBack"
-            @work-drag-start="dragStart" @work-drag-move="dragMove"
-            @work-drag-end="dragEnd" @work-drag-cancel="dragCancel"
+            @work-drag-start="dragStart" @work-drag-cancel="dragCancel"
             @edit="showEditDialog"
           />
         </aside>

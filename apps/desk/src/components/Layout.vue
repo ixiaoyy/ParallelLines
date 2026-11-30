@@ -117,10 +117,6 @@
               :aria-label="'拖动 ' + getMaterialLabel(item.material)"
             title="按住拖动组件"
               @pointerdown="$emit('work-drag-start', item.i, $event)"
-              @pointermove="$emit('work-drag-move', $event)"
-              @pointerup="$emit('work-drag-end', $event)"
-              @pointercancel="$emit('work-drag-cancel', $event)"
-              @lostpointercapture="$emit('work-drag-cancel', $event)"
               @keydown.esc.stop="$emit('work-drag-cancel')"
             >
               <span aria-hidden="true">⠿</span> {{ getMaterialLabel(item.material) }}
@@ -422,7 +418,7 @@ export default defineComponent({
     },
     ToControl: ToControlDirective
   },
-  emits: ['edit', 'work-place', 'work-put-back', 'work-drag-start', 'work-drag-move', 'work-drag-end', 'work-drag-cancel'],
+  emits: ['edit', 'work-place', 'work-put-back', 'work-drag-start', 'work-drag-cancel'],
   setup(props, { emit }) {
     const { windowWidth, windowHeight } = useScreenMode()
     const { t } = useI18n()

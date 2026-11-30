@@ -42,7 +42,7 @@
       </div>
     </div>
     <slot :overlay="overlay" :pins="pins" :can-pin="!!frameUrl" :place="place" :put-back="putBack"
-      :drag-start="dragStart" :drag-move="dragMove" :drag-end="dragEnd" :drag-cancel="dragCancel" />
+      :drag-start="dragStart" :drag-cancel="dragCancel" />
   </section>
 </template>
 
@@ -111,7 +111,13 @@ function dragStart(id: string, event: PointerEvent) {
     start: { x: event.clientX, y: event.clientY },
     offset: { x: Math.min(70, event.clientX - bounds.left), y: event.clientY - bounds.top }
   }
-  dragActive.value = true // Prevent iframe interaction while this pointer is captured.
+  // Keep tracking over overlays and embedded-page boundaries even if a browser
+  // cannot deliver captured moves back to a teleported grip.
+  window.addEventListener('pointermove', dragMove, true)
+  window.addEventListener('pointerup', dragEnd, true)
+  window.addEventListener('pointercancel', dragCancel, true)
+  window.addEventListener('blur', dragBlur)
+  dragActive.value = true // Prevent iframe interaction until this pointer finishes.
 }
 function inside(x: number, y: number, rect: DOMRect) {
   return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
@@ -143,12 +149,17 @@ function dragEnd(event: PointerEvent) {
     current.offset
   ))
 }
+function dragBlur() { dragCancel() }
 function dragCancel(event?: PointerEvent) {
   if (!drag || (event && event.pointerId !== drag.pointerId)) return
   const { handle, pointerId } = drag
   drag = undefined
   dropHint.value = undefined
   dragActive.value = false
+  window.removeEventListener('pointermove', dragMove, true)
+  window.removeEventListener('pointerup', dragEnd, true)
+  window.removeEventListener('pointercancel', dragCancel, true)
+  window.removeEventListener('blur', dragBlur)
   if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
 }
 const surface = ref<HTMLElement>()
