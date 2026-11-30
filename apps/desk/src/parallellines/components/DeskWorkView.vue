@@ -16,6 +16,7 @@
         <button v-if="frameUrl" ref="collapseToolbarButton" type="button"
           aria-controls="desk-work-toolbar" :aria-expanded="!toolbarHidden" @click="setToolbarHidden(true)">收起工具栏</button>
         <button ref="returnButton" type="button" class="work-back" @click="$emit('close')">返回工作台</button>
+        <DeskWorkCompanion :original-available="!!target" />
       </nav>
     </header>
     <button v-if="toolbarHidden" ref="expandToolbarButton" type="button" class="work-toolbar-reveal"
@@ -43,7 +44,7 @@
       </div>
       <div v-if="frameUrl" class="work-page-actions">
         <button type="button" class="work-change" @click="closePage">更换网页</button>
-        <span class="work-fallback-note">{{ toolbarHidden ? '空白或打不开？展开工具栏后可打开原站。' : '空白、需要登录或打不开？点顶部「打开原站」。' }}</span>
+        <span class="work-fallback-note">{{ toolbarHidden ? '空白或打不开？展开工具栏后可打开原站。' : '空白、需要登录或打不开？点顶部「打开原站」；想保留时钟或计时，先点「组件随行」。' }}</span>
         <button v-if="canRestoreLegacy" type="button" class="work-change" @click="restoreLegacyLayout">沿用旧布局</button>
       </div>
     </div>
@@ -54,6 +55,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import DeskWorkCompanion from './DeskWorkCompanion.vue'
 import { WORK_LINK_KEY, canOpenInWorkView, persistentWorkAddress, workLink } from './deskWorkLink'
 import { loadWorkPagePins, readLegacyWorkPins, readWorkPins, saveWorkPagePins, workPageKey, workDropPosition, type WorkPin } from './deskWorkPins'
 const props = defineProps<{ widgetsOpen: boolean }>()
