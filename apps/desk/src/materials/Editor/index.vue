@@ -99,7 +99,8 @@ const _saveMarkdown = (md: string) => {
 const onChange = debounce(_saveMarkdown, 300)
 
 const contextmenu = (e: MouseEvent) => {
-  if (isLock.value) {
+  // Keep the browser text menu inside the editor. Card chrome uses the Desk menu.
+  if (isLock.value && e.target instanceof Element && e.target.closest('[contenteditable], input, textarea, button')) {
     e.stopPropagation()
   }
 }

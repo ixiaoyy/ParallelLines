@@ -3,9 +3,10 @@ import { useStore } from '@/store'
 import { onLongPress } from '@vueuse/core';
 
 let MouseMenuCtx: any;
-let mouseDownEvent: any;
-let longPressEvent: any;
+const menuDisposers = new WeakMap<HTMLElement, () => void>();
 const mounted = (el: HTMLElement, binding: any) => {
+  menuDisposers.get(el)?.();
+  menuDisposers.delete(el);
   const store = useStore()
   const lang = store.global.lang
   const { value } = binding;
@@ -37,8 +38,8 @@ const mounted = (el: HTMLElement, binding: any) => {
   }
   if (options.menuList.length > 0) {
     if (!('ontouchstart' in window)) {
-      mouseDownEvent = (e: MouseEvent) => {
-        if (typeof options.disabled === 'function' && options.disabled(options.params, e.target, el)) {
+      const mouseDownEvent = (e: MouseEvent) => {
+        if (typeof options.disabled === 'function' && options.disabled(options.params, e.target, el, e)) {
           return
         }
         MouseMenuCtx = CustomMouseMenu({
@@ -67,12 +68,12 @@ const mounted = (el: HTMLElement, binding: any) => {
           MouseMenuCtx.close();
         }
       };
-      el.removeEventListener('mousedown', mouseDownEvent);
       el.addEventListener('mousedown', mouseDownEvent);
+      menuDisposers.set(el, () => el.removeEventListener('mousedown', mouseDownEvent));
     }
     // longpress
     if ('ontouchstart' in window) {
-      longPressEvent = (e: PointerEvent) => {
+      const longPressEvent = (e: PointerEvent) => {
         const target = e.target as HTMLElement | null
         if (
           target?.closest(
@@ -82,7 +83,7 @@ const mounted = (el: HTMLElement, binding: any) => {
           return
         }
         e.preventDefault()
-        if (typeof options.disabled === 'function' && options.disabled(options.params, e.target, el)) {
+        if (typeof options.disabled === 'function' && options.disabled(options.params, e.target, el, e)) {
           return
         }
         try {
@@ -112,7 +113,7 @@ const mounted = (el: HTMLElement, binding: any) => {
           document.addEventListener('pointerdown', closeMenu, true)
         }, 300)
       }
-      onLongPress(el, longPressEvent)
+      menuDisposers.set(el, onLongPress(el, longPressEvent))
     }
   } else {
     throw new Error('At least set one menu list!');
@@ -120,7 +121,8 @@ const mounted = (el: HTMLElement, binding: any) => {
 };
 
 const unmounted = (el: HTMLElement) => {
-  el.removeEventListener('mousedown', mouseDownEvent);
+  menuDisposers.get(el)?.();
+  menuDisposers.delete(el);
 };
 
 export default {

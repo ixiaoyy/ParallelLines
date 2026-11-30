@@ -11,31 +11,16 @@ export function companionApi(host: CompanionHost) {
   return typeof api?.requestWindow === 'function' ? api : null
 }
 
-export type FocusTimer = {
-  durationMs: number
-  remainingMs: number
-  deadlineMs: number | null
-}
+export type CompanionTargets = Record<string, HTMLElement>
 
-export function newFocusTimer(minutes: 5 | 25 = 25): FocusTimer {
-  const durationMs = minutes * 60_000
-  return { durationMs, remainingMs: durationMs, deadlineMs: null }
-}
-
-export function remainingFocusMs(timer: FocusTimer, now: number): number {
-  return Math.max(0, timer.deadlineMs === null ? timer.remainingMs : timer.deadlineMs - now)
-}
-
-export function toggleFocusTimer(timer: FocusTimer, now: number): FocusTimer {
-  const remainingMs = remainingFocusMs(timer, now)
-  if (timer.deadlineMs !== null && remainingMs > 0) {
-    return { ...timer, remainingMs, deadlineMs: null }
+export function companionLimitation(material: string): string | undefined {
+  switch (material) {
+    case 'Editor': return '富文本编辑、导入和弹层需要在工作台使用。'
+    case 'Bookmark':
+    case 'Collection': return '此组件的编辑弹层、全局快捷键或打开方式依赖工作台标签页。'
+    case 'Search':
+    case 'AiSearch': return '搜索跳转或登录可能离开工作台标签页，请在工作台使用。'
+    case 'Iframe':
+    case 'WebVideo': return '随行小窗不会嵌入原网页或播放器，请在原站使用。'
   }
-  const next = remainingMs || timer.durationMs
-  return { ...timer, remainingMs: next, deadlineMs: now + next }
-}
-
-export function focusDigits(milliseconds: number) {
-  const total = Math.ceil(Math.max(0, milliseconds) / 1000)
-  return [Math.floor(total / 60), total % 60].map((part) => String(part).padStart(2, '0')).join(':')
 }

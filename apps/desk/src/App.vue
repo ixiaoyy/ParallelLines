@@ -4,31 +4,18 @@
     class="page"
     :style="global.globalFontFamily && `font-family: ${global.globalFontFamily}`"
   >
-    <BackgroundImage v-if="!workViewOpen" ref="bg" :background="global.background" :filter="global.backgroundFilter" />
-    <BackgroundEffect v-if="!workViewOpen" />
-    <DeskQuickBar v-if="!workViewOpen" @add-component="showAddDialog" @open-work-view="openWorkView" />
+    <BackgroundImage ref="bg" :background="global.background" :filter="global.backgroundFilter" />
+    <BackgroundEffect />
+    <DeskQuickBar @add-component="showAddDialog" />
     <GooeyMenu
-      v-if="!workViewOpen && (global.showMenuBtn !== false || isMobile)"
+      v-if="global.showMenuBtn !== false || isMobile"
       @add-component="showAddDialog"
       @show-global-config="showGlobalConfig"
       @show-auxiliary-config="showAuxiliaryConfig"
     />
-    <div v-if="!workViewOpen" class="desk-widget-layer">
+    <div class="desk-widget-layer">
       <Layout @edit="showEditDialog" />
     </div>
-    <DeskWorkView v-else :widgets-open="workWidgetsOpen" @toggle-widgets="workWidgetsOpen = !workWidgetsOpen" @close="closeWorkView">
-      <template #default="{ overlay, pins, canPin, place, putBack, dragStart, dragCancel }">
-        <aside id="desk-work-dock" v-show="workWidgetsOpen" class="work-dock" aria-label="工作台组件">
-          <p v-if="canPin" class="work-dock-tip">拖住组件标题放到网页上，也可以点「放到网页」。</p>
-          <Layout
-            work-dock :work-dock-open="workWidgetsOpen" :work-can-pin="canPin" :work-pins="pins" :work-overlay="overlay"
-            @work-place="place" @work-put-back="putBack"
-            @work-drag-start="dragStart" @work-drag-cancel="dragCancel"
-            @edit="showEditDialog"
-          />
-        </aside>
-      </template>
-    </DeskWorkView>
     <DeskWidgetGallery
       v-model="widgetGalleryVisible"
       @open-advanced="openAdvancedAddDialog"
@@ -36,11 +23,11 @@
     <BaseConfig ref="baseConfig" />
     <GlobalConfig v-model:visible="globalConfigVisible" />
     <AuxiliaryConfig v-model:visible="axuiliaryConfigVisible" />
-    <TabCarousel v-if="!workViewOpen" />
+    <TabCarousel />
   </div>
 </template>
 <script lang="ts" setup>
-import { ref, computed, h, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, h, onMounted, onUnmounted } from 'vue'
 import Layout from '@/components/Layout.vue'
 import BaseConfig from '@/components/BaseConfig.vue'
 import GooeyMenu from '@/components/GooeyMenu.vue'
@@ -63,7 +50,6 @@ import {
 import { sanitizeComponent, sanitizeComponentList, sanitizeGlobal } from '@/parallellines/security'
 import { handleIncomingPinShortcut } from '@/parallellines/pinShortcut'
 import DeskQuickBar from '@/parallellines/components/DeskQuickBar.vue'
-import DeskWorkView from '@/parallellines/components/DeskWorkView.vue'
 import DeskWidgetGallery from '@/parallellines/components/DeskWidgetGallery.vue'
 import { startCloudSync } from '@/parallellines/cloudSync'
 const store = useStore()
@@ -72,20 +58,6 @@ const isLock = computed(() => store.isLock)
 const { t } = useI18n()
 
 const isMobile = 'ontouchstart' in window
-const workViewOpen = ref(false)
-const workWidgetsOpen = ref(false)
-
-function openWorkView() {
-  workWidgetsOpen.value = window.innerWidth > 760
-  workViewOpen.value = true
-}
-
-async function closeWorkView() {
-  workViewOpen.value = false
-  await nextTick()
-  document.querySelector<HTMLButtonElement>('[data-open-work-view]')?.focus()
-}
-
 if (global.value.siteTitle) {
   document.title = global.value.siteTitle
 }
@@ -274,30 +246,5 @@ onMounted(async () => {
 // 组件的自定义层级只在桌面内生效；右上角工具栏和挂到 body 的弹窗各保留原层级。
 .desk-widget-layer {
   isolation: isolate;
-}
-
-.work-dock {
-  grid-column: 2;
-  grid-row: 2;
-  overflow: auto;
-  min-width: 0;
-  min-height: 0;
-  color: #f8fafc;
-  background: #142238;
-  border-left: 1px solid #334155;
-
-  :deep(.compact-flow-wrapper) { padding: 12px 10px 24px; }
-}
-
-.work-dock-tip { margin: 12px 12px 0; font-size: .875rem; line-height: 1.45; }
-
-@media (max-width: 760px) {
-  .work-dock {
-    grid-column: 1;
-    align-self: end;
-    max-height: 72%;
-    z-index: 5;
-    box-shadow: 0 -6px 24px rgba(15, 23, 42, .3);
-  }
 }
 </style>

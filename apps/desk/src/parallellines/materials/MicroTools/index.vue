@@ -17,7 +17,7 @@
     </form>
     <p v-if="problem" role="status">{{ problem }}</p>
     <textarea v-if="output" :value="output" aria-label="转换结果" readonly />
-    <button v-if="output" type="button" @click="copy">复制结果</button>
+    <button v-if="output" type="button" @click="copy($event)">复制结果</button>
     <small v-if="notice" role="status">{{ notice }}</small>
   </section>
 </template>
@@ -48,8 +48,9 @@ function run(compact = false) {
   }
 }
 function now() { mode.value = 'ms'; input.value = String(Date.now()); run() }
-async function copy() {
-  try { await navigator.clipboard.writeText(output.value); notice.value = '已复制' }
+async function copy(event: MouseEvent) {
+  const owner = (event.currentTarget as HTMLButtonElement)?.ownerDocument.defaultView
+  try { if (!owner?.navigator.clipboard) throw new Error('clipboard'); await owner.navigator.clipboard.writeText(output.value); notice.value = '已复制' }
   catch { notice.value = '无法自动复制，请选中结果手动复制' }
 }
 </script>

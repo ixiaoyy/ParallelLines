@@ -1,29 +1,42 @@
-import { focusDigits, newFocusTimer, remainingFocusMs, toggleFocusTimer } from './deskWorkCompanionModel'
-
 const styles = `
   * { box-sizing: border-box; }
   html, body { margin: 0; min-height: 100%; color: #eaf2ff; background: #101a2a; font: 14px/1.5 system-ui, sans-serif; color-scheme: dark; }
-  main { display: grid; gap: 10px; max-width: 420px; margin: 0 auto; padding: 12px; }
-  header, .timer-label, .actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
-  h1, h2, p { margin: 0; } h1 { font-size: 1rem; } h2, .small { font-size: .8rem; color: #bfcee3; }
-  .clock, .timer { display: block; color: #f7faff; font-variant-numeric: tabular-nums; font-weight: 650; line-height: 1.1; }
-  .clock { font-size: 2.4rem; } .timer { font-size: 1.55rem; }
-  section { display: grid; gap: 8px; border: 1px solid #46617f; border-radius: 8px; padding: 9px; background: #152338; }
-  button { min-height: 32px; padding: 5px 8px; border: 1px solid #6581a0; border-radius: 6px; color: #f0f5ff; background: #1a2d45; font: inherit; font-size: .78rem; cursor: pointer; }
-  button[aria-pressed=true], .start { border-color: #87b7ff; background: #264c87; }
+  main { display: grid; gap: 10px; margin: 0 auto; padding: 10px; }
+  main > header, .companion-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  main h1, .companion-card-head h2 { margin: 0; font-size: .92rem; }
+  .companion-widget { display: grid; gap: 6px; padding: 8px; border: 1px solid #46617f; border-radius: 8px; min-width: 0; }
+  .companion-slot { min-width: 0; max-height: 440px; border-radius: 8px; overflow: auto; }
+  .companion-slot .material-clock { min-height: 150px; }
+  .companion-slot .clock-digits { font-size: clamp(1.2rem, 18vw, 4.25rem) !important; }
+  main > header button, .companion-card-head button { min-height: 30px; padding: 4px 8px; border: 1px solid #6581a0; border-radius: 6px; color: #f0f5ff; background: #1a2d45; font: inherit; font-size: .78rem; cursor: pointer; white-space: nowrap; }
   button:focus-visible { outline: 2px solid #a6caff; outline-offset: 2px; }
-  button:disabled { cursor: default; opacity: .6; }
-  .actions { justify-content: flex-start; }
 `
 
-/** Render only the first-party tools into the blank companion document. */
-export function mountWorkCompanion(popup: Window) {
+export function mountWorkCompanion(
+  popup: Window, source: Document, putBack: (id: string) => void,
+) {
   const doc = popup.document
   doc.documentElement.lang = 'zh-CN'
   doc.title = '组件随行 · 平行线'
   const css = doc.createElement('style')
   css.textContent = styles
   doc.head.append(css)
+  // Widgets keep their original scope attributes after Teleport. Mirror only the app's
+  // own stylesheet assets, including a lazy widget's CSS injection while the window is open.
+  const mirrored = new Set<Element>()
+  function mirrorStyles() {
+    for (const sheet of source.head.querySelectorAll<HTMLStyleElement | HTMLLinkElement>('style, link[rel="stylesheet"]')) {
+      if (mirrored.has(sheet)) continue
+      if (sheet instanceof HTMLLinkElement && new URL(sheet.href).origin !== source.location.origin) continue
+      const clone = doc.importNode(sheet, true)
+      if (clone.tagName === 'LINK') (clone as HTMLLinkElement).href = (sheet as HTMLLinkElement).href
+      mirrored.add(sheet)
+      doc.head.insertBefore(clone, css)
+    }
+  }
+  mirrorStyles()
+  const observer = new MutationObserver(mirrorStyles)
+  observer.observe(source.head, { childList: true })
 
   const add = <Tag extends keyof HTMLElementTagNameMap>(
     parent: Node, tag: Tag, label?: string, className?: string,
@@ -44,60 +57,24 @@ export function mountWorkCompanion(popup: Window) {
   const header = add(panel, 'header')
   add(header, 'h1', '组件随行')
   button(header, '关闭小窗', () => popup.close())
-  const clockSection = add(panel, 'div')
-  add(clockSection, 'h2', '本机时间')
-  const clock = add(clockSection, 'time', '', 'clock')
-  const timerSection = add(panel, 'section')
-  timerSection.setAttribute('aria-label', '随行专注计时')
-  const timerLabel = add(timerSection, 'div', '', 'timer-label')
-  add(timerLabel, 'h2', '专注计时')
-  const timerDisplay = add(timerLabel, 'span', '', 'timer')
-  timerDisplay.setAttribute('role', 'timer')
-  timerDisplay.setAttribute('aria-label', '剩余时间')
-  const actions = add(timerSection, 'div', '', 'actions')
-  const note = add(timerSection, 'p', '随行计时独立，关闭小窗会结束。', 'small')
-  const finished = add(timerSection, 'p', '', 'small')
-  finished.setAttribute('role', 'status')
-  finished.hidden = true
-
-  let timer = newFocusTimer()
-  const choose = (minutes: 5 | 25) => {
-    timer = newFocusTimer(minutes)
-    render()
-  }
-  const five = button(actions, '5 分钟', () => choose(5))
-  const twentyFive = button(actions, '25 分钟', () => choose(25))
-  const start = button(actions, '开始', () => {
-    timer = toggleFocusTimer(timer, Date.now())
-    render()
-  }, 'start')
-  const reset = button(actions, '重置', () => choose(timer.durationMs === 300_000 ? 5 : 25))
-  const timeFormatter = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  function render() {
-    const now = Date.now()
-    const stamp = new Date(now)
-    clock.textContent = timeFormatter.format(stamp)
-    clock.dateTime = stamp.toISOString()
-    const remaining = remainingFocusMs(timer, now)
-    timerDisplay.textContent = focusDigits(remaining)
-    const running = timer.deadlineMs !== null && remaining > 0
-    const done = remaining === 0
-    start.textContent = running ? '暂停' : remaining > 0 && remaining < timer.durationMs ? '继续' : '开始'
-    const firstChoice = timer.durationMs === 300_000
-    five.setAttribute('aria-pressed', String(firstChoice))
-    twentyFive.setAttribute('aria-pressed', String(!firstChoice))
-    five.disabled = running
-    twentyFive.disabled = running
-    note.hidden = done
-    finished.hidden = !done
-    if (finished.textContent !== (done ? '计时完成' : '')) finished.textContent = done ? '计时完成' : ''
-  }
-
-  render()
-  const tick = popup.setInterval(render, 250)
-  return () => {
-    popup.clearInterval(tick)
-    panel.remove()
-    css.remove()
+  const cards = add(panel, 'div', '', 'companion-cards')
+  cards.style.display = 'grid'
+  cards.style.gap = '8px'
+  return {
+    addWidget(id: string, label: string, originHeight: string) {
+      const card = add(cards, 'section', '', 'companion-widget')
+      const head = add(card, 'header', '', 'companion-card-head')
+      add(head, 'h2', label)
+      const back = button(head, '放回', () => putBack(id))
+      back.setAttribute('aria-label', `放回 ${label}`)
+      const target = add(card, 'div', '', 'companion-slot')
+      target.dataset.originHeight = originHeight
+      return { target, remove: () => card.remove() }
+    },
+    dispose() {
+      observer.disconnect()
+      panel.remove()
+      css.remove()
+    },
   }
 }

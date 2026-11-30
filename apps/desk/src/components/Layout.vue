@@ -28,9 +28,9 @@
       >
         <div
           v-if="!item.refresh"
-          v-mouse-menu="{ disabled: () => isLock, params: item, menuList, iconType: 'vnode-icon' }"
+          v-mouse-menu="{ disabled: skipWidgetMenu, params: item, menuList: isLock ? lockedMenuList : menuList, iconType: 'vnode-icon' }"
           class="item-content"
-          @contextmenu="handleLockedContextMenu(item, $event)"
+          :data-companion-origin="item.i"
           :class="!isLock && 'show-outline-1'"
           :style="{
             boxShadow: item.boxShadow,
@@ -89,12 +89,15 @@
               <path d="m14 6 4 4" />
             </svg>
           </button>
-          <component
-            :is="item.material"
-            :element="item"
-            :component-setting="item.componentSetting"
-            @click="handleComponentClick(item, $event)"
-          />
+          <span v-if="companionTargets[item.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[item.i].dataset.originHeight }">随行中</span>
+          <Teleport :to="companionTargets?.[item.i] || 'body'" :disabled="!companionTargets?.[item.i]">
+            <component
+              :is="item.material"
+              :element="item"
+              :component-setting="item.componentSetting"
+              @click="!companionTargets?.[item.i] && handleComponentClick(item, $event)"
+            />
+          </Teleport>
         </div>
       </grid-item>
     </grid-layout>
@@ -102,35 +105,8 @@
   <!-- 中窄屏 / 分屏 / 移动端自动切为流式自适应排版，彻底杜绝重叠与截断 -->
   <div v-else-if="windowWidth > 0" class="compact-flow-wrapper">
     <template v-for="(item, idx) in sortedList" :key="item.i">
-      <Teleport :to="workOverlay || 'body'" :disabled="!isWorkPinned(item.i)">
-        <div
-          v-if="!workDock || workDockOpen || isWorkPinned(item.i)"
-          :id="item.customId || undefined"
-          class="compact-flow-item"
-          :class="[`grid-item-${item.material}`, { 'work-floating-card': isWorkPinned(item.i) }]"
-          :style="workPinStyle(item.i)"
-          :data-work-widget="workDock ? item.i : undefined"
-        >
-          <div v-if="workDock && workCanPin" class="work-card-bar">
-            <button
-              class="work-card-grip" type="button"
-              :aria-label="'拖动 ' + getMaterialLabel(item.material)"
-            title="按住拖动组件"
-              @pointerdown="$emit('work-drag-start', item.i, $event)"
-              @keydown.esc.stop="$emit('work-drag-cancel')"
-            >
-              <span aria-hidden="true">⠿</span> {{ getMaterialLabel(item.material) }}
-            </button>
-            <button
-              v-if="isWorkPinned(item.i)" type="button" class="work-card-switch"
-              @click="$emit('work-put-back', item.i)"
-            >移回侧栏</button>
-            <button
-              v-else type="button" class="work-card-switch work-card-place"
-              @click="$emit('work-place', item.i)"
-            >放到网页</button>
-          </div>
-          <div v-if="!isLock && !workDock" class="compact-edit-bar" @click.stop>
+      <div :id="item.customId || undefined" class="compact-flow-item" :class="`grid-item-${item.material}`">
+          <div v-if="!isLock" class="compact-edit-bar" @click.stop>
             <span class="compact-edit-name">{{ getMaterialLabel(item.material) }}</span>
             <div class="compact-edit-actions">
               <button
@@ -169,9 +145,9 @@
           </div>
           <div
             v-if="!item.refresh"
-            v-mouse-menu="{ disabled: () => isLock, params: item, menuList, iconType: 'vnode-icon' }"
+            v-mouse-menu="{ disabled: skipWidgetMenu, params: item, menuList: isLock ? lockedMenuList : menuList, iconType: 'vnode-icon' }"
             class="item-content"
-            @contextmenu="handleLockedContextMenu(item, $event)"
+            :data-companion-origin="item.i"
             :class="!isLock && 'show-outline-1'"
             :style="{
               boxShadow: item.boxShadow,
@@ -205,18 +181,20 @@
                 <path d="m14 6 4 4" />
               </svg>
             </button>
-            <component
-              :is="item.material"
-              :element="item"
-              :component-setting="item.componentSetting"
-              @click="handleComponentClick(item, $event)"
-            />
+            <span v-if="companionTargets[item.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[item.i].dataset.originHeight }">随行中</span>
+            <Teleport :to="companionTargets?.[item.i] || 'body'" :disabled="!companionTargets?.[item.i]">
+              <component
+                :is="item.material"
+                :element="item"
+                :component-setting="item.componentSetting"
+                @click="!companionTargets?.[item.i] && handleComponentClick(item, $event)"
+              />
+            </Teleport>
           </div>
         </div>
-      </Teleport>
     </template>
   </div>
-  <div v-if="!workDock" class="affix-wrapper">
+  <div class="affix-wrapper">
     <div
       v-for="element in affix"
       :id="element.customId || undefined"
@@ -245,9 +223,9 @@
     >
       <div
         v-if="!element.refresh"
-        v-mouse-menu="{ disabled: () => isLock, params: element, menuList, iconType: 'vnode-icon' }"
+        v-mouse-menu="{ disabled: skipWidgetMenu, params: element, menuList: isLock ? lockedMenuList : menuList, iconType: 'vnode-icon' }"
         class="affix-item-content"
-        @contextmenu="handleLockedContextMenu(element, $event)"
+        :data-companion-origin="element.i"
         :style="{
           boxShadow: element.boxShadow,
           borderRadius: element.borderRadius + 'px',
@@ -306,12 +284,15 @@
             <path d="m14 6 4 4" />
           </svg>
         </button>
-        <component
-          :is="element.material"
-          :element="element"
-          :component-setting="element.componentSetting"
-          @click="handleComponentClick(element, $event)"
-        />
+        <span v-if="companionTargets[element.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[element.i].dataset.originHeight }">随行中</span>
+        <Teleport :to="companionTargets?.[element.i] || 'body'" :disabled="!companionTargets?.[element.i]">
+          <component
+            :is="element.material"
+            :element="element"
+            :component-setting="element.componentSetting"
+            @click="!companionTargets?.[element.i] && handleComponentClick(element, $event)"
+          />
+        </Teleport>
       </div>
     </div>
   </div>
@@ -350,7 +331,6 @@
 <script lang="ts">
 import {
   defineComponent,
-  type PropType,
   ref,
   computed,
   defineAsyncComponent,
@@ -370,16 +350,9 @@ import { ElNotification } from 'element-plus'
 import { uid } from '@/utils'
 import { MATERIAL_LIST_MAP } from '@/constanst'
 import { isAllowedMaterial, sanitizeComponent } from '@/parallellines/security'
-import type { WorkPins } from '@/parallellines/components/deskWorkPins'
+import { useDeskCompanion } from '@/parallellines/components/useDeskCompanion'
 export default defineComponent({
   name: 'Layout',
-  props: {
-    workDock: Boolean,
-    workDockOpen: Boolean,
-    workCanPin: Boolean,
-    workOverlay: Object as PropType<HTMLElement>,
-    workPins: Object as PropType<WorkPins>
-  },
   components: {
     ActionConfig: defineAsyncComponent(() => import('@/components/ActionConfig.vue')),
     ActionPopover: defineAsyncComponent(() => import('@/components/Action/ActionPopover.vue')),
@@ -418,8 +391,8 @@ export default defineComponent({
     },
     ToControl: ToControlDirective
   },
-  emits: ['edit', 'work-place', 'work-put-back', 'work-drag-start', 'work-drag-cancel'],
-  setup(props, { emit }) {
+  emits: ['edit'],
+  setup(_props, { emit }) {
     const { windowWidth, windowHeight } = useScreenMode()
     const { t } = useI18n()
 
@@ -436,19 +409,8 @@ export default defineComponent({
       list.value = (store.list || []).filter((item: any) => isAllowedMaterial(item?.material))
     })
 
-    const isCompactViewport = computed(() => props.workDock || windowWidth.value < 960)
-    const sortedList = computed(() => {
-      const grid = [...list.value].sort((a, b) => (a.y - b.y) || (a.x - b.x))
-      if (!props.workDock) return grid
-      return [...grid, ...(store.affix || []).filter((item: any) => isAllowedMaterial(item?.material))]
-    })
-
-    const isWorkPinned = (id: string) =>
-      props.workDock && props.workCanPin && !!props.workOverlay && !!props.workPins &&
-      id in props.workPins
-    const workPinStyle = (id: string) => isWorkPinned(id)
-      ? { '--work-x': props.workPins![id].x, '--work-y': props.workPins![id].y }
-      : undefined
+    const isCompactViewport = computed(() => windowWidth.value < 960)
+    const sortedList = computed(() => [...list.value].sort((a, b) => (a.y - b.y) || (a.x - b.x)))
 
     const getMaterialLabel = (material: string) =>
       MATERIAL_LIST_MAP[material]?.text || material
@@ -457,14 +419,11 @@ export default defineComponent({
       emit('edit', item.i)
     }
 
-    const handleLockedContextMenu = (item: ComponentOptions, event: MouseEvent) => {
-      if (!isLock.value || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-      if (!(event.target instanceof Element)) return
+    const skipWidgetMenu = (_item: ComponentOptions, target: EventTarget | null, _element: HTMLElement, event?: MouseEvent) => {
+      if (!isLock.value) return false
+      if (!(target instanceof Element) || event?.ctrlKey || event?.metaKey || event?.shiftKey || event?.altKey) return true
       const controls = 'a, button, input, textarea, select, label, summary, audio, video, canvas, [tabindex], [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="textbox"], [role="menuitem"], [data-desk-native-context]'
-      if (event.target.closest(controls) || window.getSelection()?.isCollapsed === false) return
-      event.preventDefault()
-      event.stopPropagation()
-      editCompactItem(item)
+      return !!target.closest(controls) || window.getSelection()?.isCollapsed === false
     }
 
     const deleteCompactItem = async (item: ComponentOptions) => {
@@ -500,6 +459,12 @@ export default defineComponent({
       return h > 40 ? 40 : h < 20 ? 20 : h
     })
 
+    const { companionTargets, toggleCompanion, reconcileCompanion } = useDeskCompanion()
+    watchEffect(() => reconcileCompanion([...store.list, ...store.affix].map(item => item.i)))
+    const companionMenuItem = {
+      label: (item: ComponentOptions) => companionTargets.value[item.i] ? '从随行窗放回' : '随行',
+      fn: (item: ComponentOptions) => toggleCompanion(item, getMaterialLabel(item.material)),
+    }
     const menuList = ref([
       {
         label: (params: ComponentOptions) => `# ${params.material}`,
@@ -512,6 +477,7 @@ export default defineComponent({
         },
         icon: h(Icon, { name: 'edit-box', size: 18 })
       },
+      companionMenuItem,
       {
         label: () => t('交互配置') as string,
         hidden: (params: ComponentOptions) =>
@@ -593,6 +559,8 @@ export default defineComponent({
       }
     ])
 
+    const lockedMenuList = computed(() => menuList.value.slice(0, 3))
+
     const affix = computed(() =>
       (store.affix || []).filter((item: any) => isAllowedMaterial(item?.material))
     )
@@ -667,11 +635,11 @@ export default defineComponent({
       list,
       isCompactViewport,
       sortedList,
-      isWorkPinned,
-      workPinStyle,
       getMaterialLabel,
       editCompactItem,
-      handleLockedContextMenu,
+      skipWidgetMenu,
+      companionTargets,
+      lockedMenuList,
       deleteCompactItem,
       moveCompactItem,
       isLock,
@@ -810,64 +778,7 @@ export default defineComponent({
     }
   }
 }
-.work-card-bar {
-  display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 6px;
-  color: #f8fafc;
-  border-radius: 8px;
-  background: #26364b;
-  min-width: 0;
-}
-.work-card-grip, .work-card-switch {
-  min-height: 34px;
-  border: 0;
-  border-radius: 8px;
-  padding: 5px 9px;
-  background: transparent;
-  color: inherit;
-  font-size: .875rem;
-}
-.work-card-grip {
-  text-align: start;
-  flex: 1;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  &:active { cursor: grabbing; }
-}
-.work-card-switch {
-  cursor: pointer;
-  white-space: nowrap;
-  &:hover { background: #374e69; }
-}
-.work-card-place { background: #2456a5; }
-.work-card-place:hover { background: #1d4ed8; }
-.work-floating-card {
-  position: absolute;
-  z-index: 1;
-  left: calc(8px + (100% - 16px) * var(--work-x));
-  top: calc(8px + (100% - 16px) * var(--work-y));
-  transform: translate(calc(-100% * var(--work-x)), calc(-100% * var(--work-y)));
-  box-sizing: border-box;
-  width: min(350px, calc(100% - 16px));
-  max-height: min(68%, 470px);
-  overflow: hidden;
-  gap: 0;
-  border: 1px solid #64748b;
-  border-radius: 10px;
-  background: #142238;
-  color: #f8fafc;
-  box-shadow: 0 8px 24px #0f172a55;
-  pointer-events: auto;
-  &:focus-within { z-index: 2; }
-  .work-card-bar { flex: none; border-radius: 0; }
-  .item-content { overflow: auto; scrollbar-width: thin; min-height: 0; }
-}
-@media (pointer: coarse) {
-  .work-card-grip, .work-card-switch { min-height: 44px; }
-}
+.companion-origin-note { display: grid; place-items: center; color: #f1f5f9; padding: 8px; }
 .flip-list-move {
   transition: transform 0.4s;
 }
