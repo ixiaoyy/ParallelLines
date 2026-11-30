@@ -12,7 +12,7 @@
     <div class="work-main">
       <div v-show="frameUrl" ref="canvas" class="work-canvas" :class="{ 'is-dragging': dragActive }">
         <iframe v-if="frameUrl" class="work-frame" :src="frameUrl" title="已允许嵌入的工作网页"
-          sandbox="allow-forms allow-scripts allow-same-origin" referrerpolicy="no-referrer" />
+          :sandbox="frameUrl === sampleUrl ? '' : 'allow-forms allow-scripts allow-same-origin'" referrerpolicy="no-referrer" />
         <div id="desk-work-overlay" ref="overlay" class="work-overlay" aria-label="网页上的组件" />
         <div v-if="dropHint" class="work-drop-hint" :style="{ left: dropHint.x + 'px', top: dropHint.y + 'px' }" aria-hidden="true">松开放到网页</div>
       </div>
@@ -28,6 +28,7 @@
           </div>
         </form>
         <p class="work-note" aria-live="polite">{{ notice || (target && !embeddable ? '这个域名未开启嵌入，请在新标签页打开。' : '地址只存在此浏览器，不上传或同步。') }}</p>
+        <button type="button" class="work-load" @click="frameUrl = sampleUrl">试用示例网页</button>
         <button v-if="embeddable" type="button" class="work-load" @click="frameUrl = target?.href || ''">在这里打开</button>
       </div>
       <button v-if="frameUrl" type="button" class="work-change" @click="frameUrl = ''">更换网页</button>
@@ -136,6 +137,7 @@ const returnButton = ref<HTMLButtonElement>()
 const canFullscreen = ref(false)
 const fullscreen = ref(false)
 const notice = ref('')
+const sampleUrl = import.meta.env.BASE_URL + 'work-sample.html'
 const frameUrl = ref('')
 function readSaved(key = WORK_LINK_KEY) {
   try { return localStorage.getItem(key) || '' } catch { return '' }

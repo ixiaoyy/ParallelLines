@@ -115,6 +115,7 @@
             <button
               class="work-card-grip" type="button"
               :aria-label="'拖动 ' + getMaterialLabel(item.material)"
+            title="按住拖动组件"
               @pointerdown="$emit('work-drag-start', item.i, $event)"
               @pointermove="$emit('work-drag-move', $event)"
               @pointerup="$emit('work-drag-end', $event)"
@@ -129,7 +130,7 @@
               @click="$emit('work-put-back', item.i)"
             >移回侧栏</button>
             <button
-              v-else type="button" class="work-card-switch"
+              v-else type="button" class="work-card-switch work-card-place"
               @click="$emit('work-place', item.i)"
             >放到网页</button>
           </div>
@@ -845,6 +846,8 @@ export default defineComponent({
   white-space: nowrap;
   &:hover { background: #374e69; }
 }
+.work-card-place { background: #2456a5; }
+.work-card-place:hover { background: #1d4ed8; }
 .work-floating-card {
   position: absolute;
   z-index: 1;
