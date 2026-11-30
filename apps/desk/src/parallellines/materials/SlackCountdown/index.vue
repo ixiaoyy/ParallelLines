@@ -33,8 +33,8 @@
       </div>
       <div v-if="illustratedStatus" class="slack-hero">
         <div class="slack-hero-copy">
-          <div class="slack-time-value">{{ offWork.headline }}</div>
-          <div v-if="offWork.subtext" class="slack-hero-detail">{{ offWork.subtext }}</div>
+          <div class="slack-time-value">{{ heroHeadline }}</div>
+          <div v-if="heroDetail" class="slack-hero-detail">{{ heroDetail }}</div>
         </div>
         <WorkdayCat :pose="illustratedStatus" />
       </div>
@@ -139,6 +139,12 @@ import {
   type RestMode
 } from './holidays'
 
+const WORK_ACTIVITY_LABELS = {
+  morning: '开工啦',
+  afternoon: '伸个懒腰',
+  wrapup: '快下班啦'
+} as const
+
 export default defineComponent({
   name: 'SlackCountdown',
   components: { WorkdayCat },
@@ -220,9 +226,17 @@ export default defineComponent({
     )
 
     const illustratedStatus = computed(() => {
-      const { status } = offWork.value
+      const { status, activity } = offWork.value
+      if (activity) return activity
       return status === 'before' || status === 'commute' || status === 'done' ? status : null
     })
+    const heroHeadline = computed(() => {
+      const { activity, headline } = offWork.value
+      return activity ? WORK_ACTIVITY_LABELS[activity] : headline
+    })
+    const heroDetail = computed(() =>
+      offWork.value.activity ? offWork.value.headline : offWork.value.subtext
+    )
 
     const payday = computed(() =>
       calcPaydayCountdown(
@@ -249,6 +263,8 @@ export default defineComponent({
       saveEditor,
       offWork,
       illustratedStatus,
+      heroHeadline,
+      heroDetail,
       payday,
       holiday
     }

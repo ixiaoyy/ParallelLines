@@ -27,6 +27,7 @@ test('the last hour counts down to the configured start, only on workdays', () =
 test('from starting until finishing, the countdown targets the configured end time', () => {
   const start = state(new Date(2026, 10, 30, 9))
   assert.equal(start.status, 'working')
+  assert.equal(start.activity, 'morning')
   assert.equal(start.headline, '09:00:00')
   assert.equal(state(new Date(2026, 10, 30, 17, 29, 59), '17:30').headline, '00:00:01')
   const done = state(new Date(2026, 10, 30, 17, 30), '17:30')
@@ -34,6 +35,21 @@ test('from starting until finishing, the countdown targets the configured end ti
   assert.equal(done.headline, '下班啦！')
   assert.equal(done.subtext, '')
   assert.equal(state(new Date(2026, 10, 29, 12)).headline, '今日休息')
+})
+
+test('working poses change at noon and in the last hour without resetting the countdown', () => {
+  const time = (hour, minute, second) => new Date(2026, 11, 1, hour, minute, second)
+  assert.equal(state(time(11, 59, 59)).activity, 'morning')
+  const noon = state(time(12, 0, 0))
+  assert.equal(noon.activity, 'afternoon')
+  assert.equal(noon.headline, '06:00:00')
+  assert.equal(state(time(16, 59, 59)).activity, 'afternoon')
+  const wrapup = state(time(17, 0, 0))
+  assert.equal(wrapup.activity, 'wrapup')
+  assert.equal(wrapup.headline, '01:00:00')
+  const shortShift = state(time(10, 30, 0), '11:00')
+  assert.equal(shortShift.activity, 'wrapup')
+  assert.equal(shortShift.headline, '00:30:00')
 })
 
 test('the official 2027 holiday table includes New Year and make-up workdays', () => {

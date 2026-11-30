@@ -123,8 +123,12 @@ export function formatDurationHMS(totalSeconds: number): string {
   return `${pad2(h)}:${pad2(m)}:${pad2(s)}`
 }
 
+type WorkActivity = 'morning' | 'afternoon' | 'wrapup'
+export type WorkdayPose = 'before' | 'commute' | 'done' | WorkActivity
+
 export interface OffWorkResult {
   status: 'rest' | 'before' | 'commute' | 'working' | 'done'
+  activity?: WorkActivity
   badge: string
   headline: string
   subtext: string
@@ -176,8 +180,11 @@ export function calcOffWorkState(
   }
 
   const progress = Math.min(100, Math.max(0, ((nowSec - startSec) / (endSec - startSec)) * 100))
+  // 工作中按本地中午换活动；最后一小时优先，倒计时始终指向同一个下班时间。
+  const activity = endSec - nowSec <= 3600 ? 'wrapup' : nowSec < 12 * 3600 ? 'morning' : 'afternoon'
   return {
     status: 'working',
+    activity,
     badge: dayInfo.label,
     headline: formatDurationHMS(endSec - nowSec),
     subtext: `距离下班（${workEnd || '18:00'}）· 已过 ${progress.toFixed(1)}%`,
