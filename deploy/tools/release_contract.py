@@ -20,6 +20,8 @@ REQUIRED_FILES = DEPLOY_FILES | {"dist/index.html", "dist/THIRD_PARTY_NOTICES.tx
                                 "dist/release-components.json"}
 LEGACY_APPLICATION_SOURCE = "dist/toolbox-source-local-20261109.zip"
 LEGACY_DOCKERFILE_SHA256 = "7c1b90a2bb2c2700e21f9359d63207bf2a4e71291037383a0e90e8fb5c7b33ac"
+# 精确批准工具容器公开 /search-index.json 的配置；原配置仍用于旧发布和回退。
+SEARCH_INDEX_NGINX_SHA256 = "161ea2e135a316d8b5db050b274e352de3e1b7aafc09c574e3118cefc6e6ae70"
 # schema 1 已审核的封装/运行能力边界；变化必须连同 ops 合同评审，不能执行任意包内描述符。
 DESCRIPTOR_SHA256 = {
     "deploy/Dockerfile.prebuilt": "7fdcd571f8a9848e6bb8cd450897baefcc717c14e60b7693d5a200b87fd2fc6c",
@@ -139,13 +141,17 @@ def safe_extract_bundle(tar_path, destination):
 
 
 def validate_descriptors(directory):
-    """只认两个精确 COPY-only 版本；新版本无应用 ZIP，历史版本仍保留原交付约束。"""
+    """仅接收审核过的描述符精确摘要，保留历史版本的原交付约束。"""
     directory = Path(directory)
     legacy = False
     for name, expected in DESCRIPTOR_SHA256.items():
         data = (directory / name).read_bytes()
         digest = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
-        allowed = {expected, LEGACY_DOCKERFILE_SHA256} if name == "deploy/Dockerfile.prebuilt" else {expected}
+        allowed = {expected}
+        if name == "deploy/Dockerfile.prebuilt":
+            allowed.add(LEGACY_DOCKERFILE_SHA256)
+        elif name == "deploy/nginx/default.conf":
+            allowed.add(SEARCH_INDEX_NGINX_SHA256)
         if len(data) > 65536 or digest not in allowed:
             raise ContractError("release_descriptor_requires_review")
         if name == "deploy/Dockerfile.prebuilt":
