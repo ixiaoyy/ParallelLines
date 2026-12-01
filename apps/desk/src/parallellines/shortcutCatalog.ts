@@ -23,7 +23,7 @@ export const pendulumShortcut: ShortcutEntry = {
 // 只推荐已核对到工具箱实际路由的单项；旧主站工具仍保留原链接和搜索入口。
 export const toolShortcuts: ShortcutEntry[] = [
   { title: '合并 PDF', desc: '把多份 PDF 合成一份', url: toolboxUrl + 'pdf/merge-pdf', icon: 'PDF', color: '#b91c1c', category: 'tools', keywords: '拼接 文件 merge' },
-  { title: '图片压缩', desc: '减小图片文件体积', url: toolboxUrl + 'image-generic/compress', icon: '图', color: '#1d4ed8', category: 'tools', keywords: '照片 缩图 JPG PNG WebP compress' },
+  { title: '图片压缩', desc: '减小图片文件体积', url: toolboxUrl + 'image-generic/compress', icon: '图', color: '#1d4ed8', category: 'tools', keywords: '压缩图片 压图 照片压缩 照片 缩图 JPG PNG WebP compress' },
   { title: 'JSON 格式化', desc: '整理缩进，让 JSON 更易读', url: toolboxUrl + 'json/prettify', icon: '{}', color: '#6d28d9', category: 'tools', keywords: '美化 排版 formatter prettify' },
   { title: '二维码生成', desc: '把文字或链接生成二维码', url: toolboxUrl + 'image-generic/qr-code', icon: '码', color: '#0e7490', category: 'tools', keywords: 'QR 扫码' },
   { title: '拆分 PDF', desc: '按页拆分 PDF 文档', url: toolboxUrl + 'pdf/split-pdf', icon: 'PDF', color: '#b91c1c', category: 'tools', keywords: '分页 文件 split' },
@@ -57,8 +57,8 @@ export function shortcutUrl(value: unknown): string | null {
   }
 }
 
-/** 展开完整公开目录，依浏览量排序；同地址只保留排名靠前的一项。 */
-export function gameShortcuts(payload: unknown): ShortcutEntry[] {
+/** 展开完整公开目录，依浏览量排序；快捷库合并同地址，主搜索保留每个条目的名称。 */
+export function gameShortcuts(payload: unknown, deduplicate = true): ShortcutEntry[] {
   const categories = object(object(payload).data).categories
   if (!Array.isArray(categories)) throw new Error('Invalid catalog')
   const entries: Array<ShortcutEntry & { views: number }> = []
@@ -80,8 +80,10 @@ export function gameShortcuts(payload: unknown): ShortcutEntry[] {
       })
     }
   }
+  entries.sort((a, b) => b.views - a.views)
+  if (!deduplicate) return entries
   const seen = new Set<string>()
-  return entries.sort((a, b) => b.views - a.views).filter(({ url }) => {
+  return entries.filter(({ url }) => {
     if (seen.has(url)) return false
     seen.add(url)
     return true
@@ -90,14 +92,14 @@ export function gameShortcuts(payload: unknown): ShortcutEntry[] {
 
 const normalize = (text: string) => text.normalize('NFKC').trim().toLowerCase()
 
-/** 所有词均须匹配；同分保持原目录顺序，标题优先于别名、简介与网址。 */
-export function searchShortcuts(entries: ShortcutEntry[], query: string): ShortcutEntry[] {
+/** 所有词均须匹配，标题优先。快捷库继续匹配网址；主搜索框可排除域名造成的误匹配。 */
+export function searchShortcuts(entries: ShortcutEntry[], query: string, matchUrl = true): ShortcutEntry[] {
   const phrase = normalize(query)
   if (!phrase) return entries
   const terms = phrase.split(/\s+/)
   return entries.flatMap(entry => {
     const title = normalize(entry.title)
-    const searchable = normalize(`${entry.keywords || ''} ${entry.desc} ${entry.url}`)
+    const searchable = normalize(`${entry.keywords || ''} ${entry.desc} ${matchUrl ? entry.url : ''}`)
     if (!terms.every(term => title.includes(term) || searchable.includes(term))) return []
     const score = title === phrase ? 4
       : title.startsWith(phrase) ? 3

@@ -84,6 +84,21 @@
         </button>
       </div>
 
+      <!-- 公开入口只在页面内显示，直接打开选中的链接，不走 AI 或网页搜索提交。 -->
+      <div v-if="shortcutResults.length || catalogFailed || catalogLoading" class="shortcut-search-region">
+        <ul v-if="shortcutResults.length" class="tool-search-results" aria-label="站内搜索结果">
+          <li v-for="entry in shortcutResults" :key="entry.url">
+            <a :href="entry.url" :title="entry.title" target="_blank" rel="noopener noreferrer" @click.stop>
+              <span class="shortcut-result-title">{{ entry.title }}</span><span aria-hidden="true">↗</span>
+            </a>
+          </li>
+        </ul>
+        <span v-else-if="catalogLoading && !catalogFailed" class="catalog-search-note" role="status">正在读取目录…</span>
+        <button v-if="catalogFailed" type="button" class="catalog-search-note catalog-search-retry" @click.stop="retryCatalog">
+          部分目录暂不可用，重试
+        </button>
+      </div>
+
       <!-- AI 回答输出面板 -->
       <transition name="ai-fade">
         <div v-if="aiResponseVisible" class="ai-result-card">
@@ -261,6 +276,8 @@ import { ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import { uid } from '@/utils'
 import { getMainAccessToken } from '../../cloudSync'
+import { pendulumShortcut, searchShortcuts, siteShortcuts, toolShortcuts } from '../../shortcutCatalog'
+import { loadPublicSearchCatalog, publicSearchCatalog } from '../../publicShortcutCatalog'
 import { AiSearchError, streamAiAnswer, type AiExchange } from './stream'
 
 export interface AiShortcutItem {
@@ -332,6 +349,25 @@ export default defineComponent({
     const store = useStore()
     const inputRef = ref<HTMLInputElement>()
     const queryText = ref('')
+    const hasQuery = computed(() => queryText.value.trim().length > 0)
+    watch(hasQuery, active => { if (active) loadPublicSearchCatalog() })
+    const catalogFailed = computed(() => hasQuery.value &&
+      (publicSearchCatalog.projects.status === 'failed' || publicSearchCatalog.tools.status === 'failed'))
+    const catalogLoading = computed(() => hasQuery.value &&
+      (publicSearchCatalog.projects.status === 'loading' || publicSearchCatalog.tools.status === 'loading'))
+    const retryCatalog = () => loadPublicSearchCatalog(true)
+    const shortcutResults = computed(() => {
+      if (!hasQuery.value) return []
+      // 搜索全部公开条目，命中后按链接去重才截取三项；保留已有旧工具兼容入口。
+      const { projects, tools } = publicSearchCatalog
+      const candidates = [...tools.entries, ...projects.entries, pendulumShortcut, ...toolShortcuts, ...siteShortcuts]
+      const seen = new Set<string>()
+      return searchShortcuts(candidates, queryText.value, false).filter(({ url }) => {
+        if (seen.has(url)) return false
+        seen.add(url)
+        return true
+      }).slice(0, 3)
+    })
     const showEngineMenu = ref(false)
     const showSettingsDialog = ref(false)
 
@@ -699,6 +735,10 @@ export default defineComponent({
       engines: ENGINES,
       inputRef,
       queryText,
+      shortcutResults,
+      catalogFailed,
+      catalogLoading,
+      retryCatalog,
       activeMode,
       defaultMode,
       currentEngine,
@@ -754,6 +794,70 @@ export default defineComponent({
 .ai-search-container {
   width: 100%;
   position: relative;
+}
+
+.shortcut-search-region {
+  // 桌面卡片高度固定，多个结果并排显示，避免挤进下方书签的区域。
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  margin: 5px 0 0;
+  padding: 0 0 0 37px;
+  text-align: start;
+}
+
+.tool-search-results {
+  display: flex;
+  gap: 0 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+
+  li { min-width: 0; }
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 4px 10px;
+    border-radius: 9px;
+    color: inherit;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+    text-shadow: 0 1px 5px rgba(15, 23, 42, 0.65);
+
+    &:hover,
+    &:focus-visible {
+      background: rgba(15, 23, 42, 0.35);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+  }
+}
+
+.shortcut-result-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-search-note {
+  padding: 3px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+
+.catalog-search-retry {
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .engine-tabs {
@@ -1239,6 +1343,14 @@ export default defineComponent({
   .engine-badge-left {
     display: none;
   }
+
+  .shortcut-search-region {
+    display: block;
+    padding: 0;
+  }
+
+  .tool-search-results { display: block; }
+  .shortcut-result-title { white-space: normal; }
 
   .engine-tab-label {
     display: none;

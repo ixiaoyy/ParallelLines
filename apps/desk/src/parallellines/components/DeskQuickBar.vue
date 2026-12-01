@@ -272,15 +272,15 @@ import DeskThemePanel from './DeskThemePanel.vue'
 import type { DeskPalette, DeskThemeSetting } from '../deskTheme'
 import {
   cloudSyncState,
-  getApiBase,
   initCloudSync,
   pullLatestCloudConfig,
   pushCloudConfig,
 } from '@/parallellines/cloudSync'
 import {
-  gameShortcuts, pendulumShortcut, searchShortcuts, shortcutUrl, siteShortcuts, toolShortcuts, toolboxUrl,
+  pendulumShortcut, searchShortcuts, shortcutUrl, siteShortcuts, toolShortcuts, toolboxUrl,
   type ShortcutCategory, type ShortcutEntry,
 } from '@/parallellines/shortcutCatalog'
+import { fetchProjectShortcuts } from '@/parallellines/publicShortcutCatalog'
 
 const props = defineProps<{ officePetEnabled: boolean; palette?: DeskPalette }>()
 const emit = defineEmits<{
@@ -421,13 +421,9 @@ async function loadGames() {
   gamesFailed.value = false
   const timeout = window.setTimeout(() => request.abort(), 5000)
   try {
-    const response = await fetch(getApiBase() + '/catalog', {
-      signal: request.signal, credentials: 'omit', headers: { Accept: 'application/json' },
-    })
-    if (!response.ok) throw new Error('Catalog request failed')
-    const payload: unknown = await response.json()
+    const entries = await fetchProjectShortcuts(request.signal)
     if (gameRequest !== request) return
-    gameEntries.value = gameShortcuts(payload)
+    gameEntries.value = entries
     gamesReady = true
   } catch {
     if (gameRequest === request) gamesFailed.value = true
