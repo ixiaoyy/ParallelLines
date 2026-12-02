@@ -526,7 +526,10 @@ def perform_deploy(tag, receipt_sha, expected, report, previous=None):
         save_json(compose_file, compose_spec())
         versioned = install_sources(bundle, attempt)
         backup = attempt / "gateway-default.conf.before"
-        atomic_bytes(backup, source)
+        # Same-vhost releases keep only the existing managed fragment, not a full gateway copy.
+        _, before_fragment = split(source)
+        if before_fragment != fragment:
+            atomic_bytes(backup, source)
         saved_old = OPS / "managed-vhost.conf"
         old_saved = saved_old.read_bytes() if saved_old.exists() else None
         if before_cron is not None:
@@ -535,7 +538,7 @@ def perform_deploy(tag, receipt_sha, expected, report, previous=None):
                  "attempt": str(attempt), "image_id": image, "image_tag": image_tag,
                  "compose": str(compose_file), "receipt_sha256": receipt_sha,
                  "before_current": recovery, "before_container": before_container,
-                 "before_config": str(backup), "before_saved_fragment": old_saved.decode("utf-8") if old_saved is not None else None,
+                 "before_config": str(backup) if before_fragment != fragment else None, "before_saved_fragment": old_saved.decode("utf-8") if old_saved is not None else None,
                  "before_cron_present": before_cron is not None, "gateway_id": gateway["id"],
                  "config_identity": gateway["config_identity"],
                  "new_fragment": fragment.decode("utf-8"), "status": "prepared"}
@@ -653,10 +656,16 @@ def restore_state(state, report):
     # 任何服务/config突变前，必须仍是这笔事务捕获的实例和相同物理 bind 文件。
     gateway_binding(identifier, identity)
     attempt = owned_path(state["attempt"])
-    prior_source = owned_path(state["before_config"]).read_bytes()
-    _, before_fragment = split(prior_source)
     current_source = MAIN_CONFIG.read_bytes()
     new_fragment = validate_fragment(state["new_fragment"].encode("utf-8"))
+    if state["before_config"] is None:
+        # No config mutation was planned: only roll back the image when the known vhost remains.
+        if not known_configuration(current_source, new_fragment):
+            raise DeployError("rollback_same_vhost_changed")
+        prior_source = current_source
+    else:
+        prior_source = owned_path(state["before_config"]).read_bytes()
+    _, before_fragment = split(prior_source)
     # 只识别首次 append 的已证明部分尾部，不接受替换旧段中断或任意 foreign 字节。
     partial_append = (before_fragment is None and len(prior_source) < len(current_source) < len(prior_source) + len(new_fragment)
                       and current_source.startswith(prior_source)
@@ -794,17 +803,108 @@ def reconcile_vhost_record(expected, report):
         report.update(complete=True, gateway_configuration_unchanged=True, record_changed=old != approved)
 
 
+def restore_reviewed_vhost(expected, report):
+    """Explicitly approved, exact tools-only configuration repair; leave the old image running."""
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise DeployError("invalid_restore_preimage")
+    approved = validate_fragment(source_bundle()["vhost.conf"].encode("utf-8"))
+    base = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", "/opt/parallellines"]
+    name = "deploy/nginx/default.conf"
+    record, temp = OPS / "managed-vhost.conf", OPS / "vhost-before-reviewed-restore.tmp"
+    with tls.tls_lock():
+        if PENDING.exists() or temp.exists() or temp.is_symlink() or record.is_symlink() or not record.is_file():
+            raise DeployError("restore_existing_recovery_or_missing_record")
+        current, live = read_json(CURRENT), tools_metadata()
+        if (not current or not live or current.get("source") != SOURCE_REPOSITORY
+                or current.get("image_id") != live.get("image") or not live.get("running")):
+            raise DeployError("restore_tools_release_not_verified")
+        gateway = gateway_binding()
+        matches, source = tls.expected_preimage(expected)
+        if not matches or run("restore_index", base + ["diff", "--no-ext-diff", "--cached", "--quiet", "--", name], accepted=(0, 1)).returncode:
+            raise DeployError("restore_preimage_or_index_changed")
+        head = run("restore_head", base + ["show", "HEAD:" + name], binary=True).stdout
+        outside, actual = split(source)
+        if actual is None or actual == approved or len(actual) > 32768 or outside != split(head)[0]:
+            raise DeployError("restore_requires_only_unreviewed_tools_fragment")
+        tls.context_preflight()
+        old_record = validate_fragment(record.read_bytes())
+        bound = run("restore_bound_preimage", ["docker", "exec", GATEWAY, "sha256sum", "/etc/nginx/conf.d/default.conf"]).stdout.split()[0]
+        if bound != expected or gateway_binding() != gateway or MAIN_CONFIG.read_bytes() != source or record.read_bytes() != old_record:
+            raise DeployError("restore_source_changed")
+        target = replace_fragment(source, actual, approved)
+        after = hashlib.sha256(target).hexdigest()
+        atomic_bytes(temp, actual)
+        reload_attempted = False
+        try:
+            inplace_configuration(source, target)
+            atomic_bytes(record, approved)
+            if gateway_guard(after)[1] != gateway:
+                raise DeployError("restore_gateway_changed")
+            run("restored_nginx_test", ["docker", "exec", GATEWAY, "nginx", "-t"])
+            gateway_binding(gateway["id"], gateway["config_identity"])
+            reload_attempted = True
+            run("restored_nginx_reload", ["docker", "exec", GATEWAY, "nginx", "-s", "reload"])
+            if not health.run_health()["healthy"] or tools_metadata() != live:
+                raise DeployError("restored_vhost_health_failed")
+        except Exception:
+            try:
+                gateway_binding(gateway["id"], gateway["config_identity"])
+                observed = MAIN_CONFIG.read_bytes()
+                if observed not in (target, source) or record.read_bytes() not in (approved, old_record):
+                    raise DeployError("restore_conflict_preserve_recovery")
+                if observed == target:
+                    inplace_configuration(target, source)
+                if record.read_bytes() != old_record:
+                    atomic_bytes(record, old_record)
+                if reload_attempted:
+                    run("revert_nginx_test", ["docker", "exec", GATEWAY, "nginx", "-t"])
+                    gateway_binding(gateway["id"], gateway["config_identity"])
+                    run("revert_nginx_reload", ["docker", "exec", GATEWAY, "nginx", "-s", "reload"])
+                    if not health.run_health()["healthy"]:
+                        raise DeployError("revert_health_failed")
+                temp.unlink()
+                report["restored_old_config"] = True
+            except Exception:
+                report["restored_old_config"] = False
+            raise
+        report.update(complete=True, only_tools_fragment_changed=True, postimage_sha256=after)
+
+
+def cleanup_reviewed_vhost(tag, expected, report):
+    """Remove the one scoped temporary fragment after the exact deployed version is verified."""
+    if not re.fullmatch(r"site-[0-9a-f]{40}", tag):
+        raise DeployError("invalid_cleanup_release")
+    with tls.tls_lock():
+        gateway_guard(expected)
+        current, live = read_json(CURRENT), tools_metadata()
+        if (PENDING.exists() or not current or not live or current.get("source") != SOURCE_REPOSITORY
+                or current.get("applicationRevision") != tag[5:] or current.get("image_id") != live.get("image")
+                or not live.get("running") or not health.run_health()["healthy"]):
+            raise DeployError("cleanup_release_not_verified")
+        temp = OPS / "vhost-before-reviewed-restore.tmp"
+        if temp.is_symlink() or not temp.is_file() or temp.stat().st_size > 32768:
+            raise DeployError("cleanup_temporary_fragment_not_verified")
+        validate_fragment(temp.read_bytes())
+        temp.unlink()
+        report.update(complete=True, temporary_fragment_removed=True)
+
+
 def main(arguments):
     """接受已验证发布和配置前像；只有显式给出旧发布和回执时才准备历史回退。"""
     operation = arguments[0] if arguments else ""
     if not ((operation == "deploy" and len(arguments) in (4, 6)) or
-            (operation == "reconcile-vhost-record" and len(arguments) == 2)):
+            (operation in ("reconcile-vhost-record", "restore-reviewed-vhost") and len(arguments) == 2) or
+            (operation == "cleanup-reviewed-vhost" and len(arguments) == 3)):
         print(json.dumps({"operation": "rejected", "complete": False, "errors": ["invalid_deploy_arguments"]}))
         return 2
     report = {"operation": operation, "complete": False, "errors": []}
     try:
         if operation == "reconcile-vhost-record":
             reconcile_vhost_record(arguments[1], report)
+        elif operation == "restore-reviewed-vhost":
+            restore_reviewed_vhost(arguments[1], report)
+        elif operation == "cleanup-reviewed-vhost":
+            cleanup_reviewed_vhost(arguments[1], arguments[2], report)
         elif len(arguments) == 6:
             perform_deploy(arguments[1], arguments[2], arguments[3], report, previous=tuple(arguments[4:]))
         else:

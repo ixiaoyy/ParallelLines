@@ -13,7 +13,7 @@ on:
         type: choice
         required: true
         default: inventory
-        options: [inventory, health, main-web-inventory, catalog-release-inventory, catalog-record-backend, prepare-tls, reconcile-vhost-record, deploy, rollback, deploy-main-web, rollback-main-web]
+        options: [inventory, health, main-web-inventory, catalog-release-inventory, catalog-record-backend, prepare-tls, reconcile-vhost-record, restore-reviewed-vhost, cleanup-reviewed-vhost, deploy, rollback, deploy-main-web, rollback-main-web]
       release_tag:
         description: Required for deploy/rollback; site-<40 hex> or main-web-<40 hex> for main Web
         type: string
@@ -62,7 +62,7 @@ jobs:
       github.ref == 'refs/heads/ops/tools-deploy-20261109' &&
       (github.event_name == 'push' ||
        (github.event_name == 'workflow_dispatch' &&
-        (inputs.operation == 'inventory' || inputs.operation == 'health' || inputs.operation == 'main-web-inventory' || inputs.operation == 'catalog-release-inventory' || inputs.operation == 'catalog-record-backend' || inputs.operation == 'prepare-tls' || inputs.operation == 'reconcile-vhost-record' || inputs.operation == 'deploy' || inputs.operation == 'rollback' || inputs.operation == 'deploy-main-web' || inputs.operation == 'rollback-main-web')))
+        (inputs.operation == 'inventory' || inputs.operation == 'health' || inputs.operation == 'main-web-inventory' || inputs.operation == 'catalog-release-inventory' || inputs.operation == 'catalog-record-backend' || inputs.operation == 'prepare-tls' || inputs.operation == 'reconcile-vhost-record' || inputs.operation == 'restore-reviewed-vhost' || inputs.operation == 'cleanup-reviewed-vhost' || inputs.operation == 'deploy' || inputs.operation == 'rollback' || inputs.operation == 'deploy-main-web' || inputs.operation == 'rollback-main-web')))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -94,7 +94,7 @@ jobs:
           import uuid
 
           operation = os.environ["OPERATION"]
-          scripts = {"inventory": "inventory.py", "health": "health.py", "main-web-inventory": "main_web.py", "catalog-release-inventory": "catalog_release_inventory.py", "catalog-record-backend": "catalog_release_inventory.py", "prepare-tls": "tls.py", "reconcile-vhost-record": "deploy.py", "deploy": "deploy.py", "rollback": "rollback.py", "deploy-main-web": "main_web.py", "rollback-main-web": "main_web.py"}
+          scripts = {"inventory": "inventory.py", "health": "health.py", "main-web-inventory": "main_web.py", "catalog-release-inventory": "catalog_release_inventory.py", "catalog-record-backend": "catalog_release_inventory.py", "prepare-tls": "tls.py", "reconcile-vhost-record": "deploy.py", "restore-reviewed-vhost": "deploy.py", "cleanup-reviewed-vhost": "deploy.py", "deploy": "deploy.py", "rollback": "rollback.py", "deploy-main-web": "main_web.py", "rollback-main-web": "main_web.py"}
           if operation not in scripts:
               raise SystemExit("Unsupported tools operation")
           arguments = operation
@@ -102,16 +102,18 @@ jobs:
           prior_receipt = os.environ.get("PREVIOUS_RECEIPT_SHA256", "")
           if operation != "deploy" and (prior_tag or prior_receipt):
               raise SystemExit("Previous tools release inputs are only allowed for deploy")
-          if operation in ("prepare-tls", "reconcile-vhost-record", "deploy", "deploy-main-web"):
+          if operation in ("prepare-tls", "reconcile-vhost-record", "restore-reviewed-vhost", "cleanup-reviewed-vhost", "deploy", "deploy-main-web"):
               expected = os.environ.get("EXPECTED_CONFIG_SHA256", "")
               if not re.fullmatch(r"[0-9a-f]{64}", expected):
                   raise SystemExit("A trusted complete preimage is required")
-          if operation in ("deploy", "rollback"):
+          if operation in ("deploy", "rollback", "cleanup-reviewed-vhost"):
               tag = os.environ.get("RELEASE_TAG", "")
               if not re.fullmatch(r"site-[0-9a-f]{40}", tag):
                   raise SystemExit("A complete public release tag is required")
-          if operation in ("prepare-tls", "reconcile-vhost-record"):
+          if operation in ("prepare-tls", "reconcile-vhost-record", "restore-reviewed-vhost"):
               arguments += " " + expected
+          elif operation == "cleanup-reviewed-vhost":
+              arguments += " " + tag + " " + expected
           elif operation == "deploy":
               receipt = os.environ.get("RECEIPT_SHA256", "")
               if not re.fullmatch(r"[0-9a-f]{64}", receipt):
@@ -137,7 +139,7 @@ jobs:
               else:
                   arguments += " " + tag[9:]
           source = (Path("deploy/tools") / scripts[operation]).read_text(encoding="utf-8")
-          if operation in ("prepare-tls", "reconcile-vhost-record", "deploy", "rollback", "deploy-main-web", "rollback-main-web"):
+          if operation in ("prepare-tls", "reconcile-vhost-record", "restore-reviewed-vhost", "cleanup-reviewed-vhost", "deploy", "rollback", "deploy-main-web", "rollback-main-web"):
               main_web = operation in ("deploy-main-web", "rollback-main-web")
               names = ("main_web.py", "managed_config.py", "tls.py", "health.py", "github_assets.py") if main_web else ("deploy.py", "rollback.py", "release_contract.py", "managed_config.py", "tls.py", "health.py", "vhost.conf", "github_assets.py")
               bundle = {name: (Path("deploy/tools") / name).read_text(encoding="utf-8") for name in names}
@@ -145,7 +147,7 @@ jobs:
               if main_web:
                   bundle["deploy_artifacts.py"] = Path(".github/scripts/deploy_artifacts.py").read_text(encoding="utf-8")
                   dependencies += ["deploy_artifacts", "health", "tls"]
-              elif operation in ("reconcile-vhost-record", "deploy", "rollback"):
+              elif operation in ("reconcile-vhost-record", "restore-reviewed-vhost", "cleanup-reviewed-vhost", "deploy", "rollback"):
                   dependencies += ["release_contract", "health", "tls"]
               if operation == "rollback":
                   dependencies += ["deploy"]

@@ -24,6 +24,62 @@ with patch.dict(sys.modules, {"fcntl": types.SimpleNamespace()} if sys.platform 
 
 
 class DeployTests(unittest.TestCase):
+    def test_reviewed_vhost_only_mutates_owned_bytes_and_reverts_health_failure(self):
+        def block(comment):
+            return b"# BEGIN parallellines-tools-managed\n# " + comment + b"\n# END parallellines-tools-managed\n"
+
+        for case in ("success", "foreign", "health-failure"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root, contextlib.ExitStack() as mocks:
+                ops = Path(root)
+                path = ops / "default.conf"
+                record = ops / "managed-vhost.conf"
+                temp = ops / "vhost-before-reviewed-restore.tmp"
+                old, approved, saved = block(b"old"), block(b"approved"), block(b"saved")
+                before = b"# other before\n" + old + b"# other after\n"
+                target = before.replace(old, approved)
+                expected = hashlib.sha256(before).hexdigest()
+                path.write_bytes(before)
+                record.write_bytes(saved)
+                def mock_run(label, *args, **kwargs):
+                    if label == "restore_head":
+                        return types.SimpleNamespace(stdout=before.replace(old, saved) if case != "foreign" else before + b"# mismatch\n")
+                    return types.SimpleNamespace(returncode=0, stdout=expected)
+                def mutate(before_bytes, after_bytes):
+                    self.assertEqual(path.read_bytes(), before_bytes)
+                    path.write_bytes(after_bytes)
+                identity = {"id": "d" * 64, "config_identity": {"device": 1, "inode": 2}}
+                for name, value in {"OPS": ops, "MAIN_CONFIG": path, "PENDING": ops / "pending"}.items():
+                    mocks.enter_context(patch.object(DEPLOY, name, value))
+                for name, kw in {
+                    "source_bundle": {"return_value": {"vhost.conf": approved.decode()}},
+                    "read_json": {"return_value": {"source": DEPLOY.SOURCE_REPOSITORY, "image_id": "image"}},
+                    "tools_metadata": {"return_value": {"running": True, "image": "image"}},
+                    "gateway_binding": {"return_value": identity},
+                    "gateway_guard": {"return_value": (target, identity)},
+                    "inplace_configuration": {"side_effect": mutate},
+                    "run": {"side_effect": mock_run},
+                }.items():
+                    mocks.enter_context(patch.object(DEPLOY, name, **kw))
+                for name, value in {"tls_lock": contextlib.nullcontext(), "expected_preimage": (True, before), "context_preflight": {}}.items():
+                    mocks.enter_context(patch.object(DEPLOY.tls, name, return_value=value))
+                health = [{"healthy": case != "health-failure"}, {"healthy": True}]
+                mocks.enter_context(patch.object(DEPLOY.health, "run_health", side_effect=health))
+                report = {}
+                if case == "success":
+                    DEPLOY.restore_reviewed_vhost(expected, report)
+                    self.assertEqual(path.read_bytes(), target)
+                    self.assertEqual(record.read_bytes(), approved)
+                    self.assertEqual(temp.read_bytes(), old)
+                    self.assertEqual(report["postimage_sha256"], hashlib.sha256(target).hexdigest())
+                else:
+                    with self.assertRaises(DEPLOY.DeployError):
+                        DEPLOY.restore_reviewed_vhost(expected, report)
+                    self.assertEqual(path.read_bytes(), before)
+                    self.assertEqual(record.read_bytes(), saved)
+                    self.assertFalse(temp.exists())
+                    if case == "health-failure":
+                        self.assertTrue(report["restored_old_config"])
+
     def test_download_keeps_integrity_and_declared_network_bounds(self):
         data = b"small public fixture"
         response = io.BytesIO(data)
