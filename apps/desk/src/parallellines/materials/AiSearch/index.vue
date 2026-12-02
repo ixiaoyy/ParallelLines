@@ -21,6 +21,16 @@
           <span class="engine-dot" :style="{ background: engine.color }">{{ engine.short }}</span>
           <span class="engine-tab-label">{{ engine.label }}</span>
         </button>
+        <div v-if="element?.i !== 'preview-only'" class="media-input-row">
+          <input ref="imagePicker" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden @change="onImageFile">
+          <button type="button" class="media-btn" :disabled="aiPending || ocrBusy || listening" @click="imagePicker?.click()">
+            🖼 识图取字
+          </button>
+          <button type="button" class="media-btn" :disabled="aiPending || ocrBusy"
+            :aria-expanded="showVoiceHelp" @click="toggleVoice">
+            {{ listening ? '停止听写' : '🎙 语音输入' }}
+          </button>
+        </div>
       </div>
 
       <!-- 主搜索 / AI 聊天框 -->
@@ -37,10 +47,11 @@
           :placeholder="
             activeMode === 'ai'
               ? (followUp ? '继续追问' : '问问 AI')
-              : `在 ${currentEngine.label} 中搜索...（按 Tab 切换引擎）`
+              : `在 ${currentEngine.label} 中搜索…`
           "
+          @paste="onPasteImage"
           @keydown.enter.stop="onSearchEnter"
-          @keydown.tab.prevent.stop="cycleEngine"
+          @keydown.alt.right.prevent.stop="cycleEngine"
           @keydown.stop
         >
 
@@ -68,7 +79,7 @@
           type="button"
           class="submit-btn"
           :class="{ 'is-ai': activeMode === 'ai' }"
-          :disabled="activeMode === 'ai' && aiPending"
+          :disabled="listening || (activeMode === 'ai' && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
           {{ activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
@@ -82,6 +93,25 @@
         >
           ⚙
         </button>
+      </div>
+
+      <div v-if="mediaStatus" class="media-status" role="status">{{ mediaStatus }}</div>
+      <div v-if="showVoiceHelp" class="media-draft">
+        由浏览器听写，音频可能交给浏览器的语音服务；识别结果不会自动搜索。
+        <button type="button" class="media-btn" @click="startVoice">开始听写</button>
+        <button type="button" class="media-btn" @click="showVoiceHelp = false">取消</button>
+      </div>
+      <div v-if="ocrText || ocrBusy" class="media-draft">
+        <div class="media-draft-heading">
+          <label v-if="!ocrBusy" :for="'desk-ocr-' + element?.i">截图文字 · 可编辑，图片不会上传</label>
+          <span v-else>正在本机识别图片…</span>
+          <button type="button" class="media-btn" :disabled="aiPending" @click="clearOcr">
+            {{ ocrBusy ? '取消' : '移除' }}
+          </button>
+        </div>
+        <textarea v-if="!ocrBusy" :id="'desk-ocr-' + element?.i" v-model="ocrText"
+          :disabled="aiPending" rows="3" class="ocr-text" @keydown.stop @paste.stop />
+        <span v-if="ocrText && activeMode !== 'ai'">截图文字只在「问 AI」模式随问题提交。</span>
       </div>
 
       <!-- 公开入口只在页面内显示，直接打开选中的链接，不走 AI 或网页搜索提交。 -->
@@ -279,6 +309,7 @@ import { getMainAccessToken } from '../../cloudSync'
 import { pendulumShortcut, searchShortcuts, siteShortcuts, toolShortcuts } from '../../shortcutCatalog'
 import { loadPublicSearchCatalog, publicSearchCatalog } from '../../publicShortcutCatalog'
 import { AiSearchError, streamAiAnswer, type AiExchange } from './stream'
+import { getSpeechRecognition } from './speechInput'
 
 export interface AiShortcutItem {
   id: string
@@ -417,6 +448,153 @@ export default defineComponent({
     let controller: AbortController | null = null
     let aiToken: string | null = null
 
+    const imagePicker = ref<HTMLInputElement>()
+    const ocrText = ref('')
+    const ocrBusy = ref(false)
+    const mediaStatus = ref('')
+    const showVoiceHelp = ref(false)
+    const listening = ref(false)
+    let hasSpeechDraft = false
+    let ocrRequest: AbortController | null = null
+    let ocrOwner: string | null | undefined
+    let speechTimer: ReturnType<typeof setTimeout> | undefined
+    let recognition: InstanceType<NonNullable<ReturnType<typeof getSpeechRecognition>>> | null = null
+
+    const clearOcr = () => {
+      ocrRequest?.abort()
+      ocrRequest = null
+      ocrOwner = undefined
+      ocrBusy.value = false
+      ocrText.value = ''
+      mediaStatus.value = ''
+    }
+
+    const readImage = async (file: File) => {
+      if (aiPending.value || listening.value || ocrBusy.value || props.element?.i === 'preview-only') return
+      if (!['image/png', 'image/jpeg', 'image/webp', 'image/bmp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+        mediaStatus.value = '支持 PNG、JPG、WebP、BMP，单张不超过 8 MB'
+        return
+      }
+      const request = new AbortController()
+      ocrRequest = request
+      ocrBusy.value = true
+      mediaStatus.value = ''
+      showVoiceHelp.value = false
+      const storageToken = getMainAccessToken()
+      const timer = window.setTimeout(() => request.abort(), 45_000)
+      try {
+        const { recognizeScreenshot } = await import('./localOcr')
+        const text = await recognizeScreenshot(file, request.signal)
+        if (ocrRequest !== request || storageToken !== getMainAccessToken()) return
+        if (request.signal.aborted) return
+        if (!text) {
+          mediaStatus.value = '图片里没识别到文字'
+          return
+        }
+        ocrText.value = text
+        ocrOwner = storageToken
+        activeMode.value = 'ai'
+        queryText.value ||= '请帮我看一下这张截图里的文字'
+        await nextTick()
+        inputRef.value?.focus()
+      } catch (error) {
+        if (ocrRequest !== request) return
+        mediaStatus.value = error instanceof Error && error.message === 'ocr_image_too_large'
+          ? '图片尺寸太大，请裁剪后再试'
+          : '图片文字识别失败，请换张清晰的截图重试'
+      } finally {
+        window.clearTimeout(timer)
+        if (ocrRequest === request) {
+          if (request.signal.aborted) mediaStatus.value = '图片识别超时，可以重试'
+          ocrRequest = null
+          ocrBusy.value = false
+        }
+      }
+    }
+    const onImageFile = (event: Event) => {
+      const picker = event.target as HTMLInputElement
+      const file = picker.files?.[0]
+      picker.value = ''
+      if (file) void readImage(file)
+    }
+    const onPasteImage = (event: ClipboardEvent) => {
+      const image = Array.from(event.clipboardData?.items ?? [])
+        .find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
+      if (!image || event.clipboardData?.getData('text/plain') || props.element?.i === 'preview-only') return
+      event.preventDefault()
+      void readImage(image)
+    }
+
+    const cancelVoice = () => {
+      const current = recognition
+      recognition = null
+      listening.value = showVoiceHelp.value = false
+      clearTimeout(speechTimer)
+      try { current?.abort() } catch { /* service already ended */ }
+    }
+    const toggleVoice = () => {
+      if (recognition) {
+        try { recognition.stop() } catch { cancelVoice() }
+        return
+      }
+      if (!getSpeechRecognition(inputRef.value?.ownerDocument.defaultView)) {
+        mediaStatus.value = '当前浏览器不支持语音听写，请直接输入文字'
+        return
+      }
+      mediaStatus.value = ''
+      showVoiceHelp.value = !showVoiceHelp.value
+    }
+    const startVoice = () => {
+      if (recognition || aiPending.value || ocrBusy.value) return
+      const Constructor = getSpeechRecognition(inputRef.value?.ownerDocument.defaultView)
+      if (!Constructor) return
+      const current = new Constructor()
+      recognition = current
+      current.lang = 'zh-CN'
+      current.continuous = false
+      current.interimResults = false
+      current.onresult = (event) => {
+        if (recognition !== current) return
+        const parts: string[] = []
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i]
+          if (result?.isFinal && result[0]?.transcript) parts.push(result[0].transcript.trim())
+        }
+        if (!parts.length) return
+        queryText.value = [queryText.value.trim(), ...parts].filter(Boolean).join(' ')
+        hasSpeechDraft = true
+        mediaStatus.value = '已转成文字，可以改完再搜'
+        void nextTick(() => inputRef.value?.focus())
+      }
+      current.onerror = (event) => {
+        if (recognition !== current) return
+        mediaStatus.value = event.error === 'not-allowed' ? '麦克风权限未开启'
+          : event.error === 'no-speech' ? '没听清，可以重试'
+            : '浏览器语音服务不可用，请直接输入'
+      }
+      current.onend = () => {
+        if (recognition !== current) return
+        recognition = null
+        clearTimeout(speechTimer)
+        listening.value = false
+        if (mediaStatus.value === '正在听写…') mediaStatus.value = ''
+      }
+      showVoiceHelp.value = false
+      try {
+        current.start()
+        listening.value = true
+        mediaStatus.value = '正在听写…'
+        speechTimer = setTimeout(() => {
+          if (recognition === current) {
+            try { current.stop() } catch { cancelVoice() }
+          }
+        }, 20_000)
+      } catch {
+        cancelVoice()
+        mediaStatus.value = '无法开始听写，请直接输入'
+      }
+    }
+
     const chatDeepLink = computed(() => 'https://chat.pingxingxian.space/')
 
     const updateElementSetting = (patch: Record<string, any>) => {
@@ -453,7 +631,8 @@ export default defineComponent({
       const hadText = queryText.value.trim().length > 0
       const changed = activeMode.value !== id
       activeMode.value = id
-      if (hadText && !changed) {
+      const sensitiveDraft = Boolean(ocrText.value) || hasSpeechDraft
+      if (hadText && !changed && !sensitiveDraft) {
         handleSubmit()
       } else {
         inputRef.value?.focus()
@@ -494,18 +673,23 @@ export default defineComponent({
     }
 
     const resetAiSession = () => {
-      if (!aiToken || getMainAccessToken() === aiToken) return
+      const currentToken = getMainAccessToken()
+      if (ocrOwner !== undefined && ocrOwner !== currentToken) clearOcr()
+      if (!aiToken || currentToken === aiToken) return
       controller?.abort()
+      clearOcr()
+      cancelVoice()
       controller = null
       aiToken = null
       lastExchange = null
       aiPending.value = aiComplete.value = followUp.value = aiResponseVisible.value = false
       aiLoginVisible.value = false
+      hasSpeechDraft = false
       aiAnswer.value = aiStatus.value = queryText.value = ''
     }
 
     /** 通过主站发起一次付费流，状态提示只针对本次提交，并保留失败草稿。 */
-    const runAi = async (prompt: string) => {
+    const runAi = async (prompt: string, screenshotText = '') => {
       if (controller) return
       resetAiSession()
       queryText.value = prompt
@@ -525,12 +709,16 @@ export default defineComponent({
       aiComplete.value = false
       aiResponseVisible.value = true
       try {
-        await streamAiAnswer(token, prompt, previous, request.signal, text => {
+        const fullPrompt = screenshotText
+          ? prompt + '\n\n以下为本机 OCR 识别出的截图文字，可能有识别误差：\n' + screenshotText
+          : prompt
+        await streamAiAnswer(token, fullPrompt, previous, request.signal, text => {
           aiAnswer.value += text
           aiStatus.value = ''
         })
         if (!aiAnswer.value.trim()) throw new AiSearchError('workspace_ai_invalid_reply')
-        lastExchange = { prompt, answer: aiAnswer.value }
+        lastExchange = { prompt: fullPrompt, answer: aiAnswer.value }
+        if (screenshotText) clearOcr()
         aiComplete.value = true
         aiStatus.value = ''
         followUp.value = false
@@ -567,12 +755,25 @@ export default defineComponent({
       }
     }
 
+    watch(queryText, text => { if (!text) hasSpeechDraft = false })
+
     const handleSubmit = (overridePrompt?: string) => {
       const text = (overridePrompt ?? queryText.value).trim()
-      if (!text || (activeMode.value === 'ai' && aiPending.value)) return
+      if (!text || (activeMode.value === 'ai' && (aiPending.value || ocrBusy.value))) return
+      if (listening.value) return
+      if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) {
+        clearOcr()
+        mediaStatus.value = '登录状态已变化，请重新添加截图'
+        return
+      }
+      const screenshotText = activeMode.value === 'ai' && overridePrompt === undefined ? ocrText.value.trim() : ''
+      if (screenshotText && new TextEncoder().encode(text + screenshotText).length > 8 * 1024 - 100) {
+        mediaStatus.value = '问题和截图文字过长，请删减识别文字后再发'
+        return
+      }
 
       // 仅当用户主动在设置中开启时才自动沉淀为快捷入口（默认关闭）
-      if (autoSaveSearchToShortcut.value && activeMode.value === 'ai' && !followUp.value && getMainAccessToken()) {
+      if (!screenshotText && autoSaveSearchToShortcut.value && activeMode.value === 'ai' && !followUp.value && getMainAccessToken()) {
         const exists = shortcuts.value.some((s) => s.prompt === text)
         if (!exists) {
           shortcuts.value.push({
@@ -588,7 +789,7 @@ export default defineComponent({
       }
 
       if (activeMode.value === 'ai') {
-        void runAi(text)
+        void runAi(text, screenshotText)
         return
       }
 
@@ -724,6 +925,8 @@ export default defineComponent({
       }
     })
     onUnmounted(() => {
+      clearOcr()
+      cancelVoice()
       const request = controller
       controller = null
       request?.abort()
@@ -734,6 +937,17 @@ export default defineComponent({
     return {
       engines: ENGINES,
       inputRef,
+      imagePicker,
+      ocrBusy,
+      ocrText,
+      mediaStatus,
+      showVoiceHelp,
+      listening,
+      onImageFile,
+      onPasteImage,
+      clearOcr,
+      toggleVoice,
+      startVoice,
       queryText,
       shortcutResults,
       catalogFailed,
@@ -933,6 +1147,46 @@ export default defineComponent({
     border-color: rgba(96, 165, 250, 0.62);
     box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.18), 0 16px 38px rgba(15, 23, 42, 0.36);
   }
+}
+
+.media-input-row, .media-draft-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.media-input-row { gap: 4px; }
+.media-btn {
+  min-height: 30px;
+  border: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.66);
+  color: #f8fafc;
+  font-size: 13px;
+  cursor: pointer;
+}
+.media-btn:disabled { opacity: 0.6; cursor: default; }
+.media-status { margin-top: 4px; font-size: 13px; }
+.media-draft {
+  position: relative;
+  z-index: 2;
+  margin-top: 6px;
+  padding: 10px;
+  background: #182538;
+  border-radius: 12px;
+  color: #f8fafc;
+  font-size: 13px;
+}
+.ocr-text {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px;
+  border-radius: 6px;
+  resize: vertical;
+  font: inherit;
 }
 
 .engine-trigger {
@@ -1355,6 +1609,8 @@ export default defineComponent({
   .engine-tab-label {
     display: none;
   }
+
+  .media-input-row .media-btn { padding-inline: 5px; font-size: 12px; }
 
   .engine-tab {
     padding: 3px;

@@ -1,4 +1,5 @@
 allowBuilds:
   '@parcel/watcher': false
   esbuild: true
+  tesseract.js: false
   vue-demi: true
