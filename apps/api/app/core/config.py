@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     workspace_resume_review_enabled: bool = False
     workspace_ai_gateway_url: str | None = None
     workspace_ai_service_secret: SecretStr | None = None
+    workspace_ai_vision_enabled: bool = False
     # 跨站统计独立启用；采集仅入 Redis，独立 worker 批量写库，不进入业务事务。
     traffic_enabled: bool = False
     traffic_allow_loopback: bool = False

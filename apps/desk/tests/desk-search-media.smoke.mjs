@@ -8,7 +8,7 @@ const executablePath = process.env.DESK_BROWSER_EXE || undefined
 const host = new URL(process.env.DESK_SMOKE_URL || 'http://127.0.0.1:15441')
 assert.equal(host.hostname, '127.0.0.1', 'Run the smoke test against an isolated local build.')
 const base = host.origin
-async function run(width) {
+async function run(width, visionEnabled) {
  const browser=await chromium.launch({executablePath, headless:true, args: ['--no-sandbox']})
  try {
   const ctx=await browser.newContext({viewport:{width,height:850},locale:'zh-CN',isMobile:width===390,hasTouch:width===390,serviceWorkers:'block'})
@@ -21,15 +21,25 @@ async function run(width) {
    }
   })
   const page=await ctx.newPage()
-  let prompts=[]
+  const prompts=[]
+  let failNextImage=false
   let ocrRequests=0, outside=0
   page.on('pageerror',e=>console.log('pageerror',e.message))
   await page.route('**/*',async route=>{
    const url=route.request().url()
    if(!url.startsWith(base + '/')){outside++;return route.abort()}
    if(/tesseract|worker\.min|traineddata/.test(url)) ocrRequests++
+   if(url.endsWith('/workspace/ai/models')){
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+      default_model:'fixture',models:['fixture'],vision_models:visionEnabled?['fixture']:[],
+    })})
+   }
    if(url.endsWith('/workspace/ai/stream')){
     prompts.push(route.request().postDataJSON())
+    if (failNextImage) {
+      failNextImage=false
+      return route.fulfill({status:422,json:{error:{code:'ai_content_blocked'}}})
+    }
     return route.fulfill({status:200,contentType:'text/event-stream',body:'event: delta\ndata: {"text":"已收到文字"}\n\nevent: done\ndata: {}\n\n'})
    }
    if(url.includes('/workspace/hot-lists')) return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data:{items:[],site_url:'https://example.invalid',updated_at:new Date().toISOString(),stale:false}})})
@@ -70,17 +80,28 @@ async function run(width) {
     el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
    },img)
   } else {
-   await card.locator('input[type=file]').setInputFiles({name:'local-test.png',mimeType:'image/png',buffer:Buffer.from(img,'base64')})
+   await card.locator('input[type=file]').first().setInputFiles({name:'local-test.png',mimeType:'image/png',buffer:Buffer.from(img,'base64')})
   }
   const attachment=card.getByRole('region',{name:'图片草稿'})
   await attachment.getByRole('img',{name:'已添加的图片预览'}).waitFor()
+  const bookmark = page.locator('.grid-item-Bookmark .item:not(.btn-add-item)').first()
+  await bookmark.waitFor()
+  const a = await attachment.boundingBox()
+  const b = await bookmark.boundingBox()
+  assert.ok(a.x+a.width<=b.x || b.x+b.width<=a.x || a.y+a.height<=b.y || b.y+b.height<=a.y,
+    'image preview must not overlap the bookmark row: '+JSON.stringify({a,b,width}))
+
   assert.equal(ocrRequests,0, 'attaching does not start OCR')
   assert.equal(await input.inputValue(),'请提取')
-  await input.press('Enter')
-  await card.getByText(/首页原图搜索暂未开放/).waitFor()
-  assert.equal(prompts.length,0)
+  assert.equal(await card.locator('.shortcut-bar').isVisible(),false,'AI shortcut chips must not cover bookmarks while an image is attached')
+  if (!visionEnabled) {
+   await input.press('Enter')
+   await card.getByText(/首页原图搜索暂未开放/).waitFor()
+   assert.equal(prompts.length,0)
+  }
   await card.locator('[title="切换到 Bing"]').click()
-  await input.press('Enter')
+  assert.equal(prompts.length,0,'switching engine must never submit')
+  if (!visionEnabled) await input.press('Enter')
   assert.equal(ctx.pages().length, 1, 'an attached image cannot silently become a web text search')
   await card.locator('[title="切换到 问 AI"]').click()
   await attachment.getByRole('button',{name:'图转文字'}).click()
@@ -104,7 +125,48 @@ async function run(width) {
   assert.match(prompts[0].prompt,/INVOICE\s+2026/i)
   assert.ok(!JSON.stringify(prompts[0]).includes('base64'))
   assert.equal(await ocr.count(),0)
-  console.log(width+'px: real local OCR, voice events, explicit text-only submission passed; other site requests blocked='+outside)
+  const sendImage = card.getByRole('button',{name:'按图问 AI',exact:true})
+  if (visionEnabled) {
+    const pickImage = () => card.locator('input[type=file]').first().setInputFiles({
+      name:'model-test.png',mimeType:'image/png',buffer:Buffer.from(img,'base64'),
+    })
+    const preview=attachment.getByRole('img',{name:'已添加的图片预览'})
+    await pickImage()
+    await preview.waitFor()
+    await sendImage.waitFor()
+    assert.equal(prompts.length,1,'picking a picture must never submit')
+    await page.evaluate(() => {
+      localStorage.setItem('parallellines.access_token','next-isolated-token')
+      dispatchEvent(new StorageEvent('storage',{key:'parallellines.access_token'}))
+    })
+    await preview.waitFor({state:'hidden'})
+    assert.equal(prompts.length,1,'changing account clears image without submitting')
+    await pickImage()
+    await preview.waitFor()
+    await input.fill('请描述图片')
+    await sendImage.click()
+    await preview.waitFor({state:'hidden'})
+    assert.equal(prompts.length,2)
+    assert.match(prompts[1].image_data_url,/^data:image\/jpeg;base64,/)
+    assert.equal(prompts[1].prompt,'请描述图片')
+    assert.equal(prompts[1].previous,undefined)
+    assert.equal(await page.evaluate(() => JSON.stringify({...localStorage, ...sessionStorage}).includes('data:image/jpeg;base64,')),false)
+    await pickImage()
+    await preview.waitFor()
+    failNextImage=true
+    await input.press('Enter')
+    await card.getByText('内容未通过审核',{exact:true}).waitFor()
+    assert.equal(prompts.length,3,'a policy rejection must not be retried')
+    assert.match(prompts[2].image_data_url,/^data:image\/jpeg;base64,/)
+    await attachment.getByRole('button',{name:'移除',exact:true}).click()
+    await preview.waitFor({state:'hidden'})
+  } else {
+    assert.equal(await sendImage.count(),0,'disabled gateway must hide the image action')
+  }
+  console.log(width+'px: local OCR, voice and '+(visionEnabled ? 'explicit mock image consent/rejection' : 'disabled image gate')+' passed; other site requests blocked='+outside)
  } finally {await browser.close()}
 }
-for (const width of [1360, 390]) await run(width)
+for (const width of [1360, 390]) {
+ await run(width, false)
+ await run(width, true)
+}

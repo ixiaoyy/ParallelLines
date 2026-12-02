@@ -1,6 +1,8 @@
+import base64
 import json
 import time
 from hashlib import sha256
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -8,10 +10,11 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from PIL import Image
 from pydantic import SecretStr
 
 from app.api.v1 import workspace_ai
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
 from app.services import workspace_ai as workspace_ai_service
 
@@ -21,14 +24,19 @@ def isolated_ai(monkeypatch):
     """用真实路由和流式审核验证，模型网关、票据及登录均用隔离替身。"""
     application = FastAPI()
     application.include_router(workspace_ai.router)
-    application.dependency_overrides[get_settings] = lambda: None
+    observed = SimpleNamespace(
+        wires=[], status=200, error_code=None, releases=0, vision=False,
+        issued=0,
+    )
+    application.dependency_overrides[get_settings] = lambda: Settings(
+        workspace_ai_vision_enabled=observed.vision,
+    )
     application.dependency_overrides[workspace_ai.get_session] = lambda: None
 
     @application.exception_handler(AppError)
     async def app_error(_request: Request, exc: AppError):
         return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code}})
 
-    observed = SimpleNamespace(wires=[], status=200, error_code=None, releases=0)
     login = SimpleNamespace(user=SimpleNamespace(id=7))
     monkeypatch.setattr(workspace_ai, "resolve_main_bearer_session", AsyncMock(return_value=login))
     monkeypatch.setattr(
@@ -58,12 +66,17 @@ def isolated_ai(monkeypatch):
             return httpx.AsyncClient(transport=httpx.MockTransport(gateway))
 
         async def models(self, _client):
-            return {"models": ["fixture-model"], "default_model": "fixture-model"}
+            return {
+                "models": ["fixture-model", "text-only"],
+                "default_model": "text-only",
+                "vision_models": ["fixture-model"],
+            }
 
         async def acquire(self, _sub, _owner):
             pass
 
         async def issue(self, _claims, _wire):
+            observed.issued += 1
             return "fixture-ticket"
 
         async def release(self, _sub, _owner):
@@ -197,3 +210,59 @@ async def test_workspace_ai_redeem_binds_digest_and_checks_current_session(monke
             path, json={"ticket": revoked, "digest": digest}, headers=headers,
         )
         assert response.json()["error"]["code"] == "unified_login_required"
+
+
+@pytest.mark.asyncio
+async def test_workspace_image_is_opt_in_canonical_and_never_loads_remote_urls(
+    isolated_ai, monkeypatch,
+):
+    application, observed = isolated_ai
+    with BytesIO() as buf:
+        Image.new("RGB", (40, 30), color="blue").save(
+            buf, "JPEG", exif=b"Exif\x00\x00ignored-private-metadata"
+        )
+        image = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=application), base_url="http://isolated.invalid",
+    ) as client:
+        path = "/workspace/ai/stream"
+        headers = {"Authorization": "Bearer fixture"}
+        payload = {"prompt": "What color is the shape?", "image_data_url": image}
+        assert (await client.post(path, json=payload, headers=headers)).status_code == 503
+        assert observed.wires == []
+        policy = await client.get("/workspace/ai/models", headers=headers)
+        assert policy.json()["vision_models"] == []
+        observed.vision = True
+        policy = await client.get("/workspace/ai/models", headers=headers)
+        assert policy.json()["vision_models"] == ["fixture-model"]
+        disallowed = await client.post(
+            path, json={**payload, "model": "text-only"}, headers=headers,
+        )
+        assert disallowed.status_code == 403
+        for invalid in ("https://external.invalid/fetch.jpg", "data:image/jpeg;base64,invalid"):
+            bad = await client.post(
+                path, json={**payload, "image_data_url": invalid}, headers=headers,
+            )
+            assert bad.status_code == 422
+        policy = type(workspace_ai.ai_content_policy())(
+            {"en": ["blocked-fixture"], "zh": ["测试策略词"]}, "fixture",
+        )
+        # Text review still runs before reviewing an accompanying JPEG.
+        with monkeypatch.context() as patch:
+            patch.setattr(workspace_ai, "ai_content_policy", lambda: policy)
+            blocked = await client.post(
+                path, json={**payload, "prompt": "blocked-fixture"}, headers=headers,
+            )
+            assert blocked.json()["error"]["code"] == "ai_content_blocked"
+        assert observed.wires == [] and observed.issued == 0
+        result = await client.post(path, json=payload, headers=headers)
+        assert result.status_code == 200 and "event: done" in result.text
+    wire = observed.wires[0]
+    assert wire["model"] == "fixture-model"
+    assert wire["stream_options"] == {"include_usage": True}
+    parts = wire["messages"][-1]["content"]
+    assert [part["type"] for part in parts] == ["text", "image_url"]
+    assert observed.issued == 1
+    jpeg = base64.b64decode(parts[1]["image_url"]["url"].split(",", 1)[1])
+    assert b"ignored-private-metadata" not in jpeg
+    assert Image.open(BytesIO(jpeg)).size == (40, 30)

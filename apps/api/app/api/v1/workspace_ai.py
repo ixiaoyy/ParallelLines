@@ -10,14 +10,18 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import SettingsDep, TokenDep
 from app.core.exceptions import AppError
 from app.core.security import decode_token
 from app.db.session import get_session
-from app.services.unified_auth import UnifiedAuthService, resolve_main_bearer_session, revalidate_main_session
+from app.services.unified_auth import (
+    UnifiedAuthService,
+    resolve_main_bearer_session,
+    revalidate_main_session,
+)
 from app.services.workspace_ai import (
     MAX_REPLY_BYTES,
     MODEL_ID,
@@ -28,6 +32,7 @@ from app.services.workspace_ai import (
     reviewed_reply,
     unavailable,
 )
+from app.services.workspace_ai_image import MAX_VISION_BODY_BYTES, normalize_workspace_image
 
 Session = Annotated[AsyncSession, Depends(get_session, scope="function")]
 router = APIRouter(prefix="/workspace/ai", tags=["workspace"])
@@ -44,6 +49,7 @@ class Prompt(BaseModel):
     prompt: str
     model: str | None = None
     previous: PreviousExchange | None = None
+    image_data_url: str | None = None
 
 
 class ResumePrompt(BaseModel):
@@ -55,6 +61,7 @@ class ResumePrompt(BaseModel):
 class ModelPolicy(BaseModel):
     default_model: str
     models: list[str]
+    vision_models: list[str] = Field(default_factory=list)
 
 
 def _prompt_schema() -> dict:
@@ -94,7 +101,10 @@ async def model_policy(
     broker = WorkspaceAi(settings)
     async with broker.client() as client:
         response.headers["Cache-Control"] = "private, no-store"
-        return await broker.models(client)
+        policy = await broker.models(client)
+        if not settings.workspace_ai_vision_enabled:
+            policy["vision_models"] = []
+        return policy
 
 
 def _event(name: str, data: dict) -> str:
@@ -156,7 +166,7 @@ async def _upstream_status(response: httpx.Response) -> AppError:
     },
 )
 async def stream_answer(request: Request, settings: SettingsDep, session: Session, token: TokenDep):
-    """接受纯文本问题和可选的上一轮上下文；断开时关闭上游流，不重试付费调用。"""
+    """接收文字和已获配置许可的单张图片，不重试付费调用。"""
     login = await resolve_main_bearer_session(session, settings, token)
     auth = decode_token(token, settings=settings)
     expires = auth.get("exp")
@@ -179,21 +189,29 @@ async def resume_review(request: Request, settings: SettingsDep, session: Sessio
     body = await _json_body(request, 64 * 1024)
     try:
         data = ResumePrompt.model_validate_json(body)
-        if not re.fullmatch(r"[a-f0-9]{64}", data.auth_epoch) or not data.prompt.strip() or len(data.prompt.encode()) > 8192:
+        if (
+            not re.fullmatch(r"[a-f0-9]{64}", data.auth_epoch)
+            or not data.prompt.strip()
+            or len(data.prompt.encode()) > 8192
+        ):
             raise ValueError
     except (ValidationError, ValueError):
-        raise AppError("workspace_ai_invalid_prompt", "审阅输入无效或超过大小上限。", status_code=422) from None
+        raise AppError(
+            "workspace_ai_invalid_prompt", "审阅输入无效或超过大小上限。", status_code=422,
+        ) from None
     epoch = service.state_for(login).auth_epoch
     if epoch is None or not hmac.compare_digest(epoch, data.auth_epoch):
         raise AppError("workspace_ai_session_invalid", "登录已退出或换号。", status_code=401)
     return await _stream_answer(
-        request, settings, str(login.user.id), str(login.session.id), int(login.expires_at.timestamp()),
+        request, settings, str(login.user.id), str(login.session.id),
+        int(login.expires_at.timestamp()),
         data=Prompt(prompt=data.prompt),
     )
 
 
-async def _read_prompt(request: Request) -> Prompt:
-    body = await _json_body(request, 96 * 1024)
+async def _read_prompt(request: Request, *, allow_image: bool) -> Prompt:
+    text_limit = 96 * 1024
+    body = await _json_body(request, MAX_VISION_BODY_BYTES if allow_image else text_limit)
     try:
         data = Prompt.model_validate_json(body)
         prompt = data.prompt.strip()
@@ -211,15 +229,22 @@ async def _read_prompt(request: Request) -> Prompt:
         raise AppError(
             "workspace_ai_invalid_prompt", "问题或追问上下文无效。", status_code=422,
         ) from None
+    if data.image_data_url is not None and not allow_image:
+        raise AppError("workspace_ai_vision_unavailable", "首页看图暂不可用。", status_code=503)
+    if data.image_data_url is None and len(body) > text_limit:
+        raise AppError("workspace_ai_request_too_large", "请求超过大小上限。", status_code=413)
     return data
 
 
 async def _stream_answer(
-    request: Request, settings: SettingsDep, sub: str, sid: str, expires: int, *, data: Prompt | None = None
+    request: Request, settings: SettingsDep, sub: str, sid: str, expires: int, *,
+    data: Prompt | None = None,
 ):
     if data is None:
-        data = await _read_prompt(request)
+        data = await _read_prompt(request, allow_image=settings.workspace_ai_vision_enabled)
     prompt = data.prompt.strip()
+    previous = data.previous
+    text_limit = 96 * 1024
     ai_content_policy().check_input(prompt)
 
     messages = []
@@ -231,19 +256,48 @@ async def _stream_answer(
             {"role": "user", "content": previous.prompt},
             {"role": "assistant", "content": previous.answer},
         ))
-    messages.append({"role": "user", "content": prompt})
     broker = WorkspaceAi(settings)
     async with broker.client() as client:
         policy = await broker.models(client)
-    model = data.model if data.model is not None else policy["default_model"]
+    image = data.image_data_url
+    vision_models = policy.get("vision_models", [])
+    model = data.model
+    if image is not None:
+        if not vision_models:
+            raise AppError(
+                "workspace_ai_vision_unavailable", "没有可用的看图模型。", status_code=503,
+            )
+        if model is None:
+            default = policy["default_model"]
+            model = default if default in vision_models else vision_models[0]
+        if model not in vision_models:
+            raise AppError("workspace_ai_vision_model_denied", "此模型不可看图。", status_code=403)
+    elif model is None:
+        model = policy["default_model"]
     if model not in policy["models"]:
         raise AppError("workspace_ai_model_denied", "所选模型不在平台白名单内。", status_code=403)
-    wire = json.dumps({
-        "model": model, "stream": True, "stream_options": {"include_usage": True},
-        "messages": messages, "max_completion_tokens": 2048,
-    }, ensure_ascii=False, separators=(",", ":")).encode()
     owner = secrets.token_urlsafe(18)
+    # Image requests inherit the Chat model limits and the workbench per-account lease.
     await broker.acquire(sub, owner)
+    try:
+        if image is None:
+            messages.append({"role": "user", "content": prompt})
+        else:
+            # Only the explicitly submitted image in this turn is forwarded.
+            normalized = await asyncio.to_thread(normalize_workspace_image, image)
+            messages.append({"role": "user", "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": normalized}},
+            ]})
+        wire = json.dumps({
+            "model": model, "stream": True, "stream_options": {"include_usage": True},
+            "messages": messages, "max_completion_tokens": 2048,
+        }, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(wire) > (MAX_VISION_BODY_BYTES if image is not None else text_limit):
+            raise AppError("workspace_ai_request_too_large", "请求超过大小上限。", status_code=413)
+    except BaseException:
+        await broker.release(sub, owner)
+        raise
 
     async def events() -> AsyncIterator[str]:
         try:

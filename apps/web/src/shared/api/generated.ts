@@ -1731,6 +1731,7 @@ export interface components {
     ModelPolicy: {
       default_model: string;
       models: Array<string>;
+      vision_models?: Array<string>;
     };
     ModerationActionResponse: {
       hidden: boolean;
@@ -3588,6 +3589,9 @@ export interface paths {
     };
     "/api/v1/workspace/ai/models": {
       get: { response: components["schemas"]["ModelPolicy"]; operationId: "model_policy_api_v1_workspace_ai_models_get" };
+    };
+    "/api/v1/workspace/ai/resume-review": {
+      post: { response: unknown; operationId: "resume_review_api_v1_workspace_ai_resume_review_post" };
     };
     "/api/v1/workspace/ai/stream": {
       post: { response: unknown; operationId: "stream_answer_api_v1_workspace_ai_stream_post" };

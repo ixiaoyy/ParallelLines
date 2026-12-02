@@ -28,6 +28,7 @@ class WorkspaceAINetworkTest(unittest.TestCase):
                 self.assertIn(f"proxy_pass http://{destination}:{port};", body)
                 self.assertIn(f"$request_method != {method}", body)
                 self.assertIn(f'$request_uri != "{path}"', body)
+        self.assertIn("client_max_body_size 448k;", rendered)
         self.assertEqual(rendered.count("location = "), 3)
         self.assertIn("location / { return 404; }", rendered)
         self.assertIn("proxy_pass_request_headers off;", rendered)

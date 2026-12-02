@@ -35,7 +35,7 @@
             <img v-if="imagePreview" :src="imagePreview" alt="已添加的图片预览" class="attachment-thumb">
             <div class="attachment-copy">
               <strong>{{ ocrBusy ? '正在本机处理…' : hasOcrText ? '已提取文字' : '图片已添加' }}</strong>
-              <small>{{ hasOcrText ? '发送时只会附上识别文字' : '仅在本机预览 · 原图搜索暂未开放' }}</small>
+              <small>{{ hasOcrText ? '发送时只会附上识别文字' : canAskImage ? '仅在本机预览 · 提交后用账号额度按图搜索' : '仅在本机预览 · 登录且有可用看图模型后可按图搜索' }}</small>
             </div>
             <button type="button" class="media-btn attachment-remove" :disabled="aiPending" @click="clearOcr">
               {{ ocrBusy ? '取消处理' : '移除' }}
@@ -110,10 +110,10 @@
           type="button"
           class="submit-btn"
           :class="{ 'is-ai': activeMode === 'ai' }"
-          :disabled="listening || ((activeMode === 'ai' || tablePrompt) && (aiPending || ocrBusy))"
+          :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
-          {{ tablePrompt ? '转表格' : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
+          {{ screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
         </button>
 
         <button
@@ -200,7 +200,7 @@
       </transition>
 
       <!-- 下方可拖拽、可删除、可设置的快捷图标栏 -->
-      <div v-show="!aiResponseVisible && !quickVisible && !weatherRequest && !screenshotFile && voiceDraft === null && !showVoiceHelp" class="shortcut-bar">
+      <div v-show="!aiResponseVisible && !quickVisible && !weatherRequest && !screenshotFile && voiceDraft === null && !showVoiceHelp && !preparingImage" class="shortcut-bar">
         <draggable
           v-model="shortcuts"
           item-key="id"
@@ -352,6 +352,7 @@ import { pendulumShortcut, popularSearchShortcuts, siteShortcuts, toolShortcuts 
 import { searchDeskEntries } from '../../deskEntrySearch'
 import { loadPublicSearchCatalog, publicSearchCatalog } from '../../publicShortcutCatalog'
 import { AiSearchError, streamAiAnswer, type AiExchange } from './stream'
+import { prepareVisionImage, visionIsAvailable } from './vision'
 import { getSpeechRecognition } from './speechInput'
 import ScreenshotTableDialog from './ScreenshotTableDialog.vue'
 import { isScreenshotTablePrompt, type ScreenshotTable } from './screenshotTable'
@@ -492,6 +493,24 @@ export default defineComponent({
     let aiToken: string | null = null
     let lastAuthToken = getMainAccessToken()
     const canAskAi = ref(Boolean(lastAuthToken))
+    const canAskImage = ref(false)
+    const preparingImage = ref(false)
+    let imagePolicyRequest: AbortController | null = null
+
+    const refreshImagePolicy = async () => {
+      imagePolicyRequest?.abort()
+      canAskImage.value = false
+      const token = getMainAccessToken()
+      if (!token || props.element?.i === 'preview-only') return
+      const request = new AbortController()
+      imagePolicyRequest = request
+      const timeout = window.setTimeout(() => request.abort(), 6000)
+      try {
+        const available = await visionIsAvailable(token, request.signal)
+        if (!request.signal.aborted && token === getMainAccessToken()) canAskImage.value = available
+      } catch { /* Keep local image tools and ordinary search available. */ }
+      finally { window.clearTimeout(timeout) }
+    }
 
     const imagePicker = ref<HTMLInputElement>()
     const ocrText = ref('')
@@ -775,6 +794,7 @@ export default defineComponent({
       if (ocrOwner !== undefined && ocrOwner !== currentToken) clearOcr()
       if (currentToken !== lastAuthToken) {
         lastAuthToken = currentToken
+        void refreshImagePolicy()
         discardVoiceDraft()
         cancelVoice()
       }
@@ -792,7 +812,7 @@ export default defineComponent({
     }
 
     /** 通过主站发起一次付费流，状态提示只针对本次提交，并保留失败草稿。 */
-    const runAi = async (prompt: string, screenshotText = '') => {
+    const runAi = async (prompt: string, screenshotText = '', imageDataUrl?: string) => {
       if (controller) return
       resetAiSession()
       queryText.value = prompt
@@ -805,7 +825,7 @@ export default defineComponent({
       const request = new AbortController()
       controller = request
       const timer = window.setTimeout(() => request.abort(), 115_000)
-      const previous = followUp.value ? lastExchange : null
+      const previous = !imageDataUrl && followUp.value ? lastExchange : null
       aiAnswer.value = ''
       aiStatus.value = '正在回答…'
       aiPending.value = true
@@ -818,10 +838,10 @@ export default defineComponent({
         await streamAiAnswer(token, fullPrompt, previous, request.signal, text => {
           aiAnswer.value += text
           aiStatus.value = ''
-        })
+        }, imageDataUrl)
         if (!aiAnswer.value.trim()) throw new AiSearchError('workspace_ai_invalid_reply')
         lastExchange = { prompt: fullPrompt, answer: aiAnswer.value }
-        if (screenshotText) clearOcr()
+        if (screenshotText || imageDataUrl) clearOcr()
         aiComplete.value = true
         aiStatus.value = ''
         followUp.value = false
@@ -845,6 +865,9 @@ export default defineComponent({
           workspace_ai_model_denied: '当前账号无权使用此模型',
           workspace_ai_rate_limited: '请求过多，请稍后重试',
           workspace_ai_invalid_prompt: '问题或追问上下文不符合要求',
+          workspace_ai_invalid_image: '图片尺寸或大小不符合要求，请裁剪后重试',
+          workspace_ai_vision_unavailable: '按图搜索暂不可用，图片未改为文字搜索',
+          workspace_ai_vision_model_denied: '当前模型无法看图',
           ai_content_blocked: '内容未通过审核',
           workspace_ai_invalid_reply: '未收到完整回答',
           workspace_ai_unavailable: 'AI 暂不可用',
@@ -889,6 +912,25 @@ export default defineComponent({
       }
     }
 
+    const submitImage = async (text: string) => {
+      const file = screenshotFile.value
+      const token = getMainAccessToken()
+      if (!file || !token) return
+      preparingImage.value = true
+      mediaStatus.value = ''
+      try {
+        const image = await prepareVisionImage(file)
+        if (file !== screenshotFile.value || token !== getMainAccessToken() || !canAskImage.value) return
+        clearDirectResult()
+        activeMode.value = 'ai'
+        await runAi(text || '请帮我看一下这张图', '', image)
+      } catch {
+        if (file === screenshotFile.value) mediaStatus.value = '无法读取图片，请换一张图片重试'
+      } finally {
+        preparingImage.value = false
+      }
+    }
+
     const handleSubmit = (overridePrompt?: string, explicitEngine = false) => {
       const text = (overridePrompt ?? queryText.value).trim()
       if (props.element?.i !== 'preview-only' && overridePrompt === undefined && tablePrompt.value) {
@@ -896,7 +938,7 @@ export default defineComponent({
         return
       }
       if (activeMode.value === 'ai' && (aiPending.value || ocrBusy.value)) return
-      if (listening.value) return
+      if (listening.value || preparingImage.value) return
       if (overridePrompt === undefined && voiceDraft.value !== null) {
         mediaStatus.value = '请先选择填入听写结果，或丢弃草稿。'
         return
@@ -904,6 +946,15 @@ export default defineComponent({
       if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) {
         clearOcr()
         mediaStatus.value = '登录状态已变化，请重新添加截图'
+        return
+      }
+      if (overridePrompt === undefined && !explicitEngine && screenshotFile.value && !hasOcrText.value) {
+        if (!canAskImage.value || !getMainAccessToken()) {
+          mediaStatus.value = '首页原图搜索暂未开放。不会改搜文字，也不会上传图片。'
+          return
+        }
+        if (ocrBusy.value || aiPending.value) return
+        void submitImage(text)
         return
       }
       clearDirectResult()
@@ -1070,6 +1121,7 @@ export default defineComponent({
       showEngineMenu.value = false
     }
     onMounted(() => {
+      void refreshImagePolicy()
       window.addEventListener('click', closeDropdown)
       window.addEventListener('storage', resetAiSession)
       window.addEventListener('pageshow', resetAiSession)
@@ -1086,6 +1138,7 @@ export default defineComponent({
       }
     })
     onUnmounted(() => {
+      imagePolicyRequest?.abort()
       clearOcr()
       cancelVoice()
       const request = controller
@@ -1101,6 +1154,8 @@ export default defineComponent({
       inputRef,
       imagePicker,
       imagePreview,
+      canAskImage,
+      preparingImage,
       voiceDraft,
       discardVoiceDraft,
       useVoiceDraft,

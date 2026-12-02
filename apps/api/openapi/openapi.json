@@ -8789,6 +8789,13 @@
             },
             "title": "Models",
             "type": "array"
+          },
+          "vision_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Vision Models",
+            "type": "array"
           }
         },
         "required": [
@@ -28916,9 +28923,24 @@
         ]
       }
     },
+    "/api/v1/workspace/ai/resume-review": {
+      "post": {
+        "description": "只用中央会话给简历润色扣当前账号钱包，不接受浏览器指定用户或模型。",
+        "operationId": "resume_review_api_v1_workspace_ai_resume_review_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Resume Review",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
     "/api/v1/workspace/ai/stream": {
       "post": {
-        "description": "接受纯文本问题和可选的上一轮上下文；断开时关闭上游流，不重试付费调用。",
+        "description": "接收文字和已获配置许可的单张图片，不重试付费调用。",
         "operationId": "stream_answer_api_v1_workspace_ai_stream_post",
         "requestBody": {
           "content": {
@@ -28926,6 +28948,17 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "image_data_url": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Image Data Url"
+                  },
                   "model": {
                     "anyOf": [
                       {

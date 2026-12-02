@@ -107,7 +107,15 @@ class WorkspaceAi:
             or len(set(models)) != len(models) or default not in models
         ):
             raise unavailable()
-        return {"default_model": default, "models": models}
+        # Missing capability is valid for the previous text-only gateway release.
+        vision = value.get("vision_models", [])
+        if (
+            not isinstance(vision, list)
+            or not all(isinstance(model, str) and model in models for model in vision)
+            or len(set(vision)) != len(vision)
+        ):
+            raise unavailable()
+        return {"default_model": default, "models": models, "vision_models": vision}
 
     async def acquire(self, sub: str, owner: str) -> None:
         try:
