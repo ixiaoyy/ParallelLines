@@ -2,7 +2,7 @@ import { createWorker, OEM } from 'tesseract.js'
 import workerPath from 'tesseract.js/dist/worker.min.js?url'
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url'
 const langPath = new URL(
-  import.meta.env.BASE_URL + 'assets/ocr-language-v1/', window.location.origin,
+  import.meta.env.BASE_URL + 'assets/ocr-language-v2/', window.location.origin,
 ).href
 
 export async function recognizeScreenshot(file: File, signal: AbortSignal): Promise<string> {

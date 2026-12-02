@@ -18,7 +18,7 @@ const ocrAssets: Plugin = {
     server.middlewares.use((req, res, next) => {
       const path = req.url?.split('?')[0] || ''
       const lang = ['chi_sim', 'eng'].find(item =>
-        path === base + 'assets/ocr-language-v1/' + item + '.traineddata.gz'
+        path === base + 'assets/ocr-language-v2/' + item + '.traineddata.gz'
       )
       if (!lang || !['GET', 'HEAD'].includes(req.method ?? '')) return next()
       const body = readFileSync(require.resolve('@tesseract.js-data/' + lang + '/4.0.0_best_int/' + lang + '.traineddata.gz'))
@@ -30,7 +30,7 @@ const ocrAssets: Plugin = {
   generateBundle() {
     this.emitFile({
       type: 'asset',
-      fileName: 'assets/ocr-language-v1/THIRD-PARTY-NOTICES.txt',
+      fileName: 'assets/ocr-language-v2/THIRD-PARTY-NOTICES.txt',
       source: [
         'Tesseract.js 7.0.0 and Tesseract.js-core 7.0.0 (Apache-2.0).',
         'Language data packages: @tesseract.js-data/chi_sim and @tesseract.js-data/eng 1.0.0.',
@@ -47,7 +47,7 @@ const ocrAssets: Plugin = {
       const filename = lang + '.traineddata.gz'
       this.emitFile({
         type: 'asset',
-        fileName: 'assets/ocr-language-v1/' + filename,
+        fileName: 'assets/ocr-language-v2/' + filename,
         source: readFileSync(require.resolve('@tesseract.js-data/' + lang + '/4.0.0_best_int/' + filename)),
       })
     }
