@@ -23,7 +23,7 @@
         </button>
         <div v-if="element?.i !== 'preview-only'" class="media-input-row">
           <input ref="imagePicker" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden @change="onImageFile">
-          <button type="button" class="media-btn" :disabled="aiPending || ocrBusy || listening" @click="imagePicker?.click()">
+          <button type="button" class="media-btn" title="选择截图，可识图取字或转表格" :disabled="aiPending || ocrBusy || listening" @click="imagePicker?.click()">
             🖼 识图取字
           </button>
           <button type="button" class="media-btn" :disabled="aiPending || ocrBusy"
@@ -46,7 +46,7 @@
           class="search-input"
           :placeholder="
             activeMode === 'ai'
-              ? (followUp ? '继续追问' : '问问 AI')
+              ? (followUp ? '继续追问' : '搜工具、书签，或输入算式')
               : `在 ${currentEngine.label} 中搜索…`
           "
           @paste="onPasteImage"
@@ -79,10 +79,10 @@
           type="button"
           class="submit-btn"
           :class="{ 'is-ai': activeMode === 'ai' }"
-          :disabled="listening || (activeMode === 'ai' && (aiPending || ocrBusy))"
+          :disabled="listening || ((activeMode === 'ai' || tablePrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
-          {{ activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
+          {{ tablePrompt ? '转表格' : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
         </button>
 
         <button
@@ -101,25 +101,43 @@
         <button type="button" class="media-btn" @click="startVoice">开始听写</button>
         <button type="button" class="media-btn" @click="showVoiceHelp = false">取消</button>
       </div>
-      <div v-if="ocrText || ocrBusy" class="media-draft">
+      <div v-if="screenshotFile" class="media-draft">
         <div class="media-draft-heading">
-          <label v-if="!ocrBusy" :for="'desk-ocr-' + element?.i">截图文字 · 可编辑，图片不会上传</label>
-          <span v-else>正在本机识别图片…</span>
+          <span v-if="ocrBusy">正在本机识别图片…</span>
+          <label v-else-if="hasOcrText" :for="'desk-ocr-' + element?.i">截图文字 · 可编辑，图片不会上传</label>
+          <span v-else>{{ screenshotTable ? '截图表格已就绪' : '截图已添加' }} · 图片不会上传</span>
+          <button v-if="!ocrBusy" type="button" class="media-btn"
+            :disabled="aiPending || listening" @click="convertScreenshot">
+            {{ screenshotTable ? '查看表格' : '转表格' }}
+          </button>
           <button type="button" class="media-btn" :disabled="aiPending" @click="clearOcr">
             {{ ocrBusy ? '取消' : '移除' }}
           </button>
         </div>
-        <textarea v-if="!ocrBusy" :id="'desk-ocr-' + element?.i" v-model="ocrText"
+        <textarea v-if="!ocrBusy && hasOcrText" :id="'desk-ocr-' + element?.i" v-model="ocrText"
           :disabled="aiPending" rows="3" class="ocr-text" @keydown.stop @paste.stop />
         <span v-if="ocrText && activeMode !== 'ai'">截图文字只在「问 AI」模式随问题提交。</span>
       </div>
 
-      <!-- 公开入口只在页面内显示，直接打开选中的链接，不走 AI 或网页搜索提交。 -->
-      <div v-if="shortcutResults.length || catalogFailed || catalogLoading" class="shortcut-search-region">
-        <ul v-if="shortcutResults.length" class="tool-search-results" aria-label="站内搜索结果">
+      <ScreenshotTableDialog v-if="screenshotTable && screenshotFile" :file="screenshotFile"
+        :result="screenshotTable" :open="tableOpen" @close="tableOpen = false" />
+
+      <section v-if="quickVisible && quickAnswer" class="direct-search-result" aria-label="本机计算结果">
+        <div role="status">
+          <span class="direct-detail">{{ quickAnswer.detail }}</span>
+          <strong>{{ quickAnswer.value }}</strong>
+        </div>
+        <button type="button" class="mini-btn" @click="copyQuickAnswer">{{ quickCopyLabel }}</button>
+      </section>
+      <SearchWeatherResult v-if="weatherRequest" :request="weatherRequest" />
+
+      <!-- 目录和本人书签只在页面内匹配，链接须由用户主动打开。 -->
+      <div v-if="!quickVisible && !weatherRequest && (shortcutResults.length || catalogFailed || catalogLoading)" class="shortcut-search-region">
+        <ul v-if="shortcutResults.length" ref="entryList" class="tool-search-results" aria-label="入口搜索结果">
           <li v-for="entry in shortcutResults" :key="entry.url">
             <a :href="entry.url" :title="entry.title" target="_blank" rel="noopener noreferrer" @click.stop>
-              <span class="shortcut-result-title">{{ entry.title }}</span><span aria-hidden="true">↗</span>
+              <span class="shortcut-result-title">{{ entry.title }}</span>
+              <span v-if="entry.source === 'bookmark'" class="entry-source">我的书签</span><span aria-hidden="true">↗</span>
             </a>
           </li>
         </ul>
@@ -158,7 +176,7 @@
       </transition>
 
       <!-- 下方可拖拽、可删除、可设置的快捷图标栏 -->
-      <div v-show="!aiResponseVisible" class="shortcut-bar">
+      <div v-show="!aiResponseVisible && !quickVisible && !weatherRequest" class="shortcut-bar">
         <draggable
           v-model="shortcuts"
           item-key="id"
@@ -306,10 +324,16 @@ import { ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import { uid } from '@/utils'
 import { getMainAccessToken } from '../../cloudSync'
-import { pendulumShortcut, searchShortcuts, siteShortcuts, toolShortcuts } from '../../shortcutCatalog'
+import { pendulumShortcut, popularSearchShortcuts, siteShortcuts, toolShortcuts } from '../../shortcutCatalog'
+import { searchDeskEntries } from '../../deskEntrySearch'
 import { loadPublicSearchCatalog, publicSearchCatalog } from '../../publicShortcutCatalog'
 import { AiSearchError, streamAiAnswer, type AiExchange } from './stream'
 import { getSpeechRecognition } from './speechInput'
+import ScreenshotTableDialog from './ScreenshotTableDialog.vue'
+import { isScreenshotTablePrompt, type ScreenshotTable } from './screenshotTable'
+import { getQuickAnswer } from './quickAnswers'
+import { parseSearchWeather } from './searchWeather'
+import SearchWeatherResult from './SearchWeatherResult.vue'
 
 export interface AiShortcutItem {
   id: string
@@ -365,7 +389,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable },
+  components: { draggable, ScreenshotTableDialog, SearchWeatherResult },
   props: {
     element: {
       type: Object,
@@ -379,6 +403,7 @@ export default defineComponent({
   setup(props) {
     const store = useStore()
     const inputRef = ref<HTMLInputElement>()
+    const entryList = ref<HTMLUListElement>()
     const queryText = ref('')
     const hasQuery = computed(() => queryText.value.trim().length > 0)
     watch(hasQuery, active => { if (active) loadPublicSearchCatalog() })
@@ -389,15 +414,9 @@ export default defineComponent({
     const retryCatalog = () => loadPublicSearchCatalog(true)
     const shortcutResults = computed(() => {
       if (!hasQuery.value) return []
-      // 搜索全部公开条目，命中后按链接去重才截取三项；保留已有旧工具兼容入口。
       const { projects, tools } = publicSearchCatalog
-      const candidates = [...tools.entries, ...projects.entries, pendulumShortcut, ...toolShortcuts, ...siteShortcuts]
-      const seen = new Set<string>()
-      return searchShortcuts(candidates, queryText.value, false).filter(({ url }) => {
-        if (seen.has(url)) return false
-        seen.add(url)
-        return true
-      }).slice(0, 3)
+      const candidates = [...tools.entries, ...projects.entries, pendulumShortcut, ...toolShortcuts, ...siteShortcuts, ...popularSearchShortcuts]
+      return searchDeskEntries(queryText.value, store, candidates)
     })
     const showEngineMenu = ref(false)
     const showSettingsDialog = ref(false)
@@ -450,6 +469,12 @@ export default defineComponent({
 
     const imagePicker = ref<HTMLInputElement>()
     const ocrText = ref('')
+    const hasOcrText = ref(false)
+    const screenshotFile = ref<File>()
+    const screenshotTable = ref<ScreenshotTable>()
+    const tableOpen = ref(false)
+    const tablePrompt = computed(() => isScreenshotTablePrompt(queryText.value)
+      && Boolean(screenshotFile.value || /截图|图片|screenshot|image/i.test(queryText.value)))
     const ocrBusy = ref(false)
     const mediaStatus = ref('')
     const showVoiceHelp = ref(false)
@@ -466,15 +491,14 @@ export default defineComponent({
       ocrOwner = undefined
       ocrBusy.value = false
       ocrText.value = ''
+      hasOcrText.value = false
+      screenshotFile.value = undefined
+      screenshotTable.value = undefined
+      tableOpen.value = false
       mediaStatus.value = ''
     }
 
-    const readImage = async (file: File) => {
-      if (aiPending.value || listening.value || ocrBusy.value || props.element?.i === 'preview-only') return
-      if (!['image/png', 'image/jpeg', 'image/webp', 'image/bmp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
-        mediaStatus.value = '支持 PNG、JPG、WebP、BMP，单张不超过 8 MB'
-        return
-      }
+    const recognizeImage = async (file: File, asTable: boolean) => {
       const request = new AbortController()
       ocrRequest = request
       ocrBusy.value = true
@@ -483,16 +507,22 @@ export default defineComponent({
       const storageToken = getMainAccessToken()
       const timer = window.setTimeout(() => request.abort(), 45_000)
       try {
-        const { recognizeScreenshot } = await import('./localOcr')
-        const text = await recognizeScreenshot(file, request.signal)
-        if (ocrRequest !== request || storageToken !== getMainAccessToken()) return
-        if (request.signal.aborted) return
-        if (!text) {
+        const ocr = await import('./localOcr')
+        const result = asTable
+          ? await ocr.recognizeScreenshotTable(file, request.signal)
+          : await ocr.recognizeScreenshot(file, request.signal)
+        if (ocrRequest !== request || storageToken !== getMainAccessToken() || request.signal.aborted) return
+        if (typeof result !== 'string') {
+          screenshotTable.value = result
+          tableOpen.value = true
+          return
+        }
+        if (!result) {
           mediaStatus.value = '图片里没识别到文字'
           return
         }
-        ocrText.value = text
-        ocrOwner = storageToken
+        ocrText.value = result
+        hasOcrText.value = true
         activeMode.value = 'ai'
         queryText.value ||= '请帮我看一下这张截图里的文字'
         await nextTick()
@@ -511,6 +541,29 @@ export default defineComponent({
         }
       }
     }
+    const readImage = (file: File) => {
+      if (aiPending.value || listening.value || ocrBusy.value || props.element?.i === 'preview-only') return
+      if (!['image/png', 'image/jpeg', 'image/webp', 'image/bmp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+        mediaStatus.value = '支持 PNG、JPG、WebP、BMP，单张不超过 8 MB'
+        return
+      }
+      clearOcr()
+      screenshotFile.value = file
+      ocrOwner = getMainAccessToken()
+      void recognizeImage(file, isScreenshotTablePrompt(queryText.value))
+    }
+
+    const convertScreenshot = () => {
+      if (aiPending.value || listening.value || ocrBusy.value) return
+      if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) clearOcr()
+      if (!screenshotFile.value) {
+        mediaStatus.value = '请先在搜索框粘贴截图，或点击「识图取字」选图'
+        return
+      }
+      if (screenshotTable.value) tableOpen.value = true
+      else void recognizeImage(screenshotFile.value, true)
+    }
+
     const onImageFile = (event: Event) => {
       const picker = event.target as HTMLInputElement
       const file = picker.files?.[0]
@@ -631,9 +684,9 @@ export default defineComponent({
       const hadText = queryText.value.trim().length > 0
       const changed = activeMode.value !== id
       activeMode.value = id
-      const sensitiveDraft = Boolean(ocrText.value) || hasSpeechDraft
+      const sensitiveDraft = Boolean(screenshotFile.value) || hasSpeechDraft
       if (hadText && !changed && !sensitiveDraft) {
-        handleSubmit()
+        handleSubmit(undefined, true)
       } else {
         inputRef.value?.focus()
       }
@@ -755,16 +808,64 @@ export default defineComponent({
       }
     }
 
-    watch(queryText, text => { if (!text) hasSpeechDraft = false })
+    const canUseDirectResult = computed(() => props.element?.i !== 'preview-only' &&
+      !followUp.value && !screenshotFile.value && !listening.value)
+    const quickAnswer = computed(() => canUseDirectResult.value ? getQuickAnswer(queryText.value) : null)
+    // 平行线的免费、非商业工作台默认开放；商业部署可用 0 关闭此接口。
+    const weatherEnabled = import.meta.env.VITE_DESK_SEARCH_WEATHER !== '0'
+    const weatherIntent = computed(() => weatherEnabled && canUseDirectResult.value ? parseSearchWeather(queryText.value) : null)
+    const exactEntry = computed(() => canUseDirectResult.value && shortcutResults.value[0]?.direct)
+    const quickVisible = ref(false)
+    const weatherRequest = ref<ReturnType<typeof parseSearchWeather>>(null)
+    const quickCopyLabel = ref('复制结果')
+    const clearDirectResult = () => {
+      quickVisible.value = false
+      weatherRequest.value = null
+      quickCopyLabel.value = '复制结果'
+    }
+    watch(queryText, text => {
+      clearDirectResult()
+      if (!text) hasSpeechDraft = false
+    }, { flush: 'sync' })
+    watch(canUseDirectResult, allowed => { if (!allowed) clearDirectResult() })
 
-    const handleSubmit = (overridePrompt?: string) => {
+    const copyQuickAnswer = async () => {
+      if (!quickAnswer.value) return
+      try {
+        await navigator.clipboard.writeText(quickAnswer.value.value)
+        quickCopyLabel.value = '已复制'
+      } catch {
+        quickCopyLabel.value = '复制失败'
+      }
+    }
+
+    const handleSubmit = (overridePrompt?: string, explicitEngine = false) => {
       const text = (overridePrompt ?? queryText.value).trim()
+      if (props.element?.i !== 'preview-only' && overridePrompt === undefined && tablePrompt.value) {
+        convertScreenshot()
+        return
+      }
       if (!text || (activeMode.value === 'ai' && (aiPending.value || ocrBusy.value))) return
       if (listening.value) return
       if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) {
         clearOcr()
         mediaStatus.value = '登录状态已变化，请重新添加截图'
         return
+      }
+      clearDirectResult()
+      if (overridePrompt === undefined && !explicitEngine) {
+        if (quickAnswer.value) {
+          quickVisible.value = true
+          return
+        }
+        if (weatherIntent.value) {
+          weatherRequest.value = { ...weatherIntent.value }
+          return
+        }
+        if (exactEntry.value) {
+          entryList.value?.querySelector('a')?.focus()
+          return
+        }
       }
       const screenshotText = activeMode.value === 'ai' && overridePrompt === undefined ? ocrText.value.trim() : ''
       if (screenshotText && new TextEncoder().encode(text + screenshotText).length > 8 * 1024 - 100) {
@@ -940,6 +1041,12 @@ export default defineComponent({
       imagePicker,
       ocrBusy,
       ocrText,
+      hasOcrText,
+      screenshotFile,
+      screenshotTable,
+      tableOpen,
+      tablePrompt,
+      convertScreenshot,
       mediaStatus,
       showVoiceHelp,
       listening,
@@ -949,7 +1056,15 @@ export default defineComponent({
       toggleVoice,
       startVoice,
       queryText,
+      entryList,
       shortcutResults,
+      exactEntry,
+      quickAnswer,
+      quickVisible,
+      quickCopyLabel,
+      copyQuickAnswer,
+      weatherIntent,
+      weatherRequest,
       catalogFailed,
       catalogLoading,
       retryCatalog,
@@ -1009,6 +1124,25 @@ export default defineComponent({
   width: 100%;
   position: relative;
 }
+
+.direct-search-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  color: #f8fafc;
+  background: #1e293b;
+  text-align: start;
+
+  strong { display: block; overflow-wrap: anywhere; font-size: 19px; }
+  .mini-btn { flex-shrink: 0; min-height: 36px; }
+}
+
+.direct-detail { display: block; color: #cbd5e1; font-size: 12px; }
+.entry-source { flex-shrink: 0; font-size: 11px; }
 
 .shortcut-search-region {
   // 桌面卡片高度固定，多个结果并排显示，避免挤进下方书签的区域。

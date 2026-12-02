@@ -8,6 +8,7 @@ export interface ShortcutEntry {
   color: string
   category: ShortcutCategory
   keywords?: string
+  aliases?: readonly string[]
 }
 
 const mainSite = 'https://pingxingxian.space'
@@ -23,7 +24,7 @@ export const pendulumShortcut: ShortcutEntry = {
 // 只推荐已核对到工具箱实际路由的单项；旧主站工具仍保留原链接和搜索入口。
 export const toolShortcuts: ShortcutEntry[] = [
   { title: '合并 PDF', desc: '把多份 PDF 合成一份', url: toolboxUrl + 'pdf/merge-pdf', icon: 'PDF', color: '#b91c1c', category: 'tools', keywords: '拼接 文件 merge' },
-  { title: '图片压缩', desc: '减小图片文件体积', url: toolboxUrl + 'image-generic/compress', icon: '图', color: '#1d4ed8', category: 'tools', keywords: '压缩图片 压图 照片压缩 照片 缩图 JPG PNG WebP compress' },
+  { title: '图片压缩', desc: '减小图片文件体积', url: toolboxUrl + 'image-generic/compress', icon: '图', color: '#1d4ed8', category: 'tools', aliases: ['压缩图片', '压图', '照片压缩'], keywords: '照片 缩图 JPG PNG WebP compress' },
   { title: 'JSON 格式化', desc: '整理缩进，让 JSON 更易读', url: toolboxUrl + 'json/prettify', icon: '{}', color: '#6d28d9', category: 'tools', keywords: '美化 排版 formatter prettify' },
   { title: '二维码生成', desc: '把文字或链接生成二维码', url: toolboxUrl + 'image-generic/qr-code', icon: '码', color: '#0e7490', category: 'tools', keywords: 'QR 扫码' },
   { title: '拆分 PDF', desc: '按页拆分 PDF 文档', url: toolboxUrl + 'pdf/split-pdf', icon: 'PDF', color: '#b91c1c', category: 'tools', keywords: '分页 文件 split' },
@@ -39,6 +40,18 @@ export const siteShortcuts: ShortcutEntry[] = [
   { title: '全部在线工具', desc: '打开独立工具箱的完整目录', url: toolboxUrl, icon: '工', color: '#b45309', category: 'sites', keywords: '工具箱' },
   { title: '多人聊天频道', desc: '端到端加密多人聊天与角色互动', url: 'https://tavern.pingxingxian.space/', icon: '聊', color: '#be185d', category: 'sites', keywords: '酒馆 群聊' },
   { title: '模型额度中心', desc: '查看钱包余额与调用计费', url: 'https://api.pingxingxian.space/', icon: '额', color: '#0369a1', category: 'sites', keywords: '余额 用量' },
+]
+
+// 一小组人工核验的高频用途入口，不导入排行，不会自动添加到用户桌面。
+export const popularSearchShortcuts: ShortcutEntry[] = [
+  { title: '哔哩哔哩', desc: '视频与学习内容', url: 'https://www.bilibili.com/', icon: 'B', color: '#be185d', category: 'sites', aliases: ['B站', 'Bilibili'] },
+  { title: 'YouTube', desc: '打开 YouTube 官网', url: 'https://www.youtube.com/', icon: '▶', color: '#b91c1c', category: 'sites', aliases: ['油管'] },
+  { title: '百度翻译', desc: '中外文翻译', url: 'https://fanyi.baidu.com/', icon: '译', color: '#1d4ed8', category: 'sites' },
+  { title: 'Google 翻译', desc: '翻译文字与网页', url: 'https://translate.google.com/', icon: '译', color: '#166534', category: 'sites', aliases: ['谷歌翻译', 'Google Translate'] },
+  { title: 'ChatGPT', desc: '打开 ChatGPT 官网', url: 'https://chatgpt.com/', icon: 'AI', color: '#334155', category: 'sites' },
+  { title: 'Gmail', desc: '打开 Google 邮箱', url: 'https://mail.google.com/', icon: '邮', color: '#b91c1c', category: 'sites', aliases: ['谷歌邮箱', 'Google 邮箱'] },
+  { title: 'Google 文档', desc: '打开 Google Docs', url: 'https://docs.google.com/document/', icon: '文', color: '#1d4ed8', category: 'sites', aliases: ['谷歌文档', 'Google Docs'] },
+  { title: 'Speedtest', desc: '测试网络速度', url: 'https://www.speedtest.net/', icon: '速', color: '#4338ca', category: 'sites', aliases: ['网速测试', '网络测速', '测速'] },
 ]
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -99,9 +112,11 @@ export function searchShortcuts(entries: ShortcutEntry[], query: string, matchUr
   const terms = phrase.split(/\s+/)
   return entries.flatMap(entry => {
     const title = normalize(entry.title)
-    const searchable = normalize(`${entry.keywords || ''} ${entry.desc} ${matchUrl ? entry.url : ''}`)
+    const alias = entry.aliases?.some(item => normalize(item) === phrase)
+    const searchable = normalize(`${entry.keywords || ''} ${entry.aliases?.join(' ') || ''} ${entry.desc} ${matchUrl ? entry.url : ''}`)
     if (!terms.every(term => title.includes(term) || searchable.includes(term))) return []
-    const score = title === phrase ? 4
+    const score = title === phrase ? 5
+      : alias ? 4
       : title.startsWith(phrase) ? 3
       : terms.every(term => title.includes(term)) ? 2
       : terms.some(term => title.includes(term)) ? 1 : 0

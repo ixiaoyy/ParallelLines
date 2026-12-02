@@ -9,11 +9,12 @@ export interface WeatherCity {
   country?: string
 }
 
-interface ForecastDay {
+export interface ForecastDay {
   date: string
   code: number | null
   high: number | null
   low: number | null
+  precipitationProbability: number | null
 }
 
 export interface WeatherForecast {
@@ -23,6 +24,7 @@ export interface WeatherForecast {
   today: ForecastDay
   upcoming: ForecastDay[]
   expiresAt: number
+  fetchedAt: number
 }
 
 export const DEFAULT_CITY: WeatherCity = {
@@ -44,8 +46,11 @@ const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search'
 type Failure = 'offline' | 'network' | 'timeout' | 'server' | 'invalid'
 
 class WeatherError extends Error {
-  constructor(readonly reason: Failure) {
+  readonly reason: Failure
+
+  constructor(reason: Failure) {
     super(reason)
+    this.reason = reason
     this.name = 'WeatherError'
   }
 }
@@ -188,12 +193,18 @@ function decodeForecast(payload: unknown, fetchedAt: number): WeatherForecast | 
   if (localDates.length !== 4 || !localDates.every(day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day))) return
 
   // 单项数据缺失用破折号或未知状态，不把 null 当作 0 度、0% 或晴天。
-  const days = localDates.map((day, index): ForecastDay => ({
-    date: day,
-    code: numberOrNull(weather_code[start + index]),
-    high: numberOrNull(temperature_2m_max[start + index]),
-    low: numberOrNull(temperature_2m_min[start + index])
-  }))
+  const days = localDates.map((day, index): ForecastDay => {
+    const offset = start + index
+    const probability = Array.isArray(daily.precipitation_probability_max)
+      ? numberOrNull(daily.precipitation_probability_max[offset]) : null
+    return {
+      date: day,
+      code: numberOrNull(weather_code[offset]),
+      high: numberOrNull(temperature_2m_max[offset]),
+      low: numberOrNull(temperature_2m_min[offset]),
+      precipitationProbability: probability !== null && probability >= 0 && probability <= 100 ? probability : null
+    }
+  })
   const humidity = numberOrNull(current.relative_humidity_2m)
 
   return {
@@ -202,7 +213,8 @@ function decodeForecast(payload: unknown, fetchedAt: number): WeatherForecast | 
     code: numberOrNull(current.weather_code),
     today: days[0],
     upcoming: days.slice(1),
-    expiresAt
+    expiresAt,
+    fetchedAt
   }
 }
 
@@ -242,7 +254,7 @@ async function requestForecast(city: WeatherCity, key: string, signal: AbortSign
     latitude: String(city.latitude),
     longitude: String(city.longitude),
     current: 'temperature_2m,relative_humidity_2m,weather_code',
-    daily: 'weather_code,temperature_2m_max,temperature_2m_min',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
     timezone: 'auto',
     forecast_days: '4'
   }), signal)

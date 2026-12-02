@@ -153,6 +153,9 @@
             <span v-else>精选工具</span>
             <a :href="toolboxUrl" target="_blank" rel="noopener noreferrer">查看全部工具 ↗</a>
           </div>
+          <p v-if="activeCatalogTab === 'popular' && !catalogQuery.trim()" class="catalog-status">
+            精选常用站点，点「固定」才会添加到桌面。
+          </p>
           <p v-if="showGameStatus && gamesLoading" class="catalog-status" role="status">正在加载游戏目录…</p>
           <p v-if="showGameStatus && gamesFailed" class="catalog-status" role="status">
             游戏目录暂时不可用 <button type="button" @click="loadGames">重试</button>
@@ -277,7 +280,7 @@ import {
   pushCloudConfig,
 } from '@/parallellines/cloudSync'
 import {
-  pendulumShortcut, searchShortcuts, shortcutUrl, siteShortcuts, toolShortcuts, toolboxUrl,
+  pendulumShortcut, popularSearchShortcuts, searchShortcuts, shortcutUrl, siteShortcuts, toolShortcuts, toolboxUrl,
   type ShortcutCategory, type ShortcutEntry,
 } from '@/parallellines/shortcutCatalog'
 import { fetchProjectShortcuts } from '@/parallellines/publicShortcutCatalog'
@@ -304,7 +307,7 @@ const showThemePanel = ref(false)
 const themeTrigger = ref<HTMLButtonElement>()
 const showCatalogDialog = ref(false)
 const showSyncDialog = ref(false)
-const activeCatalogTab = ref<'all' | ShortcutCategory>('all')
+const activeCatalogTab = ref<'all' | 'popular' | ShortcutCategory>('all')
 const catalogTrigger = ref<HTMLButtonElement>()
 const catalogDialog = ref<HTMLDialogElement>()
 const catalogSearch = ref<HTMLInputElement>()
@@ -402,6 +405,7 @@ const handleForceOverwriteCloud = async () => {
 const categoryLabels: Record<ShortcutCategory, string> = { games: '游戏', tools: '工具', sites: '站点' }
 const catalogTabs = [
   { key: 'all' as const, label: '全部' },
+  { key: 'popular' as const, label: '常搜' },
   { key: 'games' as const, label: categoryLabels.games },
   { key: 'tools' as const, label: categoryLabels.tools },
   { key: 'sites' as const, label: categoryLabels.sites },
@@ -474,8 +478,10 @@ const currentCatalogItems = computed(() => {
   }
   // 双摆直达入口不依赖目录可用性；无浏览量数据时不混入热门推荐。
   const browsableGames = games.some(item => item.url === pendulumShortcut.url) ? games : [...games, pendulumShortcut]
-  const entries = activeCatalogTab.value === 'all' ? [...browsableGames, ...tools, ...sites]
-    : activeCatalogTab.value === 'games' ? browsableGames : entriesByCategory.value[activeCatalogTab.value]
+  const entries = activeCatalogTab.value === 'popular' ? popularSearchShortcuts
+    : activeCatalogTab.value === 'all' ? [...browsableGames, ...tools, ...sites, ...popularSearchShortcuts]
+    : activeCatalogTab.value === 'sites' ? [...sites, ...popularSearchShortcuts]
+    : activeCatalogTab.value === 'games' ? browsableGames : tools
   return searchShortcuts(entries, catalogQuery.value)
 })
 
