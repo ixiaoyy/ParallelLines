@@ -22,7 +22,13 @@ export const pendulumShortcut: ShortcutEntry = {
 }
 
 // 只推荐已核对到工具箱实际路由的单项；旧主站工具仍保留原链接和搜索入口。
+// 生产接线通过后再启用；工作台直达导入，不跳转到工具箱首页。
+const resumeShortcuts: ShortcutEntry[] = import.meta.env.VITE_RESUME_ENTRY_ENABLED === 'true' ? [
+  { title: '简历优化', desc: '导入 Word 或文字 PDF，在副本中润色并导出', url: mainSite + '/resume/dashboard/documents/import', icon: '简', color: '#047857', category: 'tools', keywords: '求职 简历美化 Word PDF Resume CV' },
+] : []
+
 export const toolShortcuts: ShortcutEntry[] = [
+  ...resumeShortcuts,
   { title: '合并 PDF', desc: '把多份 PDF 合成一份', url: toolboxUrl + 'pdf/merge-pdf', icon: 'PDF', color: '#b91c1c', category: 'tools', keywords: '拼接 文件 merge' },
   { title: '图片压缩', desc: '减小图片文件体积', url: toolboxUrl + 'image-generic/compress', icon: '图', color: '#1d4ed8', category: 'tools', aliases: ['压缩图片', '压图', '照片压缩'], keywords: '照片 缩图 JPG PNG WebP compress' },
   { title: 'JSON 格式化', desc: '整理缩进，让 JSON 更易读', url: toolboxUrl + 'json/prettify', icon: '{}', color: '#6d28d9', category: 'tools', keywords: '美化 排版 formatter prettify' },

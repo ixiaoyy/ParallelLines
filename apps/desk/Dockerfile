@@ -11,9 +11,11 @@ RUN --mount=type=cache,id=parallellines-desk-pnpm-11,target=/pnpm/store \
 COPY apps/desk ./
 ARG VITE_DESK_BASE=/desk/
 ARG VITE_API_BASE_URL=/api/v1
+ARG VITE_RESUME_ENTRY_ENABLED=false
 ARG VITE_DESK_SEARCH_WEATHER=1
 ENV VITE_DESK_BASE=$VITE_DESK_BASE
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+ENV VITE_RESUME_ENTRY_ENABLED=$VITE_RESUME_ENTRY_ENABLED
 ENV VITE_DESK_SEARCH_WEATHER=$VITE_DESK_SEARCH_WEATHER
 # The hosted Desk is not a browser extension; keep these files in source only.
 RUN pnpm run build \

@@ -17,7 +17,7 @@ from app.api.v1.dependencies import SettingsDep, TokenDep
 from app.core.exceptions import AppError
 from app.core.security import decode_token
 from app.db.session import get_session
-from app.services.unified_auth import resolve_main_bearer_session, revalidate_main_session
+from app.services.unified_auth import UnifiedAuthService, resolve_main_bearer_session, revalidate_main_session
 from app.services.workspace_ai import (
     MAX_REPLY_BYTES,
     MODEL_ID,
@@ -44,6 +44,12 @@ class Prompt(BaseModel):
     prompt: str
     model: str | None = None
     previous: PreviousExchange | None = None
+
+
+class ResumePrompt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str
+    auth_epoch: str
 
 
 class ModelPolicy(BaseModel):
@@ -156,7 +162,37 @@ async def stream_answer(request: Request, settings: SettingsDep, session: Sessio
     expires = auth.get("exp")
     if type(expires) is not int or expires <= time.time():
         raise AppError("workspace_ai_session_invalid", "请重新登录主站。", status_code=401)
-    sub, sid = str(login.user.id), auth["sid"]
+    return await _stream_answer(request, settings, str(login.user.id), auth["sid"], expires)
+
+
+@router.post("/resume-review", response_class=StreamingResponse)
+async def resume_review(request: Request, settings: SettingsDep, session: Session):
+    """只用中央会话给简历润色扣当前账号钱包，不接受浏览器指定用户或模型。"""
+    # 单独开关先于验票和付费网关；关闭简历不影响工作台或 Chat。
+    if not settings.workspace_resume_review_enabled:
+        raise AppError("workspace_resume_review_disabled", "简历润色暂未开放。", status_code=503)
+    service = UnifiedAuthService(session, settings)
+    service.require_main_write(request)
+    login = await service.cookie_login(request)
+    if login is None:
+        raise AppError("workspace_ai_session_invalid", "请重新登录主站。", status_code=401)
+    body = await _json_body(request, 64 * 1024)
+    try:
+        data = ResumePrompt.model_validate_json(body)
+        if not re.fullmatch(r"[a-f0-9]{64}", data.auth_epoch) or not data.prompt.strip() or len(data.prompt.encode()) > 8192:
+            raise ValueError
+    except (ValidationError, ValueError):
+        raise AppError("workspace_ai_invalid_prompt", "审阅输入无效或超过大小上限。", status_code=422) from None
+    epoch = service.state_for(login).auth_epoch
+    if epoch is None or not hmac.compare_digest(epoch, data.auth_epoch):
+        raise AppError("workspace_ai_session_invalid", "登录已退出或换号。", status_code=401)
+    return await _stream_answer(
+        request, settings, str(login.user.id), str(login.session.id), int(login.expires_at.timestamp()),
+        data=Prompt(prompt=data.prompt),
+    )
+
+
+async def _read_prompt(request: Request) -> Prompt:
     body = await _json_body(request, 96 * 1024)
     try:
         data = Prompt.model_validate_json(body)
@@ -175,7 +211,17 @@ async def stream_answer(request: Request, settings: SettingsDep, session: Sessio
         raise AppError(
             "workspace_ai_invalid_prompt", "问题或追问上下文无效。", status_code=422,
         ) from None
+    return data
+
+
+async def _stream_answer(
+    request: Request, settings: SettingsDep, sub: str, sid: str, expires: int, *, data: Prompt | None = None
+):
+    if data is None:
+        data = await _read_prompt(request)
+    prompt = data.prompt.strip()
     ai_content_policy().check_input(prompt)
+
     messages = []
     if previous is not None:
         # 上下文由客户端提供，不视为可信模型产物；复用输入审核，不在服务端持久化。

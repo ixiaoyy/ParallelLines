@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     database_url: str = "mysql+asyncmy://root:root@localhost:3306/parallellines?charset=utf8mb4"
     redis_url: str = "redis://localhost:6379/0"
     # 工作台 AI 默认关闭；只通过受信服务路径访问模型网关。
+    workspace_resume_review_enabled: bool = False
     workspace_ai_gateway_url: str | None = None
     workspace_ai_service_secret: SecretStr | None = None
     # 跨站统计独立启用；采集仅入 Redis，独立 worker 批量写库，不进入业务事务。

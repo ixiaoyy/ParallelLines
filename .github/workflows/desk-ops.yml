@@ -65,6 +65,7 @@ jobs:
           build-args: |
             VITE_DESK_BASE=/desk/
             VITE_API_BASE_URL=/api/v1
+            VITE_RESUME_ENTRY_ENABLED=${{ vars.VITE_RESUME_ENTRY_ENABLED || 'false' }}
             SOURCE_REVISION=${{ steps.resolve.outputs.sha }}
           tags: |
             parallellines-desk-web:${{ steps.resolve.outputs.sha }}
