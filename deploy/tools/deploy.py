@@ -751,14 +751,61 @@ def rollback_application(application, report):
         report["complete"] = True
 
 
+def reconcile_vhost_record(expected, report):
+    """Repair the tools record only if active bytes exactly match the reviewed vhost."""
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise DeployError("invalid_reconcile_preimage")
+    approved = validate_fragment(source_bundle()["vhost.conf"].encode("utf-8"))
+    record = OPS / "managed-vhost.conf"
+    base = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", "/opt/parallellines"]
+    name = "deploy/nginx/default.conf"
+    with tls.tls_lock():
+        if PENDING.exists() or record.is_symlink() or not record.is_file() or record.stat().st_size > 32768:
+            raise DeployError("reconcile_existing_record_or_pending")
+        current, running = read_json(CURRENT), tools_metadata()
+        if not current or not running or current.get("source") != SOURCE_REPOSITORY or current.get("image_id") != running.get("image"):
+            raise DeployError("reconcile_tools_release_not_verified")
+        gateway = gateway_binding()
+        matches, source = tls.expected_preimage(expected)
+        if not matches or run("reconcile_stage", base + ["diff", "--no-ext-diff", "--cached", "--quiet", "--", name], accepted=(0, 1)).returncode:
+            raise DeployError("reconcile_config_changed")
+        head = run("reconcile_head", base + ["show", "HEAD:" + name], binary=True).stdout
+        outside, actual = split(source)
+        head_outside, _ = split(head)
+        report["outside_matches_git"] = outside == head_outside
+        report["live_fragment_matches_reviewed"] = actual == approved
+        if outside != head_outside or actual != approved:
+            raise DeployError("reconcile_live_fragment_not_reviewed")
+        observed = run("reconcile_bound_bytes", ["docker", "exec", GATEWAY, "sha256sum", "/etc/nginx/conf.d/default.conf"]).stdout.split()[0]
+        if observed != expected or gateway_binding() != gateway or MAIN_CONFIG.read_bytes() != source:
+            raise DeployError("reconcile_gateway_changed")
+        old = validate_fragment(record.read_bytes())
+        if old != approved:
+            backup = OPS / ("managed-vhost.before-reconcile-" + hashlib.sha256(old).hexdigest() + ".conf")
+            atomic_bytes(backup, old)
+            atomic_bytes(record, approved)
+            try:
+                gateway_guard(expected)
+            except Exception:
+                atomic_bytes(record, old)
+                raise
+        else:
+            gateway_guard(expected)
+        report.update(complete=True, gateway_configuration_unchanged=True, record_changed=old != approved)
+
+
 def main(arguments):
     """接受已验证发布和配置前像；只有显式给出旧发布和回执时才准备历史回退。"""
-    if len(arguments) not in (4, 6) or arguments[0] != "deploy":
+    operation = arguments[0] if arguments else ""
+    if not ((operation == "deploy" and len(arguments) in (4, 6)) or
+            (operation == "reconcile-vhost-record" and len(arguments) == 2)):
         print(json.dumps({"operation": "rejected", "complete": False, "errors": ["invalid_deploy_arguments"]}))
         return 2
-    report = {"operation": "deploy", "complete": False, "errors": []}
+    report = {"operation": operation, "complete": False, "errors": []}
     try:
-        if len(arguments) == 6:
+        if operation == "reconcile-vhost-record":
+            reconcile_vhost_record(arguments[1], report)
+        elif len(arguments) == 6:
             perform_deploy(arguments[1], arguments[2], arguments[3], report, previous=tuple(arguments[4:]))
         else:
             perform_deploy(arguments[1], arguments[2], arguments[3], report)
