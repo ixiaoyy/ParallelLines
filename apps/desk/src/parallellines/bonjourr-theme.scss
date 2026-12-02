@@ -62,14 +62,14 @@ body {
   .menu-open-button .hamburger { background: var(--desk-theme-on-accent); }
 
   .ai-search-wrapper {
-    :is(.search-bar, .engine-tab) {
+    :is(.search-composer, .engine-tab) {
       background: var(--desk-theme-surface);
       border-color: var(--desk-theme-line);
       color: var(--desk-theme-text);
       box-shadow: none;
     }
 
-    .search-bar:focus-within,
+    .search-composer:focus-within,
     .engine-tab:is(:hover, .active) {
       border-color: var(--desk-theme-accent);
       background: var(--desk-theme-hover);
@@ -119,7 +119,7 @@ body {
   .slack-edit:focus-visible { outline-color: var(--desk-theme-accent); }
 }
 
-.page.has-desk-palette[data-desk-theme='cyber'] .ai-search-wrapper .search-bar:focus-within {
+.page.has-desk-palette[data-desk-theme='cyber'] .ai-search-wrapper .search-composer:focus-within {
   box-shadow: -4px 0 15px rgb(94 230 224 / .16), 4px 0 15px rgb(239 116 192 / .16);
 }
 

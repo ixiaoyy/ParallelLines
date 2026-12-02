@@ -21,16 +21,6 @@
           <span class="engine-dot" :style="{ background: engine.color }">{{ engine.short }}</span>
           <span class="engine-tab-label">{{ engine.label }}</span>
         </button>
-        <div v-if="element?.i !== 'preview-only'" class="media-input-row">
-          <input ref="imagePicker" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden @change="onImageFile">
-          <button type="button" class="media-btn" title="选择截图，可识图取字或转表格" :disabled="aiPending || ocrBusy || listening" @click="imagePicker?.click()">
-            🖼 识图取字
-          </button>
-          <button type="button" class="media-btn" :disabled="aiPending || ocrBusy"
-            :aria-expanded="showVoiceHelp" @click="toggleVoice">
-            {{ listening ? '停止听写' : '🎙 语音输入' }}
-          </button>
-        </div>
       </div>
 
       <p v-if="activeMode === 'ai' && !canAskAi && element?.i !== 'preview-only'"
@@ -38,6 +28,40 @@
         问 AI 需要登录。查工具、天气和算式不用登录。
       </p>
 
+      <!-- 附件和听写是草稿，不随粘贴触发识别或请求。 -->
+      <div class="search-composer">
+        <section v-if="screenshotFile" class="attachment-draft" aria-label="图片草稿">
+          <div class="attachment-heading">
+            <img v-if="imagePreview" :src="imagePreview" alt="已添加的图片预览" class="attachment-thumb">
+            <div class="attachment-copy">
+              <strong>{{ ocrBusy ? '正在本机处理…' : hasOcrText ? '已提取文字' : '图片已添加' }}</strong>
+              <small>{{ hasOcrText ? '发送时只会附上识别文字' : '仅在本机预览 · 原图搜索暂未开放' }}</small>
+            </div>
+            <button type="button" class="media-btn attachment-remove" :disabled="aiPending" @click="clearOcr">
+              {{ ocrBusy ? '取消处理' : '移除' }}
+            </button>
+          </div>
+          <div v-if="!ocrBusy" class="attachment-actions">
+            <button type="button" class="media-btn" :disabled="aiPending || listening"
+              @click="extractScreenshotText">{{ hasOcrText ? '重新取字' : '图转文字' }}</button>
+            <button type="button" class="media-btn" :disabled="aiPending || listening"
+              @click="convertScreenshot">{{ screenshotTable ? '查看表格' : '转表格' }}</button>
+          </div>
+          <label v-if="!ocrBusy && hasOcrText" class="ocr-label">
+            图片文字 · 可编辑
+            <textarea v-model="ocrText" :disabled="aiPending" rows="2" class="ocr-text"
+              @keydown.stop @paste.stop />
+          </label>
+        </section>
+        <section v-if="voiceDraft !== null" class="voice-draft" aria-label="听写草稿">
+          <label>听写结果 · 可编辑
+            <textarea v-model="voiceDraft" rows="2" class="ocr-text" @keydown.stop />
+          </label>
+          <div class="attachment-actions">
+            <button type="button" class="media-btn" @click="useVoiceDraft" :disabled="!voiceDraft.trim()">填入搜索框</button>
+            <button type="button" class="media-btn" @click="discardVoiceDraft">丢弃</button>
+          </div>
+        </section>
       <!-- 主搜索 / AI 聊天框 -->
       <div class="search-bar" :class="{ 'is-ai-mode': activeMode === 'ai' }">
         <span class="engine-badge-left" :style="{ background: currentEngine.color }">
@@ -102,28 +126,21 @@
         </button>
       </div>
 
-      <div v-if="mediaStatus" class="media-status" role="status">{{ mediaStatus }}</div>
-      <div v-if="showVoiceHelp" class="media-draft">
-        由浏览器听写，音频可能交给浏览器的语音服务；识别结果不会自动搜索。
-        <button type="button" class="media-btn" @click="startVoice">开始听写</button>
-        <button type="button" class="media-btn" @click="showVoiceHelp = false">取消</button>
-      </div>
-      <div v-if="screenshotFile" class="media-draft">
-        <div class="media-draft-heading">
-          <span v-if="ocrBusy">正在本机识别图片…</span>
-          <label v-else-if="hasOcrText" :for="'desk-ocr-' + element?.i">截图文字 · 可编辑，图片不会上传</label>
-          <span v-else>{{ screenshotTable ? '截图表格已就绪' : '截图已添加' }} · 图片不会上传</span>
-          <button v-if="!ocrBusy" type="button" class="media-btn"
-            :disabled="aiPending || listening" @click="convertScreenshot">
-            {{ screenshotTable ? '查看表格' : '转表格' }}
-          </button>
-          <button type="button" class="media-btn" :disabled="aiPending" @click="clearOcr">
-            {{ ocrBusy ? '取消' : '移除' }}
-          </button>
+        <div v-if="element?.i !== 'preview-only'" class="media-input-row">
+          <input ref="imagePicker" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden @change="onImageFile">
+          <button type="button" class="media-btn" :disabled="aiPending || ocrBusy || listening"
+            @click="imagePicker?.click()">添加图片</button>
+          <button type="button" class="media-btn" :disabled="aiPending || ocrBusy || voiceDraft !== null"
+            :aria-expanded="showVoiceHelp" @click="toggleVoice">{{ listening ? '停止听写' : '语音听写' }}</button>
         </div>
-        <textarea v-if="!ocrBusy && hasOcrText" :id="'desk-ocr-' + element?.i" v-model="ocrText"
-          :disabled="aiPending" rows="3" class="ocr-text" @keydown.stop @paste.stop />
-        <span v-if="ocrText && activeMode !== 'ai'">截图文字只在「问 AI」模式随问题提交。</span>
+        <div v-if="mediaStatus" class="media-status" role="status">{{ mediaStatus }}</div>
+        <div v-if="showVoiceHelp" class="voice-help">
+          音频可能由浏览器的语音服务处理，只生成待确认文字，不会自动搜索。
+          <div class="attachment-actions">
+            <button type="button" class="media-btn" @click="startVoice">开始听写</button>
+            <button type="button" class="media-btn" @click="showVoiceHelp = false">取消</button>
+          </div>
+        </div>
       </div>
 
       <ScreenshotTableDialog v-if="screenshotTable && screenshotFile" :file="screenshotFile"
@@ -183,7 +200,7 @@
       </transition>
 
       <!-- 下方可拖拽、可删除、可设置的快捷图标栏 -->
-      <div v-show="!aiResponseVisible && !quickVisible && !weatherRequest" class="shortcut-bar">
+      <div v-show="!aiResponseVisible && !quickVisible && !weatherRequest && !screenshotFile && voiceDraft === null && !showVoiceHelp" class="shortcut-bar">
         <draggable
           v-model="shortcuts"
           item-key="id"
@@ -473,16 +490,20 @@ export default defineComponent({
     let lastExchange: AiExchange | null = null
     let controller: AbortController | null = null
     let aiToken: string | null = null
-    const canAskAi = ref(Boolean(getMainAccessToken()))
+    let lastAuthToken = getMainAccessToken()
+    const canAskAi = ref(Boolean(lastAuthToken))
 
     const imagePicker = ref<HTMLInputElement>()
     const ocrText = ref('')
     const hasOcrText = ref(false)
     const screenshotFile = ref<File>()
+    const imagePreview = ref('')
+    const voiceDraft = ref<string | null>(null)
     const screenshotTable = ref<ScreenshotTable>()
     const tableOpen = ref(false)
-    const tablePrompt = computed(() => isScreenshotTablePrompt(queryText.value)
-      && Boolean(screenshotFile.value || /截图|图片|screenshot|image/i.test(queryText.value)))
+    // 当已有附件时，取字/转表格必须点明确的动作，不因搜索问题猜测要改图。
+    const tablePrompt = computed(() => !screenshotFile.value && isScreenshotTablePrompt(queryText.value)
+      && /截图|图片|screenshot|image/i.test(queryText.value))
     const ocrBusy = ref(false)
     const mediaStatus = ref('')
     const showVoiceHelp = ref(false)
@@ -500,6 +521,8 @@ export default defineComponent({
       ocrBusy.value = false
       ocrText.value = ''
       hasOcrText.value = false
+      if (imagePreview.value) URL.revokeObjectURL(imagePreview.value)
+      imagePreview.value = ''
       screenshotFile.value = undefined
       screenshotTable.value = undefined
       tableOpen.value = false
@@ -531,10 +554,6 @@ export default defineComponent({
         }
         ocrText.value = result
         hasOcrText.value = true
-        activeMode.value = 'ai'
-        queryText.value ||= '请帮我看一下这张截图里的文字'
-        await nextTick()
-        inputRef.value?.focus()
       } catch (error) {
         if (ocrRequest !== request) return
         mediaStatus.value = error instanceof Error && error.message === 'ocr_image_too_large'
@@ -558,14 +577,20 @@ export default defineComponent({
       clearOcr()
       screenshotFile.value = file
       ocrOwner = getMainAccessToken()
-      void recognizeImage(file, isScreenshotTablePrompt(queryText.value))
+      imagePreview.value = URL.createObjectURL(file)
+    }
+
+    const extractScreenshotText = () => {
+      if (aiPending.value || listening.value || ocrBusy.value) return
+      if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) clearOcr()
+      if (screenshotFile.value) void recognizeImage(screenshotFile.value, false)
     }
 
     const convertScreenshot = () => {
       if (aiPending.value || listening.value || ocrBusy.value) return
       if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) clearOcr()
       if (!screenshotFile.value) {
-        mediaStatus.value = '请先在搜索框粘贴截图，或点击「识图取字」选图'
+        mediaStatus.value = '请先在搜索框粘贴截图，或点击「添加图片」选图'
         return
       }
       if (screenshotTable.value) tableOpen.value = true
@@ -592,6 +617,19 @@ export default defineComponent({
       listening.value = showVoiceHelp.value = false
       clearTimeout(speechTimer)
       try { current?.abort() } catch { /* service already ended */ }
+    }
+    const discardVoiceDraft = () => {
+      voiceDraft.value = null
+      mediaStatus.value = ''
+    }
+    const useVoiceDraft = async () => {
+      const text = voiceDraft.value?.trim()
+      if (!text) return
+      queryText.value = [queryText.value.trim(), text].filter(Boolean).join(' ')
+      hasSpeechDraft = true
+      discardVoiceDraft()
+      await nextTick()
+      inputRef.value?.focus()
     }
     const toggleVoice = () => {
       if (recognition) {
@@ -622,10 +660,8 @@ export default defineComponent({
           if (result?.isFinal && result[0]?.transcript) parts.push(result[0].transcript.trim())
         }
         if (!parts.length) return
-        queryText.value = [queryText.value.trim(), ...parts].filter(Boolean).join(' ')
-        hasSpeechDraft = true
-        mediaStatus.value = '已转成文字，可以改完再搜'
-        void nextTick(() => inputRef.value?.focus())
+        voiceDraft.value = [voiceDraft.value, ...parts].filter(Boolean).join(' ')
+        mediaStatus.value = ''
       }
       current.onerror = (event) => {
         if (recognition !== current) return
@@ -737,6 +773,11 @@ export default defineComponent({
       const currentToken = getMainAccessToken()
       canAskAi.value = Boolean(currentToken)
       if (ocrOwner !== undefined && ocrOwner !== currentToken) clearOcr()
+      if (currentToken !== lastAuthToken) {
+        lastAuthToken = currentToken
+        discardVoiceDraft()
+        cancelVoice()
+      }
       if (!aiToken || currentToken === aiToken) return
       controller?.abort()
       clearOcr()
@@ -854,8 +895,12 @@ export default defineComponent({
         convertScreenshot()
         return
       }
-      if (!text || (activeMode.value === 'ai' && (aiPending.value || ocrBusy.value))) return
+      if (activeMode.value === 'ai' && (aiPending.value || ocrBusy.value)) return
       if (listening.value) return
+      if (overridePrompt === undefined && voiceDraft.value !== null) {
+        mediaStatus.value = '请先选择填入听写结果，或丢弃草稿。'
+        return
+      }
       if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) {
         clearOcr()
         mediaStatus.value = '登录状态已变化，请重新添加截图'
@@ -876,6 +921,11 @@ export default defineComponent({
           return
         }
       }
+      if (overridePrompt === undefined && screenshotFile.value && (activeMode.value !== 'ai' || !ocrText.value.trim())) {
+        mediaStatus.value = '首页原图搜索暂未开放。不会改搜文字，也不会上传图片。'
+        return
+      }
+      if (!text) return
       const screenshotText = activeMode.value === 'ai' && overridePrompt === undefined ? ocrText.value.trim() : ''
       if (screenshotText && new TextEncoder().encode(text + screenshotText).length > 8 * 1024 - 100) {
         mediaStatus.value = '问题和截图文字过长，请删减识别文字后再发'
@@ -1050,6 +1100,11 @@ export default defineComponent({
       engines: ENGINES,
       inputRef,
       imagePicker,
+      imagePreview,
+      voiceDraft,
+      discardVoiceDraft,
+      useVoiceDraft,
+      extractScreenshotText,
       ocrBusy,
       ocrText,
       hasOcrText,
@@ -1287,49 +1342,44 @@ export default defineComponent({
   gap: 8px;
   height: 52px;
   padding: 6px 8px 6px 10px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.42);
-  backdrop-filter: blur(22px);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 32px rgba(15, 23, 42, 0.28);
-  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
-
-  &:focus-within {
-    background: rgba(15, 23, 42, 0.56);
-    border-color: rgba(96, 165, 250, 0.62);
-    box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.18), 0 16px 38px rgba(15, 23, 42, 0.36);
-  }
+  border-radius: 14px;
+  background: transparent;
+  backdrop-filter: none;
+  border: 1px solid transparent;
+  box-shadow: none;
 }
 
-.media-input-row, .media-draft-heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+.search-composer {
+  border-radius: 15px;
+  border: 1px solid rgb(255 255 255 / .19);
+  background: var(--desk-theme-surface, #192235);
 }
-.media-input-row { gap: 4px; }
+.search-composer:focus-within { border-color: #6da9f1; }
+.media-input-row, .attachment-heading, .attachment-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px;
+}
+.media-input-row { padding: 0 9px 6px; }
 .media-btn {
-  min-height: 30px;
-  border: 0;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.66);
-  color: #f8fafc;
-  font-size: 13px;
-  cursor: pointer;
+  min-height: 30px; border: 1px solid rgb(255 255 255 / .20); padding: 3px 8px;
+  border-radius: 7px; background: transparent; color: var(--desk-theme-text, #f8fafc);
+  font-size: 12px; cursor: pointer;
 }
-.media-btn:disabled { opacity: 0.6; cursor: default; }
-.media-status { margin-top: 4px; font-size: 13px; }
-.media-draft {
-  position: relative;
-  z-index: 2;
-  margin-top: 6px;
-  padding: 10px;
-  background: #182538;
-  border-radius: 12px;
-  color: #f8fafc;
-  font-size: 13px;
+.media-btn:hover:not(:disabled) { background: rgb(95 151 245 / .19); }
+.media-btn:focus-visible { outline: 2px solid #80bcff; outline-offset: 2px; }
+.media-btn:disabled { opacity: .62; cursor: default; }
+.media-status { padding: 0 10px 7px; font-size: 12px; }
+.attachment-draft, .voice-draft, .voice-help {
+  margin: 6px 8px; padding: 7px 8px; border-radius: 9px;
+  background: rgb(108 151 225 / .12); color: var(--desk-theme-text, #f8fafc); font-size: 12px;
 }
+.attachment-heading { flex-wrap: nowrap; }
+.attachment-thumb { width: 44px; height: 38px; object-fit: cover; border-radius: 5px; background: #dbe3ef; }
+.attachment-copy { flex: 1; min-width: 0; }
+.attachment-copy strong, .attachment-copy small { display: block; }
+.attachment-copy small { opacity: .84; margin-top: 2px; }
+.attachment-remove { flex-shrink: 0; }
+.attachment-actions { margin-top: 4px; }
+.ocr-label { display: block; margin-top: 5px; }
 .ocr-text {
   box-sizing: border-box;
   display: block;
@@ -1762,7 +1812,7 @@ export default defineComponent({
     display: none;
   }
 
-  .media-input-row .media-btn { padding-inline: 5px; font-size: 12px; }
+  .media-btn { min-height: 38px; }
 
   .engine-tab {
     padding: 3px;
