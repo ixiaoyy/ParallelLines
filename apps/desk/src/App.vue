@@ -34,6 +34,7 @@
     <GlobalConfig v-model:visible="globalConfigVisible" />
     <AuxiliaryConfig v-model:visible="axuiliaryConfigVisible" />
     <TabCarousel />
+    <DeskPublicToolPin v-if="toolPinRequest" :request="toolPinRequest" @close="toolPinRequest = null" />
   </div>
 </template>
 <script lang="ts" setup>
@@ -60,6 +61,8 @@ import {
 import { sanitizeComponent, sanitizeComponentList, sanitizeGlobal } from '@/parallellines/security'
 import { handleIncomingPinShortcut } from '@/parallellines/pinShortcut'
 import DeskOfficePet from '@/parallellines/components/DeskOfficePet.vue'
+import { resolvePublicToolPin } from '@/parallellines/publicToolPin'
+import DeskPublicToolPin from '@/parallellines/components/DeskPublicToolPin.vue'
 import DeskQuickBar from '@/parallellines/components/DeskQuickBar.vue'
 import DeskWidgetGallery from '@/parallellines/components/DeskWidgetGallery.vue'
 import { startCloudSync } from '@/parallellines/cloudSync'
@@ -271,10 +274,17 @@ if (shouldApplyDefaultPreset) {
   store.updateGlobal(sanitizeGlobal(store.global))
 }
 
+const toolPinRequest = ref<NonNullable<ReturnType<typeof resolvePublicToolPin>>['request']>(null)
 let stopCloudSync: (() => void) | undefined
 onUnmounted(() => stopCloudSync?.())
 onMounted(async () => {
-  handleIncomingPinShortcut(store)
+  const incomingToolPin = resolvePublicToolPin(new URL(window.location.href))
+  if (incomingToolPin) {
+    window.history.replaceState(window.history.state, '', window.location.origin + incomingToolPin.address)
+    toolPinRequest.value = incomingToolPin.request
+  } else {
+    handleIncomingPinShortcut(store)
+  }
   stopCloudSync = startCloudSync(store)
   // IOS Safari icon不支持svg特殊处理成png
   if (isIOSSafari() && global.value.siteIcon) {

@@ -283,6 +283,7 @@ import {
   pendulumShortcut, popularSearchShortcuts, searchShortcuts, shortcutUrl, siteShortcuts, toolShortcuts, toolboxUrl,
   type ShortcutCategory, type ShortcutEntry,
 } from '@/parallellines/shortcutCatalog'
+import { appendDeskBookmark } from '@/parallellines/publicToolPin'
 import { fetchProjectShortcuts } from '@/parallellines/publicShortcutCatalog'
 
 const props = defineProps<{ officePetEnabled: boolean; palette?: DeskPalette }>()
@@ -495,21 +496,7 @@ const pinEntry = (entry: ShortcutEntry) => {
     return
   }
   if (isPinned(entry.url)) return
-  const nextComp = JSON.parse(JSON.stringify(bookmarkComponent.value))
-  if (!Array.isArray(nextComp.componentSetting.bookmark)) {
-    nextComp.componentSetting.bookmark = []
-  }
-  nextComp.componentSetting.bookmark.push({
-    id: `pin-${uid()}`,
-    title: entry.title,
-    url: entry.url,
-    iconType: 'text',
-    iconText: entry.icon,
-    bgColor: entry.color,
-    iconPath: '#ffffff',
-    type: 'icon',
-  })
-  store.editComponent(nextComp)
+  store.editComponent(appendDeskBookmark(bookmarkComponent.value, entry, uid()))
   catalogSearch.value?.focus({ preventScroll: true })
   ElNotification({
     title: '已固定',
