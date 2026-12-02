@@ -85,6 +85,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import base64
+          import gzip
+          import hashlib
           import os
           from pathlib import Path
           import re
@@ -156,10 +159,24 @@ jobs:
               prefix += "    exec(compile(OPS_SOURCES[_name + '.py'], _module.__file__, 'exec'), _module.__dict__)\n"
               # 选定入口已在静态 source 包内，直接执行，避免重复携带约31KB突破 SSH exec 单串限制。
               source = prefix + "exec(compile(OPS_SOURCES[" + repr(scripts[operation]) + "], '/opt/parallellines-tools/ops/" + scripts[operation] + "', 'exec'), globals())\n"
+              # SSH action 经 Docker 环境变量传递整个脚本。压缩本仓库的公开源码，
+              # 避开长环境变量的 runner 限制；参数、已审源码与生产前像守卫不变。
+              reviewed_bytes = source.encode("utf-8")
+              digest = hashlib.sha256(reviewed_bytes).hexdigest()
+              encoded = base64.b64encode(gzip.compress(reviewed_bytes, mtime=0)).decode("ascii")
+              lines = "\n".join(encoded[index:index+100] for index in range(0, len(encoded), 100))
+              source = (
+                  "import base64, gzip, hashlib\n"
+                  "_reviewed = gzip.decompress(base64.b64decode('''\n" + lines + "\n'''))\n"
+                  "if hashlib.sha256(_reviewed).hexdigest() != " + repr(digest) + ":\n"
+                  "    raise SystemExit('Reviewed tools source transport digest mismatch')\n"
+                  "exec(compile(_reviewed, '<reviewed-tools-source>', 'exec'), globals())\n"
+              )
           marker = "TOOLS_INVENTORY_" + uuid.uuid4().hex
           payload = "set -eu\nsudo -n python3 -B - " + arguments + " <<'" + marker + "'\n" + source + "\n" + marker + "\n"
-          if len(payload.encode("utf-8")) > 120000:
+          if len(payload.encode("utf-8")) > 48000:
               raise SystemExit("Reviewed source exceeds the bounded SSH exec transport")
+          print("Reviewed SSH payload bytes:", len(payload.encode("utf-8")))
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("script<<" + marker + "_OUTPUT\n" + payload + marker + "_OUTPUT\n")
           PY
