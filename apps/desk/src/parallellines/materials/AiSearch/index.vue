@@ -33,6 +33,11 @@
         </div>
       </div>
 
+      <p v-if="activeMode === 'ai' && !canAskAi && element?.i !== 'preview-only'"
+        :id="'desk-ai-guest-note-' + element?.i" class="ai-guest-note">
+        问 AI 需要登录。查工具、天气和算式不用登录。
+      </p>
+
       <!-- 主搜索 / AI 聊天框 -->
       <div class="search-bar" :class="{ 'is-ai-mode': activeMode === 'ai' }">
         <span class="engine-badge-left" :style="{ background: currentEngine.color }">
@@ -44,6 +49,8 @@
           v-model="queryText"
           type="text"
           class="search-input"
+          :aria-describedby="activeMode === 'ai' && !canAskAi && element?.i !== 'preview-only'
+            ? 'desk-ai-guest-note-' + element?.i : undefined"
           :placeholder="
             activeMode === 'ai'
               ? (followUp ? '继续追问' : '搜工具、书签，或输入算式')
@@ -466,6 +473,7 @@ export default defineComponent({
     let lastExchange: AiExchange | null = null
     let controller: AbortController | null = null
     let aiToken: string | null = null
+    const canAskAi = ref(Boolean(getMainAccessToken()))
 
     const imagePicker = ref<HTMLInputElement>()
     const ocrText = ref('')
@@ -727,6 +735,7 @@ export default defineComponent({
 
     const resetAiSession = () => {
       const currentToken = getMainAccessToken()
+      canAskAi.value = Boolean(currentToken)
       if (ocrOwner !== undefined && ocrOwner !== currentToken) clearOcr()
       if (!aiToken || currentToken === aiToken) return
       controller?.abort()
@@ -1013,6 +1022,7 @@ export default defineComponent({
     onMounted(() => {
       window.addEventListener('click', closeDropdown)
       window.addEventListener('storage', resetAiSession)
+      window.addEventListener('pageshow', resetAiSession)
       try {
         const draft = sessionStorage.getItem(draftKey)
         if (draft !== null) {
@@ -1033,6 +1043,7 @@ export default defineComponent({
       request?.abort()
       window.removeEventListener('click', closeDropdown)
       window.removeEventListener('storage', resetAiSession)
+      window.removeEventListener('pageshow', resetAiSession)
     })
 
     return {
@@ -1081,6 +1092,7 @@ export default defineComponent({
       aiPending,
       aiComplete,
       aiLoginVisible,
+      canAskAi,
       aiLoginDialog,
       followUp,
       goToAuth,
@@ -1110,6 +1122,12 @@ export default defineComponent({
 </script>
 
 <style lang="scss" scoped>
+.ai-guest-note {
+  margin: 0;
+  color: var(--desk-theme-text, #e2e8f0);
+  font-size: 12px;
+  line-height: 1.4;
+}
 .ai-search-wrapper {
   width: 100%;
   height: 100%;
