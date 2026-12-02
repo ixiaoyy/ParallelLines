@@ -216,9 +216,39 @@ def git_inventory(reader):
         source = handle.read(2 * 1024 * 1024 + 1)
     if len(source) > 2 * 1024 * 1024:
         raise InventoryError("main_config_size_limit")
+    details = {}
+    if tracked and (worktree or staged):
+        # Classify only; never emit configuration bytes, diff lines, or private paths.
+        old = reader.run("main_config_public_baseline", base + ["show", "HEAD:" + name]).stdout.encode("utf-8")
+        details = compare_owned_source(old, source, bool(staged))
     return {"head": head, "config_path": str(MAIN_CONFIG), "config_tracked": tracked,
             "config_dirty": not tracked or bool(worktree or staged),
-            "config_sha256": hashlib.sha256(source).hexdigest()}
+            "config_sha256": hashlib.sha256(source).hexdigest(), "config_drift": details}
+
+
+def compare_owned_source(head, disk, staged):
+    marker = re.compile(rb"^# BEGIN parallellines-tools-managed\n.*?^# END parallellines-tools-managed\n", re.M | re.S)
+    blocks = marker.findall(disk)
+    head_blocks = marker.findall(head)
+    saved = TOOLS_ROOT / "ops" / "managed-vhost.conf"
+    saved_ok = saved.is_file() and not saved.is_symlink() and saved.stat().st_size <= 32768
+    exact_block = len(blocks) == 1 and saved_ok and saved.read_bytes() == blocks[0]
+    before = marker.sub(b"", head)
+    after = marker.sub(b"", disk)
+    known = {
+        "games_redirects": (b"games.pingxingxian.space", b"games-main"),
+        "desk_home": (b"desk-root", b"desk_web_upstream"),
+        "tools_redirects": (b"tools.pingxingxian.space", b"location = /tools"),
+        "workspace_ai": (b"workspace-ai", b"workspace_ai"),
+        "chat_routes": (b"chat.pingxingxian.space", b"chat_subpath", b"location /chat"),
+    }
+    from difflib import SequenceMatcher
+    a, b = before.splitlines(), after.splitlines()
+    spans = [(a[lo:hi], b[lo2:hi2]) for action, lo, hi, lo2, hi2 in SequenceMatcher(None, a, b).get_opcodes() if action != "equal"]
+    groups = {label: any(token in line for left, right in spans for line in left+right for token in tokens)
+              for label, tokens in known.items()}
+    return {"staged": staged, "matched_saved_tools_block": exact_block, "head_has_tools_block": len(head_blocks) == 1,
+            "outside_bytes_equal": before == after, "outside_changed_hunks": len(spans), "known_groups": groups}
 
 
 def storage_inventory():
