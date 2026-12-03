@@ -383,6 +383,14 @@ class AuthService:
                 "verified_at": now.isoformat(),
             },
         )
+        if self.settings.account_projection_enabled and not user.is_persona:
+            await BackgroundJobService(self.session).enqueue(
+                "project_verified_account",
+                payload={"subject": user.id},
+                queue="account_projection",
+                idempotency_key=f"account-projection:v1:{user.id}",
+                commit=False,
+            )
         return await self._token_pair(user, request)
 
     async def resend_verification(

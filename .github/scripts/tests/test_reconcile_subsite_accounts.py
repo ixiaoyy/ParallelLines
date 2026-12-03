@@ -1,0 +1,120 @@
+import importlib.util
+import json
+from pathlib import Path
+import unittest
+
+SPEC = importlib.util.spec_from_file_location(
+    "reconcile_subsite_accounts",
+    Path(__file__).resolve().parents[1] / "reconcile_subsite_accounts.py",
+)
+module = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(module)
+
+
+class ReconcileTests(unittest.TestCase):
+    def setup_case(self, sources=None, matrix=None):
+        self.sources = sources or {"2": True, "19": True}
+        self.new_api = {"2": "present", "19": "missing"}
+        self.matrix = matrix or {"2": "missing", "19": "missing"}
+        self.calls = []
+
+    def invoke(self, argv, payload=None):
+        self.calls.append((argv, payload))
+        if argv == ["main"]:
+            return "\n".join(json.dumps({"subject": s}) for s in self.sources)
+        if argv[:2] == ["main", "--subject"]:
+            subject = argv[2]
+            result = {"eligible": self.sources[subject]}
+            if "--profile" in argv and result["eligible"]:
+                result.update(subject=subject, username="example", email="example@example.invalid")
+            return json.dumps(result)
+        target = self.new_api if argv[0] == "new" else self.matrix
+        self.assertEqual(set(payload), {"subject", "username", "email"} if argv[0] == "new" else {"subject"})
+        subject = payload["subject"]
+        if "--apply" in argv:
+            self.assertEqual(target[subject], "missing")
+            target[subject] = "present"
+            return '{"status":"created"}'
+        return json.dumps({"status": target[subject]})
+
+    def reconcile(self, **kwargs):
+        return module.reconcile(["main"], {"new_api": ["new"], "tavern": ["matrix"]}, invoke=self.invoke, **kwargs)
+
+    def test_default_only_previews_and_reports_no_profiles_or_subjects(self):
+        self.setup_case()
+        result = self.reconcile()
+        self.assertEqual(result["eligible"], 2)
+        self.assertEqual(result["targets"]["new_api"], {"present": 1, "missing": 1})
+        self.assertEqual(result["targets"]["tavern"], {"missing": 2})
+        self.assertNotIn("example", json.dumps(result))
+        self.assertFalse(any("--apply" in call for call, _ in self.calls))
+
+    def test_repeated_apply_is_idempotent(self):
+        self.setup_case()
+        self.assertEqual(self.reconcile(apply=True)["targets"]["new_api"], {"present": 1, "created": 1})
+        self.assertEqual(self.reconcile(apply=True)["targets"]["tavern"], {"present": 2})
+        self.assertEqual(sum("--apply" in call for call, _ in self.calls), 3)
+
+    def test_subject_with_conflict_does_not_receive_other_new_mapping(self):
+        self.setup_case(matrix={"2": "missing", "19": "conflict"})
+        results = self.reconcile(apply=True)["targets"]
+        self.assertEqual(results["new_api"], {"present": 1, "skipped_conflict": 1})
+        self.assertEqual(results["tavern"], {"created": 1, "conflict": 1})
+
+    def test_failed_provider_preview_stops_before_all_writes(self):
+        self.setup_case(matrix={"2": "unknown", "19": "missing"})
+        with self.assertRaises(module.ProtocolError):
+            self.reconcile(apply=True)
+        self.assertFalse(any("--apply" in call for call, _ in self.calls))
+
+    def test_ineligible_after_inventory_gets_no_new_mapping(self):
+        self.setup_case(sources={"2": True, "19": False})
+        self.reconcile(apply=True)
+        self.assertFalse(any("--apply" in call and payload["subject"] == "19" for call, payload in self.calls))
+
+    def test_uncertain_write_is_not_retried_and_stops_other_mapping_for_subject(self):
+        self.setup_case()
+        original = self.invoke
+        def invoke(argv, payload=None):
+            if argv == ["new", "--apply"]:
+                self.calls.append((argv, payload))
+                raise module.ProtocolError("operator_command_failed")
+            return original(argv, payload)
+        self.invoke = invoke
+        result = self.reconcile(apply=True)["targets"]
+        self.assertEqual(result["new_api"]["write_unconfirmed"], 1)
+        self.assertEqual(result["tavern"]["skipped_conflict"], 1)
+
+    def test_one_subject_uses_the_same_safeguards_without_scanning(self):
+        self.setup_case()
+        result = self.reconcile(apply=True, only_subject="19")
+        self.assertEqual(result["eligible"], 1)
+        self.assertEqual(result["targets"]["tavern"], {"created": 1})
+        self.assertFalse(any(argv == ["main"] for argv, _ in self.calls))
+
+    def test_queue_claim_runs_exact_subject_and_acks_with_the_same_owner(self):
+        self.setup_case()
+        claim = []
+        original = self.invoke
+        def invoke(argv, payload=None):
+            if argv[:2] == ["queue", "claim"]:
+                if claim:
+                    return '{"job":null}'
+                claim.append(argv[3])
+                return '{"job":"98","subject":"19"}'
+            if argv[:2] == ["queue", "finish"]:
+                self.assertEqual(argv[3:], [claim[0], "--job", "98", "--outcome", "success"])
+                return '{"finished":true}'
+            return original(argv, payload)
+        self.assertEqual(module.drain(["queue"], ["main"], {"new_api": ["new"], "tavern": ["matrix"]},
+                                     invoke=invoke)["jobs"], {"success": 1})
+        self.assertFalse(any(argv == ["main"] for argv, _ in self.calls))
+
+    def test_noncanonical_or_duplicate_subjects_are_rejected(self):
+        for text in ('{"subject":"02"}', '{"subject":"2"}\n{"subject":"2"}', '{"subject":2}'):
+            with self.subTest(text=text), self.assertRaises(module.ProtocolError):
+                module.inventory(text)
+
+
+if __name__ == "__main__":
+    unittest.main()
