@@ -53,6 +53,7 @@
         "unified-login-ops.yml"
       ],
       "scripts": [
+        "reconcile_subsite_accounts.py",
         "unified-login-release-plan.json",
         "unified_artifact_prepare.py",
         "unified_login_ops.py",
