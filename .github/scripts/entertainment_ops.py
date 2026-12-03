@@ -1279,6 +1279,12 @@ map $http_upgrade $pl_entertainment_connection {
     default upgrade;
     '' close;
 }
+# Element Web v1.12.35 startup chunks. Review the URLs when changing the pinned image.
+# Only the document requests these hints, not config.json, scripts or Matrix APIs.
+map $uri $pl_tavern_startup_links {
+    default "";
+    / "<https://matrix.pingxingxian.space>; rel=preconnect; crossorigin, </bundles/9a7a6d372e635e95bef7/2051.js>; rel=preload; as=script, </bundles/9a7a6d372e635e95bef7/4246.js>; rel=preload; as=script";
+}
 server {
     listen 80;
     server_name tavern.pingxingxian.space matrix.pingxingxian.space;
@@ -1299,6 +1305,7 @@ server {
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $pl_entertainment_element pl-entertainment-element:80;
     access_log off;
+    add_header Link $pl_tavern_startup_links;
     location / {
         proxy_pass http://$pl_entertainment_element$request_uri;
         proxy_http_version 1.1;
