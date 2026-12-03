@@ -9,19 +9,6 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha1, sha256
 from urllib.parse import quote
 
-from sqlalchemy import delete, desc, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.requests import Request
-
-from app.core.config import Settings
-from app.core.exceptions import (
-    AuthenticationError,
-    ConflictError,
-    PermissionDeniedError,
-    RateLimitError,
-    ValidationError,
-)
-from app.core.security import create_token, hash_password, verify_password
 from app.db.base import utcnow
 from app.models.user import (
     EmailVerificationCode,
@@ -61,6 +48,19 @@ from app.schemas.auth import (
     VerifyEmailRequest,
 )
 from app.schemas.users import UserPublic
+from sqlalchemy import delete, desc, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import Request
+
+from app.core.config import Settings
+from app.core.exceptions import (
+    AuthenticationError,
+    ConflictError,
+    PermissionDeniedError,
+    RateLimitError,
+    ValidationError,
+)
+from app.core.security import create_token, hash_password, verify_password
 from app.services.admin import SiteSettingService
 from app.services.background_jobs import BackgroundJobService
 from app.services.badges import BadgeTrustService

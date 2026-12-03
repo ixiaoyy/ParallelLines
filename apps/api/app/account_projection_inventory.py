@@ -1,4 +1,5 @@
 """Internal, read-only source of eligible main-site subjects for account reconciliation."""
+
 from __future__ import annotations
 
 import argparse
@@ -29,10 +30,21 @@ async def print_subjects(exact: str | None, *, profile: bool = False) -> None:
             if profile:
                 # New API's existing trusted account sync already receives these
                 # fields. This exact-mode output is private stdin input, not a log.
-                row = (await session.execute(exact_query.add_columns(User.username, User.email))).one_or_none()
-                print(json.dumps({"eligible": False} if row is None else {
-                    "eligible": True, "subject": row[0], "username": row[1], "email": row[2],
-                }))
+                row = (
+                    await session.execute(exact_query.add_columns(User.username, User.email))
+                ).one_or_none()
+                print(
+                    json.dumps(
+                        {"eligible": False}
+                        if row is None
+                        else {
+                            "eligible": True,
+                            "subject": row[0],
+                            "username": row[1],
+                            "email": row[2],
+                        }
+                    )
+                )
             else:
                 active = await session.scalar(exact_query)
                 print(json.dumps({"eligible": active == exact}))
@@ -40,7 +52,11 @@ async def print_subjects(exact: str | None, *, profile: bool = False) -> None:
 
         cursor = "0"
         while True:
-            page = (await session.scalars(query.where(User.id > cursor).order_by(User.id).limit(BATCH_SIZE))).all()
+            page = (
+                await session.scalars(
+                    query.where(User.id > cursor).order_by(User.id).limit(BATCH_SIZE)
+                )
+            ).all()
             if not page:
                 break
             for value in page:
@@ -50,8 +66,14 @@ async def print_subjects(exact: str | None, *, profile: bool = False) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--subject", help="Recheck the eligibility of one exact canonical main subject")
-    parser.add_argument("--profile", action="store_true", help="Private same-party New API sync fields for one subject")
+    parser.add_argument(
+        "--subject", help="Recheck the eligibility of one exact canonical main subject"
+    )
+    parser.add_argument(
+        "--profile",
+        action="store_true",
+        help="Private same-party New API sync fields for one subject",
+    )
     args = parser.parse_args()
     if args.profile and not args.subject:
         parser.error("profile requests require one exact subject")

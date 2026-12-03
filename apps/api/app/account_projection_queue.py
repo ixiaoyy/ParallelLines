@@ -1,11 +1,12 @@
 """Private database queue bridge for the host account-projection runner."""
+
 from __future__ import annotations
 
 import argparse
 import asyncio
-from datetime import timedelta
 import json
 import re
+from datetime import timedelta
 
 from sqlalchemy import case, select, update
 
@@ -35,7 +36,9 @@ async def operate(action: str, owner: str, job_id: str | None, outcome: str | No
             retryable = BackgroundJob.attempts < BackgroundJob.max_attempts
             await session.execute(
                 update(BackgroundJob)
-                .where(*scope, BackgroundJob.status == "running", BackgroundJob.locked_at < now - LEASE)
+                .where(
+                    *scope, BackgroundJob.status == "running", BackgroundJob.locked_at < now - LEASE
+                )
                 .values(
                     status=case((retryable, "queued"), else_="dead"),
                     finished_at=case((retryable, None), else_=now),
@@ -45,7 +48,9 @@ async def operate(action: str, owner: str, job_id: str | None, outcome: str | No
                 )
             )
             await session.commit()
-            job = await BackgroundJobService(session).acquire_next(worker_id=owner, queues=(QUEUE,), now=now)
+            job = await BackgroundJobService(session).acquire_next(
+                worker_id=owner, queues=(QUEUE,), now=now
+            )
             if job is None:
                 return {"job": None}
             subject = (job.payload or {}).get("subject")
@@ -56,8 +61,11 @@ async def operate(action: str, owner: str, job_id: str | None, outcome: str | No
         job = await session.scalar(
             select(BackgroundJob)
             .where(
-                *scope, BackgroundJob.id == job_id, BackgroundJob.status == "running",
-                BackgroundJob.locked_by == owner, BackgroundJob.locked_at >= now - LEASE,
+                *scope,
+                BackgroundJob.id == job_id,
+                BackgroundJob.status == "running",
+                BackgroundJob.locked_by == owner,
+                BackgroundJob.locked_at >= now - LEASE,
             )
             .with_for_update()
         )
@@ -87,8 +95,9 @@ def main() -> None:
     args = parser.parse_args()
     if not OWNER.fullmatch(args.owner):
         parser.error("invalid lease owner")
-    if ((args.action == "finish" and (not args.job or not ID.fullmatch(args.job) or not args.outcome))
-            or (args.action == "claim" and (args.job is not None or args.outcome is not None))):
+    if (
+        args.action == "finish" and (not args.job or not ID.fullmatch(args.job) or not args.outcome)
+    ) or (args.action == "claim" and (args.job is not None or args.outcome is not None)):
         parser.error("invalid account projection action options")
     print(json.dumps(asyncio.run(operate(args.action, args.owner, args.job, args.outcome))))
 
