@@ -71,6 +71,7 @@ async def operate(action: str, owner: str, job_id: str | None, outcome: str | No
             job.status = "succeeded" if outcome == "success" else "dead"
             job.finished_at = now
             job.last_error = None if outcome == "success" else f"account_projection_{outcome}"
+        job.result = {"status": outcome}
         job.locked_by = None
         job.locked_at = None
         await session.commit()
