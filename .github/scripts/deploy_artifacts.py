@@ -248,7 +248,7 @@ def record_release(repo: Path, components: list[str], target: str | None) -> Non
             if required <= live.keys():
                 statuses = subprocess.check_output(
                     ["docker", "inspect", "--format",
-                     "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+                     '{{.State.Status}} {{with index .State "Health"}}{{.Status}}{{else}}none{{end}}',
                      *(live[service] for service in ordered)],
                     encoding="utf-8", timeout=10,
                 ).splitlines()

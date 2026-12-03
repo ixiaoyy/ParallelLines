@@ -209,8 +209,9 @@ class ReleaseReceiptTests(unittest.TestCase):
                     artifacts.record_release(repo, list(artifacts.RELEASE_PATHS), BEFORE)
                 artifacts.record_release(repo, ["backend", "frontend"], None)
                 with mock.patch.object(artifacts.subprocess, "check_output",
-                                       return_value="running healthy\nrunning none\n"):
+                                       return_value="running healthy\nrunning none\n") as inspection:
                     artifacts.record_release(repo, ["backend"], SHA)
+                self.assertIn('index .State "Health"', inspection.call_args.args[0][3])
                 self.assertEqual(artifacts.release_snapshot(repo)["revisions"],
                                  {"backend": SHA, "frontend": None, "nginx": BEFORE, "compose": BEFORE})
                 containers["nginx"] = "9" * 64

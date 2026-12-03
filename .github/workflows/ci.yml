@@ -52,6 +52,7 @@ jobs:
           filters: |
             backend:
               - 'apps/api/**'
+              - '.github/scripts/deploy_artifacts.py'
               - '.github/workflows/ci.yml'
             api:
               - 'apps/api/**'
@@ -65,6 +66,7 @@ jobs:
               - '.github/workflows/ci.yml'
             web:
               - 'apps/web/**'
+              - '.github/scripts/deploy_artifacts.py'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
