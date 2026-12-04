@@ -42,10 +42,19 @@ asyncio.run(count())
     body = dispatch.read_text() if dispatch.is_file() and not dispatch.is_symlink() else ''
     timer_rows = read("systemctl", "list-timers", "--all", "--no-pager", "--no-legend", "*account-projection*")
     timers = sorted({word for word in timer_rows.split() if word.endswith('.timer')})
+    services = sorted({word for word in timer_rows.split() if word.endswith('.service')})
+    candidates = []
+    for service in services:
+        unit = read('systemctl', 'cat', service)
+        for candidate in re.findall(r'/(?:opt|data)/[a-zA-Z0-9_./-]+', unit):
+            if candidate.endswith(('.py', '.sh', '/dispatch')):
+                candidates.append(candidate)
     print(json.dumps({"projection_jobs": result,
                       "projection_dispatch_present": dispatch.is_file(),
                       "projection_layout": sorted(p.name for p in base.iterdir() if re.fullmatch('[a-z0-9_.-]+', p.name)),
                       "projection_paths": sorted(set(re.findall(r'/data/deployment/parallellines-account-projection-v1/[a-z0-9_./-]+', body))),
+                      "projection_unit_scripts": sorted(set(candidates)),
+                      "projection_builtin_reconcile": 'reconcile_subsite_accounts' in body,
                       "projection_run_modes": {"docker_exec": 'docker exec' in body, "docker_run": 'docker run' in body,
                                                "known_gateway_version": 'v0.13.2-pkce.16-loginfix.6' in body},
                       "projection_timer_active": any(subprocess.run(["systemctl", "is-active", "--quiet", timer], check=False).returncode == 0 for timer in timers)}))
