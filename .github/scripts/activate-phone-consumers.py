@@ -1,0 +1,172 @@
+"""Activate reviewed backward-compatible layers without enabling new signups."""
+import copy
+from ipaddress import IPv4Address
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess as sp
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+VERSION = 'v0.13.2-pkce.16-phone-candidate'
+ROLES = {
+    'bridge': ('parallellines-chat', 'chat-oidc', '21b30370f9ed1ded0e269ecd9c49b06455c1863b9ebbb81d635fab5d9b0a2a98', 'abb929ee25cfe639abea7a6fbdddfd6b4d9841c9ca2fbccdcb4a677324611811'),
+    'chat': ('pl-official-candidate-20261030', 'openwebui', 'd84c26a37c9d53d3b36e446eae84c66ffe44e485019b55c21346b2757c68633d', '709279f17b8a3ab7db1e7119beecf42b1ab325fbad9efad956ce8db2e608c1f2'),
+    'newapi': ('pl-official-candidate-20261030', 'newapi', '8a9bc7b010e81f0a2ffcbfdf1ef82b70c0b48801a68de6f3314fad1e0e65eb31', '804dfe1ca00abf529026557d56a094e19fb0a31a0eeb9418e12db9efcf30dbbb'),
+}
+DISPATCH = Path('/data/deployment/parallellines-account-projection-v1/dispatch')
+ROOT = Path('/data/deployment/parallellines-phone-auth-448d2a3')
+
+
+def call(*args, data=None, env=None, timeout=90):
+    p = sp.run([str(a) for a in args], env=env, input=data, stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=timeout)
+    if p.returncode:
+        raise RuntimeError('command_failed:' + ':'.join(args[:2]))
+    return p.stdout
+
+
+def need(condition, code):
+    if not condition:
+        raise RuntimeError(code)
+
+
+def current(project, service):
+    ids = call('docker', 'ps', '-q', '--filter', 'label=com.docker.compose.project=' + project,
+               '--filter', 'label=com.docker.compose.service=' + service).splitlines()
+    need(len(ids) == 1, 'target_not_unique:' + service)
+    return json.loads(call('docker', 'inspect', ids[0].decode()))[0]
+
+
+def atomic(path, body, previous=None):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(body)
+        name = Path(tmp.name)
+    try:
+        if previous is not None:
+            os.chown(name, previous.st_uid, previous.st_gid)
+            os.chmod(name, stat.S_IMODE(previous.st_mode))
+        need(not path.is_symlink(), 'unsafe_destination')
+        os.replace(name, path)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+def prepare(role):
+    project, service, previous, expected = ROLES[role]
+    live = current(project, service)
+    need(live['Image'] == 'sha256:' + previous, 'live_image_changed:' + role)
+    tag = 'parallellines-phone-' + role + ':448d2a3-76b4c73-' + previous[:12]
+    if role == 'newapi':
+        canonical = 'parallellines-newapi:' + VERSION
+        call('docker', 'image', 'tag', tag, canonical)
+        tag = canonical
+    need(call('docker', 'image', 'inspect', '--format', '{{.Id}}', tag).decode().strip() == 'sha256:' + expected,
+         'staged_image_changed:' + role)
+    labels = live['Config']['Labels']
+    files = labels['com.docker.compose.project.config_files'].split(',')
+    directory = labels['com.docker.compose.project.working_dir']
+    need(directory in ('/opt/pl-official-candidate-20261030', '/data/deployment/parallellines-identity') and all(
+        f.startswith(('/data/deployment/', '/opt/pl-official-candidate-20261030/')) and Path(f).is_file() for f in files),
+        'unrecognized_compose_layout:' + role)
+    command = ['docker', 'compose', '--project-name', project, '--project-directory', directory]
+    for f in labels.get('com.docker.compose.project.environment_file', '').split(','):
+        if f:
+            need(f.startswith(('/data/deployment/', '/opt/pl-official-candidate-20261030/')) and Path(f).is_file(), 'unknown_env_file')
+            command.extend(('--env-file', f))
+    for f in files:
+        command.extend(('-f', f))
+    env = os.environ.copy()
+    live_env = dict(pair.split('=', 1) for pair in live['Config']['Env'] if '=' in pair)
+    for f in files:
+        for key, var in re.findall(r'^\s+([A-Z][A-Z0-9_]*):\s*["\']?\$\{([A-Z][A-Z0-9_]*)(?=[}:?-])', Path(f).read_text(), re.MULTILINE):
+            if key in live_env:
+                if var in env and var != key:
+                    need(env[var] == live_env[key], 'conflicting_interpolation:' + role)
+                env[var] = live_env[key]
+    if role == 'newapi':
+        ip = IPv4Address(live['NetworkSettings']['Networks']['parallellines-workspace-ai']['IPAddress'])
+        need(ip.is_private, 'unexpected_workspace_network')
+        env['WORKSPACE_AI_NEW_API_IP'] = str(ip)
+    before = json.loads(call(*command, 'config', '--format', 'json', env=env))
+    configured = before['services'][service]
+    need(all(str(v) == live_env.get(k) for k, v in configured.get('environment', {}).items()),
+         'existing_runtime_environment_drift:' + role)
+    need(configured['image'] == live['Config']['Image'], 'compose_base_not_current:' + role)
+    need(live['State']['Running'] is True, 'target_not_running:' + role)
+    changes = {'image': tag}
+    if role == 'newapi':
+        changes['environment'] = {'VERSION': VERSION}
+    override = ROOT / (role + '.json')
+    payload = json.dumps({'services': {service: changes}}, indent=2).encode()
+    need(not override.exists() or override.read_bytes() == payload, 'override_changed:' + role)
+    atomic(override, payload)
+    next_command = command + ['-f', str(override)]
+    anticipated = copy.deepcopy(before)
+    anticipated['services'][service]['image'] = tag
+    if role == 'newapi':
+        anticipated['services'][service].setdefault('environment', {})['VERSION'] = VERSION
+    observed = json.loads(call(*next_command, 'config', '--format', 'json', env=env))
+    need(anticipated == observed, 'release_would_change_unrelated_compose:' + role)
+    return project, service, live, expected, command, next_command, env
+
+
+def public(url):
+    with urllib.request.urlopen(url, timeout=6) as response:
+        return response.status, response.read(1_000_000)
+
+
+def ready(role, project, service, image):
+    live = current(project, service)
+    if live['Image'] != 'sha256:' + image or live['State'].get('Health', {}).get('Status', 'healthy') != 'healthy':
+        return False
+    if role == 'newapi':
+        if json.loads(public('https://api.pingxingxian.space/api/status')[1])['data']['version'] != VERSION:
+            return False
+        req = urllib.request.Request('https://matrix.pingxingxian.space/_synapse/client/tavern-flux/v1/renew',
+            data=b'{}', headers={'Content-Type': 'application/json', 'Origin': 'https://tavern.pingxingxian.space'})
+        try:
+            urllib.request.urlopen(req, timeout=6).close()
+        except urllib.error.HTTPError as error:
+            return error.code == 401 and json.loads(error.read())['errcode'] == 'M_MISSING_TOKEN'
+        return False
+    if role == 'chat':
+        return public('https://chat.pingxingxian.space/health')[0] == 200
+    return public('https://chat.pingxingxian.space/auth/oidc/.well-known/openid-configuration')[0] == 200
+
+
+def up(command, service, env):
+    call(*command, 'up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', service, env=env, timeout=120)
+
+
+def depart(role, target):
+    project, service, live, expected, old, new, env = target
+    need(current(project, service)['Id'] == live['Id'], 'running_service_changed:' + role)
+    up(new, service, env)
+    for _ in range(30):
+        try:
+            if ready(role, project, service, expected):
+                print('phone compatible component live: ' + role, flush=True)
+                return
+        except (RuntimeError, ValueError, KeyError, OSError):
+            pass
+        time.sleep(3)
+    raise RuntimeError('live_health_check_failed:' + role)
+
+
+def main():
+    need(sys.argv[1:] == ['--check'], 'activation_not_armed')
+    need(not any(p.is_symlink() for p in (ROOT, *ROOT.parents)), 'unsafe_release_path')
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    for role in ROLES:
+        prepare(role)
+        print('validated staged Compose change: ' + role, flush=True)
+    print('preflight only; nothing restarted')
+
+
+if __name__ == '__main__':
+    main()
