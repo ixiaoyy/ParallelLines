@@ -14,6 +14,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: patch
+        run: echo "data=$(base64 -w0 .github/scripts/tavern-renewal-synapse.patch)" >> "$GITHUB_OUTPUT"
       - uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -36,6 +41,15 @@ jobs:
             sudo -n docker exec "$synapse" python -c 'from pathlib import Path; print(*map(str, Path("/data").glob("**/tavern_flux.py")), sep="\n")'
             sudo -n docker exec "$element" sh -c 'find /app /usr/share/nginx/html -maxdepth 2 -name index.html -print 2>/dev/null || true'
             sudo -n docker exec "$synapse" sha256sum /data/tavern_flux.py
+            patch_file="$(mktemp)"
+            trap 'rm -f -- "$patch_file"' EXIT
+            printf '%s' '${{ steps.patch.outputs.data }}' | base64 -d > "$patch_file"
+            module=/data/services/parallellines-entertainment/data/synapse/tavern_flux.py
+            if sudo -n patch --batch --dry-run --fuzz=0 "$module" "$patch_file" >/dev/null 2>&1; then
+              echo 'synapse_patch_preflight=passed'
+            else
+              echo 'synapse_patch_preflight=needs_rebase'
+            fi
             sudo -n docker exec "$element" sha256sum /app/index.html
             sudo -n find /data/deployment/parallellines-account-projection-v1 -maxdepth 2 -type f -printf '%p\n'
             sudo -n grep -rl --include='*.sh' --include='*.py' --include='*.json' 'v0.13.2-pkce.16-loginfix.3' /data/deployment/parallellines-account-projection-v1 /opt/parallellines/.github/scripts || true
@@ -47,4 +61,5 @@ jobs:
                 if 'loginfix.3' in line:
                     print(i, 'versions='+','.join(re.findall(r'v0\.13\.2-pkce\.16(?:-loginfix\.\d+)?',line)),
                           'case_pattern='+str('|' in line and ')' in line))
+                    print('allowlist_shape='+re.sub(r'[A-Za-z0-9_.-]+', 'X', line))
             PY
