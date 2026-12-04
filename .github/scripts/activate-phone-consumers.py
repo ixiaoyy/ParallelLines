@@ -1,5 +1,6 @@
 """Activate reviewed backward-compatible layers without enabling new signups."""
 import copy
+import hashlib
 from ipaddress import IPv4Address
 import json
 import os
@@ -20,6 +21,7 @@ ROLES = {
     'newapi': ('pl-official-candidate-20261030', 'newapi', '8a9bc7b010e81f0a2ffcbfdf1ef82b70c0b48801a68de6f3314fad1e0e65eb31', '804dfe1ca00abf529026557d56a094e19fb0a31a0eeb9418e12db9efcf30dbbb'),
 }
 DISPATCH = Path('/data/deployment/parallellines-account-projection-v1/dispatch')
+PROVISION = DISPATCH.with_name('main-account-provision')
 ROOT = Path('/data/deployment/parallellines-phone-auth-448d2a3')
 
 
@@ -85,6 +87,8 @@ def prepare(role):
     live_env = dict(pair.split('=', 1) for pair in live['Config']['Env'] if '=' in pair)
     scope_env = dict(live_env)
     if role != 'bridge':
+        chat = live if role == 'chat' else current(project, 'openwebui')
+        env['CHAT_TRAFFIC_IMAGE'] = chat['Config']['Image']
         gateway = live if role == 'newapi' else current(project, 'newapi')
         upstream = dict(pair.split('=', 1) for pair in gateway['Config']['Env'] if '=' in pair)
         for k, v in upstream.items():
@@ -165,14 +169,69 @@ def depart(role, target):
     raise RuntimeError('live_health_check_failed:' + role)
 
 
+def projection_plan():
+    need(all(p.is_file() and not p.is_symlink() for p in (DISPATCH, PROVISION)), 'projection_file_layout_changed')
+    old = DISPATCH.read_bytes()
+    text = old.decode()
+    prior = 'v0.13.2-pkce.16-loginfix.6'
+    hits = [line for line in text.splitlines() if prior in line and 'v0.13.2-pkce.16-loginfix.3' in line]
+    need(len(hits) == 1 and VERSION not in text, 'projection_allowlist_changed')
+    line = hits[0]
+    match = re.search(r"(['\"])(parallellines-newapi:)?" + re.escape(prior) + r'\1', line)
+    need(match is not None and line[match.end():].lstrip().startswith((',', ']', '}', ')')), 'projection_allowlist_format_changed')
+    quote, prefix = match.groups()
+    patched = text.replace(line, line[:match.end()] + ', ' + quote + (prefix or '') + VERSION + quote + line[match.end():], 1).encode()
+    if b'python' in old.splitlines()[0]:
+        compile(patched, 'projection-dispatch', 'exec')
+    else:
+        call('bash', '-n', data=patched)
+    binary = call('docker', 'run', '--rm', '--network=none', '--entrypoint', 'cat',
+                  'parallellines-newapi:' + VERSION, '/usr/local/bin/main-account-provision')
+    need(hashlib.sha256(binary).hexdigest() == 'ed8f23feb31f26b45d4465c4c9774484ace85e00d6a05922d9f1d43b596bb8ef',
+         'projection_candidate_mismatch')
+    return [(PROVISION, PROVISION.stat(), PROVISION.read_bytes(), binary),
+            (DISPATCH, DISPATCH.stat(), old, patched)]
+
+
 def main():
-    need(sys.argv[1:] == ['--check'], 'activation_not_armed')
+    need(sys.argv[1:] in (['--check'], ['--activate']), 'activation_not_armed')
     need(not any(p.is_symlink() for p in (ROOT, *ROOT.parents)), 'unsafe_release_path')
     ROOT.mkdir(mode=0o700, exist_ok=True)
+    prepared = {}
     for role in ROLES:
-        prepare(role)
+        prepared[role] = prepare(role)
         print('validated staged Compose change: ' + role, flush=True)
-    print('preflight only; nothing restarted')
+    files = projection_plan()
+    if sys.argv[1:] == ['--check']:
+        print('preflight only; nothing restarted')
+        return
+    changes = []
+    touched = []
+    try:
+        for file, info, old, new in files:
+            need(file.stat().st_ino == info.st_ino and file.read_bytes() == old, 'projection_concurrent_change')
+            atomic(file, new, info)
+            touched.append((file, info, old, new))
+        for role in ('bridge', 'chat', 'newapi'):
+            changes.append(role)
+            depart(role, prepared[role])
+    except BaseException:
+        errors = []
+        for role in reversed(changes):
+            project, service, live, _, old, _, env = prepared[role]
+            try:
+                up(old, service, env)
+                need(current(project, service)['Image'] == live['Image'], 'rollback_image_mismatch')
+            except Exception:
+                errors.append(role)
+        for file, info, previous, replaced in reversed(touched):
+            if file.read_bytes() == replaced:
+                atomic(file, previous, info)
+            else:
+                errors.append(file.name)
+        need(not errors, 'rollback_requires_attention:' + ','.join(errors))
+        raise
+    print('phone-compatible services and account worker active; signup switches unchanged')
 
 
 if __name__ == '__main__':
