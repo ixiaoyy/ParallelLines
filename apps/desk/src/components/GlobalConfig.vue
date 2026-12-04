@@ -173,7 +173,7 @@ export default defineComponent({
   setup(props, { emit }) {
     const store = useStore()
 
-    const { t, locale } = useI18n()
+    const { t } = useI18n()
 
     const state = reactive({
       formData: {
@@ -208,7 +208,8 @@ export default defineComponent({
         } else {
           dialogVisible.value = false
         }
-      }
+      },
+      { immediate: true }
     )
     const close = () => {
       dialogVisible.value = false
@@ -228,30 +229,6 @@ export default defineComponent({
       }
       close()
     }
-
-    watch(
-      () => store.global.lang,
-      (val) => {
-        if (val) locale.value = val
-      },
-      {
-        immediate: true
-      }
-    )
-
-    watch(
-      () => store.global.globalFontFamily,
-      () => {
-        const defaultFontList = ['Helvetica Neue, Microsoft YaHei, Arial, sans-serif']
-        if (store.global.globalFontFamily) {
-          defaultFontList.unshift(store.global.globalFontFamily)
-        }
-        document.body.style.fontFamily = defaultFontList.join(',')
-      },
-      {
-        immediate: true
-      }
-    )
 
     return {
       close,

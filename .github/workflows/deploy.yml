@@ -184,6 +184,13 @@ jobs:
             exit 1
           fi
 
+      - name: Measure anonymous homepage before main deployment
+        if: >-
+          steps.target.outputs.ready == 'true' &&
+          (steps.plan.outputs.backend == 'true' || steps.plan.outputs.frontend == 'true' ||
+           steps.plan.outputs.nginx == 'true' || steps.plan.outputs.compose == 'true')
+        run: bash .github/scripts/measure_desk_home.sh before
+
       - name: Deploy backend (api + worker)
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.backend == 'true' && steps.plan.outputs.compose != 'true'
         uses: appleboy/ssh-action@v1.0.3
@@ -418,3 +425,10 @@ jobs:
         env:
           MAIN_DEPLOY_MODE: deploy-nginx
         with: *apply_main_release
+
+      - name: Measure anonymous homepage after main deployment
+        if: >-
+          steps.target.outputs.ready == 'true' &&
+          (steps.plan.outputs.backend == 'true' || steps.plan.outputs.frontend == 'true' ||
+           steps.plan.outputs.nginx == 'true' || steps.plan.outputs.compose == 'true')
+        run: bash .github/scripts/measure_desk_home.sh after

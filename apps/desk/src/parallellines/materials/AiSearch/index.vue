@@ -344,7 +344,7 @@
 <script lang="ts">
 import { computed, defineComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
-import { ElNotification } from 'element-plus'
+import { ElColorPicker, ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import { uid } from '@/utils'
 import { getMainAccessToken } from '../../cloudSync'
@@ -414,7 +414,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ScreenshotTableDialog, SearchWeatherResult },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, SearchWeatherResult },
   props: {
     element: {
       type: Object,

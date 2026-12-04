@@ -8,9 +8,11 @@
 
 <script lang="ts">
 import { defineComponent, computed } from 'vue'
+import { ElColorPicker } from 'element-plus'
 import { useStore } from '@/store'
 export default defineComponent({
   name: 'StandardColorPicker',
+  components: { ElColorPicker },
   setup() {
     const store = useStore()
     const isMobile = computed(() => store.isMobile)

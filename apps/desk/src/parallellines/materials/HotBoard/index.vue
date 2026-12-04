@@ -207,8 +207,8 @@ export default defineComponent({
         siteUrl.value = data.site_url || currentSourceMeta.value.siteUrl
         updatedAt.value = data.updated_at || new Date().toISOString()
         isStale.value = Boolean(data.stale)
-      } catch {
-        if (err?.name === 'AbortError') return
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return
         errorMsg.value = `暂时无法获取${currentSourceMeta.value.label}，请稍后重试`
       } finally {
         loading.value = false

@@ -714,7 +714,8 @@ watch(
       await nextTick()
       if (!props.modelValue && opener?.isConnected) opener.focus()
     }
-  }
+  },
+  { immediate: true }
 )
 
 function clearSearch() {

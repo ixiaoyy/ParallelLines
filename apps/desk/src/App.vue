@@ -34,25 +34,23 @@
       <Layout @edit="showEditDialog" />
     </div>
     <DeskWidgetGallery
+      v-if="widgetGalleryMounted"
       v-model="widgetGalleryVisible"
       @open-advanced="openAdvancedAddDialog"
     />
-    <BaseConfig ref="baseConfig" />
-    <GlobalConfig v-model:visible="globalConfigVisible" />
-    <AuxiliaryConfig v-model:visible="axuiliaryConfigVisible" />
+    <BaseConfig v-if="baseConfigMounted" ref="baseConfig" />
+    <GlobalConfig v-if="globalConfigMounted" v-model:visible="globalConfigVisible" />
+    <AuxiliaryConfig v-if="auxiliaryConfigMounted" v-model:visible="auxiliaryConfigVisible" />
     <TabCarousel />
     <DeskPublicToolPin v-if="toolPinRequest" :request="toolPinRequest" @close="toolPinRequest = null" />
   </div>
 </template>
 <script lang="ts" setup>
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { ref, shallowRef, watch, computed, h, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import Layout from '@/components/Layout.vue'
-import BaseConfig from '@/components/BaseConfig.vue'
 import GooeyMenu from '@/components/GooeyMenu.vue'
-import GlobalConfig from '@/components/GlobalConfig.vue'
 import BackgroundImage from '@/components/Global/BackgroundImage.vue'
 import BackgroundEffect from '@/components/Global/BackgroundEffect.vue'
-import AuxiliaryConfig from '@/components/AuxiliaryConfig.vue'
 import TabCarousel from './components/Global/TabCarousel.vue'
 import vMouseMenu from '@/plugins/mouse-menu'
 import { useStore } from '@/store'
@@ -67,14 +65,18 @@ import {
 } from '@/parallellines/default-preset'
 import { sanitizeComponent, sanitizeComponentList, sanitizeGlobal } from '@/parallellines/security'
 import { handleIncomingPinShortcut } from '@/parallellines/pinShortcut'
-import DeskOfficePet from '@/parallellines/components/DeskOfficePet.vue'
 import { resolvePublicToolPin } from '@/parallellines/publicToolPin'
 import DeskPublicToolPin from '@/parallellines/components/DeskPublicToolPin.vue'
 import DeskFirstRun from '@/parallellines/components/DeskFirstRun.vue'
 import DeskQuickBar from '@/parallellines/components/DeskQuickBar.vue'
-import DeskWidgetGallery from '@/parallellines/components/DeskWidgetGallery.vue'
 import { startCloudSync } from '@/parallellines/cloudSync'
 import { DEFAULT_DESK_PRESET, deskPalette, type DeskThemeSetting } from '@/parallellines/deskTheme'
+
+const BaseConfig = defineAsyncComponent(() => import('@/components/BaseConfig.vue'))
+const GlobalConfig = defineAsyncComponent(() => import('@/components/GlobalConfig.vue'))
+const AuxiliaryConfig = defineAsyncComponent(() => import('@/components/AuxiliaryConfig.vue'))
+const DeskWidgetGallery = defineAsyncComponent(() => import('@/parallellines/components/DeskWidgetGallery.vue'))
+const DeskOfficePet = defineAsyncComponent(() => import('@/parallellines/components/DeskOfficePet.vue'))
 const store = useStore()
 const global = computed(() => store.global)
 // undefined 表示没有预览，null 则明确预览未被修改的原背景。
@@ -104,7 +106,15 @@ const deskPageStyle = computed(() => {
   }
 })
 const isLock = computed(() => store.isLock)
-const { t } = useI18n()
+const { t, locale } = useI18n()
+
+watch(() => global.value.lang, (lang) => {
+  if (lang) locale.value = lang
+}, { immediate: true })
+watch(() => global.value.globalFontFamily, (font) => {
+  const fallback = 'Helvetica Neue, Microsoft YaHei, Arial, sans-serif'
+  document.body.style.fontFamily = font ? `${font},${fallback}` : fallback
+}, { immediate: true })
 
 const isMobile = 'ontouchstart' in window
 if (global.value.siteTitle) {
@@ -119,7 +129,16 @@ if (global.value.siteIcon) {
 
 const bg = ref()
 
-const baseConfig = ref()
+const baseConfig = ref<{ open: (id?: string, draft?: ComponentOptions) => void }>()
+const baseConfigMounted = ref(false)
+const pendingEditor = shallowRef<{ id?: string; draft?: ComponentOptions }>()
+// An async component's ref becomes available only once its chunk has loaded.
+watch([baseConfig, pendingEditor], ([editor, request]) => {
+  if (!editor || !request) return
+  pendingEditor.value = undefined
+  editor.open(request.id, request.draft)
+}, { flush: 'post' })
+const widgetGalleryMounted = ref(false)
 const widgetGalleryVisible = ref(false)
 const officePetKey = 'pl_desk_office_pet_enabled'
 const officePetEnabled = ref(false)
@@ -133,25 +152,32 @@ const setOfficePet = (enabled: boolean) => {
 }
 
 const showAddDialog = () => {
+  widgetGalleryMounted.value = true
   widgetGalleryVisible.value = true
 }
 // 带着组件库的当前草稿进入原配置页，复用原表单而不要求用户重新填写。
 const openAdvancedAddDialog = (draft: ComponentOptions) => {
   widgetGalleryVisible.value = false
-  baseConfig.value.open(undefined, draft)
+  pendingEditor.value = { draft }
+  baseConfigMounted.value = true
 }
 const showEditDialog = (id: string) => {
-  baseConfig.value.open(id)
+  pendingEditor.value = { id }
+  baseConfigMounted.value = true
 }
 
+const globalConfigMounted = ref(false)
 const globalConfigVisible = ref(false)
 const showGlobalConfig = () => {
+  globalConfigMounted.value = true
   globalConfigVisible.value = true
 }
 
-const axuiliaryConfigVisible = ref(false)
+const auxiliaryConfigMounted = ref(false)
+const auxiliaryConfigVisible = ref(false)
 const showAuxiliaryConfig = () => {
-  axuiliaryConfigVisible.value = true
+  auxiliaryConfigMounted.value = true
+  auxiliaryConfigVisible.value = true
 }
 
 const handleDownloadBg = () => {

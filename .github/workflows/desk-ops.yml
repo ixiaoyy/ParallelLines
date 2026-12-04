@@ -74,6 +74,10 @@ jobs:
           cache-from: type=gha,scope=desk-web
           cache-to: type=gha,mode=max,scope=desk-web
 
+      - name: Measure anonymous homepage before Desk deployment
+        if: inputs.operation == 'deploy-desk'
+        run: bash .github/scripts/measure_desk_home.sh before
+
       - name: Export and upload Desk Web image archive
         if: inputs.operation == 'deploy-desk'
         env:
@@ -164,6 +168,10 @@ jobs:
             test "$DESK_CODE" = 200
             test "$ROOT_CODE" = 200
             DESK_DEPLOY_LOCKED
+
+      - name: Measure anonymous homepage after Desk deployment
+        if: inputs.operation == 'deploy-desk'
+        run: bash .github/scripts/measure_desk_home.sh after
 
       - name: Rollback /desk/ grayscale on production server
         if: inputs.operation == 'rollback-desk'

@@ -88,6 +88,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ref } from 'vue'
+import { ElColorPicker } from 'element-plus'
 import request from '@/utils/request'
 type IconBody = {
   width: number;

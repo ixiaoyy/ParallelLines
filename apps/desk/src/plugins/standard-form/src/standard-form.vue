@@ -102,9 +102,11 @@
 <script>
 import JsxRender from './jsx-render.vue'
 import { defineComponent } from 'vue'
+import { ElDatePicker } from 'element-plus'
 export default defineComponent({
   name: 'StandardForm',
   components: {
+    ElDatePicker,
     JsxRender
   },
   props: {
@@ -194,6 +196,9 @@ export default defineComponent({
   }
 })
 </script>
+<style lang="scss">
+@use "element-plus/theme-chalk/src/date-picker.scss";
+</style>
 <style lang="scss" scoped>
 .form-item-control {
   position: relative;

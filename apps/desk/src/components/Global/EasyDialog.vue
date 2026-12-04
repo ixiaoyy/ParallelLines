@@ -59,7 +59,7 @@
   </teleport>
 </template>
 <script setup lang="ts">
-import { ref, watch, computed, type PropType, type HTMLAttributes } from 'vue'
+import { ref, watch, computed, onMounted, type PropType, type HTMLAttributes } from 'vue'
 import { useStore } from '@/store'
 const props = defineProps({
   width: {
@@ -195,6 +195,11 @@ const close = (needEmit = false) => {
   if (props.listenWindowSizeChange) window.removeEventListener('resize', resetSize, true)
   emit('close')
 }
+
+// A lazily mounted settings panel may start with its dialog already open.
+onMounted(() => {
+  if (props.modelValue) open()
+})
 </script>
 
 <style lang='scss' scoped>

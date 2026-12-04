@@ -19,6 +19,7 @@ ENV VITE_RESUME_ENTRY_ENABLED=$VITE_RESUME_ENTRY_ENABLED
 ENV VITE_DESK_SEARCH_WEATHER=$VITE_DESK_SEARCH_WEATHER
 # The hosted Desk is not a browser extension; keep these files in source only.
 RUN pnpm run build \
+    && node scripts/check-initial-assets.mjs \
     && rm -f dist-desk/manifest.json dist-desk/popup.html dist-desk/popup.js dist-desk/sw.js \
     && rm -rf dist-desk/workbox
 

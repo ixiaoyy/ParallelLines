@@ -16,15 +16,13 @@ import {
   ElFormItem,
   ElInputNumber,
   ElIcon,
-  ElColorPicker,
   ElSwitch,
   ElTooltip,
   ElAlert,
   ElCheckbox,
   ElImage,
   ElTabs,
-  ElTabPane,
-  ElDatePicker
+  ElTabPane
 } from 'element-plus'
 import EasyDialog from '@/components/Global/EasyDialog.vue'
 import Icon from '@/components/Tools/Icon.vue'
@@ -49,7 +47,6 @@ const init = () => {
     ElFormItem,
     ElInputNumber,
     ElIcon,
-    ElColorPicker,
     ElSwitch,
     ElTooltip,
     ElAlert,
@@ -57,7 +54,6 @@ const init = () => {
     ElImage,
     ElTabs,
     ElTabPane,
-    ElDatePicker,
   ]
   components.forEach((component) => {
     app.use(component)

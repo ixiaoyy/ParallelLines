@@ -66,7 +66,7 @@ export default defineComponent({
       } else {
         dialogVisible.value = false
       }
-    })
+    }, { immediate: true })
     const close = () => {
       emit('update:visible', false)
     }
