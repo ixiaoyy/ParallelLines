@@ -1,5 +1,7 @@
 // 游戏专属插画按固定标识匹配，使用各自的版本化 CDN 地址。
 const CATALOG_COVER_PATHS: Readonly<Record<string, string>> = {
+  "open-late": "/catalog/2026-12-04-v1/covers/open-late.webp",
+  "speeddating": "/catalog/2026-12-04-v1/covers/speeddating.webp",
   "astra-018c7f79463bb6a93fe7": "/catalog/2026-09-26-v2/covers/astra-018c7f79463bb6a93fe7.webp",
   "astra-020bc8d35fff46649d48": "/catalog/2026-09-26-v2/covers/astra-020bc8d35fff46649d48.webp",
   "astra-02e8a97587019eaa433a": "/catalog/2026-09-26-v2/covers/astra-02e8a97587019eaa433a.webp",

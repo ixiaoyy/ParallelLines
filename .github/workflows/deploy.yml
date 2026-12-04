@@ -304,7 +304,18 @@ jobs:
               exit 1
             fi
             case "$DEPLOY_JOB" in
-              deploy-backend|deploy-nginx)
+              deploy-backend)
+                # 增量发布复用现有数据库和缓存。依赖不健康时先停，不标记后端待发布。
+                for dependency in db redis; do
+                  dependency_id=$($COMPOSE $COMPOSE_FILES ps --status running -q "$dependency")
+                  if [ -z "$dependency_id" ] || [ "$(sudo docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$dependency_id")" != 'running healthy' ]; then
+                    echo "::error::Backend deploy requires an existing healthy $dependency container."
+                    exit 1
+                  fi
+                done
+                record_release "$@"
+                ;;
+              deploy-nginx)
                 record_release "$@"
                 ;;
               deploy-full-stack|deploy-frontend)
@@ -334,10 +345,17 @@ jobs:
                 PHASE="compose full deploy"
                 ;;
               deploy-backend)
+                # 只构建并更新后端服务。API 完成迁移且健康后才启动新 worker。
                 if [ "$TRAFFIC_ENABLED" = true ]; then
-                  $COMPOSE $COMPOSE_FILES up -d --build api worker traffic-worker
+                  $COMPOSE $COMPOSE_FILES build api worker traffic-worker
                 else
-                  $COMPOSE $COMPOSE_FILES up -d --build api worker
+                  $COMPOSE $COMPOSE_FILES build api worker
+                fi
+                $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 240 api
+                if [ "$TRAFFIC_ENABLED" = true ]; then
+                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 90 worker traffic-worker
+                else
+                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 90 worker
                 fi
                 $COMPOSE $COMPOSE_FILES exec -T nginx nginx -s reload
                 PHASE="backend deploy"
