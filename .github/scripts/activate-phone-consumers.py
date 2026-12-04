@@ -24,9 +24,10 @@ ROOT = Path('/data/deployment/parallellines-phone-auth-448d2a3')
 
 
 def call(*args, data=None, env=None, timeout=90):
-    p = sp.run([str(a) for a in args], env=env, input=data, stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=timeout)
+    p = sp.run([str(a) for a in args], env=env, input=data, stdout=sp.PIPE, stderr=sp.PIPE, timeout=timeout)
     if p.returncode:
-        raise RuntimeError('command_failed:' + ':'.join(args[:2]))
+        missing = sorted(set(re.findall(rb'(?i)required variable ([A-Z][A-Z0-9_]*) is missing', p.stderr)))
+        raise RuntimeError('command_failed:' + ':'.join(args[:2]) + (':missing:' + ','.join(x.decode() for x in missing) if missing else ''))
     return p.stdout
 
 
@@ -82,16 +83,22 @@ def prepare(role):
         command.extend(('-f', f))
     env = os.environ.copy()
     live_env = dict(pair.split('=', 1) for pair in live['Config']['Env'] if '=' in pair)
-    for f in files:
-        for key, var in re.findall(r'^\s+([A-Z][A-Z0-9_]*):\s*["\']?\$\{([A-Z][A-Z0-9_]*)(?=[}:?-])', Path(f).read_text(), re.MULTILINE):
-            if key in live_env:
-                if var in env and var != key:
-                    need(env[var] == live_env[key], 'conflicting_interpolation:' + role)
-                env[var] = live_env[key]
-    if role == 'newapi':
-        ip = IPv4Address(live['NetworkSettings']['Networks']['parallellines-workspace-ai']['IPAddress'])
+    scope_env = dict(live_env)
+    if role != 'bridge':
+        gateway = live if role == 'newapi' else current(project, 'newapi')
+        upstream = dict(pair.split('=', 1) for pair in gateway['Config']['Env'] if '=' in pair)
+        for k, v in upstream.items():
+            if k.startswith(('FLUX_', 'TAVERN_RELEASE_', 'WORKSPACE_AI_')) or k == 'UMAMI_WEBSITE_ID':
+                scope_env[k] = v
+        ip = IPv4Address(gateway['NetworkSettings']['Networks']['parallellines-workspace-ai']['IPAddress'])
         need(ip.is_private, 'unexpected_workspace_network')
         env['WORKSPACE_AI_NEW_API_IP'] = str(ip)
+    for f in files:
+        for key, var in re.findall(r'^\s+([A-Z][A-Z0-9_]*):\s*["\']?\$\{([A-Z][A-Z0-9_]*)(?=[}:?-])', Path(f).read_text(), re.MULTILINE):
+            if key in scope_env:
+                if var in env and var != key:
+                    need(env[var] == scope_env[key], 'conflicting_interpolation:' + role)
+                env[var] = scope_env[key]
     before = json.loads(call(*command, 'config', '--format', 'json', env=env))
     configured = before['services'][service]
     need(all(str(v) == live_env.get(k) for k, v in configured.get('environment', {}).items()),
