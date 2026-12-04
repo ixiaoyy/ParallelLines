@@ -1,0 +1,47 @@
+"""Read-only release preflight. Never emit configuration values or user records."""
+import json
+from pathlib import Path
+import subprocess
+
+
+def read(*args, source=None):
+    return subprocess.run(args, input=source, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, check=True, timeout=30).stdout.strip()
+
+
+def main():
+    keys = {"PNVS_ACCESS_KEY_ID", "PNVS_ACCESS_KEY_SECRET", "PNVS_SIGN_NAME", "PNVS_TEMPLATE_CODE",
+            "PNVS_RESET_TEMPLATE_CODE", "PHONE_SIGNUP_DIGEST_KEY"}
+    values = {}
+    path = Path("/opt/parallellines/apps/api/.env")
+    for line in path.read_text().splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.strip() in keys:
+            values[key.strip()] = value.strip().strip("\"'")
+    ready = {key: bool(values.get(key)) for key in sorted(keys)}
+    ready["PHONE_SIGNUP_DIGEST_KEY"] = len(values.get("PHONE_SIGNUP_DIGEST_KEY", "").encode()) >= 32
+    api = read("docker", "ps", "-q", "--filter", "label=com.docker.compose.project=parallellines",
+               "--filter", "label=com.docker.compose.service=api").splitlines()
+    if len(api) != 1:
+        raise RuntimeError("production_api_not_unique")
+    source = '''import asyncio, json
+from sqlalchemy import text
+from app.db.session import AsyncSessionLocal
+async def count():
+    async with AsyncSessionLocal() as s:
+        rows = await s.execute(text("SELECT status, COUNT(*) FROM background_jobs WHERE queue = :queue GROUP BY status"), {"queue":"account_projection"})
+        queued = dict(rows.all())
+        heads = await s.execute(text("SELECT version_num FROM alembic_version"))
+        print(json.dumps({"queued":queued.get("queued",0),"running":queued.get("running",0),"dead":queued.get("dead",0),"migration":heads.scalars().all()}))
+asyncio.run(count())
+'''
+    result = json.loads(read("docker", "exec", "-i", api[0], "python", "-B", "-", source=source).splitlines()[-1])
+    base = Path('/data/deployment/parallellines-account-projection-v1')
+    dispatch = base / 'dispatch'
+    print(json.dumps({"phone_config_present": ready, "projection_jobs": result,
+                      "projection_dispatch_present": dispatch.is_file(),
+                      "projection_timer_active": subprocess.run(["systemctl", "is-active", "--quiet", "parallellines-account-projection.timer"], check=False).returncode == 0}))
+
+
+if __name__ == '__main__':
+    main()
