@@ -1,6 +1,7 @@
 """Read-only release preflight. Never emit configuration values or user records."""
 import json
 from pathlib import Path
+import re
 import subprocess
 
 
@@ -38,10 +39,15 @@ asyncio.run(count())
     result = json.loads(read("docker", "exec", "-i", api[0], "python", "-B", "-", source=source).splitlines()[-1])
     base = Path('/data/deployment/parallellines-account-projection-v1')
     dispatch = base / 'dispatch'
+    body = dispatch.read_text() if dispatch.is_file() and not dispatch.is_symlink() else ''
     timer_rows = read("systemctl", "list-timers", "--all", "--no-pager", "--no-legend", "*account-projection*")
     timers = sorted({word for word in timer_rows.split() if word.endswith('.timer')})
     print(json.dumps({"projection_jobs": result,
                       "projection_dispatch_present": dispatch.is_file(),
+                      "projection_layout": sorted(p.name for p in base.iterdir() if re.fullmatch('[a-z0-9_.-]+', p.name)),
+                      "projection_paths": sorted(set(re.findall(r'/data/deployment/parallellines-account-projection-v1/[a-z0-9_./-]+', body))),
+                      "projection_run_modes": {"docker_exec": 'docker exec' in body, "docker_run": 'docker run' in body,
+                                               "known_gateway_version": 'v0.13.2-pkce.16-loginfix.6' in body},
                       "projection_timer_active": any(subprocess.run(["systemctl", "is-active", "--quiet", timer], check=False).returncode == 0 for timer in timers)}))
 
 
