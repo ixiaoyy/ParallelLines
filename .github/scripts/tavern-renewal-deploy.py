@@ -87,7 +87,9 @@ def atomic(path, data, previous=None):
 
 def with_version(data):
     text = data.decode()
-    require(OLD in text and NEW not in text, "unrecognized projection allowlist")
+    require(OLD in text, "unrecognized projection allowlist")
+    if NEW in text:
+        return data  # exact version staged by an earlier, failed container activation
     last = "v0.13.2-pkce.16-loginfix.4"
     found = [line for line in text.splitlines() if OLD in line and last in line]
     require(len(found) == 1, "projection allowlist occurs unexpectedly")
@@ -117,8 +119,32 @@ def release(work, patch, addon):
             labels["com.docker.compose.service"] == "newapi", "unexpected New API Compose identity")
     require(live["Config"]["Image"] == "parallellines-newapi:" + OLD and version() == OLD,
             "New API baseline changed; do not overwrite another release")
+    target_tag = "parallellines-newapi:" + NEW
+    override_bytes = f"services:\n  newapi:\n    image: {target_tag}\n".encode()
     require(all(Path(f).is_file() and f.startswith(("/data/deployment/", directory + "/")) for f in files)
-            and str(OVERRIDE) not in files and not OVERRIDE.exists(), "unexpected Compose files")
+            and str(OVERRIDE) not in files and
+            (not OVERRIDE.exists() or (not OVERRIDE.is_symlink() and OVERRIDE.read_bytes() == override_bytes)),
+            "unexpected Compose files")
+    # Compose has historical interpolation variables not present in Actions.
+    # Recover the already-running values in server memory only, never print or
+    # export them from the host, and retain the same mounts and environment.
+    live_env = dict(item.split("=", 1) for item in live["Config"]["Env"] if "=" in item)
+    assignments = {}
+    for file in files:
+        for key, var in re.findall(r'^\s+([A-Z][A-Z0-9_]*):\s*["\']?\$\{([A-Z][A-Z0-9_]*)(?=[}:?-])',
+                                   Path(file).read_text(), re.MULTILINE):
+            if key in live_env and var.startswith(("FLUX_RELEASE_", "TAVERN_RELEASE_")):
+                require(var not in assignments or assignments[var] == live_env[key],
+                        "ambiguous existing Compose interpolation")
+                assignments[var] = live_env[key]
+    os.environ.update(assignments)
+    compose = ["docker", "compose", "--project-name", project, "--project-directory", directory]
+    for f in files:
+        compose.extend(["-f", f])
+    config = json.loads(run(*compose, "config", "--format", "json", capture=True))
+    configured_env = config["services"]["newapi"].get("environment", {})
+    mismatches = [key for key, value in configured_env.items() if str(value) != live_env.get(key)]
+    require(not mismatches, "existing New API environment would change: " + ",".join(mismatches))
     require(any(m["Destination"] == "/data" and m["Source"] == str(MODULE.parent) for m in syn["Mounts"]),
             "Synapse module is not in the expected persistent mount")
     require(elem["State"]["Running"] and syn["State"]["Running"], "chat services not running")
@@ -184,18 +210,14 @@ def release(work, patch, addon):
     base_tag = "parallellines-newapi:" + OLD
     require(run("docker", "image", "inspect", "--format", "{{.Id}}", base_tag, capture=True).decode().strip() == live["Image"],
             "rollback image tag changed")
-    target_tag = "parallellines-newapi:" + NEW
     (image_dir / "Dockerfile").write_text(
         f"FROM {base_tag}\nCOPY --chmod=0755 new-api /new-api\nLABEL org.opencontainers.image.version={NEW}\n")
     run("docker", "build", "-t", target_tag, image_dir)
-    compose = ["docker", "compose", "--project-name", project, "--project-directory", directory]
-    for f in files:
-        compose.extend(["-f", f])
     require(MODULE.read_bytes() == old_module and DISPATCH.read_bytes() == old_dispatch
             and inspect(API)["Id"] == live["Id"], "production changed during staging")
     changed_api = changed_syn = changed_index = False
     try:
-        atomic(OVERRIDE, f"services:\n  newapi:\n    image: {target_tag}\n".encode())
+        atomic(OVERRIDE, override_bytes)
         atomic(DISPATCH, next_dispatch, dispatch_stat)
         changed_api = True
         run(*compose, "-f", OVERRIDE, "up", "-d", "--no-deps", "--no-build", "--force-recreate", "newapi")
@@ -229,12 +251,14 @@ def release(work, patch, addon):
         if changed_syn:
             atomic(MODULE, old_module, module_stat)
             run("docker", "restart", "--time", "15", SYNAPSE)
-        if changed_api:
-            run(*compose, "up", "-d", "--no-deps", "--no-build", "--force-recreate", "newapi")
-        if DISPATCH.read_bytes() == next_dispatch:
-            atomic(DISPATCH, old_dispatch, dispatch_stat)
-        if OVERRIDE.is_file():
-            OVERRIDE.unlink()
+        try:
+            if changed_api and inspect(API)["Id"] != live["Id"]:
+                run(*compose, "up", "-d", "--no-deps", "--no-build", "--force-recreate", "newapi")
+        finally:
+            if DISPATCH.read_bytes() == next_dispatch:
+                atomic(DISPATCH, old_dispatch, dispatch_stat)
+            if OVERRIDE.is_file():
+                OVERRIDE.unlink()
         raise
 
 
