@@ -147,7 +147,11 @@ def ready(role, project, service, image):
         return False
     if role == 'chat':
         return public('https://chat.pingxingxian.space/health')[0] == 200
-    return public('https://chat.pingxingxian.space/auth/oidc/.well-known/openid-configuration')[0] == 200
+    # Use the issuer actually configured by Open WebUI, not the Chat SPA fallback.
+    issuer = 'https://pingxingxian.space/auth/oidc'
+    discovery = json.loads(call('curl', '-fsS', '--max-time', '8',
+                                issuer + '/.well-known/openid-configuration', timeout=10))
+    return discovery.get('issuer') == issuer and discovery.get('jwks_uri', '').startswith(issuer + '/')
 
 
 def up(command, service, env):

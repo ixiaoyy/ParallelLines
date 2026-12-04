@@ -2,7 +2,7 @@ name: Release reviewed phone consumers
 on:
   push:
     branches: [ops/phone-auth-preflight]
-    paths: ['.github/workflows/release-phone-consumers.yml']
+    paths: ['.github/workflows/release-phone-consumers.yml', '.github/scripts/activate-phone-consumers.py']
 permissions:
   contents: read
 concurrency:
