@@ -39,3 +39,12 @@ jobs:
             sudo -n docker exec "$element" sha256sum /app/index.html
             sudo -n find /data/deployment/parallellines-account-projection-v1 -maxdepth 2 -type f -printf '%p\n'
             sudo -n grep -rl --include='*.sh' --include='*.py' --include='*.json' 'v0.13.2-pkce.16-loginfix.3' /data/deployment/parallellines-account-projection-v1 /opt/parallellines/.github/scripts || true
+            sudo -n python3 - <<'PY'
+            from pathlib import Path
+            import re
+            data=Path('/data/deployment/parallellines-account-projection-v1/dispatch').read_text()
+            for i,line in enumerate(data.splitlines(),1):
+                if 'loginfix.3' in line:
+                    print(i, 'versions='+','.join(re.findall(r'v0\.13\.2-pkce\.16(?:-loginfix\.\d+)?',line)),
+                          'case_pattern='+str('|' in line and ')' in line))
+            PY
