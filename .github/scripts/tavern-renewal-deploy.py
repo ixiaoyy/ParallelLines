@@ -1,0 +1,248 @@
+"""One reviewed role-renewal release; does not invoke a model or renew a room."""
+import ast
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess as sp
+import sys
+import tarfile
+import tempfile
+import time
+
+OLD, NEW = "v0.13.2-pkce.16-loginfix.3", "v0.13.2-pkce.16-loginfix.5"
+API = "pl-official-candidate-20261030-newapi-1"
+SYNAPSE = "parallellines-entertainment-synapse-1"
+ELEMENT = "parallellines-entertainment-element-1"
+STATUS = "https://api.pingxingxian.space/api/status"
+SITE = "https://tavern.pingxingxian.space"
+MATRIX = "https://matrix.pingxingxian.space"
+DISPATCH = Path("/data/deployment/parallellines-account-projection-v1/dispatch")
+MODULE = Path("/data/services/parallellines-entertainment/data/synapse/tavern_flux.py")
+OVERRIDE = Path("/data/deployment/parallellines-newapi-tavern-diagnostics-20261203/newapi-tavern-renewal.override.yaml")
+
+
+def run(*args, capture=False, data=None, timeout=180):
+    return sp.run([str(x) for x in args], input=data, check=True, timeout=timeout,
+                  stdout=sp.PIPE if capture else None).stdout
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def http(url, output=None):
+    args = ("curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
+            "--proto-redir", "=https", "--connect-timeout", "10", "--max-time", "120")
+    if output:
+        run(*args, "--output", output, url)
+        return None
+    return run(*args, url, capture=True, timeout=125)
+
+
+def inspect(container):
+    return json.loads(run("docker", "inspect", container, capture=True))[0]
+
+
+def version():
+    return json.loads(http(STATUS))["data"]["version"]
+
+
+def retry(check, description):
+    for _ in range(30):
+        try:
+            if check():
+                return
+        except (sp.SubprocessError, ValueError, KeyError):
+            pass
+        time.sleep(3)
+    raise RuntimeError(description)
+
+
+def atomic(path, data, previous=None):
+    if previous is None:
+        require(not path.is_symlink(), "unsafe override file")
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(data)
+        name = tmp.name
+    try:
+        if previous is not None:
+            os.chmod(name, stat.S_IMODE(previous.st_mode))
+            os.chown(name, previous.st_uid, previous.st_gid)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def with_version(data):
+    text = data.decode()
+    require(OLD in text and NEW not in text, "unrecognized projection allowlist")
+    last = "v0.13.2-pkce.16-loginfix.4"
+    found = [line for line in text.splitlines() if OLD in line and last in line]
+    require(len(found) == 1, "projection allowlist occurs unexpectedly")
+    line = found[0]
+    match = re.search(r"""(['"])(parallellines-newapi:)?""" + re.escape(last) + r"\1", line)
+    require(match is not None, "unrecognized projection allowlist quoting")
+    end = match.end()
+    before = line[:match.start()]
+    tail = line[end:].lstrip()
+    require(tail.startswith((",", "]", "}", ")")) and
+            re.search(r"""(['"])(?:parallellines-newapi:)?""" + re.escape(OLD) + r"\1\s*,", before),
+            "unrecognized projection allowlist structure")
+    quote = match.group(1)
+    changed = line[:end] + ", " + quote + (match.group(2) or "") + NEW + quote + line[end:]
+    return text.replace(line, changed, 1).encode()
+
+
+def release(work, patch, addon):
+    live = inspect(API)
+    syn = inspect(SYNAPSE)
+    elem = inspect(ELEMENT)
+    labels = live["Config"]["Labels"]
+    project = labels["com.docker.compose.project"]
+    directory = labels["com.docker.compose.project.working_dir"]
+    files = labels["com.docker.compose.project.config_files"].split(",")
+    require(project == "pl-official-candidate-20261030" and directory == "/opt/pl-official-candidate-20261030" and
+            labels["com.docker.compose.service"] == "newapi", "unexpected New API Compose identity")
+    require(live["Config"]["Image"] == "parallellines-newapi:" + OLD and version() == OLD,
+            "New API baseline changed; do not overwrite another release")
+    require(all(Path(f).is_file() and f.startswith(("/data/deployment/", directory + "/")) for f in files)
+            and str(OVERRIDE) not in files and not OVERRIDE.exists(), "unexpected Compose files")
+    require(any(m["Destination"] == "/data" and m["Source"] == str(MODULE.parent) for m in syn["Mounts"]),
+            "Synapse module is not in the expected persistent mount")
+    require(elem["State"]["Running"] and syn["State"]["Running"], "chat services not running")
+    require(MODULE.is_file() and not MODULE.is_symlink() and DISPATCH.is_file() and not DISPATCH.is_symlink(),
+            "unexpected runtime files")
+    old_module, old_dispatch = MODULE.read_bytes(), DISPATCH.read_bytes()
+    module_stat, dispatch_stat = MODULE.stat(), DISPATCH.stat()
+    staged = work / "tavern_flux.py"
+    try:
+        run("patch", "--batch", "--forward", "--fuzz=0", "--silent", "-o", staged, MODULE, patch, capture=True)
+    except sp.CalledProcessError:
+        # Production has an additional local revision. Extend its verified
+        # interface without replacing any function body or exporting its source.
+        tree = ast.parse(old_module)
+        classes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "TavernFlux"]
+        require(len(classes) == 1 and b"_renew_old_init" not in old_module, "unexpected Synapse module")
+        methods = {node.name: node for node in classes[0].body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        require({"__init__", "model_options", "model_room", "room_events", "last_invite", "matches_invite", "subject"}
+                .issubset(methods) and "renew" not in methods
+                and "set_model" in {arg.arg for arg in methods["model_room"].args.kwonlyargs},
+                "installed Synapse module lacks the known role contract")
+        staged.write_bytes(old_module.rstrip(b"\n") + b"\n" + addon)
+        print("Using the additive Synapse adapter; installed handlers preserved", flush=True)
+    compile(staged.read_bytes(), "tavern_flux.py", "exec")
+    next_dispatch = with_version(old_dispatch)
+    if old_dispatch.startswith(b"#!/") and b"python" in old_dispatch.splitlines()[0]:
+        compile(next_dispatch, "dispatch", "exec")
+    else:
+        run("bash", "-n", data=next_dispatch)
+    before_index = run("docker", "exec", ELEMENT, "cat", "/app/index.html", capture=True)
+    require(hashlib.sha256(before_index).hexdigest() == "acbdfdec0f052c9941d9e3cd7469253458cb82b35ca7439c8bef82132afeeec6",
+            "Element index changed; leave the other frontend release intact")
+    (work / "before-index.html").write_bytes(before_index)
+
+    binary_url = "https://github.com/ixiaoyy/parallellines-new-api/releases/download/" + NEW + "/new-api-linux-amd64.gz"
+    static_url = "https://github.com/ixiaoyy/parallellines-entertainment/releases/download/tavern-renewal-67c3de1/tavern-renewal-static.tar.gz"
+    binary_archive, static_archive = work / "new-api.gz", work / "static.tar.gz"
+    http(binary_url, binary_archive)
+    http(static_url, static_archive)
+    require(digest(binary_archive) == "429360e5cde2605293084e705edcd37080266fd168da02eb92c7b2ca1f77b18f" and
+            digest(static_archive) == "8b1a54d0211b0f92b4e56c9cc131323731b2e6448614dd7e3bc44ba929163f89",
+            "published artifact mismatch")
+    image_dir = work / "image"
+    image_dir.mkdir()
+    with gzip.open(binary_archive, "rb") as source, (image_dir / "new-api").open("wb") as dest:
+        shutil.copyfileobj(source, dest)
+    require(digest(image_dir / "new-api") == "1e3b25c0f44248c8a4160004e9dd2b7581d48c507042d8a3c9d4f1f0bbc0bedf",
+            "binary mismatch")
+    static = work / "web"
+    static.mkdir()
+    with tarfile.open(static_archive, "r:gz") as archive:
+        require(all((m.isfile() or m.isdir()) and not m.name.startswith("/") and
+                    ".." not in Path(m.name).parts for m in archive.getmembers()), "unsafe static archive")
+        archive.extractall(static, filter="data")
+    index = static / "index.html"
+    require(index.is_file() and (static / "bundles").is_dir() and not (static / "config.json").exists(),
+            "static package missing build or includes runtime config")
+    index_data = index.read_bytes()
+    urls = re.findall(rb'["\']((?:\./)?bundles/[a-f0-9]{20}/[A-Za-z0-9_.-]+\.(?:js|css))["\']', index_data)
+    require(urls and all((static / p.decode().removeprefix("./")).is_file() for p in urls), "static entry assets incomplete")
+
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", live["Image"]) is not None, "invalid base image")
+    base_tag = "parallellines-newapi:" + OLD
+    require(run("docker", "image", "inspect", "--format", "{{.Id}}", base_tag, capture=True).decode().strip() == live["Image"],
+            "rollback image tag changed")
+    target_tag = "parallellines-newapi:" + NEW
+    (image_dir / "Dockerfile").write_text(
+        f"FROM {base_tag}\nCOPY --chmod=0755 new-api /new-api\nLABEL org.opencontainers.image.version={NEW}\n")
+    run("docker", "build", "-t", target_tag, image_dir)
+    compose = ["docker", "compose", "--project-name", project, "--project-directory", directory]
+    for f in files:
+        compose.extend(["-f", f])
+    require(MODULE.read_bytes() == old_module and DISPATCH.read_bytes() == old_dispatch
+            and inspect(API)["Id"] == live["Id"], "production changed during staging")
+    changed_api = changed_syn = changed_index = False
+    try:
+        atomic(OVERRIDE, f"services:\n  newapi:\n    image: {target_tag}\n".encode())
+        atomic(DISPATCH, next_dispatch, dispatch_stat)
+        changed_api = True
+        run(*compose, "-f", OVERRIDE, "up", "-d", "--no-deps", "--no-build", "--force-recreate", "newapi")
+        retry(lambda: version() == NEW, "new API did not report the release version")
+        print("New API ready", flush=True)
+        changed_syn = True
+        atomic(MODULE, staged.read_bytes(), module_stat)
+        run("docker", "restart", "--time", "15", SYNAPSE)
+        def synapse_ready():
+            result = run("curl", "-sS", "--max-time", "8", "-o", "/dev/null", "-w", "%{http_code}",
+                         "-H", "Origin: " + SITE, "-H", "Content-Type: application/json", "-d", "{}",
+                         MATRIX + "/_synapse/client/tavern-flux/v1/renew", capture=True)
+            return result in (b"401", b"403")
+        retry(synapse_ready, "Synapse did not expose the authenticated renewal route")
+        print("Synapse ready", flush=True)
+        # Keep old hashed assets and the mounted config; switch just the static entry atomically.
+        index.unlink()
+        run("docker", "cp", str(static) + "/.", f"{ELEMENT}:/app/")
+        (work / "next-index.html").write_bytes(index_data)
+        run("docker", "cp", work / "next-index.html", f"{ELEMENT}:/app/.renewal-index.html")
+        changed_index = True
+        run("docker", "exec", ELEMENT, "mv", "/app/.renewal-index.html", "/app/index.html")
+        retry(lambda: http(SITE + "/") == index_data, "public Element entry did not switch")
+        for url in urls:
+            http(SITE + "/" + url.decode().removeprefix("./"), work / "check-asset")
+        print("Sakana renewal deployment verified; no room or wallet was modified", flush=True)
+    except BaseException:
+        if changed_index:
+            run("docker", "cp", work / "before-index.html", f"{ELEMENT}:/app/.renewal-index.html")
+            run("docker", "exec", ELEMENT, "mv", "/app/.renewal-index.html", "/app/index.html")
+        if changed_syn:
+            atomic(MODULE, old_module, module_stat)
+            run("docker", "restart", "--time", "15", SYNAPSE)
+        if changed_api:
+            run(*compose, "up", "-d", "--no-deps", "--no-build", "--force-recreate", "newapi")
+        if DISPATCH.read_bytes() == next_dispatch:
+            atomic(DISPATCH, old_dispatch, dispatch_stat)
+        if OVERRIDE.is_file():
+            OVERRIDE.unlink()
+        raise
+
+
+if __name__ == "__main__":
+    import base64
+    with tempfile.TemporaryDirectory(prefix="tavern-renewal-") as folder:
+        work = Path(folder)
+        patch = work / "renew.patch"
+        patch.write_bytes(base64.b64decode(sys.argv[1], validate=True))
+        addon = base64.b64decode(sys.argv[2], validate=True)
+        release(work, patch, addon)

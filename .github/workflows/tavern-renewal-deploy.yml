@@ -1,0 +1,44 @@
+name: Deploy the reviewed Tavern renewal
+
+on:
+  push:
+    branches: [ops/tavern-renewal-preflight]
+    paths: ['.github/workflows/tavern-renewal-deploy.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'ixiaoyy/ParallelLines'
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: package
+        run: |
+          set -euo pipefail
+          root=.github/scripts
+          python3 -m py_compile "$root/tavern-renewal-deploy.py" "$root/tavern-renewal-synapse-addon.py"
+          echo "program=$(base64 -w0 "$root/tavern-renewal-deploy.py")" >> "$GITHUB_OUTPUT"
+          echo "patch=$(base64 -w0 "$root/tavern-renewal-synapse.patch")" >> "$GITHUB_OUTPUT"
+          echo "addon=$(base64 -w0 "$root/tavern-renewal-synapse-addon.py")" >> "$GITHUB_OUTPUT"
+      - uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
+          timeout: 20s
+          command_timeout: 14m
+          script: |
+            set -eu
+            printf '%s' '${{ steps.package.outputs.program }}' | base64 -d |
+              sudo -n python3 -B - '${{ steps.package.outputs.patch }}' '${{ steps.package.outputs.addon }}'
