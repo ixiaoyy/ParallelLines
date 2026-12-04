@@ -131,6 +131,8 @@ class EmailNotificationService:
         )
         if notification is None:
             raise NotFoundError("notification_not_found", "Notification not found")
+        if not notification.user.email:
+            return {"skipped": True, "reason": "email_not_bound"}
         if not await self._can_send_notification_email(notification.user_id, notification.type):
             return {"skipped": True, "reason": "preference_disabled"}
 
@@ -213,7 +215,7 @@ class EmailNotificationService:
         skipped_count = 0
         for preference in preferences:
             user = preference.user
-            if user.status != "active" or not self._digest_due(preference):
+            if user.status != "active" or not user.email or not self._digest_due(preference):
                 skipped_count += 1
                 continue
             period_start = self._digest_period_start(preference)
@@ -378,10 +380,7 @@ class EmailNotificationService:
             return False
         # Quiet hours use UTC hours. Start == end means "quiet all day"; clear either field
         # to disable quiet hours.
-        if (
-            preference.quiet_hours_start is not None
-            and preference.quiet_hours_end is not None
-        ):
+        if preference.quiet_hours_start is not None and preference.quiet_hours_end is not None:
             current_hour = utcnow().hour
             start = preference.quiet_hours_start
             end = preference.quiet_hours_end

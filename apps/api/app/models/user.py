@@ -16,12 +16,14 @@ class User(IntegerPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "users"
     __table_args__ = (
         UniqueConstraint("email", name="uq_users_email"),
+        UniqueConstraint("phone_digest", name="uq_users_phone_digest"),
         UniqueConstraint("username", name="uq_users_username"),
         Index("ix_users_is_persona_created_at", "is_persona", "created_at"),
     )
 
     username: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    phone_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     avatar_url: Mapped[str | None] = mapped_column(String(512))
     display_name: Mapped[str | None] = mapped_column(

@@ -12,6 +12,7 @@ import {
   changePassword,
   confirmEmailChange,
   confirmPasswordReset,
+  completePhoneSignup,
   disableTwoFactor,
   enableTwoFactor,
   fetchCurrentUser,
@@ -129,6 +130,10 @@ export function useRegister() {
 
 export function useVerifyEmail() {
   return useTokenPairMutation<VerifyEmailRequest>(verifyEmail);
+}
+
+export function useCompletePhoneSignup() {
+  return useTokenPairMutation(completePhoneSignup);
 }
 
 export function useVerifyTwoFactorLogin() {

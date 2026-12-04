@@ -38,6 +38,7 @@ class ChatSsoStateResponse(BaseModel):
     username: str | None = None
     email: str | None = None
     email_verified: bool = False
+    phone_verified: bool = False
     role: Literal["user", "moderator", "admin"] | None = None
 
 

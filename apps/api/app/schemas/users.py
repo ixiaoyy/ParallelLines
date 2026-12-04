@@ -14,7 +14,7 @@ from app.schemas.forum import TopicResponse
 class UserPublic(ORMModel):
     id: str
     username: str
-    email: EmailStr
+    email: EmailStr | None
     avatar_url: str | None = None
     display_name: str | None = None
     bio: str | None = None

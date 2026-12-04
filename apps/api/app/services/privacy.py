@@ -148,7 +148,7 @@ class PrivacyService:
         action: str,
     ) -> PrivacyActionResponse:
         old_username = user.username
-        old_email = user.email
+        old_email = user.email or ""
         anonymous_username = anonymous_username_for(user.id)
         anonymous_email = anonymous_email_for(user.id)
         now = utcnow()
@@ -167,6 +167,7 @@ class PrivacyService:
         before_status = user.status
         user.username = anonymous_username
         user.email = anonymous_email
+        user.phone_digest = None
         user.hashed_password = hash_password(secrets.token_urlsafe(48))
         user.avatar_url = None
         user.display_name = None
@@ -287,7 +288,8 @@ class PrivacyService:
         )
         await self._disable_email_preferences(user.id)
         await self._clear_search_logs(user.id)
-        await self._redact_background_email_payloads(old_email, anonymous_email)
+        if old_email:
+            await self._redact_background_email_payloads(old_email, anonymous_email)
         return PrivacyCleanupCounts(
             revoked_sessions=revoked_sessions,
             deleted_security_tokens=deleted_security_tokens,
@@ -406,7 +408,8 @@ class PrivacyService:
             await self.session.scalars(
                 select(EmailDeliveryEvent).where(
                     or_(
-                        EmailDeliveryEvent.user_id == user_id, EmailDeliveryEvent.email == old_email
+                        EmailDeliveryEvent.user_id == user_id,
+                        EmailDeliveryEvent.email == old_email if old_email else False,
                     )
                 )
             )
@@ -418,7 +421,10 @@ class PrivacyService:
         inbound_rows = list(
             await self.session.scalars(
                 select(InboundEmail).where(
-                    or_(InboundEmail.user_id == user_id, InboundEmail.from_email == old_email)
+                    or_(
+                        InboundEmail.user_id == user_id,
+                        InboundEmail.from_email == old_email if old_email else False,
+                    )
                 )
             )
         )
@@ -429,7 +435,10 @@ class PrivacyService:
         spam_actions = list(
             await self.session.scalars(
                 select(SpamAction).where(
-                    or_(SpamAction.user_id == user_id, SpamAction.email == old_email)
+                    or_(
+                        SpamAction.user_id == user_id,
+                        SpamAction.email == old_email if old_email else False,
+                    )
                 )
             )
         )
@@ -561,6 +570,8 @@ def redact_email_from_mapping(
 
 
 def redact_email_value(value: object, old_email: str, anonymous_email: str) -> object:
+    if not old_email:
+        return value
     if isinstance(value, str):
         return value.replace(old_email, anonymous_email)
     if isinstance(value, dict):

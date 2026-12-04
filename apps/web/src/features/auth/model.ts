@@ -6,7 +6,7 @@ export const CURRENT_USER_STALE_TIME_MS = 5 * 60_000;
 export interface UserPublic {
   id: string;
   username: string;
-  email: string;
+  email: string | null;
   avatar_url: string | null;
   display_name: string | null;
   bio: string | null;

@@ -7,7 +7,7 @@ import asyncio
 import json
 import re
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.db.session import AsyncSessionLocal
 from app.models.user import User
@@ -19,7 +19,11 @@ SUBJECT = re.compile(r"[1-9][0-9]{0,18}")
 def eligible_subjects():
     # The primary login itself treats active as eligible. Do not provision
     # pending/unverified, blocked, deleted, or system-operated persona accounts.
-    return select(User.id).where(User.status == "active", User.is_persona.is_(False))
+    return select(User.id).where(
+        User.status == "active",
+        User.is_persona.is_(False),
+        or_(User.email.is_not(None), User.phone_digest.is_not(None)),
+    )
 
 
 async def print_subjects(exact: str | None, *, profile: bool = False) -> None:

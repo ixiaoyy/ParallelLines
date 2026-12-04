@@ -82,6 +82,7 @@ class SqlChatSsoRepository:
             username=user.username,
             email=email if verified else None,
             email_verified=verified,
+            phone_verified=bool(user.phone_digest),
             role=user.role,
         )
 

@@ -904,15 +904,25 @@ async def test_credentials_main_host_guard_runs_before_body_validation(memory, m
     app = FastAPI()
     app.include_router(auth.router, prefix="/api/v1")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client:
-        paths = [
-            route.path
+        credentials = {
+            (method, route.path)
             for route in app.routes
             if getattr(route, "endpoint", None)
             and route.endpoint.__name__ in auth.CREDENTIAL_ENDPOINTS
-        ]
-        assert len(paths) == 14
-        for path in paths:
-            response = await client.post(CIRCLE + path, json={"password": "must-not-echo"})
+            for method in route.methods
+        }
+        assert len(credentials) == 19
+        assert {
+            ("GET", "/api/v1/auth/phone-signup"),
+            ("POST", "/api/v1/auth/phone-signup/send"),
+            ("POST", "/api/v1/auth/phone-signup/complete"),
+            ("POST", "/api/v1/auth/phone-reset/send"),
+            ("POST", "/api/v1/auth/phone-reset/complete"),
+        } <= credentials
+        for method, path in sorted(credentials):
+            response = await client.request(
+                method, CIRCLE + path, json={"password": "must-not-echo"},
+            )
             assert response.status_code == 403
             assert response.json()["error"]["code"] == "unified_credentials_main_only"
             assert "must-not-echo" not in response.text

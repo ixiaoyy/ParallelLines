@@ -55,6 +55,22 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(self.reconcile(apply=True)["targets"]["tavern"], {"present": 2})
         self.assertEqual(sum("--apply" in call for call, _ in self.calls), 3)
 
+    def test_phone_only_profile_projects_same_subject_without_email(self):
+        self.setup_case()
+        original = self.invoke
+
+        def invoke(argv, payload=None):
+            if argv == ["main", "--subject", "19", "--profile"]:
+                return '{"eligible":true,"subject":"19","username":"PhoneOnly","email":null}'
+            if argv[0] == "new":
+                self.assertIsNone(payload["email"])
+            return original(argv, payload)
+
+        self.invoke = invoke
+        targets = self.reconcile(apply=True, only_subject="19")["targets"]
+        self.assertEqual(targets["new_api"], {"created": 1})
+        self.assertEqual(targets["tavern"], {"created": 1})
+
     def test_subject_with_conflict_does_not_receive_other_new_mapping(self):
         self.setup_case(matrix={"2": "missing", "19": "conflict"})
         results = self.reconcile(apply=True)["targets"]
