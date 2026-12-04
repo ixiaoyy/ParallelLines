@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 import time
 
-OLD, NEW = "v0.13.2-pkce.16-loginfix.3", "v0.13.2-pkce.16-loginfix.5"
+OLD, NEW = "v0.13.2-pkce.16-loginfix.4", "v0.13.2-pkce.16-loginfix.6"
 API = "pl-official-candidate-20261030-newapi-1"
 SYNAPSE = "parallellines-entertainment-synapse-1"
 ELEMENT = "parallellines-entertainment-element-1"
@@ -98,7 +98,7 @@ def with_version(data):
     before = line[:match.start()]
     tail = line[end:].lstrip()
     require(tail.startswith((",", "]", "}", ")")) and
-            re.search(r"""(['"])(?:parallellines-newapi:)?""" + re.escape(OLD) + r"\1\s*,", before),
+            re.search(r"""(['"])(?:parallellines-newapi:)?""" + re.escape("v0.13.2-pkce.16-loginfix.3") + r"\1\s*,", before),
             "unrecognized projection allowlist structure")
     quote = match.group(1)
     changed = line[:end] + ", " + quote + (match.group(2) or "") + NEW + quote + line[end:]
@@ -153,19 +153,19 @@ def release(work, patch, addon):
             "Element index changed; leave the other frontend release intact")
     (work / "before-index.html").write_bytes(before_index)
 
-    binary_url = "https://github.com/ixiaoyy/parallellines-new-api/releases/download/" + NEW + "/new-api-linux-amd64.gz"
+    binary_url = "https://github.com/ixiaoyy/parallellines-new-api/releases/download/" + NEW + "/new-api-renew6-linux-amd64.gz"
     static_url = "https://github.com/ixiaoyy/parallellines-entertainment/releases/download/tavern-renewal-67c3de1/tavern-renewal-static.tar.gz"
     binary_archive, static_archive = work / "new-api.gz", work / "static.tar.gz"
     http(binary_url, binary_archive)
     http(static_url, static_archive)
-    require(digest(binary_archive) == "429360e5cde2605293084e705edcd37080266fd168da02eb92c7b2ca1f77b18f" and
+    require(digest(binary_archive) == "e74f0fd45e2814ffbe9cedb6ae3c0fb83884c40e4d0ba32228491d5da94de2cb" and
             digest(static_archive) == "8b1a54d0211b0f92b4e56c9cc131323731b2e6448614dd7e3bc44ba929163f89",
             "published artifact mismatch")
     image_dir = work / "image"
     image_dir.mkdir()
     with gzip.open(binary_archive, "rb") as source, (image_dir / "new-api").open("wb") as dest:
         shutil.copyfileobj(source, dest)
-    require(digest(image_dir / "new-api") == "1e3b25c0f44248c8a4160004e9dd2b7581d48c507042d8a3c9d4f1f0bbc0bedf",
+    require(digest(image_dir / "new-api") == "2c38a628069357d41abdf69890720ce1d35c2eae7d5cede3fd987e57b0391e3d",
             "binary mismatch")
     static = work / "web"
     static.mkdir()

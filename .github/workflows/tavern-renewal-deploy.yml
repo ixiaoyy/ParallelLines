@@ -3,7 +3,7 @@ name: Deploy the reviewed Tavern renewal
 on:
   push:
     branches: [ops/tavern-renewal-preflight]
-    paths: ['.github/workflows/tavern-renewal-deploy.yml']
+    paths: ['.github/workflows/tavern-renewal-deploy.yml', '.github/scripts/tavern-renewal-deploy.py']
 
 permissions:
   contents: read
