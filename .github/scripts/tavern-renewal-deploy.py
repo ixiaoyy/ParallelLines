@@ -133,7 +133,7 @@ def release(work, patch, addon):
     for file in files:
         for key, var in re.findall(r'^\s+([A-Z][A-Z0-9_]*):\s*["\']?\$\{([A-Z][A-Z0-9_]*)(?=[}:?-])',
                                    Path(file).read_text(), re.MULTILINE):
-            if key in live_env and var.startswith(("FLUX_RELEASE_", "TAVERN_RELEASE_")):
+            if key in live_env and var.startswith(("FLUX_", "TAVERN_RELEASE_", "WORKSPACE_AI_")):
                 require(var not in assignments or assignments[var] == live_env[key],
                         "ambiguous existing Compose interpolation")
                 assignments[var] = live_env[key]
