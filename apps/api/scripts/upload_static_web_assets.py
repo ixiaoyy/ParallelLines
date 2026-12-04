@@ -40,6 +40,8 @@ CATALOG_ASTRA_ILLUSTRATION_KEYS = tuple(
 )
 
 CATALOG_ASSET_KEYS = (
+    "catalog/2026-12-04-v1/covers/open-late.webp",
+    "catalog/2026-12-04-v1/covers/speeddating.webp",
     "catalog/2026-09-24-v1/chibi-cat-explorer.webp",
     "catalog/2026-09-24-v1/hero-sky.webp",
     "catalog/2026-09-24-v1/covers/cf-transport.webp",
