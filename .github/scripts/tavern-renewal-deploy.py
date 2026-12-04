@@ -108,10 +108,61 @@ def with_version(data):
     return text.replace(line, changed, 1).encode()
 
 
+def finish_static(work, elem):
+    """Resume only the public frontend after the backend and route are active."""
+    require(elem["State"]["Running"], "Element is not running")
+    result = run("curl", "-sS", "--max-time", "8", "-H", "Origin: " + SITE,
+                 "-H", "Content-Type: application/json", "-d", "{}",
+                 MATRIX + "/_synapse/client/tavern-flux/v1/renew", capture=True)
+    require(json.loads(result).get("errcode") == "M_MISSING_TOKEN", "renewal route is not ready")
+    before = run("docker", "exec", ELEMENT, "cat", "/app/index.html", capture=True)
+    require(hashlib.sha256(before).hexdigest() == "acbdfdec0f052c9941d9e3cd7469253458cb82b35ca7439c8bef82132afeeec6",
+            "Another frontend release appeared")
+    archive_file = work / "static.tar.gz"
+    http("https://github.com/ixiaoyy/parallellines-entertainment/releases/download/"
+         "tavern-renewal-67c3de1/tavern-renewal-static.tar.gz", archive_file)
+    require(digest(archive_file) == "8b1a54d0211b0f92b4e56c9cc131323731b2e6448614dd7e3bc44ba929163f89",
+            "published static artifact mismatch")
+    root = work / "web"
+    root.mkdir()
+    with tarfile.open(archive_file, "r:gz") as archive:
+        require(all((m.isfile() or m.isdir()) and not m.name.startswith("/") and
+                    ".." not in Path(m.name).parts for m in archive.getmembers()), "unsafe static archive")
+        archive.extractall(root, filter="data")
+    candidate = root / "index.html"
+    data = candidate.read_bytes()
+    require(not (root / "config.json").exists(), "runtime config must stay mounted")
+    urls = re.findall(rb'["\']((?:\./)?bundles/[a-f0-9]{20}/[A-Za-z0-9_.-]+\.(?:js|css))["\']', data)
+    require(urls and all((root / p.decode().removeprefix("./")).is_file() for p in urls),
+            "static entry assets incomplete")
+    (work / "next-index.html").write_bytes(data)
+    (work / "before-index.html").write_bytes(before)
+    candidate.unlink()
+    run("docker", "cp", str(root) + "/.", f"{ELEMENT}:/app/")
+    # The server's Element container runs the web process without write access
+    # to /app. Only this exact static-file rename uses its existing root context.
+    def switch(path):
+        run("docker", "cp", path, f"{ELEMENT}:/app/.renewal-index.html")
+        run("docker", "exec", "--user", "0:0", ELEMENT, "mv", "/app/.renewal-index.html", "/app/index.html")
+    try:
+        switch(work / "next-index.html")
+        retry(lambda: http(SITE + "/") == data, "public Element entry did not switch")
+        for url in urls:
+            http(SITE + "/" + url.decode().removeprefix("./"), work / "check-asset")
+        print("Sakana renewal deployment verified; no room or wallet was modified", flush=True)
+    except BaseException:
+        if run("docker", "exec", ELEMENT, "cat", "/app/index.html", capture=True) == data:
+            switch(work / "before-index.html")
+        raise
+
+
 def release(work, patch, addon):
     live = inspect(API)
     syn = inspect(SYNAPSE)
     elem = inspect(ELEMENT)
+    if live["Config"]["Image"] == "parallellines-newapi:" + NEW and version() == NEW:
+        finish_static(work, elem)
+        return
     labels = live["Config"]["Labels"]
     project = labels["com.docker.compose.project"]
     directory = labels["com.docker.compose.project.working_dir"]
@@ -245,7 +296,7 @@ def release(work, patch, addon):
         (work / "next-index.html").write_bytes(index_data)
         run("docker", "cp", work / "next-index.html", f"{ELEMENT}:/app/.renewal-index.html")
         changed_index = True
-        run("docker", "exec", ELEMENT, "mv", "/app/.renewal-index.html", "/app/index.html")
+        run("docker", "exec", "--user", "0:0", ELEMENT, "mv", "/app/.renewal-index.html", "/app/index.html")
         retry(lambda: http(SITE + "/") == index_data, "public Element entry did not switch")
         for url in urls:
             http(SITE + "/" + url.decode().removeprefix("./"), work / "check-asset")
@@ -253,7 +304,7 @@ def release(work, patch, addon):
     except BaseException:
         if changed_index:
             run("docker", "cp", work / "before-index.html", f"{ELEMENT}:/app/.renewal-index.html")
-            run("docker", "exec", ELEMENT, "mv", "/app/.renewal-index.html", "/app/index.html")
+            run("docker", "exec", "--user", "0:0", ELEMENT, "mv", "/app/.renewal-index.html", "/app/index.html")
         if changed_syn:
             atomic(MODULE, old_module, module_stat)
             run("docker", "restart", "--time", "15", SYNAPSE)
