@@ -59,13 +59,15 @@
             </div>
             <div v-if="userSettingKeyMap[key]" class="icon-box">
               <img
+                v-if="bookmarkIconSource(userSettingKeyMap[key].icon) && !failedIcons[key]"
                 class="icon"
-                :src="userSettingKeyMap[key].icon || getTargetIconV2(userSettingKeyMap[key].url)"
+                :src="bookmarkIconSource(userSettingKeyMap[key].icon)"
+                referrerpolicy="no-referrer"
                 alt="link"
-                @error="handleImgError($event, key)"
+                @error="failedIcons[key] = true"
               >
-              <div class="no-icon" style="visibility: hidden">
-                {{ userSettingKeyMap[key].remark.slice(0, 1) }}
+              <div v-else class="no-icon">
+                {{ bookmarkIconText(userSettingKeyMap[key].remark, key) }}
               </div>
             </div>
             <div v-if="userSettingKeyMap[key] && userSettingKeyMap[key].remark" class="mark-text" :style="{ color: componentSetting.textColor }">
@@ -89,13 +91,13 @@
         </div>
         <el-form ref="form" label-width="110px">
           <el-form-item :label="$t('网站地址')">
-            <el-input v-model="editState.editingInfo.url" :placeholder="$t('请输入网站地址')" @blur="onBlurNetURL" />
+            <el-input v-model="editState.editingInfo.url" :placeholder="$t('请输入网站地址')" />
           </el-form-item>
           <el-form-item :label="$t('网站名称')">
             <el-input v-model="editState.editingInfo.remark" :placeholder="$t('请输入网站名称')" />
           </el-form-item>
           <el-form-item :label="$t('网站图标')">
-            <el-radio-group v-model="editState.editingInfo.iconType" @change="onChangeIconType">
+            <el-radio-group v-model="editState.editingInfo.iconType">
               <el-radio v-for="item in iconTypeList" :key="item.value" :label="item.value">
                 {{ $t(item.label) }}
               </el-radio>
@@ -103,7 +105,7 @@
           </el-form-item>
           <el-form-item v-if="editState.editingInfo.iconType === 'network'" :label="$t('图标地址')">
             <div class="flex-center-y" style="width: 100%;">
-              <el-input v-model="editState.editingInfo.iconLink" :placeholder="$t('请输入图标地址')" style="width: 100%;flex: 1" @blur="onBlurIconLink" />
+              <el-input v-model="editState.editingInfo.iconLink" :placeholder="$t('请输入图标地址')" style="width: 100%;flex: 1" />
               <button type="button" class="btn btn-small btn-primary" style="height: 32px;padding: 0 8px;" @click="showIconPicker">
                 {{ $t('图标库') }}
               </button>
@@ -111,7 +113,8 @@
           </el-form-item>
           <el-form-item :label="$t('图标预览')">
             <div class="icon-img-preview-box">
-              <img v-if="iconPreview" :src="iconPreview" alt="icon-preview">
+              <img v-if="iconPreview" :src="iconPreview" alt="icon-preview" referrerpolicy="no-referrer">
+              <span v-else-if="editState.editingInfo.iconType === 'text'">{{ bookmarkIconText(editState.editingInfo.remark, editState.editingInfo.key) }}</span>
             </div>
           </el-form-item>
         </el-form>
@@ -130,6 +133,7 @@
             type="button"
             class="btn btn-primary"
             :loading="saveLoading"
+            :disabled="saveLoading || !editState.editingInfo.url || !editState.editingInfo.remark || (editState.editingInfo.iconType === 'network' && !iconPreview)"
             @click="handleUserKeySave"
           >
             {{ $t('确认') }}
@@ -146,7 +150,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, toRaw, unref, h } from 'vue'
 import { keyboardMap } from './utils'
 import { useStore } from '@/store'
-import { getBase64ByAjax, getTargetIconV2 } from '@/utils/images'
+import { bookmarkIconSource, bookmarkIconText } from '@/utils/bookmarkIcon'
 import { mapPosition } from '@/plugins/position-selector'
 import { useI18n } from 'vue-i18n'
 import IframeOpener from '@/components/Global/IframeOpener.vue'
@@ -192,8 +196,8 @@ const { t } = useI18n()
 
 const iconTypeList = [
   {
-    label: 'API获取',
-    value: 'api'
+    label: '文字图标',
+    value: 'text'
   },
   {
     label: '网络图片',
@@ -207,13 +211,15 @@ const editState = reactive({
     key: '',
     url: '',
     remark: '',
-    iconType: 'api',
+    iconType: 'text',
     iconLink: ''
   }
 })
 
 const iframeOpener = ref()
-const iconPreview = ref('')
+const failedIcons = reactive<Record<string, boolean>>({})
+const iconPreview = computed(() => editState.editingInfo.iconType === 'network'
+  ? bookmarkIconSource(editState.editingInfo.iconLink) : '')
 
 const handleKeyboardKeydown = (e: KeyboardEvent) => {
   if (!props.componentSetting.useKeyboardEvent) return
@@ -251,19 +257,19 @@ const handleDialogClose = () => {
   editState.editingInfo.key = ''
   editState.editingInfo.url = ''
   editState.editingInfo.remark = ''
-  editState.editingInfo.iconType = 'api'
+  editState.editingInfo.iconType = 'text'
   editState.editingInfo.iconLink = ''
   editState.editingActive = false
 }
 const showDialog = ($event: MouseEvent | null, key: string) => {
   dialogVisible.value = true
   editState.editingInfo.key = key
-  const { url, remark, iconType, iconLink } = userSettingKeyMap.value[key] || {}
-  editState.editingInfo.url = url
-  editState.editingInfo.remark = remark
-  editState.editingInfo.iconType = iconType || 'api'
-  editState.editingInfo.iconLink = iconLink
-  onChangeIconType()
+  const { url, remark, iconType, iconLink, icon } = userSettingKeyMap.value[key] || {}
+  const image = bookmarkIconSource(icon) || (iconType === 'network' ? bookmarkIconSource(iconLink) : '')
+  editState.editingInfo.url = url || ''
+  editState.editingInfo.remark = remark || ''
+  editState.editingInfo.iconType = image ? 'network' : 'text'
+  editState.editingInfo.iconLink = image
   setTimeout(() => {
     editState.editingActive = true
   }, 200)
@@ -290,70 +296,29 @@ const clearKey = (key: string) => {
   }
 }
 
-const onBlurNetURL = () => {
-  if (editState.editingInfo.url && editState.editingInfo.iconType === 'api') {
-    iconPreview.value = getTargetIconV2(editState.editingInfo.url)
-  }
-}
-const onBlurIconLink = () => {
-  if (editState.editingInfo.url && editState.editingInfo.iconType === 'network') {
-    iconPreview.value = editState.editingInfo.iconLink
-  }
-}
-const onChangeIconType = () => {
-  iconPreview.value = ''
-  onBlurNetURL()
-  onBlurIconLink()
-}
-
 const saveLoading = ref(false)
-const handleUserKeySave = async () => {
+const handleUserKeySave = () => {
   if (!editState.editingInfo.url || !editState.editingInfo.remark) return
+  const icon = iconPreview.value
+  if (editState.editingInfo.iconType === 'network' && !icon) return
   editState.editingInfo.url = judgeAddHttps(editState.editingInfo.url)
   saveLoading.value = true
-  let icon = ''
-  if (editState.editingInfo.iconType === 'network') {
-    icon = editState.editingInfo.iconLink
-  } else {
-    try {
-      icon = await getBase64ByAjax(getTargetIconV2(editState.editingInfo.url))
-    } catch {
-      //
-      icon = getTargetIconV2(editState.editingInfo.url)
-    }
-    editState.editingInfo.iconType = 'api'
-  }
   const _userSettingKeyMap = JSON.parse(JSON.stringify(userSettingKeyMap.value))
   _userSettingKeyMap[editState.editingInfo.key] = {
     url: editState.editingInfo.url,
     remark: editState.editingInfo.remark,
     icon,
     iconType: editState.editingInfo.iconType,
-    iconLink: editState.editingInfo.iconLink
+    iconLink: icon
   }
   updateUserSettingKeyMap(_userSettingKeyMap)
-  resetImgError(editState.editingInfo.key)
+  delete failedIcons[editState.editingInfo.key]
   setTimeout(() => {
     handleDialogClose()
     saveLoading.value = false
     dialogVisible.value = false
   }, 400)
 }
-const handleImgError = (e: any, key: string) => {
-  const el = e.currentTarget
-  el.classList.add(`has-error-${key === '=' ? 'equal' : key}`)
-  el.style.visibility = 'hidden'
-  el.nextElementSibling.style.visibility = 'inherit'
-}
-const resetImgError = (key: string) => {
-  const el = document.querySelector(`.material-collection img.has-error-${key === '=' ? 'equal' : key}`) as HTMLElement
-  if (el) {
-    el.classList.remove(`has-error-${key === '=' ? 'equal' : key}`)
-    el.style.visibility = 'visible';
-    (el.nextElementSibling as HTMLElement).style.visibility = 'hidden'
-  }
-}
-
 const updateUserSettingKeyMap = (_userSettingKeyMap: Record<string, any>) => {
   const element = JSON.parse(JSON.stringify(toRaw(props.element)))
   if (props.isAction) {
@@ -428,7 +393,6 @@ const showIconPicker = async () => {
   try {
     const data = await IconifyPickerEl.value.show()
     editState.editingInfo.iconLink = data
-    onBlurIconLink()
   } catch {
     //
   }

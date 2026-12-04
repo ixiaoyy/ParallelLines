@@ -35,13 +35,13 @@
               :style="{ background: element.bgColor, boxShadow: componentSetting.boxShadow }"
             >
               <template v-if="element.type !== 'folder'">
-                <img v-if="element.iconType === 'network'" :src="element.iconPath" alt="">
+                <img v-if="element.iconType !== 'text' && bookmarkIconSource(element.iconPath)" :src="bookmarkIconSource(element.iconPath)" referrerpolicy="no-referrer" alt="">
                 <div
-                  v-if="element.iconType === 'text'"
-                  :style="{ fontSize: iconSize, color: element.iconPath }"
+                  v-else
+                  :style="{ fontSize: iconSize, color: element.iconType === 'text' ? element.iconPath : bookmarkTextColor }"
                   class="no-icon"
                 >
-                  {{ element.iconText || element.title.slice(0, 1) }}
+                  {{ element.iconText || bookmarkIconText(element.title) }}
                 </div>
               </template>
               <svg
@@ -147,17 +147,17 @@
               >
                 <template v-if="element.type !== 'folder'">
                   <img
-                    v-if="element.iconType === 'network'"
+                    v-if="element.iconType !== 'text' && bookmarkIconSource(element.iconPath)"
                     :style="{ width: iconSize, height: iconSize }"
-                    :src="element.iconPath"
+                    :src="bookmarkIconSource(element.iconPath)" referrerpolicy="no-referrer"
                     alt=""
                   >
                   <div
-                    v-if="element.iconType === 'text'"
-                    :style="{ fontSize: iconSize, color: element.iconPath }"
+                    v-else
+                    :style="{ fontSize: iconSize, color: element.iconType === 'text' ? element.iconPath : bookmarkTextColor }"
                     class="no-icon"
                   >
-                    {{ element.iconText || element.title.slice(0, 1) }}
+                    {{ element.iconText || bookmarkIconText(element.title) }}
                   </div>
                 </template>
               </div>
@@ -234,6 +234,7 @@
 </template>
 
 <script lang="ts" setup>
+import { bookmarkIconSource, bookmarkIconText, bookmarkTextColor } from '@/utils/bookmarkIcon'
 import { computed, ref, nextTick, onMounted, onUnmounted, h, onBeforeUnmount } from 'vue'
 import Draggable from 'vuedraggable'
 import { useStore } from '@/store'

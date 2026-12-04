@@ -25,7 +25,7 @@
         </div>
       </el-form-item>
       <el-form-item v-if="state.formData.type === 'icon'" :label="$t('网站地址')" prop="url">
-        <el-input v-model="state.formData.url" :placeholder="$t('请输入网站地址')" @blur="handleLinkInputBlur" />
+        <el-input v-model="state.formData.url" :placeholder="$t('请输入网站地址')" />
       </el-form-item>
       <el-form-item v-if="state.formData.type !== 'file'" :label="state.formData.type === 'icon' ? $t('网站名称'): $t('文件夹名称')" prop="title">
         <el-input v-model="state.formData.title" :placeholder="state.formData.type === 'icon' ? $t('请输入网站名称'): $t('请输入文件夹名称')" />
@@ -63,21 +63,12 @@
             <template v-if="state.formData.type === 'icon' && showIconPreview">
               <img
                 v-if="state.formData.iconType==='network'"
-                :src="state.formData.iconPath"
+                :src="iconPreview"
+                referrerpolicy="no-referrer"
                 :style="{ width: iconSize, height: iconSize }"
-              >
-              <img
-                v-if="state.formData.iconType === 'api' && tempIconLink"
-                :src="tempIconLink"
-                :style="{ width: iconSize, height: iconSize }"
-                @load="imgLoading = false"
-                @error="imgLoading = false"
               >
               <div v-if="state.formData.iconType === 'text'" :style="{ fontSize: iconSize, color: state.formData.iconPath }" class="no-icon">
-                {{ state.formData.iconText || state.formData.title?.slice(0,1) }}
-              </div>
-              <div v-if="state.formData.iconType === 'api' && imgLoading" class="img-loading">
-                <Icon name="loader-2" :size="iconSize" class="infinty-loading" />
+                {{ state.formData.iconText || bookmarkIconText(state.formData.title) }}
               </div>
             </template>
             <svg v-if="state.formData.type === 'folder'" viewBox="0 0 1124 1024" :width="(iconSize || '32').replace('px','')" :height="(iconSize || '32').replace('px','')">
@@ -88,9 +79,6 @@
           </div>
         </el-form-item>
       </template>
-      <el-form-item v-if="state.formData.type === 'icon' && state.formData.iconType === 'api'" :label="$t('缓存图标')">
-        <el-switch v-model="cacheIcon" />
-      </el-form-item>
       <el-form-item v-if="state.formData.type === 'file'" :label="$t('书签HTML')">
         <button type="button" class="btn btn-warning" @click="handleUploadBookmark">
           {{ $t('导入文件') }}
@@ -129,27 +117,16 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, reactive, computed, watch, toRaw } from 'vue'
-import { getBase64ByAjax, getTargetIconLink, getTargetIconV2 } from '@/utils/images'
+import { ref, reactive, computed, toRaw } from 'vue'
+import { bookmarkIconSource, bookmarkIconText, bookmarkTextColor } from '@/utils/bookmarkIcon'
 import StandardColorPicker from '@/components/FormControl/StandardColorPicker.vue'
 import IconifyPicker from '@/components/Tools/IconifyPicker.vue'
 import { ElNotification } from 'element-plus'
 import { uid } from '@/utils'
 import { useI18n } from 'vue-i18n'
-import request from '@/utils/request'
 const iconTypeList = [
-  {
-    label: 'API获取',
-    value: 'api'
-  },
-  {
-    label: '图片图标',
-    value: 'network'
-  },
-  {
-    label: '文字图标',
-    value: 'text'
-  }
+  { label: '文字图标', value: 'text' },
+  { label: '图片图标', value: 'network' }
 ]
 
 const emit = defineEmits(['add', 'edit', 'import'])
@@ -161,10 +138,7 @@ defineProps({
 const dialogVisible = ref(false)
 const form = ref()
 
-const tempIconLink = ref('')
-const cacheIcon = ref(true)
 const loading = ref(false)
-const imgLoading = ref(false)
 
 const { t } = useI18n()
 
@@ -174,8 +148,8 @@ const state = reactive({
     type: 'icon',
     title: '',
     url: '',
-    iconType: 'api',
-    iconPath: '',
+    iconType: 'text',
+    iconPath: bookmarkTextColor,
     iconText: '',
     bgColor: 'rgba(241, 243, 244, 1)',
     children: []
@@ -189,91 +163,29 @@ const state = reactive({
 })
 const sourceParent = ref<Bookmark | null>()
 function checkIconPath (rule: any, value: string, callback: any) {
-  if (state.formData.iconType === 'network' && !value) {
+  if (state.formData.iconType === 'network' && !bookmarkIconSource(value)) {
     callback(new Error('请输入图标地址'))
   } else {
     callback()
   }
 }
-const showIconPreview = computed(() => {
-  return (state.formData.iconType === 'api' && tempIconLink.value) ||
-  (state.formData.iconType === 'network' && state.formData.iconPath) ||
-  (state.formData.iconType === 'text' && state.formData.title)
-})
-
-const handleLinkInputBlur = () => {
-  if (state.formData.url) {
-    if (state.formData.iconPath?.includes('data:image')) {
-      state.formData.iconType = 'api'
-      state.formData.iconPath = ''
-    }
-    tempIconLink.value = getTargetIconV2(state.formData.url)
-    if (!state.formData.title) {
-      handleGetTitle()
-    }
-  } else {
-    tempIconLink.value = ''
-  }
-}
-
-const handleGetTitle = async () => {
-  try {
-    const data = await request({ url: `/api/title`, params: { url: state.formData.url } })
-    if (data.code === 200 && !state.formData.title) {
-      state.formData.title = data.data
-    }
-  } catch {
-    // do nothing
-  }
-}
-
-
-
-watch(() => tempIconLink.value, (val) => {
-  if (val) {
-    imgLoading.value = true
-  } else {
-    imgLoading.value = false
-  }
-})
+const iconPreview = computed(() => bookmarkIconSource(state.formData.iconPath))
+const showIconPreview = computed(() =>
+  state.formData.iconType === 'network'
+    ? !!iconPreview.value
+    : !!(state.formData.title || state.formData.iconText)
+)
 
 const handleIconChange = () => {
-  if (state.formData.iconType === 'text') {
-    state.formData.iconPath = 'rgba(48,50,56,1)'
-  } else {
-    state.formData.iconPath = ''
-  }
-  if (state.formData.url && state.formData.iconType === 'api') {
-    tempIconLink.value = getTargetIconV2(state.formData.url)
-  }
+  state.formData.iconPath = state.formData.iconType === 'text' ? bookmarkTextColor : ''
 }
 
 const submit = () => {
-  form.value.validate(async (valid: boolean) => {
+  form.value.validate((valid: boolean) => {
     if (valid) {
+      if (state.formData.type === 'file' && !transformBookmark.value.length) return
       loading.value = true
-      if (state.formData.type === 'icon') {
-        try {
-          if (cacheIcon.value && state.formData.iconType === 'api' && tempIconLink.value && state.formData.url) {
-            const base64 = await getBase64ByAjax(getTargetIconV2(state.formData.url), 'image/x-icon')
-            state.formData.iconType = 'network'
-            state.formData.iconPath = base64
-          } else if (state.formData.iconType === 'api' && tempIconLink.value && state.formData.url) {
-            state.formData.iconType = 'network'
-            state.formData.iconPath = await getTargetIconLink(state.formData.url)
-          }
-        } catch {
-          ElNotification({
-            title: t('提示'),
-            type: 'error',
-            message: t('无法获取到图标，使用文字图标代替')
-          })
-          state.formData.iconType = 'text'
-          state.formData.iconPath = 'rgba(52,54,62,1)'
-        }
-      }
       if (state.formData.type === 'file') {
-        if (!transformBookmark.value || transformBookmark.value.length === 0) return
         emit('import', toRaw(transformBookmark.value))
       } else {
         if (state.formData.id) {
@@ -297,21 +209,21 @@ const open = (params?: Bookmark, parent?: Bookmark) => {
   loading.value = false
   if (params) {
     if (params.id) {
-      // edit
+      // Preserve safe existing image icons, including cached data images.
+      const image = params.iconType !== 'text' && bookmarkIconSource(params.iconPath)
       state.formData = {
         id: params.id,
         type: params.type,
         title: params.title,
         url: params.url,
         iconText: params.iconText,
-        iconType: params.iconType,
-        iconPath: params.iconPath,
+        iconType: image ? 'network' : 'text',
+        iconPath: image || (params.iconType === 'text' && params.iconPath) || bookmarkTextColor,
         bgColor: params.bgColor,
         children: params.children || []
       }
     } else {
       state.formData.url = params?.url
-      handleLinkInputBlur()
     }
   }
   if (parent) {
@@ -321,14 +233,13 @@ const open = (params?: Bookmark, parent?: Bookmark) => {
 }
 const close = () => {
   form.value.resetFields()
-  tempIconLink.value = ''
   state.formData = {
     id: '',
     type: 'icon',
     title: '',
     url: '',
-    iconType: 'api',
-    iconPath: '',
+    iconType: 'text',
+    iconPath: bookmarkTextColor,
     bgColor: 'rgba(241, 243, 244, 1)',
     children: []
   }
@@ -427,16 +338,6 @@ defineExpose({
     font-weight: bold;
   }
 
-  .img-loading {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    top: 0;
-    left: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
 }
 .transform-tips {
   padding: 10px 20px;
