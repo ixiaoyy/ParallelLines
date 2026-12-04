@@ -111,9 +111,9 @@ async def get_workspace_config(
         401: {"model": ErrorResponse},
         408: {"model": ErrorResponse},
         409: {"model": ErrorResponse},
-        413: {"model": ErrorResponse},
+        413: {"model": ErrorResponse, "description": "Request Entity Too Large"},
         415: {"model": ErrorResponse},
-        422: {"model": ErrorResponse},
+        422: {"model": ErrorResponse, "description": "Unprocessable Entity"},
         503: {"model": ErrorResponse},
     },
     openapi_extra={
@@ -144,7 +144,10 @@ async def put_workspace_config(
 @router.get(
     "/hot-lists",
     response_model=ApiResponse[HotListSnapshot],
-    responses={422: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
+    responses={
+        422: {"model": ErrorResponse, "description": "Unprocessable Entity"},
+        503: {"model": ErrorResponse},
+    },
 )
 async def get_workspace_hot_lists(
     response: Response,
