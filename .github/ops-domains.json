@@ -14,6 +14,7 @@
       "scripts": [
         "community_ops.py",
         "deploy_artifacts.py",
+        "measure_desk_home.sh",
         "run_architecture_guards.mjs",
         "select_compose_files.sh",
         "test_community_ops.py",
