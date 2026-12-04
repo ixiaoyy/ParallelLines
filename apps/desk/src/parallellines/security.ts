@@ -21,6 +21,7 @@ export const ALLOWED_MATERIALS = new Set<string>([
   'WeatherCard',
   'AlarmTimer',
   'DailyNonogram',
+  'WorldWindow',
   'GameLibrary',
   'CircleHot',
   'TimestampConverter',

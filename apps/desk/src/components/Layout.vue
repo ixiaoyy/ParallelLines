@@ -259,6 +259,7 @@ export default defineComponent({
     WeatherCard: defineAsyncComponent(() => import('@/parallellines/materials/WeatherCard/index.vue')),
     AlarmTimer: defineAsyncComponent(() => import('@/parallellines/materials/AlarmTimer/index.vue')),
     DailyNonogram: defineAsyncComponent(() => import('@/parallellines/materials/DailyNonogram/index.vue')),
+    WorldWindow: defineAsyncComponent(() => import('@/parallellines/materials/WorldWindow/index.vue')),
     GameLibrary: defineAsyncComponent(() => import('@/parallellines/materials/GameLibrary/index.vue')),
     CircleHot: defineAsyncComponent(() => import('@/parallellines/materials/CircleHot/index.vue')),
     TimestampConverter: defineAsyncComponent(() => import('@/parallellines/materials/TimestampConverter/index.vue')),

@@ -333,6 +333,17 @@ _MATERIAL_FIELDS: dict[str, dict[str, _Check]] = {
     "WeatherCard": {},
     "AlarmTimer": {"fontFamily": _font, "textColor": _style},
     "DailyNonogram": {},
+    "WorldWindow": {
+        "defaultCategory": lambda value: value in ("all", "earth", "birds"),
+        "defaultScene": lambda value: value in (
+            "noaa-goes19-fd",
+            "noaa-goes18-fd",
+            "noaa-goes19-conus",
+            "noaa-aurora-north",
+            "cornell-feederwatch",
+            "cornell-panama-fruit",
+        ),
+    },
     "HotBoard": {
         **_TEXT_APPEARANCE,
         "defaultSource": lambda value: value in ("weibo", "baidu", "bilibili", "hackernews"),

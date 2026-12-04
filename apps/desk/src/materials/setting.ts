@@ -13,6 +13,7 @@ import AiSearch from '@/parallellines/materials/AiSearch/setting'
 import WeatherCard from '@/parallellines/materials/WeatherCard/setting'
 import AlarmTimer from '@/parallellines/materials/AlarmTimer/setting'
 import DailyNonogram from '@/parallellines/materials/DailyNonogram/setting'
+import WorldWindow from '@/parallellines/materials/WorldWindow/setting'
 import GameLibrary from '@/parallellines/materials/GameLibrary/setting'
 import CircleHot from '@/parallellines/materials/CircleHot/setting'
 import TimestampConverter from '@/parallellines/materials/TimestampConverter/setting'
@@ -28,6 +29,7 @@ const Setting: Record<string, ComponentSetting> = {
   WeatherCard,
   AlarmTimer,
   DailyNonogram,
+  WorldWindow,
   GameLibrary,
   CircleHot,
   TimestampConverter,
