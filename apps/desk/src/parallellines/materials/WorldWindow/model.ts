@@ -1,11 +1,11 @@
-export type WorldWindowCategory = 'all' | 'earth' | 'birds'
-export type WorldWindowKind = 'satellite' | 'livestream'
+export type WorldWindowCategory = 'all' | 'earth' | 'birds' | 'gallery'
+export type WorldWindowKind = 'satellite' | 'livestream' | 'gallery'
 
 export interface WorldWindowScene {
   readonly id: string
   readonly title: string
   readonly location: string
-  readonly category: 'earth' | 'birds'
+  readonly category: Exclude<WorldWindowCategory, 'all'>
   readonly kind: WorldWindowKind
   readonly provider: string
   readonly sourceUrl: string
@@ -20,39 +20,40 @@ export const WORLD_WINDOW_CATEGORIES: ReadonlyArray<{ value: WorldWindowCategory
   { value: 'all', label: '全部' },
   { value: 'earth', label: '地球云图' },
   { value: 'birds', label: '鸟站直播' },
+  { value: 'gallery', label: '图集' },
 ]
 
 /**
  * 首批「世界开一扇窗」窗景清单：
- * 优先接入 NOAA 定时更新卫星静图（无需视频流、默认静音、稳定低耗），
- * 随后提供康奈尔鸟站（Cornell Lab Bird Cams）直播试验窗（强制默认静音）。
+ * GOES 云图使用 SSEC 和加拿大环境与气候变化部发布的红外静图，避免依赖当前网络无法访问的 STAR CDN。
+ * 康奈尔鸟站直播仍默认静音。
  */
 export const WORLD_WINDOW_SCENES: readonly WorldWindowScene[] = [
   {
     id: 'noaa-goes19-fd',
-    title: '地球东半球',
+    title: '地球全景 · GOES 东星',
     location: 'GOES-19 · 美洲与大西洋',
     category: 'earth',
     kind: 'satellite',
-    provider: 'NOAA 卫星云图',
-    sourceUrl: 'https://www.star.nesdis.noaa.gov/goes/fulldisk.php?sat=G19',
-    imageUrl: 'https://cdn.star.nesdis.noaa.gov/GOES19/ABI/FD/GEOCOLOR/678x678.jpg',
+    provider: 'NOAA 卫星数据 · SSEC 红外云图',
+    sourceUrl: 'https://www.ssec.wisc.edu/data/geo/',
+    imageUrl: 'https://www.ssec.wisc.edu/data/geo/images/goes-19/latest_goes-19_13_fd.gif',
     refreshMinutes: 10,
     mutedByDefault: true,
-    summary: '全圆盘 GeoColor 卫星实景，约每 10 分钟更新一次。',
+    summary: '美洲与大西洋一侧的全圆盘红外云图，组件每 10 分钟检查更新。',
   },
   {
     id: 'noaa-goes18-fd',
-    title: '地球西半球',
+    title: '地球全景 · GOES 西星',
     location: 'GOES-18 · 太平洋与美洲西岸',
     category: 'earth',
     kind: 'satellite',
-    provider: 'NOAA 卫星云图',
-    sourceUrl: 'https://www.star.nesdis.noaa.gov/goes/fulldisk.php?sat=G18',
-    imageUrl: 'https://cdn.star.nesdis.noaa.gov/GOES18/ABI/FD/GEOCOLOR/678x678.jpg',
+    provider: 'NOAA 卫星数据 · SSEC 红外云图',
+    sourceUrl: 'https://www.ssec.wisc.edu/data/geo/',
+    imageUrl: 'https://www.ssec.wisc.edu/data/geo/images/goes-18/latest_goes-18_13_fd.gif',
     refreshMinutes: 10,
     mutedByDefault: true,
-    summary: '凝望太平洋与地球昼夜晨昏线，约每 10 分钟更新。',
+    summary: '太平洋一侧的全圆盘红外云图，组件每 10 分钟检查更新。',
   },
   {
     id: 'noaa-goes19-conus',
@@ -60,25 +61,25 @@ export const WORLD_WINDOW_SCENES: readonly WorldWindowScene[] = [
     location: 'GOES-19 · CONUS 区域',
     category: 'earth',
     kind: 'satellite',
-    provider: 'NOAA 卫星云图',
-    sourceUrl: 'https://www.star.nesdis.noaa.gov/goes/conus.php?sat=G19',
-    imageUrl: 'https://cdn.star.nesdis.noaa.gov/GOES19/ABI/CONUS/GEOCOLOR/1250x750.jpg',
+    provider: 'NOAA 卫星数据 · SSEC 红外云图',
+    sourceUrl: 'https://www.ssec.wisc.edu/data/geo/',
+    imageUrl: 'https://www.ssec.wisc.edu/data/geo/images/goes-19/latest_goes-19_13_conus.gif',
     refreshMinutes: 5,
     mutedByDefault: true,
-    summary: '北美大陆上空的实时云层流动，约每 5 分钟更新。',
+    summary: '美国本土及周边的区域红外云图，组件每 5 分钟检查更新。',
   },
   {
-    id: 'noaa-aurora-north',
-    title: '北极极光观测',
-    location: 'NOAA SWPC · 北半球极光带',
+    id: 'eccc-eastern-canada',
+    title: '加拿大东部云图',
+    location: '加拿大东部 · 西北大西洋',
     category: 'earth',
     kind: 'satellite',
-    provider: 'NOAA 空间天气',
-    sourceUrl: 'https://www.swpc.noaa.gov/products/aurora-30-minute-forecast',
-    imageUrl: 'https://services.swpc.noaa.gov/images/aurora-forecast-northern-hemisphere.jpg',
-    refreshMinutes: 10,
+    provider: '加拿大环境与气候变化部',
+    sourceUrl: 'https://www.weather.gc.ca/satellite/index_e.html',
+    imageUrl: 'https://weather.gc.ca/data/satellite/goes_ecan_1070_100.jpg',
+    refreshMinutes: 60,
     mutedByDefault: true,
-    summary: '北半球极光实时分布与 30 分钟预报，约每 10 分钟更新。',
+    summary: '加拿大东部及近海的红外云图，官方每小时更新。',
   },
   {
     id: 'cornell-feederwatch',
@@ -104,6 +105,28 @@ export const WORLD_WINDOW_SCENES: readonly WorldWindowScene[] = [
     mutedByDefault: true,
     summary: '热带雨林水果喂鸟台，可偶遇裸鼻雀、巨嘴鸟等热带林鸟。',
   },
+  {
+    id: 'webb-monthly',
+    title: '韦布月图',
+    location: '深空影像',
+    category: 'gallery',
+    kind: 'gallery',
+    provider: 'ESA/Webb',
+    sourceUrl: 'https://esawebb.org/images/potm/',
+    mutedByDefault: true,
+    summary: '从韦布月图栏目看星云、星系与恒星。',
+  },
+  {
+    id: 'commons-daily',
+    title: '维基每日一图',
+    location: '精选摄影与图像',
+    category: 'gallery',
+    kind: 'gallery',
+    provider: '维基共享资源',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/Picture_of_the_day',
+    mutedByDefault: true,
+    summary: '查看当天的精选图片与原始署名。',
+  },
 ]
 
 export const DEFAULT_SCENE_ID = WORLD_WINDOW_SCENES[0].id
@@ -116,7 +139,7 @@ export function isValidSceneId(value: unknown): value is string {
 }
 
 export function isValidCategory(value: unknown): value is WorldWindowCategory {
-  return value === 'all' || value === 'earth' || value === 'birds'
+  return WORLD_WINDOW_CATEGORIES.some((category) => category.value === value)
 }
 
 export function getScenesByCategory(category: WorldWindowCategory = 'all'): readonly WorldWindowScene[] {
@@ -148,7 +171,7 @@ export function nextScene(
 }
 
 /**
- * 为 NOAA 定时静图构造带刷新槽位参数的地址。
+ * 为定时静图构造带刷新槽位参数的地址。
  * 同一个刷新周期内 URL 保持一致，避免无意义的重复缓存穿透。
  */
 export function buildSatelliteImageUrl(

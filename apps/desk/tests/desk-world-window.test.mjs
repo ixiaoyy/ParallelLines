@@ -14,11 +14,12 @@ import {
   resolveScene,
 } from '../src/parallellines/materials/WorldWindow/model.ts'
 
-test('defaults to an NOAA satellite image and every scene is muted by default', () => {
+test('defaults to the GOES-East full disk and every scene is muted by default', () => {
   const initial = resolveScene(DEFAULT_SCENE_ID, DEFAULT_CATEGORY)
   assert.equal(initial.kind, 'satellite')
   assert.equal(initial.category, 'earth')
-  assert.match(initial.imageUrl ?? '', /^https:\/\/cdn\.star\.nesdis\.noaa\.gov\//)
+  assert.equal(initial.id, 'noaa-goes19-fd')
+  assert.match(initial.imageUrl ?? '', /^https:\/\/www\.ssec\.wisc\.edu\/data\/geo\/images\/goes-19\/latest_goes-19_13_fd\.gif$/)
   for (const scene of WORLD_WINDOW_SCENES) {
     assert.equal(scene.mutedByDefault, true, scene.id)
     assert.match(scene.sourceUrl, /^https:\/\//, scene.id)
@@ -39,7 +40,32 @@ test('nextScene cycles across all scenes or within the selected category', () =>
   assert.equal(nextScene(birdScenes[birdScenes.length - 1].id, 'birds').id, birdScenes[0].id)
 })
 
-test('NOAA satellite URL aligns cache-busting slot to refresh interval and supports manual tick', () => {
+test('Eastern Canada replaces the retired aurora in the Earth rotation', () => {
+  assert.equal(getScenesByCategory('earth').length, 4)
+  assert.equal(nextScene('noaa-goes19-conus', 'earth').id, 'eccc-eastern-canada')
+  assert.equal(nextScene('eccc-eastern-canada', 'earth').id, DEFAULT_SCENE_ID)
+  assert.equal(resolveScene('eccc-eastern-canada', 'earth').refreshMinutes, 60)
+  assert.ok(WORLD_WINDOW_SCENES.every((scene) => scene.id !== 'noaa-aurora-north'))
+  assert.equal(resolveScene('noaa-aurora-north', 'earth').id, DEFAULT_SCENE_ID)
+  assert.deepEqual(
+    parseSavedWindowState(JSON.stringify({ category: 'earth', sceneId: 'noaa-aurora-north' })),
+    { sceneId: DEFAULT_SCENE_ID, category: 'earth' },
+  )
+})
+
+test('the gallery can be selected, saved and cycled without changing the default or Earth rotation', () => {
+  assert.equal(DEFAULT_SCENE_ID, 'noaa-goes19-fd')
+  assert.deepEqual(getScenesByCategory('gallery').map(({ id }) => id), ['webb-monthly', 'commons-daily'])
+  assert.equal(nextScene('webb-monthly', 'gallery').id, 'commons-daily')
+  assert.equal(nextScene('commons-daily', 'gallery').id, 'webb-monthly')
+  assert.deepEqual(
+    parseSavedWindowState(JSON.stringify({ category: 'gallery', sceneId: 'commons-daily' })),
+    { sceneId: 'commons-daily', category: 'gallery' },
+  )
+  assert.equal(getScenesByCategory('earth').length, 4)
+})
+
+test('satellite URL aligns cache-busting slot to refresh interval and supports manual tick', () => {
   const goes = resolveScene('noaa-goes19-fd', 'earth')
   const t0 = Date.parse('2026-12-04T12:00:00Z')
   const t1 = Date.parse('2026-12-04T12:09:59Z')
@@ -60,6 +86,13 @@ test('Cornell bird livestream embed URL forces mute=1 by default', () => {
 
   const unmutedUrl = new URL(buildLivestreamEmbedUrl(feeder, false))
   assert.equal(unmutedUrl.searchParams.get('mute'), '0')
+})
+
+test('only the YouTube embed sends the site origin; images and source links do not', () => {
+  const source = readFileSync(new URL('../src/parallellines/materials/WorldWindow/index.vue', import.meta.url), 'utf8')
+  assert.match(source, /<iframe\b[^>]*\breferrerpolicy="strict-origin-when-cross-origin"/)
+  assert.match(source, /<img\b[^>]*\breferrerpolicy="no-referrer"/)
+  assert.match(source, /<a\b[^>]*\breferrerpolicy="no-referrer"/)
 })
 
 test('parseSavedWindowState falls back safely on invalid local data', () => {
@@ -83,6 +116,8 @@ test('WorldWindow is allowlisted in both desk security and API workspace schema'
   const schemaSource = readFileSync(new URL('../../api/app/schemas/workspace.py', import.meta.url), 'utf8')
   assert.match(securitySource, /'WorldWindow'/)
   assert.match(schemaSource, /"WorldWindow":/)
+  assert.match(schemaSource, /"defaultCategory": lambda value: value in \("all", "earth", "birds", "gallery"\)/)
+  assert.match(schemaSource, /"noaa-aurora-north"/)
   for (const scene of WORLD_WINDOW_SCENES) {
     assert.ok(schemaSource.includes(`"${scene.id}"`), `workspace.py missing ${scene.id}`)
   }

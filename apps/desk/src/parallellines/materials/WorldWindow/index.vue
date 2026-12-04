@@ -25,7 +25,7 @@
     <div v-if="preview" class="ww-preview">
       <div class="ww-preview-orb" aria-hidden="true" />
       <p class="ww-preview-title">此刻的地球与远方</p>
-      <p class="ww-preview-desc">NOAA 卫星云图定时更新 · 康奈尔鸟站直播 · 默认静音</p>
+      <p class="ww-preview-desc">卫星云图 · 康奈尔鸟站直播 · 精选图集 · 默认静音</p>
     </div>
 
     <template v-else>
@@ -45,14 +45,15 @@
       </div>
 
       <div class="ww-viewport" :class="{ 'is-livestream': currentScene.kind === 'livestream' }">
-        <template v-if="currentScene.kind === 'satellite'">
+        <template v-if="currentScene.kind !== 'livestream'">
           <img
+            v-if="imageSrc"
             v-show="!imageFailed"
             :key="imageSrc"
             class="ww-image"
-            :class="{ 'is-loaded': imageLoaded }"
+            :class="{ 'is-loaded': imageLoaded, 'is-gallery': isGallery }"
             :src="imageSrc"
-            :alt="`${currentScene.title}（${currentScene.provider}）`"
+            :alt="galleryPhoto?.title ?? `${currentScene.title}（${currentScene.provider}）`"
             referrerpolicy="no-referrer"
             decoding="async"
             @load="onImageLoad"
@@ -60,11 +61,11 @@
           />
           <div v-if="!imageLoaded && !imageFailed" class="ww-overlay-state" role="status">
             <span class="ww-spinner" aria-hidden="true" />
-            <span>正在接收卫星云图…</span>
+            <span>{{ isGallery ? '正在加载图片与署名…' : '正在接收卫星云图…' }}</span>
           </div>
           <div v-if="imageFailed" class="ww-overlay-state is-error" role="status">
             <p class="ww-error-title">这扇窗暂时拉不开</p>
-            <p class="ww-error-desc">NOAA 卫星图源加载失败，可稍后重试或先换一扇。</p>
+            <p class="ww-error-desc">当前图源加载失败，可稍后重试或先换一扇。</p>
             <div class="ww-error-actions">
               <button type="button" class="ww-mini-btn" @click="refreshNow">重试</button>
               <button type="button" class="ww-mini-btn is-primary" @click="switchNext">换一扇</button>
@@ -74,14 +75,18 @@
           <button
             type="button"
             class="ww-refresh-btn"
-            title="立即刷新云图"
-            aria-label="立即刷新云图"
+            :title="isGallery ? '立即刷新图片' : '立即刷新云图'"
+            :aria-label="isGallery ? '立即刷新图片' : '立即刷新云图'"
             @click="refreshNow"
           >
             ↻
           </button>
 
-          <div class="ww-caption">
+          <div v-if="isGallery && imageLoaded && galleryPhoto" class="ww-gallery-credit">
+            <strong>{{ galleryPhoto.title }}</strong>
+            <span>{{ galleryPhoto.credit }} · {{ galleryPhoto.license }}</span>
+          </div>
+          <div v-else-if="!isGallery" class="ww-caption">
             <div class="ww-caption-main">
               <span class="ww-scene-name">{{ currentScene.title }}</span>
               <span class="ww-scene-meta">{{ currentScene.location }}</span>
@@ -94,12 +99,13 @@
         </template>
 
         <template v-else>
+          <!-- YouTube 嵌入播放器需要来源识别；跨站只发送站点源，不发送工作台路径。 -->
           <iframe
             :key="embedSrc"
             class="ww-frame"
             :src="embedSrc"
             :title="`${currentScene.title}（默认静音）`"
-            referrerpolicy="no-referrer"
+            referrerpolicy="strict-origin-when-cross-origin"
             allow="autoplay; encrypted-media; picture-in-picture"
             sandbox="allow-scripts allow-same-origin allow-presentation"
             allowfullscreen
@@ -120,7 +126,7 @@
         </span>
         <a
           class="ww-source-link"
-          :href="currentScene.sourceUrl"
+          :href="galleryPhoto?.sourceUrl ?? currentScene.sourceUrl"
           target="_blank"
           rel="noopener noreferrer"
           referrerpolicy="no-referrer"
@@ -135,6 +141,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { loadGalleryPhoto } from './gallery'
 import {
   DEFAULT_CATEGORY,
   DEFAULT_SCENE_ID,
@@ -181,9 +188,13 @@ const manualTick = ref(0)
 const imageLoaded = ref(false)
 const imageFailed = ref(false)
 const lastRefreshedAt = ref('')
+const mounted = ref(false)
+const galleryPhoto = ref<Awaited<ReturnType<typeof loadGalleryPhoto>> | null>(null)
 
 const filteredScenes = computed(() => getScenesByCategory(category.value))
 const currentScene = computed(() => resolveScene(sceneId.value, category.value))
+const isGallery = computed(() => currentScene.value.kind === 'gallery')
+const galleryDay = computed(() => new Date(nowMs.value).toISOString().slice(0, 10))
 const sceneIndex = computed(() => {
   const idx = filteredScenes.value.findIndex((item) => item.id === currentScene.value.id)
   return idx >= 0 ? idx : 0
@@ -192,7 +203,7 @@ const sceneIndex = computed(() => {
 const imageSrc = computed(() =>
   currentScene.value.kind === 'satellite'
     ? buildSatelliteImageUrl(currentScene.value, nowMs.value, manualTick.value)
-    : '',
+    : isGallery.value ? galleryPhoto.value?.imageUrl ?? '' : '',
 )
 
 const embedSrc = computed(() =>
@@ -234,8 +245,6 @@ function restoreState() {
 
 function resetMediaState() {
   muted.value = true
-  imageLoaded.value = false
-  imageFailed.value = false
   manualTick.value = 0
   nowMs.value = Date.now()
 }
@@ -278,10 +287,35 @@ function onImageError() {
 }
 
 function handleVisibilityChange() {
-  if (document.visibilityState === 'visible' && currentScene.value.kind === 'satellite') {
+  if (document.visibilityState === 'visible' && currentScene.value.kind !== 'livestream') {
     nowMs.value = Date.now()
   }
 }
+
+watch(imageSrc, () => {
+  imageLoaded.value = false
+  imageFailed.value = false
+})
+
+// 仅在打开图集窗景时请求；同一日内不随分钟计时重读图源。切换或重试会取消旧请求。
+watch(
+  () => mounted.value && isGallery.value ? `${currentScene.value.id}:${galleryDay.value}:${manualTick.value}` : '',
+  async (key, _previous, onCleanup) => {
+    galleryPhoto.value = null
+    if (!key) return
+    imageLoaded.value = false
+    imageFailed.value = false
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    try {
+      const photo = await loadGalleryPhoto(currentScene.value.id, galleryDay.value, controller.signal)
+      if (!controller.signal.aborted) galleryPhoto.value = photo
+    } catch {
+      // 用户离开窗景不算加载失败；真正失败时沿用可重试的错误状态。
+      if (!controller.signal.aborted) onImageError()
+    }
+  },
+)
 
 watch(configuredCategory, (nextCat) => {
   if (preview.value) return
@@ -302,8 +336,9 @@ watch(configuredSceneId, (nextId) => {
 onMounted(() => {
   restoreState()
   if (preview.value) return
+  mounted.value = true
   refreshTimer = setInterval(() => {
-    if (currentScene.value.kind === 'satellite') {
+    if (currentScene.value.kind !== 'livestream') {
       nowMs.value = Date.now()
     }
   }, 60_000)
@@ -497,9 +532,27 @@ onUnmounted(() => {
   opacity: 0;
   transition: opacity 0.25s ease;
 
+  &.is-gallery {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
   &.is-loaded {
     opacity: 1;
   }
+}
+
+.ww-gallery-credit {
+  display: grid;
+  gap: 2px;
+  flex-shrink: 0;
+  max-height: 40%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+  color: #cbd5e1;
+  background: #0c162b;
+  font-size: 11px;
 }
 
 .ww-frame {

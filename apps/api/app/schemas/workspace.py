@@ -334,14 +334,18 @@ _MATERIAL_FIELDS: dict[str, dict[str, _Check]] = {
     "AlarmTimer": {"fontFamily": _font, "textColor": _style},
     "DailyNonogram": {},
     "WorldWindow": {
-        "defaultCategory": lambda value: value in ("all", "earth", "birds"),
+        "defaultCategory": lambda value: value in ("all", "earth", "birds", "gallery"),
         "defaultScene": lambda value: value in (
             "noaa-goes19-fd",
             "noaa-goes18-fd",
             "noaa-goes19-conus",
+            "eccc-eastern-canada",
+            # 保留已同步的极光旧值供旧版工作台读取；新版会回退到当前分类的默认窗景。
             "noaa-aurora-north",
             "cornell-feederwatch",
             "cornell-panama-fruit",
+            "webb-monthly",
+            "commons-daily",
         ),
     },
     "HotBoard": {
