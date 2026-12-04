@@ -1,0 +1,36 @@
+name: Release reviewed phone consumers
+on:
+  push:
+    branches: [ops/phone-auth-preflight]
+    paths: ['.github/workflows/release-phone-consumers.yml']
+permissions:
+  contents: read
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'ixiaoyy/ParallelLines'
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: payload
+        run: |
+          echo "activation=$(base64 -w0 .github/scripts/activate-phone-consumers.py)" >> "$GITHUB_OUTPUT"
+          echo "registration=$(base64 -w0 .github/scripts/arm-phone-registration.py)" >> "$GITHUB_OUTPUT"
+      - uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
+          timeout: 20s
+          command_timeout: 13m
+          script: |
+            set -eu
+            printf '%s' '${{ steps.payload.outputs.activation }}' | base64 -d | sudo -n python3 -B - --activate
+            printf '%s' '${{ steps.payload.outputs.registration }}' | base64 -d | sudo -n python3 -B -
