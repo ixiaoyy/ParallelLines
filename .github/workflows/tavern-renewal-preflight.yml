@@ -35,4 +35,7 @@ jobs:
             sudo -n docker inspect --format '{{range .Mounts}}{{println .Destination .Type}}{{end}}' "$element"
             sudo -n docker exec "$synapse" python -c 'from pathlib import Path; print(*map(str, Path("/data").glob("**/tavern_flux.py")), sep="\n")'
             sudo -n docker exec "$element" sh -c 'find /app /usr/share/nginx/html -maxdepth 2 -name index.html -print 2>/dev/null || true'
-            sudo -n find /data/deployment /opt/parallellines -maxdepth 4 -type f \( -iname '*provision*' -o -iname '*release*allow*' -o -iname '*loginfix*' \) -print
+            sudo -n docker exec "$synapse" sha256sum /data/tavern_flux.py
+            sudo -n docker exec "$element" sha256sum /app/index.html
+            sudo -n find /data/deployment/parallellines-account-projection-v1 -maxdepth 2 -type f -printf '%p\n'
+            sudo -n grep -rl --include='*.sh' --include='*.py' --include='*.json' 'v0.13.2-pkce.16-loginfix.3' /data/deployment/parallellines-account-projection-v1 /opt/parallellines/.github/scripts || true
