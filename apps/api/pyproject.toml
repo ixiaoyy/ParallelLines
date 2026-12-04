@@ -23,6 +23,7 @@ dependencies = [
   "pypdf>=6.6.0",
   "pytesseract>=0.3.13",
   "reportlab>=4.4.9",
+  "alibabacloud-dypnsapi20170525>=3.0.0",
 ]
 
 [dependency-groups]

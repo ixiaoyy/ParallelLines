@@ -124,7 +124,7 @@ export interface components {
       avatar_url?: string | null;
       badges?: Array<components["schemas"]["UserBadgeResponse"]>;
       created_at: string;
-      email: string;
+      email: string | null;
       experience_to_next_level: number;
       experience_total: number;
       id: string;
@@ -574,6 +574,9 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_PdfTranslationCapabilities_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_PhoneSignupSendResponse_: {
       [key: string]: unknown;
     };
     ApiResponse_PluginResponse_: {
@@ -1116,6 +1119,7 @@ export interface components {
       email?: string | null;
       email_verified?: boolean;
       name: string;
+      phone_verified?: boolean;
       role?: "user" | "moderator" | "admin" | null;
       sub: string | null;
       unified_browser?: boolean;
@@ -1132,6 +1136,7 @@ export interface components {
       email?: string | null;
       email_verified?: boolean;
       name?: string | null;
+      phone_verified?: boolean;
       role?: "user" | "moderator" | "admin" | null;
       sub: string | null;
       unified_browser?: boolean;
@@ -1428,7 +1433,7 @@ export interface components {
       capabilities: Array<string>;
       created_at?: string | null;
       display_name?: string | null;
-      email: string;
+      email: string | null;
       expires_at?: string | null;
       forum_role: string;
       granted_by_id?: string | null;
@@ -1818,6 +1823,27 @@ export interface components {
       max_bytes: number;
       max_pages: number;
       privacy_notice: string;
+    };
+    PhoneResetRequest: {
+      challenge: string;
+      code: string;
+      new_password: string;
+      phone: string;
+    };
+    PhoneSignupRequest: {
+      challenge: string;
+      code: string;
+      password: string;
+      phone: string;
+      username: string;
+    };
+    PhoneSignupSendRequest: {
+      phone: string;
+    };
+    PhoneSignupSendResponse: {
+      challenge: string;
+      expires_in_seconds: number;
+      resend_after_seconds: number;
     };
     PluginResponse: {
       config?: {
@@ -2762,7 +2788,7 @@ export interface components {
       bio?: string | null;
       created_at: string;
       display_name?: string | null;
-      email: string;
+      email: string | null;
       experience_to_next_level: number;
       experience_total: number;
       id: string;
@@ -3131,6 +3157,21 @@ export interface paths {
     };
     "/api/v1/auth/password/change": {
       post: { response: components["schemas"]["ApiResponse_dict_str__bool__"]; operationId: "change_password_api_v1_auth_password_change_post" };
+    };
+    "/api/v1/auth/phone-reset/complete": {
+      post: { response: components["schemas"]["ApiResponse_dict_str__bool__"]; operationId: "complete_phone_reset_api_v1_auth_phone_reset_complete_post" };
+    };
+    "/api/v1/auth/phone-reset/send": {
+      post: { response: components["schemas"]["ApiResponse_PhoneSignupSendResponse_"]; operationId: "send_phone_reset_api_v1_auth_phone_reset_send_post" };
+    };
+    "/api/v1/auth/phone-signup": {
+      get: { response: components["schemas"]["ApiResponse_dict_str__bool__"]; operationId: "phone_signup_available_api_v1_auth_phone_signup_get" };
+    };
+    "/api/v1/auth/phone-signup/complete": {
+      post: { response: components["schemas"]["ApiResponse_TokenPair_"]; operationId: "complete_phone_signup_api_v1_auth_phone_signup_complete_post" };
+    };
+    "/api/v1/auth/phone-signup/send": {
+      post: { response: components["schemas"]["ApiResponse_PhoneSignupSendResponse_"]; operationId: "send_phone_signup_api_v1_auth_phone_signup_send_post" };
     };
     "/api/v1/auth/refresh": {
       post: { response: components["schemas"]["ApiResponse_dict_str__str__"]; operationId: "refresh_api_v1_auth_refresh_post" };

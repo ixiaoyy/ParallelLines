@@ -10,6 +10,7 @@ from hashlib import sha1, sha256
 from urllib.parse import quote
 
 from sqlalchemy import delete, desc, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
@@ -47,6 +48,8 @@ from app.schemas.auth import (
     PasswordResetConfirmRequest,
     PasswordResetRequest,
     PasswordResetStartResponse,
+    PhoneResetRequest,
+    PhoneSignupRequest,
     RefreshRequest,
     RegisterRequest,
     RegistrationStartResponse,
@@ -62,10 +65,12 @@ from app.schemas.auth import (
 )
 from app.schemas.users import UserPublic
 from app.services.admin import SiteSettingService
+from app.services.aliyun_phone_verification import PHONE
 from app.services.background_jobs import BackgroundJobService
 from app.services.badges import BadgeTrustService
 from app.services.growth import GrowthService
 from app.services.integrations import IntegrationService
+from app.services.phone_signup_challenges import PhoneSignupChallenges, phone_identity_digest
 from app.services.product_access import ProductAccessService
 from app.services.spam import SpamPreventionService
 
@@ -282,13 +287,21 @@ class AuthService:
 
     async def login(self, payload: LoginRequest, request: Request | None = None) -> LoginResponse:
         account = payload.account.lower()
+        phone = PHONE.fullmatch(account.strip())
+        key = self.settings.phone_signup_digest_key
+        secret = key.get_secret_value().encode() if key else b""
+        digest = phone_identity_digest(secret, phone[1]) if phone and len(secret) >= 32 else None
         await SpamPreventionService(self.session, self.settings).enforce_login(
             request,
-            account=account,
+            account=f"phone:{digest}" if digest else account,
         )
         user = await self.session.scalar(
             select(User).where(or_(User.email == account, User.username == payload.account))
         )
+        # Existing numeric usernames retain precedence. The +86 form explicitly
+        # selects the verified phone identity if a numeric username collides.
+        if user is None and digest is not None:
+            user = await self.session.scalar(select(User).where(User.phone_digest == digest))
         if not user or not verify_password(payload.password, user.hashed_password):
             raise AuthenticationError("invalid_credentials", "Invalid account or password")
         if user.status == "pending_verification":
@@ -308,6 +321,44 @@ class AuthService:
         await self._award_daily_login(user)
         token_pair = await self._token_pair(user, request)
         return LoginResponse(**token_pair.model_dump(), two_factor_required=False)
+
+    async def register_verified_phone(
+        self, payload: PhoneSignupRequest, request: Request, challenges: PhoneSignupChallenges
+    ) -> TokenPair:
+        if not await SiteSettingService(self.session, self.settings).registration_enabled():
+            raise PermissionDeniedError(
+                "registration_disabled", "Registration is currently disabled"
+            )
+        if await self.session.scalar(select(User.id).where(User.username == payload.username)):
+            raise ConflictError("username_exists", "Username is already registered")
+        number = await challenges.consume(payload.phone, payload.challenge, payload.code)
+        user = User(
+            username=payload.username,
+            email=None,
+            phone_digest=challenges.identity_digest(number),
+            hashed_password=hash_password(payload.password),
+            status="active",
+        )
+        try:
+            self.session.add(user)
+            try:
+                await self.session.flush()
+            except IntegrityError:
+                raise ConflictError(
+                    "account_exists", "An account already uses this phone or username"
+                ) from None
+            now = utcnow().isoformat()
+            events = IntegrationService(self.session)
+            fields = {"user_id": user.id, "username": user.username, "status": user.status}
+            await events.enqueue_event(
+                "user.created", {**fields, "created_at": user.created_at.isoformat()}
+            )
+            await events.enqueue_event("user.verified", {**fields, "verified_at": now})
+            await self._queue_account_projection(user)
+            return await self._token_pair(user, request)
+        except Exception:
+            await self.session.rollback()
+            raise
 
     async def verify_two_factor_login(
         self,
@@ -383,6 +434,10 @@ class AuthService:
                 "verified_at": now.isoformat(),
             },
         )
+        await self._queue_account_projection(user)
+        return await self._token_pair(user, request)
+
+    async def _queue_account_projection(self, user: User) -> None:
         if self.settings.account_projection_enabled and not user.is_persona:
             await BackgroundJobService(self.session).enqueue(
                 "project_verified_account",
@@ -391,7 +446,6 @@ class AuthService:
                 idempotency_key=f"account-projection:v1:{user.id}",
                 commit=False,
             )
-        return await self._token_pair(user, request)
 
     async def resend_verification(
         self, payload: ResendVerificationRequest
@@ -447,6 +501,22 @@ class AuthService:
         user = await self.session.get(User, token.user_id)
         if not user or user.status != "active":
             raise ValidationError("invalid_reset_token", "Password reset token is invalid")
+        user.hashed_password = hash_password(payload.new_password)
+        await self._consume_open_security_tokens(user.id, PASSWORD_RESET_PURPOSE)
+        await self._revoke_sessions(user.id)
+        await self.session.commit()
+
+    async def reset_password_by_phone(
+        self, payload: PhoneResetRequest, challenges: PhoneSignupChallenges
+    ) -> None:
+        number = await challenges.consume(payload.phone, payload.challenge, payload.code)
+        user = await self.session.scalar(
+            select(User)
+            .where(User.phone_digest == challenges.identity_digest(number))
+            .with_for_update()
+        )
+        if not user or user.status != "active":
+            raise ValidationError("phone_reset_unavailable", "Unable to reset this account")
         user.hashed_password = hash_password(payload.new_password)
         await self._consume_open_security_tokens(user.id, PASSWORD_RESET_PURPOSE)
         await self._revoke_sessions(user.id)
@@ -795,9 +865,7 @@ class AuthService:
             return await self._consume_password_reset_code(email=email, code=raw_token)
         return await self._consume_security_token(raw_token, purpose=PASSWORD_RESET_PURPOSE)
 
-    async def _consume_password_reset_code(
-        self, *, email: str, code: str
-    ) -> UserSecurityToken:
+    async def _consume_password_reset_code(self, *, email: str, code: str) -> UserSecurityToken:
         now = utcnow()
         token = await self.session.scalar(
             select(UserSecurityToken)

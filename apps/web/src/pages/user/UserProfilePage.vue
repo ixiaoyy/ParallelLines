@@ -666,7 +666,7 @@ async function confirmEmailChange() {
     const user = await confirmEmailChangeMutation.mutateAsync({ token: emailToken.value.trim() });
     emailToken.value = "";
     newEmail.value = "";
-    emailStatusAddress.value = user.email;
+    emailStatusAddress.value = user.email ?? "";
     emailStatus.value = "邮箱已更新为 {email}。";
   } catch (error) {
     emailError.value = accountErrorMessage(error, "邮箱确认失败，请检查令牌。");

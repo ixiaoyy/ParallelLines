@@ -14,7 +14,7 @@ class FableSpaceAccessGrantUpdateRequest(BaseModel):
 class FableSpaceAdminAccessRow(BaseModel):
     user_id: str
     username: str
-    email: str
+    email: str | None
     display_name: str | None = None
     avatar_url: str | None = None
     forum_role: str

@@ -31,6 +31,15 @@ class Settings(BaseSettings):
     workspace_ai_service_secret: SecretStr | None = None
     workspace_ai_vision_enabled: bool = False
     account_projection_enabled: bool = False
+    phone_signup_enabled: bool = False
+    phone_reset_enabled: bool = False
+    phone_signup_digest_key: SecretStr | None = None
+    phone_signup_daily_limit: int = Field(default=30, ge=1, le=1000)
+    pnvs_access_key_id: SecretStr | None = None
+    pnvs_access_key_secret: SecretStr | None = None
+    pnvs_sign_name: str = ""
+    pnvs_template_code: str = ""
+    pnvs_reset_template_code: str = ""
     # 跨站统计独立启用；采集仅入 Redis，独立 worker 批量写库，不进入业务事务。
     traffic_enabled: bool = False
     traffic_allow_loopback: bool = False

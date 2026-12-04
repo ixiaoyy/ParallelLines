@@ -1,13 +1,19 @@
+from functools import lru_cache
 from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Header, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from redis.asyncio import Redis
+from sqlalchemy import select
 
 from app.api.v1.dependencies import CurrentUserDep, SessionDep, SettingsDep, TokenDep
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.core.exceptions import AppError, PermissionDeniedError
 from app.core.security import decode_token
+from app.models.user import User
 from app.schemas.auth import (
     ChangePasswordRequest,
     EmailChangeConfirmRequest,
@@ -24,6 +30,10 @@ from app.schemas.auth import (
     PasswordResetConfirmRequest,
     PasswordResetRequest,
     PasswordResetStartResponse,
+    PhoneResetRequest,
+    PhoneSignupRequest,
+    PhoneSignupSendRequest,
+    PhoneSignupSendResponse,
     RefreshRequest,
     RegisterRequest,
     RegistrationStartResponse,
@@ -41,7 +51,10 @@ from app.schemas.auth import (
 from app.schemas.common import ApiResponse
 from app.schemas.product_access import FableSpaceAccessStatusResponse
 from app.schemas.users import UserPublic
+from app.services.admin import SiteSettingService
+from app.services.aliyun_phone_verification import AliyunPhoneVerification, SmsUnavailable
 from app.services.auth import AuthService
+from app.services.phone_signup_challenges import COOLDOWN, LIFETIME, PhoneSignupChallenges
 from app.services.product_access import ProductAccessService
 from app.services.unified_auth import UnifiedAuthService
 
@@ -49,6 +62,11 @@ from app.services.unified_auth import UnifiedAuthService
 CREDENTIAL_ENDPOINTS = frozenset(
     {
         "register",
+        "phone_signup_available",
+        "send_phone_signup",
+        "complete_phone_signup",
+        "send_phone_reset",
+        "complete_phone_reset",
         "verify_email",
         "resend_verification",
         "login",
@@ -72,6 +90,12 @@ class MainCredentialsRoute(APIRoute):
 
         handler = super().get_route_handler()
         credential_route = self.endpoint.__name__ in CREDENTIAL_ENDPOINTS
+        private_phone_body = self.endpoint.__name__ in {
+            "send_phone_signup",
+            "complete_phone_signup",
+            "send_phone_reset",
+            "complete_phone_reset",
+        }
 
         async def main_credentials(request: Request) -> Response:
             if credential_route:
@@ -92,12 +116,203 @@ class MainCredentialsRoute(APIRoute):
                             },
                             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
                         )
-            return await handler(request)
+            try:
+                return await handler(request)
+            except RequestValidationError:
+                if not private_phone_body:
+                    raise
+                return JSONResponse(
+                    status_code=422,
+                    content={
+                        "error": {
+                            "code": "invalid_phone_signup",
+                            "message": "Invalid signup fields",
+                        }
+                    },
+                    headers={"Cache-Control": "no-store"},
+                )
 
         return main_credentials
 
 
 router = APIRouter(prefix="/auth", tags=["auth"], route_class=MainCredentialsRoute)
+
+
+def _phone_signup_configured(settings: Settings, purpose: str = "signup") -> bool:
+    enabled = (
+        settings.phone_reset_enabled and settings.pnvs_reset_template_code.strip()
+        if purpose == "reset"
+        else settings.phone_signup_enabled
+        and settings.account_projection_enabled
+        and settings.pnvs_template_code.strip()
+    )
+    return bool(
+        enabled
+        and settings.phone_signup_digest_key
+        and len(settings.phone_signup_digest_key.get_secret_value().encode()) >= 32
+        and settings.pnvs_access_key_id
+        and settings.pnvs_access_key_id.get_secret_value().strip()
+        and settings.pnvs_access_key_secret
+        and settings.pnvs_access_key_secret.get_secret_value().strip()
+        and settings.pnvs_sign_name.strip()
+    )
+
+
+@lru_cache(maxsize=2)
+def _phone_signup_redis(url: str) -> Redis:
+    return Redis.from_url(
+        url,
+        socket_connect_timeout=1,
+        socket_timeout=1,
+        max_connections=8,
+    )
+
+
+def _phone_signup(
+    request: Request, settings: Settings, purpose: str = "signup"
+) -> PhoneSignupChallenges:
+    if not _phone_signup_configured(settings, purpose):
+        raise PermissionDeniedError("phone_flow_disabled", "Phone verification is unavailable")
+    origin = UnifiedAuthService.configured_origin(settings.public_site_url, settings)
+    if (
+        request.headers.get("origin") != origin
+        or request.url.netloc.lower() != urlsplit(origin).netloc.lower()
+    ):
+        raise PermissionDeniedError("phone_signup_origin", "Use the main-site registration page")
+    assert settings.phone_signup_digest_key
+    assert settings.pnvs_access_key_id and settings.pnvs_access_key_secret
+    provider = AliyunPhoneVerification.from_credentials(
+        settings.pnvs_access_key_id.get_secret_value(),
+        settings.pnvs_access_key_secret.get_secret_value(),
+        settings.pnvs_sign_name,
+        settings.pnvs_reset_template_code if purpose == "reset" else settings.pnvs_template_code,
+    )
+    return PhoneSignupChallenges(
+        _phone_signup_redis(settings.redis_url),
+        provider,
+        settings.phone_signup_digest_key.get_secret_value().encode(),
+        settings.phone_signup_daily_limit,
+        purpose=purpose,
+    )
+
+
+@router.get("/phone-signup")
+async def phone_signup_available(
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+) -> ApiResponse[dict[str, bool]]:
+    response.headers["Cache-Control"] = "no-store"
+    return ApiResponse(
+        data={
+            "enabled": (
+                _phone_signup_configured(settings)
+                and await SiteSettingService(session, settings).registration_enabled()
+            ),
+            "reset_enabled": _phone_signup_configured(settings, "reset"),
+        }
+    )
+
+
+@router.post("/phone-reset/send", response_model=ApiResponse[PhoneSignupSendResponse])
+async def send_phone_reset(
+    payload: PhoneSignupSendRequest,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> ApiResponse[PhoneSignupSendResponse]:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        checks = _phone_signup(request, settings, "reset")
+        active = await session.scalar(
+            select(User.id).where(
+                User.phone_digest == checks.identity_digest(payload.phone), User.status == "active"
+            )
+        )
+        await session.rollback()
+        # Unbound numbers get a dummy challenge and the same response shape;
+        # only active accounts receive a billable recovery SMS.
+        challenge = await checks.send(
+            payload.phone,
+            request.client.host if request.client else "",
+            deliver=bool(active),
+        )
+    except SmsUnavailable:
+        raise AppError(
+            "phone_sms_unavailable", "SMS is temporarily unavailable", status_code=503
+        ) from None
+    return ApiResponse(
+        data=PhoneSignupSendResponse(
+            challenge=challenge, expires_in_seconds=LIFETIME, resend_after_seconds=COOLDOWN
+        )
+    )
+
+
+@router.post("/phone-reset/complete", response_model=ApiResponse[dict[str, bool]])
+async def complete_phone_reset(
+    payload: PhoneResetRequest,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> ApiResponse[dict[str, bool]]:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        await AuthService(session, settings).reset_password_by_phone(
+            payload, _phone_signup(request, settings, "reset")
+        )
+    except SmsUnavailable:
+        raise AppError(
+            "phone_sms_unavailable", "SMS is temporarily unavailable", status_code=503
+        ) from None
+    return ApiResponse(data={"success": True})
+
+
+@router.post("/phone-signup/send", response_model=ApiResponse[PhoneSignupSendResponse])
+async def send_phone_signup(
+    payload: PhoneSignupSendRequest,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> ApiResponse[PhoneSignupSendResponse]:
+    response.headers["Cache-Control"] = "no-store"
+    if not await SiteSettingService(session, settings).registration_enabled():
+        raise PermissionDeniedError("registration_disabled", "Registration is currently disabled")
+    try:
+        challenge = await _phone_signup(request, settings).send(
+            payload.phone, request.client.host if request.client else ""
+        )
+    except SmsUnavailable:
+        raise AppError(
+            "phone_sms_unavailable", "SMS is temporarily unavailable", status_code=503
+        ) from None
+    return ApiResponse(
+        data=PhoneSignupSendResponse(
+            challenge=challenge, expires_in_seconds=LIFETIME, resend_after_seconds=COOLDOWN
+        )
+    )
+
+
+@router.post("/phone-signup/complete", response_model=ApiResponse[TokenPair])
+async def complete_phone_signup(
+    payload: PhoneSignupRequest,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> ApiResponse[TokenPair]:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        result = await AuthService(session, settings).register_verified_phone(
+            payload, request, _phone_signup(request, settings)
+        )
+    except SmsUnavailable:
+        raise AppError(
+            "phone_sms_unavailable", "SMS is temporarily unavailable", status_code=503
+        ) from None
+    return ApiResponse(data=result)
 
 
 @router.get(

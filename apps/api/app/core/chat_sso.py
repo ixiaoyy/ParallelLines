@@ -41,6 +41,7 @@ class UserState:
     email: str | None = None
     email_verified: bool = False
     role: str | None = None
+    phone_verified: bool = False
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,7 @@ def profile_claims(user: UserState) -> dict[str, object]:
         "username": user.username,
         "email": user.email if verified else None,
         "email_verified": verified,
+        "phone_verified": user.phone_verified,
         **({"role": user.role} if user.role is not None else {}),
     }
 

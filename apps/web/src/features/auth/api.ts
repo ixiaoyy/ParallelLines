@@ -40,6 +40,35 @@ export function verifyEmail(payload: VerifyEmailRequest): Promise<TokenPair> {
   return apiPost<TokenPair, VerifyEmailRequest>("/auth/verify-email", payload);
 }
 
+export interface PhoneSignupPayload {
+  phone: string;
+  challenge: string;
+  code: string;
+  username: string;
+  password: string;
+}
+
+export function phoneSignupAvailability(): Promise<{ enabled: boolean; reset_enabled: boolean }> {
+  return apiGet<{ enabled: boolean; reset_enabled: boolean }>("/auth/phone-signup");
+}
+
+export function sendPhoneSignupCode(phone: string, reset = false) {
+  return apiPost<
+    { challenge: string; expires_in_seconds: number; resend_after_seconds: number },
+    { phone: string }
+  >(reset ? "/auth/phone-reset/send" : "/auth/phone-signup/send", { phone });
+}
+
+export function completePhoneReset(payload: {
+  phone: string; challenge: string; code: string; new_password: string;
+}) {
+  return apiPost<{ success: boolean }, typeof payload>("/auth/phone-reset/complete", payload);
+}
+
+export function completePhoneSignup(payload: PhoneSignupPayload): Promise<TokenPair> {
+  return apiPost<TokenPair, PhoneSignupPayload>("/auth/phone-signup/complete", payload);
+}
+
 export function resendVerification(
   payload: ResendVerificationRequest,
 ): Promise<RegistrationStartResponse> {

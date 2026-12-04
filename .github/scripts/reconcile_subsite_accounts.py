@@ -88,7 +88,8 @@ def reconcile(source, adapters, *, apply=False, only_subject=None, invoke=run):
         if (not isinstance(row, dict) or set(row) != {"eligible", "subject", "username", "email"}
                 or row["eligible"] is not True or row["subject"] != subject
                 or not isinstance(row["username"], str) or not row["username"] or len(row["username"]) > 32
-                or not isinstance(row["email"], str) or not row["email"] or len(row["email"]) > 255):
+                or (row["email"] is not None
+                    and (not isinstance(row["email"], str) or not row["email"] or len(row["email"]) > 255))):
             raise ProtocolError("unexpected_private_profile_response")
         return {k: row[k] for k in ("subject", "username", "email")}
 

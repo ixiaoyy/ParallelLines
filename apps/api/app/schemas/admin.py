@@ -67,7 +67,7 @@ class AdminUserUpdateRequest(BaseModel):
 class AdminUserResponse(ORMModel):
     id: str
     username: str
-    email: str
+    email: str | None
     avatar_url: str | None = None
     role: str
     level: int

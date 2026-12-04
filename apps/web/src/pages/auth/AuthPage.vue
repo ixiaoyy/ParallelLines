@@ -20,6 +20,7 @@ import {
 
 import {
   useConfirmPasswordReset,
+  useCompletePhoneSignup,
   useCurrentUser,
   useLogin,
   useOAuthProviders,
@@ -29,6 +30,7 @@ import {
   useVerifyTwoFactorLogin,
   useVerifyEmail,
 } from "@/features/auth/queries";
+import { completePhoneReset, phoneSignupAvailability, sendPhoneSignupCode } from "@/features/auth/api";
 import { ApiError, hasAccessToken } from "@/shared/api/client";
 import { isChatSsoContinuation, isUnifiedSsoContinuation, needsFullAuthNavigation, resolveAuthReturn } from "@/shared/router/authReturn";
 import { UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
@@ -75,6 +77,50 @@ const currentUserQuery = useCurrentUser();
 const oauthProvidersQuery = useOAuthProviders();
 const verifyTwoFactorMutation = useVerifyTwoFactorLogin();
 const registerMutation = useRegister();
+const phoneSignupMutation = useCompletePhoneSignup();
+const phoneEnabled = ref(false);
+const phoneResetEnabled = ref(false);
+const resetMethod = ref<"email" | "phone">("email");
+const resettingWithPhone = ref(false);
+const registerMethod = ref<"email" | "phone">("email");
+const signupPhone = ref("");
+const signupSmsCode = ref("");
+const signupChallenge = ref<{ value: string; phone: string; reset: boolean } | null>(null);
+const sendingPhoneCode = ref(false);
+const resendSeconds = ref(0);
+let smsCountdown: number | undefined;
+
+async function requestPhoneCode(reset = false) {
+  if (sendingPhoneCode.value || resendSeconds.value > 0) return;
+  const phone = (reset ? resetEmail.value : signupPhone.value).trim();
+  if (!/^1[3-9][0-9]{9}$/.test(phone)) {
+    formError.value = "请输入 11 位中国大陆手机号。";
+    return;
+  }
+  sendingPhoneCode.value = true;
+  formError.value = "";
+  signupChallenge.value = null;
+  signupSmsCode.value = "";
+  try {
+    const result = await sendPhoneSignupCode(phone, reset);
+    signupChallenge.value = { value: result.challenge, phone, reset };
+    if (reset) {
+      resetToken.value = "";
+      formNotice.value = "如果这个手机号已绑定账号，你会收到短信验证码。";
+    }
+    resendSeconds.value = result.resend_after_seconds;
+    const until = Date.now() + resendSeconds.value * 1000;
+    window.clearInterval(smsCountdown);
+    smsCountdown = window.setInterval(() => {
+      resendSeconds.value = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      if (!resendSeconds.value) window.clearInterval(smsCountdown);
+    }, 250);
+  } catch (error) {
+    formError.value = toAuthError(error, "短信发送失败，请稍后再试。");
+  } finally {
+    sendingPhoneCode.value = false;
+  }
+}
 const verifyEmailMutation = useVerifyEmail();
 const resendVerificationMutation = useResendVerification();
 const requestPasswordResetMutation = useRequestPasswordReset();
@@ -177,7 +223,102 @@ async function retryUnifiedContinuation(): Promise<void> {
   try { if (await retryPrimaryLogin()) await finishAuthReturn(); }
   catch { formError.value = "登录未完成，请重试。"; }
 }
-onBeforeUnmount(() => window.clearTimeout(authReturnTimer));
+onBeforeUnmount(() => {
+  window.clearTimeout(authReturnTimer);
+  window.clearInterval(smsCountdown);
+});
+
+watch(activeTab, (tab) => {
+  signupChallenge.value = null;
+  if ((tab !== "register" && tab !== "forgot") || adminLoginOnly.value) return;
+  void phoneSignupAvailability().then((result) => {
+    phoneEnabled.value = result.enabled;
+    phoneResetEnabled.value = result.reset_enabled;
+    if (!result.enabled) registerMethod.value = "email";
+  }).catch(() => {
+    phoneEnabled.value = false;
+    phoneResetEnabled.value = false;
+    resetMethod.value = "email";
+    registerMethod.value = "email";
+  });
+}, { immediate: true });
+
+watch(registerMethod, () => {
+  formError.value = "";
+  signupChallenge.value = null;
+  signupSmsCode.value = "";
+});
+
+function switchResetMethod(method: "email" | "phone") {
+  resetMethod.value = method;
+  resetEmail.value = "";
+  resetToken.value = "";
+  signupChallenge.value = null;
+  formError.value = "";
+  formNotice.value = "";
+}
+
+async function submitPhoneReset() {
+  formError.value = "";
+  const phone = resetEmail.value.trim();
+  const code = resetToken.value.trim();
+  const challenge = signupChallenge.value;
+  if (!challenge?.reset || challenge.phone !== phone || !/^[0-9]{6}$/.test(code)) {
+    formError.value = "请获取并输入这个手机号收到的 6 位验证码。";
+    return;
+  }
+  if (resetNewPassword.value.length < 8 || resetNewPassword.value !== resetConfirmPassword.value) {
+    formError.value = "请输入并确认至少 8 位的新密码。";
+    return;
+  }
+  resettingWithPhone.value = true;
+  try {
+    await completePhoneReset({ phone, code, challenge: challenge.value, new_password: resetNewPassword.value });
+    resetNewPassword.value = "";
+    resetConfirmPassword.value = "";
+    switchResetMethod("email");
+    await switchTab("login");
+    account.value = phone;
+    formNotice.value = "密码已重置，请用新密码登录。";
+  } catch (error) {
+    formError.value = toAuthError(error, "密码重置未完成，请检查验证码后重试。");
+  } finally {
+    resettingWithPhone.value = false;
+  }
+}
+
+async function submitPhoneRegistration() {
+  formError.value = "";
+  const name = username.value.trim();
+  const phone = signupPhone.value.trim();
+  const code = signupSmsCode.value.trim();
+  if (!isValidUsername(name)) { formError.value = USERNAME_HELPER; return; }
+  if ([...name].length > 20) {
+    formError.value = "手机号注册的用户名最多 20 个字符。";
+    return;
+  }
+  if (registerPassword.value.length < 8 || registerPassword.value !== registerConfirmPassword.value) {
+    formError.value = "请输入并确认至少 8 位的密码。";
+    return;
+  }
+  const challenge = signupChallenge.value;
+  if (!challenge || challenge.reset || challenge.phone !== phone || !/^[0-9]{6}$/.test(code)) {
+    formError.value = "请获取并输入这个手机号收到的 6 位验证码。";
+    return;
+  }
+  try {
+    await phoneSignupMutation.mutateAsync({
+      phone, code, username: name, challenge: challenge.value, password: registerPassword.value,
+    });
+    registerPassword.value = "";
+    registerConfirmPassword.value = "";
+    signupSmsCode.value = "";
+    signupChallenge.value = null;
+    await finishAuthReturn();
+  } catch (error) {
+    formError.value = toAuthError(error, "手机号注册未完成，请检查验证码后重试。");
+  }
+}
 
 watch(
   () => [route.query.mode, adminLoginOnly.value] as const,
@@ -702,19 +843,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
           </form>
 
           <form v-else-if="activeTab === 'forgot'" class="auth-form auth-form--forgot" :aria-label="uiText('找回密码表单')">
+            <div v-if="phoneResetEnabled" class="auth-actions" role="group" :aria-label="uiText('找回方式')">
+              <UiButton type="button" :tone="resetMethod === 'phone' ? 'primary' : 'subtle'"
+                :aria-pressed="resetMethod === 'phone'" @click="switchResetMethod('phone')">{{ uiText("手机号找回") }}</UiButton>
+              <UiButton type="button" :tone="resetMethod === 'email' ? 'primary' : 'subtle'"
+                :aria-pressed="resetMethod === 'email'" @click="switchResetMethod('email')">{{ uiText("邮箱找回") }}</UiButton>
+            </div>
             <p v-if="formNotice" class="auth-success" role="status">{{ uiText(formNotice, { provider: uiText(formNoticeProvider) }) }}</p>
             <label class="auth-field">
-              <span class="auth-field__label">{{ uiText("注册邮箱") }}</span>
+              <span class="auth-field__label">{{ resetMethod === 'phone' ? uiText("已绑定手机号") : uiText("注册邮箱") }}</span>
               <span class="auth-field__control">
                 <MailOutlined class="auth-field__icon" aria-hidden="true" />
-                <input v-model="resetEmail" type="email" autocomplete="email" :placeholder="uiText('请输入注册邮箱')" />
+                <span v-if="resetMethod === 'phone'" aria-hidden="true">+86</span>
+                <input v-model="resetEmail" :type="resetMethod === 'phone' ? 'tel' : 'email'"
+                  :autocomplete="resetMethod === 'phone' ? 'tel-national' : 'email'"
+                  :inputmode="resetMethod === 'phone' ? 'numeric' : 'email'"
+                  :maxlength="resetMethod === 'phone' ? 11 : 255"
+                  :placeholder="resetMethod === 'phone' ? uiText('请输入已绑定手机号') : uiText('请输入注册邮箱')" />
               </span>
             </label>
-            <UiButton class="auth-submit" type="button" tone="primary" :disabled="isSubmitting" @click="requestPasswordReset">
-              {{ requestPasswordResetMutation.isPending.value ? uiText("发送中…") : uiText("发送重置验证码") }}
+            <UiButton class="auth-submit" type="button" tone="primary"
+              :disabled="isSubmitting || sendingPhoneCode || (resetMethod === 'phone' && resendSeconds > 0)"
+              @click="resetMethod === 'phone' ? requestPhoneCode(true) : requestPasswordReset()">
+              {{ resetMethod === 'phone' && resendSeconds > 0 ? `${resendSeconds}s` :
+                requestPasswordResetMutation.isPending.value || sendingPhoneCode ? uiText("发送中…") : uiText("发送重置验证码") }}
             </UiButton>
             <label class="auth-field">
-              <span class="auth-field__label">{{ uiText("重置验证码") }}</span>
+              <span class="auth-field__label">{{ resetMethod === 'phone' ? uiText("短信验证码") : uiText("重置验证码") }}</span>
               <span class="auth-field__control">
                 <SafetyOutlined class="auth-field__icon" aria-hidden="true" />
                 <input
@@ -771,8 +926,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
             </label>
             <p v-if="formError" class="auth-error" role="alert">{{ uiText(formError) }}</p>
             <div class="auth-actions">
-              <UiButton class="auth-submit" type="button" tone="primary" :disabled="isSubmitting" @click="confirmPasswordReset">
-                {{ confirmPasswordResetMutation.isPending.value ? uiText("重置中…") : uiText("确认重置") }}
+              <UiButton class="auth-submit" type="button" tone="primary" :disabled="isSubmitting || resettingWithPhone"
+                @click="resetMethod === 'phone' ? submitPhoneReset() : confirmPasswordReset()">
+                {{ confirmPasswordResetMutation.isPending.value || resettingWithPhone ? uiText("重置中…") : uiText("确认重置") }}
               </UiButton>
               <UiButton type="button" tone="subtle" :disabled="isSubmitting" @click="switchTab('login')">
                 {{ uiText("返回登录") }}
@@ -784,8 +940,44 @@ function isRecord(value: unknown): value is Record<string, unknown> {
             v-else-if="!pendingVerificationEmail"
             class="auth-form auth-form--register"
             :aria-label="uiText('注册表单')"
-            @submit.prevent="submitRegister"
+            @submit.prevent="registerMethod === 'phone' ? submitPhoneRegistration() : submitRegister()"
           >
+            <div v-if="phoneEnabled" class="auth-actions" role="group" :aria-label="uiText('注册方式')">
+              <UiButton type="button" :tone="registerMethod === 'phone' ? 'primary' : 'subtle'"
+                :aria-pressed="registerMethod === 'phone'" @click="registerMethod = 'phone'">
+                {{ uiText("手机号注册") }}
+              </UiButton>
+              <UiButton type="button" :tone="registerMethod === 'email' ? 'primary' : 'subtle'"
+                :aria-pressed="registerMethod === 'email'" @click="registerMethod = 'email'">
+                {{ uiText("邮箱注册") }}
+              </UiButton>
+            </div>
+            <p v-if="chatContinuation || unifiedContinuation" class="auth-helper">
+              {{ uiText("注册后自动返回原应用，无需再次登录。") }}
+            </p>
+            <template v-if="registerMethod === 'phone'">
+              <label class="auth-field">
+                <span class="auth-field__label">{{ uiText("手机号") }}</span>
+                <span class="auth-field__control">
+                  <span aria-hidden="true">+86</span>
+                  <input v-model="signupPhone" type="tel" autocomplete="tel-national"
+                    inputmode="numeric" maxlength="11" :placeholder="uiText('中国大陆手机号')" />
+                </span>
+              </label>
+              <div class="auth-actions">
+                <label class="auth-field">
+                  <span class="auth-field__label">{{ uiText("短信验证码") }}</span>
+                  <span class="auth-field__control">
+                    <input v-model="signupSmsCode" type="text" inputmode="numeric"
+                      autocomplete="one-time-code" maxlength="6" />
+                  </span>
+                </label>
+                <UiButton type="button" tone="subtle" :disabled="sendingPhoneCode || resendSeconds > 0"
+                  @click="requestPhoneCode()">
+                  {{ resendSeconds > 0 ? `${resendSeconds}s` : uiText("获取验证码") }}
+                </UiButton>
+              </div>
+            </template>
             <label class="auth-field">
               <span class="auth-field__label">{{ uiText("用户名") }}</span>
               <span class="auth-field__control">
@@ -793,7 +985,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
                 <input v-model="username" type="text" autocomplete="username" :placeholder="uiText('用户名')" />
               </span>
             </label>
-            <label class="auth-field">
+            <label v-if="registerMethod === 'email'" class="auth-field">
               <span class="auth-field__label">{{ uiText("邮箱") }}</span>
               <span class="auth-field__control">
                 <MailOutlined class="auth-field__icon" aria-hidden="true" />
@@ -843,7 +1035,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
               </span>
             </label>
             <p v-if="formError" class="auth-error" role="alert">{{ uiText(formError) }}</p>
-            <UiButton class="auth-submit" type="submit" tone="primary" :disabled="isSubmitting">
+            <UiButton class="auth-submit" type="submit" tone="primary" :disabled="isSubmitting || phoneSignupMutation.isPending.value || sendingPhoneCode">
               {{ isSubmitting ? uiText("注册中…") : uiText("注册") }}
             </UiButton>
             <p class="auth-switch-copy">{{ uiText("已有账号？") }} <button type="button" @click="switchTab('login')">{{ uiText("立即登录") }}</button></p>

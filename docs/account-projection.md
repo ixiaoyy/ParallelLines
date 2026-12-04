@@ -7,7 +7,8 @@ to use its existing single sign-on. Browsing tools and games remains anonymous.
 
 ## New sign-ups
 
-With ACCOUNT_PROJECTION_ENABLED=true, email verification queues one
+With ACCOUNT_PROJECTION_ENABLED=true, email verification or completion of
+verified phone registration queues one
 project_verified_account job on account_projection in the same database
 transaction. The normal background worker does not consume this private queue.
 A host-local scheduler must run the reconciliation script with --drain and the
@@ -24,7 +25,8 @@ Provide trusted host command argv for the source and both adapters:
   subjects of active non-persona accounts. Exact --subject verifies eligibility
   again; only an exact --subject --profile reads New API sync fields.
 - New API: the audited local command accepts one private JSON record with
-  subject, username and email. It must preserve preexisting bindings, roles and
+  subject, username and email (JSON null for a verified phone-only account).
+  It must preserve preexisting bindings, roles and
   balances and grant no credits to a new projection. No unauthenticated admin API.
 - Tavern: the pinned private Synapse adapter accepts subject only. It must
   create the native user and exact OIDC mapping atomically without any profile
