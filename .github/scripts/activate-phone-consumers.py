@@ -11,8 +11,6 @@ import subprocess as sp
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 
 VERSION = 'v0.13.2-pkce.16-phone-candidate'
 ROLES = {
@@ -126,32 +124,57 @@ def prepare(role):
     return project, service, live, expected, command, next_command, env
 
 
-def public(url):
-    with urllib.request.urlopen(url, timeout=6) as response:
-        return response.status, response.read(1_000_000)
-
-
 def ready(role, project, service, image):
     live = current(project, service)
     if live['Image'] != 'sha256:' + image or live['State'].get('Health', {}).get('Status', 'healthy') != 'healthy':
         return False
     if role == 'newapi':
-        if json.loads(public('https://api.pingxingxian.space/api/status')[1])['data']['version'] != VERSION:
+        status = json.loads(call('curl', '-fsS', '--max-time', '8',
+            'https://api.pingxingxian.space/api/status', timeout=10))
+        if status['data']['version'] != VERSION:
             return False
-        req = urllib.request.Request('https://matrix.pingxingxian.space/_synapse/client/tavern-flux/v1/renew',
-            data=b'{}', headers={'Content-Type': 'application/json', 'Origin': 'https://tavern.pingxingxian.space'})
-        try:
-            urllib.request.urlopen(req, timeout=6).close()
-        except urllib.error.HTTPError as error:
-            return error.code == 401 and json.loads(error.read())['errcode'] == 'M_MISSING_TOKEN'
-        return False
+        response = call('curl', '-sS', '--max-time', '8', '-w', '\n%{http_code}', '-H',
+            'Content-Type: application/json', '-H', 'Origin: https://tavern.pingxingxian.space',
+            '--data', '{}', 'https://matrix.pingxingxian.space/_synapse/client/tavern-flux/v1/renew', timeout=10)
+        body, _, code = response.rpartition(b'\n')
+        return code == b'401' and json.loads(body)['errcode'] == 'M_MISSING_TOKEN'
     if role == 'chat':
-        return public('https://chat.pingxingxian.space/health')[0] == 200
+        return chat_ready()
     # Use the issuer actually configured by Open WebUI, not the Chat SPA fallback.
     issuer = 'https://pingxingxian.space/auth/oidc'
     discovery = json.loads(call('curl', '-fsS', '--max-time', '8',
                                 issuer + '/.well-known/openid-configuration', timeout=10))
     return discovery.get('issuer') == issuer and discovery.get('jwks_uri', '').startswith(issuer + '/')
+
+
+def chat_ready():
+    for url in ('http://127.0.0.1:18080/health', 'https://chat.pingxingxian.space/health'):
+        result = json.loads(call('curl', '-fsS', '--max-time', '8', url, timeout=10))
+        if result.get('status') is not True:
+            return False
+    return True
+
+
+def await_ready(role, project, service, image, *, restoring=False):
+    # Open WebUI needs time to initialise after recreating the real data volume.
+    limit = time.monotonic() + (295 if role == 'chat' else 90)
+    last = 'initializing'
+    while time.monotonic() < limit:
+        try:
+            if restoring:
+                live = current(project, service)
+                target = live['Image'] == 'sha256:' + image
+                healthy = live['State'].get('Health', {}).get('Status', 'healthy') == 'healthy'
+                if target and healthy and (role != 'chat' or chat_ready()):
+                    return
+            elif ready(role, project, service, image):
+                return
+            last = current(project, service)['State'].get('Health', {}).get('Status', 'not-ready')
+        except (RuntimeError, ValueError, KeyError, OSError, sp.TimeoutExpired) as error:
+            last = type(error).__name__
+        time.sleep(4)
+    prefix = 'rollback_health_check_failed:' if restoring else 'live_health_check_failed:'
+    raise RuntimeError(prefix + role + ':' + last)
 
 
 def up(command, service, env):
@@ -162,15 +185,8 @@ def depart(role, target):
     project, service, live, expected, old, new, env = target
     need(current(project, service)['Id'] == live['Id'], 'running_service_changed:' + role)
     up(new, service, env)
-    for _ in range(30):
-        try:
-            if ready(role, project, service, expected):
-                print('phone compatible component live: ' + role, flush=True)
-                return
-        except (RuntimeError, ValueError, KeyError, OSError):
-            pass
-        time.sleep(3)
-    raise RuntimeError('live_health_check_failed:' + role)
+    await_ready(role, project, service, expected)
+    print('phone compatible component live: ' + role, flush=True)
 
 
 def projection_plan():
@@ -225,7 +241,8 @@ def main():
             project, service, live, _, old, _, env = prepared[role]
             try:
                 up(old, service, env)
-                need(current(project, service)['Image'] == live['Image'], 'rollback_image_mismatch')
+                await_ready(role, project, service, live['Image'].split(':', 1)[1], restoring=True)
+                print('restored healthy component: ' + role, flush=True)
             except Exception:
                 errors.append(role)
         for file, info, previous, replaced in reversed(touched):

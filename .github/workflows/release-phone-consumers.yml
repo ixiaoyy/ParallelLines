@@ -12,7 +12,7 @@ jobs:
   release:
     if: github.repository == 'ixiaoyy/ParallelLines'
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,7 +29,7 @@ jobs:
           port: ${{ secrets.DEPLOY_PORT }}
           fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
           timeout: 20s
-          command_timeout: 13m
+          command_timeout: 21m
           script: |
             set -eu
             printf '%s' '${{ steps.payload.outputs.activation }}' | base64 -d | sudo -n python3 -B - --activate
