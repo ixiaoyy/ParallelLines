@@ -1,0 +1,38 @@
+name: Tavern renewal production preflight
+
+on:
+  push:
+    branches: [ops/tavern-renewal-preflight]
+    paths: ['.github/workflows/tavern-renewal-preflight.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: github.repository == 'ixiaoyy/ParallelLines'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
+          timeout: 20s
+          command_timeout: 90s
+          script: |
+            set -eu
+            api=pl-official-candidate-20261030-newapi-1
+            synapse=parallellines-entertainment-synapse-1
+            element=parallellines-entertainment-element-1
+            for target in "$api" "$synapse" "$element"; do
+              sudo -n docker inspect --format '{{.Name}} {{.Image}} {{.State.Status}}' "$target"
+            done
+            sudo -n docker inspect --format '{{range .Mounts}}{{println .Destination .Type}}{{end}}' "$synapse"
+            sudo -n docker inspect --format '{{range .Mounts}}{{println .Destination .Type}}{{end}}' "$element"
+            sudo -n docker exec "$synapse" python -c 'from pathlib import Path; print(*map(str, Path("/data").glob("**/tavern_flux.py")), sep="\n")'
+            sudo -n docker exec "$element" sh -c 'find /app /usr/share/nginx/html -maxdepth 2 -name index.html -print 2>/dev/null || true'
+            sudo -n find /data/deployment /opt/parallellines -maxdepth 4 -type f \( -iname '*provision*' -o -iname '*release*allow*' -o -iname '*loginfix*' \) -print
