@@ -93,6 +93,10 @@ test('only the YouTube embed sends the site origin; images and source links do n
   assert.match(source, /<iframe\b[^>]*\breferrerpolicy="strict-origin-when-cross-origin"/)
   assert.match(source, /<img\b[^>]*\breferrerpolicy="no-referrer"/)
   assert.match(source, /<a\b[^>]*\breferrerpolicy="no-referrer"/)
+  assert.match(source, /left-sash-mask/)
+  assert.match(source, /right-sash-mask/)
+  assert.match(source, /class="ww-still-life"/)
+  assert.match(source, /class="ww-sill-bar"/)
 })
 
 test('parseSavedWindowState falls back safely on invalid local data', () => {
