@@ -20,8 +20,8 @@ def main():
             values[key.strip()] = value.strip().strip("\"'")
     ready = {key: bool(values.get(key)) for key in sorted(keys)}
     ready["PHONE_SIGNUP_DIGEST_KEY"] = len(values.get("PHONE_SIGNUP_DIGEST_KEY", "").encode()) >= 32
-    api = read("docker", "ps", "-q", "--filter", "label=com.docker.compose.project=parallellines",
-               "--filter", "label=com.docker.compose.service=api").splitlines()
+    print(json.dumps({"phone_config_present": ready}), flush=True)
+    api = read("docker", "ps", "-q", "--filter", "name=^/parallellines-api-1$").splitlines()
     if len(api) != 1:
         raise RuntimeError("production_api_not_unique")
     source = '''import asyncio, json
@@ -38,9 +38,11 @@ asyncio.run(count())
     result = json.loads(read("docker", "exec", "-i", api[0], "python", "-B", "-", source=source).splitlines()[-1])
     base = Path('/data/deployment/parallellines-account-projection-v1')
     dispatch = base / 'dispatch'
-    print(json.dumps({"phone_config_present": ready, "projection_jobs": result,
+    timer_rows = read("systemctl", "list-timers", "--all", "--no-pager", "--no-legend", "*account-projection*")
+    timers = sorted({word for word in timer_rows.split() if word.endswith('.timer')})
+    print(json.dumps({"projection_jobs": result,
                       "projection_dispatch_present": dispatch.is_file(),
-                      "projection_timer_active": subprocess.run(["systemctl", "is-active", "--quiet", "parallellines-account-projection.timer"], check=False).returncode == 0}))
+                      "projection_timer_active": any(subprocess.run(["systemctl", "is-active", "--quiet", timer], check=False).returncode == 0 for timer in timers)}))
 
 
 if __name__ == '__main__':
