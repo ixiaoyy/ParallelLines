@@ -2,6 +2,7 @@
 import ast
 import gzip
 import hashlib
+from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
@@ -138,6 +139,10 @@ def release(work, patch, addon):
                         "ambiguous existing Compose interpolation")
                 assignments[var] = live_env[key]
     os.environ.update(assignments)
+    workspace_network = live["NetworkSettings"]["Networks"].get("parallellines-workspace-ai", {})
+    workspace_ip = IPv4Address(workspace_network.get("IPAddress", ""))
+    require(workspace_ip.is_private, "workspace network is not the existing private connection")
+    os.environ["WORKSPACE_AI_NEW_API_IP"] = str(workspace_ip)
     compose = ["docker", "compose", "--project-name", project, "--project-directory", directory]
     for f in files:
         compose.extend(["-f", f])
