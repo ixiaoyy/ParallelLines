@@ -73,11 +73,15 @@ from app.models.user import (
     UserSecurityToken,
     UserSession,
 )
+from app.models.wish_tree import WishTree, WishTreeItem, WishTreeLight
 from app.models.workspace import UserWorkspaceConfig
 
 apply_schema_comments(Base.metadata)
 
 __all__ = [
+    "WishTree",
+    "WishTreeItem",
+    "WishTreeLight",
     "AuditLog",
     "AiTopicSummary",
     "AiAssessmentDimension",

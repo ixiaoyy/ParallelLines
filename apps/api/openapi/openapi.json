@@ -1973,6 +1973,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_Union_WishTreeMine__NoneType__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_UploadResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -2002,6 +2006,18 @@
         "type": "object"
       },
       "ApiResponse_WebhookEndpointResponse_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WishItemPublic_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WishTreeMine_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WishTreePublic_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -16039,6 +16055,214 @@
         "title": "WebhookEndpointResponse",
         "type": "object"
       },
+      "WishItemPublic": {
+        "properties": {
+          "can_remove": {
+            "default": false,
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "created_on": {
+            "format": "date",
+            "title": "Created On",
+            "type": "string"
+          },
+          "has_photo": {
+            "default": false,
+            "title": "Has Photo",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "star",
+              "card",
+              "letter",
+              "photo"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "opens_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opens On"
+          },
+          "ornament": {
+            "anyOf": [
+              {
+                "enum": [
+                  "star",
+                  "bell",
+                  "ball"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ornament"
+          },
+          "place": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maximum": 12.0,
+                "minimum": -12.0,
+                "type": "number"
+              },
+              {
+                "maximum": 10.0,
+                "minimum": -10.0,
+                "type": "number"
+              },
+              {
+                "maximum": 12.0,
+                "minimum": -12.0,
+                "type": "number"
+              }
+            ],
+            "title": "Place",
+            "type": "array"
+          },
+          "received_light": {
+            "default": false,
+            "title": "Received Light",
+            "type": "boolean"
+          },
+          "sealed": {
+            "default": false,
+            "title": "Sealed",
+            "type": "boolean"
+          },
+          "sent_light": {
+            "default": false,
+            "title": "Sent Light",
+            "type": "boolean"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "place",
+          "created_on"
+        ],
+        "title": "WishItemPublic",
+        "type": "object"
+      },
+      "WishTreeCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "WishTreeCreate",
+        "type": "object"
+      },
+      "WishTreeMine": {
+        "properties": {
+          "share_id": {
+            "title": "Share Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "share_id"
+        ],
+        "title": "WishTreeMine",
+        "type": "object"
+      },
+      "WishTreeParticipation": {
+        "additionalProperties": false,
+        "properties": {
+          "accepting": {
+            "title": "Accepting",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepting"
+        ],
+        "title": "WishTreeParticipation",
+        "type": "object"
+      },
+      "WishTreePublic": {
+        "properties": {
+          "accepting": {
+            "title": "Accepting",
+            "type": "boolean"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WishItemPublic"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "accepting",
+          "can_manage",
+          "items"
+        ],
+        "title": "WishTreePublic",
+        "type": "object"
+      },
       "WorkspaceConfigSnapshot": {
         "description": "读写共用的快照结构；没有云配置时版本为 0，配置和时间为 null。",
         "properties": {
@@ -29238,6 +29462,361 @@
         "summary": "List User Topics",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/api/v1/wish-trees": {
+      "post": {
+        "description": "登录后创建一棵树；已有时返回同一棵。",
+        "operationId": "create_wish_tree_api_v1_wish_trees_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishTreeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WishTreeMine_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create Wish Tree",
+        "tags": [
+          "wish-trees"
+        ]
+      }
+    },
+    "/api/v1/wish-trees/guest": {
+      "post": {
+        "description": "匿名创建或找回本浏览器的树；邀请链接只有分享码，不含建树凭据。",
+        "operationId": "create_guest_wish_tree_api_v1_wish_trees_guest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishTreeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WishTreeMine_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Guest Wish Tree",
+        "tags": [
+          "wish-trees"
+        ]
+      }
+    },
+    "/api/v1/wish-trees/mine": {
+      "get": {
+        "description": "树主回到入口时可重新打开自己的树并复制链接。",
+        "operationId": "read_my_wish_tree_api_v1_wish_trees_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Union_WishTreeMine__NoneType__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read My Wish Tree",
+        "tags": [
+          "wish-trees"
+        ]
+      }
+    },
+    "/api/v1/wish-trees/shared": {
+      "get": {
+        "description": "持链接者免登录读取挂件，未到拆信日的正文不会序列化。",
+        "operationId": "read_shared_wish_tree_api_v1_wish_trees_shared_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WishTreePublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Shared Wish Tree",
+        "tags": [
+          "wish-trees"
+        ]
+      },
+      "patch": {
+        "description": "仅原账号或匿名创建浏览器能暂停和恢复参与。",
+        "operationId": "set_wish_tree_participation_api_v1_wish_trees_shared_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishTreeParticipation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WishTreePublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Set Wish Tree Participation",
+        "tags": [
+          "wish-trees"
+        ]
+      }
+    },
+    "/api/v1/wish-trees/shared/items": {
+      "post": {
+        "description": "挂一件装饰、卡、信或照片；multipart 包含 item JSON 和可选的 photo 文件。",
+        "operationId": "add_shared_wish_item_api_v1_wish_trees_shared_items_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WishItemPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Add Shared Wish Item",
+        "tags": [
+          "wish-trees"
+        ]
+      }
+    },
+    "/api/v1/wish-trees/shared/items/{item_id}": {
+      "delete": {
+        "description": "允许树主和原浏览器摘下挂件，暂停时仍可摘下。",
+        "operationId": "remove_wish_item_api_v1_wish_trees_shared_items__item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__str__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Remove Wish Item",
+        "tags": [
+          "wish-trees"
+        ]
+      }
+    },
+    "/api/v1/wish-trees/shared/items/{item_id}/light": {
+      "put": {
+        "description": "每个访客都可给同树中的挂件送光，无需登录，也不公开人气排行。",
+        "operationId": "light_wish_item_api_v1_wish_trees_shared_items__item_id__light_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WishItemPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Light Wish Item",
+        "tags": [
+          "wish-trees"
+        ]
+      }
+    },
+    "/api/v1/wish-trees/shared/items/{item_id}/photo": {
+      "get": {
+        "description": "始终经链接权限提供单张照片，不重定向到公开资源。",
+        "operationId": "read_wish_photo_api_v1_wish_trees_shared_items__item_id__photo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Wish Photo",
+        "tags": [
+          "wish-trees"
         ]
       }
     },

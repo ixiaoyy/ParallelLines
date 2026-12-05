@@ -1,0 +1,69 @@
+import {useEffect,useRef,useState} from 'react';
+import UI from './UI';
+import {useStore} from '../store';
+import {TreeMorphState} from '../types';
+import {addItem,removeItem,setAccepting,issue,type Draft} from '../utils/sharedTree';
+import {sharedPlace} from '../utils/wishBranches';
+import {useSharedTree} from '../utils/useSharedTree';
+import InviteLink from './InviteLink';
+
+/** 公共页面沿用同一棵三维树；内容以服务端为准，只发送访客明确提交的愿望和照片。 */
+export default function SharedUI({shareId}:{shareId:string}){
+ const {tree,access,error,refresh,retry,thumbnails}=useSharedTree(shareId), zh=useStore(s=>s.language==='zh');
+ const [text,setText]=useState(''),[busy,setBusy]=useState(false),[problem,setProblem]=useState('');
+ const [photo,setPhoto]=useState<File|null>(null),[confirm,setConfirm]=useState(''),[panel,setPanel]=useState<'invite'|'items'>('invite');
+ const dlg=useRef<HTMLDialogElement>(null),picker=useRef<HTMLInputElement>(null),lock=useRef(false);
+ const pending=useRef<{source:string|File;draft:Draft}|null>(null);
+ const count=tree?.items.length??0,photoCount=tree?.items.filter(i=>i.has_photo).length??0;
+ // 邀请接收者直接看到成形的树和输入框，之后仍可缩放、聚散。
+ useEffect(()=>{useStore.setState({treeState:TreeMorphState.TREE_SHAPE,morphProgress:1});},[shareId]);
+ useEffect(()=>{if(tree)document.title=tree.title;},[tree]);
+ const show=(mode:'invite'|'items')=>{setConfirm('');setPanel(mode);dlg.current?.showModal();};
+ const act=async(fn:()=>Promise<void>)=>{
+   if(lock.current)return;lock.current=true;setBusy(true);setProblem('');
+   try{await fn();await refresh();}catch(e){setProblem(issue(e));}finally{lock.current=false;setBusy(false);}
+ };
+ function post(source:string|File){
+   if(!tree?.accepting || count>=120)return;
+   void act(async()=>{
+     if(typeof source!=='string' && (source.size>5*1024*1024||photoCount>=12))throw new Error(zh?'最多 12 张照片，每张不超过 5 MiB。':'Up to 12 photos, 5 MiB each.');
+     if(pending.current?.source!==source){
+       pending.current={source,draft:{request_id:crypto.randomUUID(),place:sharedPlace(tree.items),
+         ...(typeof source==='string'?{kind:'card',text:source}:{kind:'photo'})}};
+     }
+     await addItem(access,pending.current.draft,typeof source==='string'?undefined:source);
+     pending.current=null;
+     if(typeof source==='string')setText('');else setPhoto(null);
+   });
+ }
+ const tools=<>
+   <button className="tree-night-button" type="button" disabled={!tree} onClick={()=>show('invite')}>{zh?'邀请朋友':'Invite friends'}</button>
+   <button className="tree-night-button" type="button" onClick={()=>show('items')}>{zh?'共建内容':'Shared items'} · {count}</button>
+   <input type="file" accept="image/jpeg,image/png,image/webp" hidden ref={picker} onChange={e=>{setPhoto(e.target.files?.[0]??null);e.target.value='';setProblem('');show('items');}}/>
+   <button className="tree-night-button" disabled={busy||!tree?.accepting||photoCount>=12||count>=120} onClick={()=>picker.current?.click()}>{zh?'添加照片':'Add photo'} · {photoCount}/12</button>
+   {(error||problem)&&!dlg.current?.open&&<div role="alert" className="tree-night-error">{problem||error} <button onClick={()=>{setProblem('');void retry();}}>{zh?'刷新':'Refresh'}</button></div>}
+   <dialog ref={dlg} className="tree-share-dialog" onKeyDown={e=>e.stopPropagation()} onCancel={e=>{if(busy)e.preventDefault();}}>
+    <header><h2>{panel==='invite'?(zh?'邀请朋友共建':'Invite friends'):tree?.title||(zh?'共建内容':'Shared items')}</h2><button type="button" disabled={busy} aria-label={zh?'关闭':'Close'} onClick={()=>dlg.current?.close()}>×</button></header>
+    {panel==='invite'?<><p>{zh?'把这条链接发给朋友，大家会进入同一棵树，无需登录。':'Send this link to visit the same tree. No sign-in needed.'}</p><InviteLink id={shareId} zh={zh}/></>:<>
+    {!access.persistent&&<p role="status">{zh?'浏览器未保存访客凭据，刷新后可能无法移除自己的内容。':'Browser storage is unavailable; removal access may be lost on refresh.'}</p>}
+    {photo&&<div><p>{photo.name}</p><button className="tree-share-primary" disabled={busy||!tree?.accepting} onClick={()=>post(photo)}>{zh?'共享这张照片':'Share this photo'}</button> <button disabled={busy} onClick={()=>setPhoto(null)}>{zh?'取消':'Cancel'}</button></div>}
+    <ul>{tree?.items.map(i=><li key={i.id} className="tree-shared-item">
+      {i.has_photo&&thumbnails[i.id]&&<img src={thumbnails[i.id]} alt="" width="44" height="44" className="h-11 w-11 rounded object-cover"/>}
+      <span className="min-w-0 flex-1">{i.has_photo?(zh?'照片':'Photo'):i.sealed?(zh?'未到拆信日':'Sealed letter'):i.text||(zh?'装饰':'Ornament')}</span>
+      {i.can_remove&&<button disabled={busy} onClick={()=>{if(confirm!==i.id){setConfirm(i.id);return;}void act(async()=>{await removeItem(access,i.id);setConfirm('');});}}>
+      {confirm===i.id?(zh?'确认移除':'Confirm removal'):(zh?'移除':'Remove')}</button>}</li>)}</ul>
+    {tree&&!count&&<p>{zh?'树上还没有共同挂上的内容。':'Nothing shared yet.'}</p>}
+    {tree?.can_manage&&<button disabled={busy} onClick={()=>void act(async()=>{await setAccepting(access,!tree.accepting);})}>
+      {tree.accepting?(zh?'暂停添加':'Pause contributions'):(zh?'恢复添加':'Resume contributions')}</button>}
+    </>}
+    {(problem||error)&&<p role="alert">{problem||error} <button onClick={()=>void retry()}>{zh?'刷新':'Refresh'}</button></p>}
+   </dialog>
+ </>;
+ const composer=<form className="tree-shared-composer" onSubmit={e=>{e.preventDefault();if(text.trim())post(text);}}>
+   <textarea aria-label={zh?'共建树愿望':'Shared wish'} rows={1} value={text} maxLength={200} onChange={e=>setText(e.target.value)}
+    placeholder={!tree?(zh?'正在打开这棵树…':'Opening tree…'):!tree.accepting?(zh?'已暂停添加':'Contributions paused'):(zh?'写给这棵树的愿望…':'A wish for this tree…')}
+    onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229&&!matchMedia('(pointer: coarse)').matches){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/>
+   <button disabled={busy||!tree?.accepting||!text.trim()||count>=120}>{zh?'挂上树':'Hang wish'}</button>
+ </form>;
+ return <UI shared={{tools,composer}}/>;
+}

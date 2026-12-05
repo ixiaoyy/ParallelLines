@@ -1,0 +1,371 @@
+import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Html, useTexture } from '@react-three/drei';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { generateTreeAttributes } from '../../utils/geometry';
+import { TREE_CONFIG, COLORS, EXAMPLE_PHOTO_FILES } from '../../constants';
+import { useStore } from '../../store';
+
+const LANDMARKS = [
+  { resting: [-1.8, -1.5, 2.9], scattered: [-1.2, 0.35, 1.4], color: '#bb233a' },
+  { resting: [1.4, 1.4, 2.05], scattered: [1.15, 0.8, 1.65], color: '#1f538e' },
+] as const;
+const GIFTS = ['jack', 'love', 'candy', 'star', 'wish', 'pine'] as const;
+const featuredPhotos = EXAMPLE_PHOTO_FILES.map(file => `${import.meta.env.BASE_URL}static/examples/${file}`);
+type Kind = typeof GIFTS[number];
+const GIFT_PICK_DISTANCE = 19.5;
+const SPARKS = 7;
+const LOVE_NOTES = [
+  ['圣诞只想要两样：\n一场雪，和你。', 'My Christmas list is short:\na little snow, and you beside me.'],
+  ['可可煮了两杯。\n另一杯，你愿意来喝吗？', 'I made two mugs of cocoa.\nWant to come over for yours?'],
+  ['有件事想赶在铃响前告诉你：\n我喜欢你。', 'Before the bells ring, there is something I want to say:\nI like you.'],
+  ['明年的第一场雪，\n也给我留个你身边的位置吧。', 'When the first snow falls next year, save me a place beside you.'],
+] as const;
+const TREE_MAIL = [
+  ['今晚不急着赶路。\n把手烤暖，再去看雪。', 'No hurry tonight.\nWarm your hands before you go out into the snow.'],
+  ['给你留了一块姜饼。\n缺的那个角，是驯鹿先尝了。', 'I saved you a gingerbread cookie.\nThe reindeer got to one corner first.'],
+] as const;
+type Letter = { kind: 'love' | 'mail'; zh: string; en: string } | { kind: 'wish'; id: number };
+
+/** 共享盒身和玩具的固定造型；盒口留空，缎带只沿四面走，不穿过礼物。 */
+function makeGiftParts() {
+  const slab = (w: number, h: number, d: number, x: number, y: number, z: number) =>
+    new THREE.BoxGeometry(w,h,d).translate(x,y,z);
+  const shell = mergeGeometries([
+    slab(.6,.5,.024,0,.25,.288), slab(.6,.5,.024,0,.25,-.288),
+    slab(.024,.5,.552,-.288,.25,0), slab(.024,.5,.552,.288,.25,0),
+    slab(.552,.025,.552,0,.0125,0),
+  ]);
+  const bands = mergeGeometries(Array.from({length:4}, (_,i) =>
+    new THREE.PlaneGeometry(.12,.5).translate(0,.25,.301).rotateY(i * Math.PI / 2)));
+  const lid = slab(.65,.15,.65,0,.075,.3);
+  const lidBands = mergeGeometries([slab(.67,.155,.12,0,.075,.3),slab(.12,.157,.67,0,.075,.3)]);
+  const outline = new THREE.Shape();
+  for (let i=0;i<10;i++) {
+    const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? .115 : .235;
+    if (i) outline.lineTo(r*Math.cos(a),r*Math.sin(a)); else outline.moveTo(0,r);
+  }
+  outline.closePath();
+  const star = new THREE.ExtrudeGeometry(outline,{depth:.075,bevelSize:.015,bevelThickness:.016,bevelSegments:2}).center();
+  const path = (points: number[][]) => new THREE.CatmullRomCurve3(points.map(([x,y,z])=>new THREE.Vector3(x,y,z)));
+  const cane = new THREE.TubeGeometry(path([[-.09,0,0],[-.09,.20,0],[-.09,.35,0],[-.06,.425,0],[.015,.451,0],[.09,.415,0],[.103,.337,0]]),80,.04,16,false);
+  const uv = cane.getAttribute('uv'), stripes = new Float32Array(uv.count*3);
+  const red = new THREE.Color('#be233c'), cream = new THREE.Color('#fff4d9');
+  for (let i=0;i<uv.count;i++) ((uv.getX(i)*5.4+uv.getY(i))%1 < .34 ? red : cream).toArray(stripes,i*3);
+  cane.setAttribute('color',new THREE.BufferAttribute(stripes,3));
+  const spring = new THREE.TubeGeometry(path(Array.from({length:73},(_,i)=>{
+    const a=i/72*Math.PI*9; return [.068*Math.cos(a),i/72*.59,.068*Math.sin(a)];
+  })),96,.013,8,false);
+  const smile = new THREE.TubeGeometry(path([[-.061,.07,.125],[-.032,.047,.134],[0,.042,.138],[.034,.05,.134],[.058,.07,.125]]),14,.009,6,false);
+  return {shell,bands,lid,lidBands,star,cane,spring,smile};
+}
+type Parts = ReturnType<typeof makeGiftParts>;
+
+/** 木偶小丑的头、帽和领子装在同一弹簧顶端；表情朝开盒的人。 */
+function JackHead({ parts }: { parts: Parts }) {
+  return <>
+    <mesh position={[0,.012,0]}><cylinderGeometry args={[.112,.064,.064,10]}/><meshStandardMaterial color="#148477"/></mesh>
+    <mesh position={[0,.107,0]} scale={[1,.97,.91]}><sphereGeometry args={[.146,20,16]}/><meshStandardMaterial color="#ffe0ad" roughness={.68}/></mesh>
+    {[-1,1].map(side=><group key={side}>
+      <mesh position={[side*.136,.115,0]}><sphereGeometry args={[.048,12,10]}/><meshStandardMaterial color="#a53032"/></mesh>
+      <mesh position={[side*.053,.142,.12]}><sphereGeometry args={[.016,10,8]}/><meshBasicMaterial color="#302532"/></mesh>
+      <mesh position={[side*.09,.085,.096]} scale={[1,.72,.4]}><sphereGeometry args={[.027,10,8]}/><meshBasicMaterial color="#f39482"/></mesh>
+    </group>)}
+    <mesh position={[0,.104,.144]}><sphereGeometry args={[.043,16,12]}/><meshStandardMaterial color="#d23230" roughness={.28}/></mesh>
+    <mesh geometry={parts.smile}><meshBasicMaterial color="#903a3a"/></mesh>
+    <group position={[-.018,.221,0]} rotation={[0,0,.24]}>
+      <mesh position={[0,.094,0]}><coneGeometry args={[.11,.21,14]}/><meshStandardMaterial color="#b92a42"/></mesh>
+      <mesh position={[0,.012,0]}><cylinderGeometry args={[.107,.117,.027,16]}/><meshStandardMaterial color="#eabb54"/></mesh>
+      <mesh position={[0,.207,0]}><sphereGeometry args={[.035,12,8]}/><meshStandardMaterial color="#ffcf71"/></mesh>
+    </group>
+  </>;
+}
+
+/** 非文字礼物都在盒内生成；糖杖有螺旋糖纹，小树的顶星和金星共用造型。 */
+function Keepsake({kind,parts}:{kind:Kind;parts:Parts}) {
+  if (kind==='candy') return <mesh geometry={parts.cane} rotation={[0,0,-.16]}><meshStandardMaterial vertexColors roughness={.32}/></mesh>;
+  if (kind==='star') return <mesh geometry={parts.star} position={[0,.19,0]}><meshStandardMaterial color="#ffcb60" metalness={.38} roughness={.28} emissive="#a64a08" emissiveIntensity={.3}/></mesh>;
+  return <>
+    <mesh position={[0,.06,0]}><cylinderGeometry args={[.045,.054,.12,8]}/><meshStandardMaterial color="#b57343"/></mesh>
+    {[0,1,2].map(i=><mesh key={i} position={[0,.18+.095*i,0]} rotation={[0,i*.44,0]}>
+      <coneGeometry args={[.18-.039*i,.225-.018*i,9]}/><meshStandardMaterial color={['#146954','#248268','#43a082'][i]} flatShading/>
+    </mesh>)}
+    <mesh geometry={parts.star} position={[0,.485,0]} scale={.27}><meshStandardMaterial color="#ffd066"/></mesh>
+  </>;
+}
+
+/** 相纸按原图比例定尺寸。共用树上已经加载的图片，但不继承树上相框的裁切。 */
+function GiftPhoto({url}:{url:string}) {
+  const source=useTexture(url);
+  const print=useMemo(()=>{
+    const texture=source.clone();
+    texture.repeat.set(1,1);
+    texture.offset.set(0,0);
+    texture.colorSpace=THREE.SRGBColorSpace;
+    return texture;
+  },[source]);
+  useEffect(()=>()=>print.dispose(),[print]);
+  const image=source.image as HTMLImageElement;
+  const ratio=image.naturalWidth/image.naturalHeight;
+  const w=Math.min(.55,.48*ratio), h=w/ratio;
+  return <group name="gift-photo" rotation={[-.09,0,-.09]} position={[0,h/2-.13,0]}>
+    <mesh><boxGeometry args={[w+.044,h+.078,.012]}/><meshBasicMaterial color="#fff5df" toneMapped={false}/></mesh>
+    <mesh name="photo-print" position={[0,.018,.007]}>
+      <planeGeometry args={[w,h]}/><meshBasicMaterial map={print} toneMapped={false}/>
+    </mesh>
+  </group>;
+}
+
+/** 圣诞卡从实际盒口向上露出，视口边缘让位；正文可滚动，滚动不会带动镜头。 */
+function GiftLetter({letter, paper}:{letter:Letter;paper:RefObject<HTMLElement|null>}) {
+  const zh=useStore(s=>s.language==='zh');
+  const label=letter.kind==='love' ? (zh?'圣诞悄悄话':'A Christmas crush') :
+    letter.kind==='wish' ? (zh?'你在树上许的愿望':'Your wish from the tree') : (zh?'圣诞来信':'Christmas post');
+  const pos=useMemo(()=>new THREE.Vector3(),[]);
+  // 礼盒只绑定愿望编号；移除原愿望后，所有引用它的盒子只留开盖状态。
+  const wish=useStore(s=>letter.kind==='wish' ? s.wishCards.find(card=>card.id===letter.id) : undefined);
+  if (letter.kind==='wish' && !wish) return null;
+  return <Html position={[0,.76,.03]} zIndexRange={[6,6]} style={{pointerEvents:'none'}}
+    calculatePosition={(node,camera,size)=>{
+      node.getWorldPosition(pos);
+      if (pos.distanceTo(camera.position)>GIFT_PICK_DISTANCE+2) return [-3000,-3000];
+      pos.project(camera);
+      if (Math.abs(pos.x)>1 || Math.abs(pos.y)>1 || Math.abs(pos.z)>1) return [-3000,-3000];
+      const w=paper.current?.offsetWidth??196,h=paper.current?.offsetHeight??126;
+      return [THREE.MathUtils.clamp((1+pos.x)*size.width/2-w/2,10,size.width-w-10),
+        THREE.MathUtils.clamp((1-pos.y)*size.height/2-h,12,size.height-h-12)];
+    }}>
+    <article ref={paper} aria-label={label} className="relative rounded-sm px-4 pt-3 pb-2 shadow-md"
+      style={{width:'min(204px, 68vw)',pointerEvents:'auto',transform:'rotate(-2deg)',transformOrigin:'50% 100%',
+        color:'#473b32',background:'linear-gradient(130deg,#fff8e4,#f4e7cc)',borderTop:'3px solid '+(letter.kind==='love'?'#ab4350':'#377667')}}
+      onPointerDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}>
+      <header className="flex items-center justify-between" style={{fontSize:11,letterSpacing:'.09em',color:letter.kind==='love'?'#92394b':'#326459'}}>
+        <span>{label}</span><span aria-hidden="true">{letter.kind==='love'?'♥':'✦'}</span>
+      </header>
+      <div className="wish-ink" tabIndex={0} aria-label={label}
+        style={{visibility:'visible',opacity:1,maxHeight:'min(26dvh, 146px)',marginTop:7,whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:18,lineHeight:1.5}}>
+        {letter.kind==='wish' ? wish?.text : zh?letter.zh:letter.en}
+      </div>
+    </article>
+  </Html>;
+}
+
+interface BoxProps {
+  index:number; color:string; parts:Parts; tap:RefObject<boolean>; steadyLetter:(index:number)=>void;
+  photoUrl?:string; rememberOpened:(index:number,photo?:string)=>void;
+}
+/** 每盒只在本页首次点击时打开；动画停在终点，刷新后重新从合盖开始。 */
+function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOpened}:BoxProps) {
+  const [openedKind,setOpenedKind]=useState<Kind|'photo'|null>(null);
+  const kind=openedKind ?? (photoUrl?'photo':GIFTS[index%GIFTS.length]);
+  const open=openedKind!==null;
+  const root=useRef<THREE.Group>(null), hinge=useRef<THREE.Group>(null), toy=useRef<THREE.Group>(null);
+  const coil=useRef<THREE.Mesh>(null), head=useRef<THREE.Group>(null), sparks=useRef<THREE.Points>(null);
+  const paper=useRef<HTMLElement>(null);
+  const boundLetter=useRef<Letter|null>(null);
+  const timing=useRef({start:0,yaw:0,settled:false,reduced:false});
+  const positions=useMemo(()=>new Float32Array(SPARKS*3),[]);
+  function openGift(event:ThreeEvent<MouseEvent>) {
+    if (!tap.current || event.nativeEvent.button!==0 || event.distance>GIFT_PICK_DISTANCE || event.delta>5) return;
+    event.stopPropagation();
+    if (open || !root.current) return;
+    // 只在第一次拆这盒时定下信件。愿望没有署名或远端来源，只取本页已经挂好的原文。
+    if (kind==='love'||kind==='wish') {
+      const variant=Math.floor(index/GIFTS.length);
+      const cards=useStore.getState().wishCards;
+      const wish=kind==='wish' && cards.length ? cards[variant%cards.length] : null;
+      const [zh,en]=kind==='love'? LOVE_NOTES[variant%LOVE_NOTES.length] : TREE_MAIL[variant%TREE_MAIL.length];
+      boundLetter.current=wish?{kind:'wish',id:wish.id}:{kind:kind==='love'?'love':'mail',zh,en};
+      steadyLetter(index);
+    }
+    const eye=root.current.worldToLocal(event.camera.getWorldPosition(new THREE.Vector3()));
+    timing.current={start:performance.now(),yaw:Math.atan2(eye.x,eye.z),
+      settled:false,reduced:window.matchMedia('(prefers-reduced-motion: reduce)').matches};
+    rememberOpened(index,photoUrl);
+    setOpenedKind(kind);
+  }
+  useFrame(()=>{
+    if (!open||!hinge.current||timing.current.settled) return;
+    const anim=timing.current, t=(performance.now()-anim.start)/1000;
+    const ease=THREE.MathUtils.smoothstep;
+    const lid=anim.reduced ? 1 : ease(t,0,.31);
+    const rise=anim.reduced ? 1 : ease(t,.13,.57);
+    hinge.current.rotation.x=-2.10*lid;
+    if (toy.current) {
+      toy.current.visible=rise>.01;
+      toy.current.rotation.y=anim.yaw;
+      if (kind==='jack'&&coil.current&&head.current) {
+        // 先弹过头、再轻晃两下，弹簧与头始终相连；最后保持完全打开，不参与自动收盒。
+        const age=Math.max(0,t-.3);
+        const wobble=anim.reduced||t>1.9 ? 0 : Math.sin(age*14)*Math.exp(-age*2.9);
+        const stretch=rise*(1+.35*wobble);
+        coil.current.scale.y=stretch;
+        head.current.position.y=.59*stretch;
+        head.current.rotation.z=.16*wobble;
+      } else toy.current.position.y=.025+.64*rise;
+    }
+    if (paper.current) {
+      paper.current.style.opacity=String(rise);
+      paper.current.style.transform=`translateY(${(1-rise)*13}px) rotate(-2deg) scale(${.88+.12*rise})`;
+    }
+    if (sparks.current) {
+      const p=(t-.2)/.84;
+      sparks.current.visible=!anim.reduced&&p>0&&p<1;
+      if (sparks.current.visible) {
+        for(let i=0;i<SPARKS;i++) {
+          const a=i*2.39996,r=p*(.22+.025*i);
+          positions[i*3]=Math.cos(a)*r;positions[i*3+1]=.48+p*(.52+(i%3)*.13);positions[i*3+2]=Math.sin(a)*r;
+        }
+        sparks.current.geometry.getAttribute('position').needsUpdate=true;
+        (sparks.current.material as THREE.PointsMaterial).opacity=Math.min(p*8,1-p);
+      }
+    }
+    if (t>=1.9) anim.settled=true;
+  });
+  const letter=boundLetter.current;
+  return <group ref={root} name={`gift-${index+1}-${kind}`} onClick={openGift}>
+    <mesh geometry={parts.shell} castShadow receiveShadow><meshStandardMaterial color={color} roughness={.3} metalness={.4}/></mesh>
+    <mesh geometry={parts.bands}><meshStandardMaterial color="#ffffff" roughness={.4}/></mesh>
+    <group name="lid" ref={hinge} position={[0,.5,-.3]}>
+      <mesh geometry={parts.lid} castShadow receiveShadow><meshStandardMaterial color={color} roughness={.3} metalness={.4}/></mesh>
+      <mesh geometry={parts.lidBands}><meshStandardMaterial color="#ffffff" roughness={.4}/></mesh>
+    </group>
+    {open&&<>
+      {!letter&&<group ref={toy} name={kind} position={[0,.23,0]} visible={false}>
+        {kind==='jack'?<>
+          <mesh ref={coil} geometry={parts.spring}><meshStandardMaterial color="#d9b776" metalness={.65} roughness={.3}/></mesh>
+          <group ref={head} name="jack-head"><JackHead parts={parts}/></group>
+        </>:kind==='photo' ? (photoUrl&&<Suspense fallback={null}><GiftPhoto url={photoUrl}/></Suspense>) : <Keepsake kind={kind} parts={parts}/>}
+      </group>}
+      {letter&&<GiftLetter letter={letter} paper={paper}/>}
+      <points ref={sparks} visible={false} frustumCulled={false} raycast={()=>{}}>
+        <bufferGeometry><bufferAttribute attach="attributes-position" args={[positions,3]}/></bufferGeometry>
+        <pointsMaterial color="#ffdc86" size={.037} transparent blending={THREE.AdditiveBlending} depthWrite={false}/>
+      </points>
+    </>}
+  </group>;
+}
+
+const Gifts = () => {
+  const groupRef = useRef<THREE.Group>(null);
+  const morphProgress = useStore((state) => state.morphProgress);
+  const count = TREE_CONFIG.giftCount;
+  const photos=useStore(s=>s.showExamplePhotos ? featuredPhotos : s.uploadedPhotoUrls);
+  const openedSlots=useRef(new Map<number,string|undefined>());
+  const rememberOpened=(i:number,photo?:string)=>{openedSlots.current.set(i,photo);};
+  const photoSlots=useMemo(()=>{
+    const assigned=new Map<number,string>(), used=new Set<string>();
+    // 已拆的礼物不换内容；个人照片被移除时留空，不拿新照片补进这个开着的盒子。
+    for (const [i,url] of openedSlots.current) {
+      if (url && (photos.includes(url)||featuredPhotos.includes(url))) {assigned.set(i,url);used.add(url);}
+    }
+    const remaining=photos.filter(url=>!used.has(url));
+    // 从六种原有礼物之后开始分配，每张只进一个未拆盒；盒子不足的照片仍归树上的相册。
+    for (let n=0,j=0;n<count && j<remaining.length;n++) {
+      const i=(GIFTS.length+n)%count;
+      if (!openedSlots.current.has(i)) assigned.set(i,remaining[j++]);
+    }
+    return assigned;
+  },[photos,count]);
+
+  // Generate Positions using same logic as Ornaments (Surface of tree)
+  const { chaosPositions, targetPositions, scales } = useMemo(
+    () => generateTreeAttributes(count, 'ornament'),
+    [count]
+  );
+
+  const parts=useMemo(makeGiftParts,[]);
+  useEffect(()=>()=>{Object.values(parts).forEach(g=>g.dispose());},[parts]);
+  const colors=useMemo(()=>{
+    const palette=[COLORS.giftRed,COLORS.giftGreen,COLORS.giftBlue,COLORS.giftGold,COLORS.ornamentRed];
+    return Array.from({length:count},(_,i)=>LANDMARKS[i]?.color??palette[Math.floor(Math.random()*palette.length)]);
+  },[count]);
+  const clock=useThree(s=>s.clock);
+  const letterPhases=useRef(new Map<number,number>());
+  const steadyLetter=(index:number)=>{letterPhases.current.set(index,clock.elapsedTime);};
+  const tap=useRef(false);
+  const surface=useThree(s=>s.events.connected||s.gl.domElement) as HTMLElement;
+  const canvas=useThree(s=>s.gl.domElement);
+  useEffect(()=>{
+    // 记录整段手势，拖出再拖回或双指缩放都不能拆礼物；信纸上的点击也不穿透。
+    let pointer=-1,x=0,y=0;
+    const down=(e:PointerEvent)=>{tap.current=e.isPrimary&&e.button===0&&e.target===canvas;pointer=e.pointerId;x=e.clientX;y=e.clientY;};
+    const move=(e:PointerEvent)=>{if(e.pointerId===pointer&&Math.hypot(e.clientX-x,e.clientY-y)>5) tap.current=false;};
+    const cancel=()=>{tap.current=false;};
+    surface.addEventListener('pointerdown',down,true);
+    document.addEventListener('pointermove',move,true);
+    document.addEventListener('pointercancel',cancel,true);
+    window.addEventListener('blur',cancel);
+    return ()=>{
+      surface.removeEventListener('pointerdown',down,true);
+      document.removeEventListener('pointermove',move,true);
+      document.removeEventListener('pointercancel',cancel,true);
+      window.removeEventListener('blur',cancel);
+    };
+  },[surface,canvas]);
+
+  // Refs for individual gift groups to animate them
+  const itemRefs = useRef<THREE.Group[]>([]);
+
+  // Easing function
+  const ease = (t: number) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+  useFrame(({ clock }) => {
+    if (groupRef.current) {
+        const t = ease(morphProgress);
+
+        itemRefs.current.forEach((ref, i) => {
+            if (!ref) return;
+
+            const ix = i * 3;
+            // Interpolate position
+            const cx = chaosPositions[ix];
+            const cy = chaosPositions[ix+1];
+            const cz = chaosPositions[ix+2];
+
+            const tx = targetPositions[ix];
+            const ty = targetPositions[ix+1];
+            const tz = targetPositions[ix+2];
+
+            // 保留两个固定取景点和其余盒子的原有分布，只统一开盖行为。
+            const special = LANDMARKS[i];
+            const x = THREE.MathUtils.lerp(special?.scattered[0] ?? cx, special?.resting[0] ?? tx, t);
+            const y = THREE.MathUtils.lerp(special?.scattered[1] ?? cy, special?.resting[1] ?? ty, t);
+            const z = THREE.MathUtils.lerp(special?.scattered[2] ?? cz, special?.resting[2] ?? tz, t);
+
+            ref.position.set(x, y, z);
+
+            // Floating effect when scattered
+            if (morphProgress < 0.5) {
+                // 每张打开的卡都停在自己的摇摆位置，打开下一盒不影响之前的卡。
+                const time = letterPhases.current.get(i) ?? clock.elapsedTime;
+                ref.position.y += Math.sin(time * 2 + i) * 0.05;
+                ref.rotation.x = Math.sin(time + i) * 0.2;
+                ref.rotation.z = Math.cos(time + i) * 0.2;
+            } else {
+                // Stabilize rotation to face outwards or just zero
+                // For simplicity, reset rotation, maybe slight random tilt
+                ref.rotation.set(0, i, 0);
+            }
+
+            // Scale
+            const s = (special ? 0.55 : scales[i]) * (0.8 + 0.2 * t); // slightly larger
+            ref.scale.setScalar(s);
+        });
+    }
+  });
+
+  return (
+    <group ref={groupRef}>
+        {colors.map((color, i) => (
+            <group key={i} ref={(el) => { if (el) itemRefs.current[i] = el; }}>
+                <GiftBoxGeometry index={i} color={color} parts={parts} tap={tap} steadyLetter={steadyLetter}
+                  photoUrl={photoSlots.get(i)} rememberOpened={rememberOpened} />
+            </group>
+        ))}
+    </group>
+  );
+};
+
+export default Gifts;

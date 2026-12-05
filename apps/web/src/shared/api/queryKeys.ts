@@ -95,4 +95,7 @@ export const queryKeys = {
   spaceWorkspace: (month: string) => ["space", "me", month] as const,
   spacePublicFeed: (limit = 30) => ["space", "feed", limit] as const,
   spaceUserPublic: (identifier: string) => ["space", "user", identifier] as const,
+  wishTreeMine: (userId: string) => ["wish-tree", "mine", userId] as const,
+  wishTreeShared: (shareId: string, userId: string) =>
+    ["wish-tree", "shared", shareId, userId] as const,
 };

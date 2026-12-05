@@ -24,6 +24,7 @@ import type {
 } from "@/features/space/model";
 import type { CreateTopicRequest, PollResponse, TopicResponse } from "@/features/topics/model";
 import type { UserDirectoryEntry, UserProfile } from "@/features/users/model";
+import type { SharedWishItem, SharedWishTree } from "@/features/wish-tree/shared-api";
 import type { components } from "@/shared/api/generated";
 import type { UnifiedAccess, UnifiedLogout } from "@/features/auth/unified/api";
 import type { UnifiedState } from "@/features/auth/unified/protocol";
@@ -32,6 +33,8 @@ type IsApiCompatible<Manual, Generated> = [Manual] extends [Generated] ? true : 
 type AssertApiCompatible<Check extends true> = Check;
 
 export type ApiContractChecks = {
+  wishItem: AssertApiCompatible<IsApiCompatible<SharedWishItem, components["schemas"]["WishItemPublic"]>>;
+  wishTree: AssertApiCompatible<IsApiCompatible<SharedWishTree, components["schemas"]["WishTreePublic"]>>;
   unifiedState: AssertApiCompatible<IsApiCompatible<UnifiedState, components["schemas"]["UnifiedStateResponse"]>>;
   unifiedAccess: AssertApiCompatible<IsApiCompatible<UnifiedAccess, components["schemas"]["UnifiedAccessResponse"]>>;
   unifiedLogout: AssertApiCompatible<IsApiCompatible<UnifiedLogout, components["schemas"]["UnifiedLogoutResponse"]>>;

@@ -63,6 +63,10 @@ def create_app() -> FastAPI:
         duration_ms = round(duration_seconds * 1000, 2)
         _record_request_metric(response.status_code, duration_seconds)
         response.headers["x-request-id"] = request_id
+        # 不让共享树成功或失败的响应跨访问码复用，尤其是拆信正文与照片。
+        wish_path = f"{settings.api_v1_prefix}/wish-trees"
+        if request.url.path == wish_path or request.url.path.startswith(f"{wish_path}/"):
+            response.headers["Cache-Control"] = "private, no-store"
         structlog.get_logger("api.request").info(
             "request_complete",
             method=request.method,

@@ -93,9 +93,9 @@ function currentVisitPath(): string {
   return `${window.location.pathname}${window.location.search}`;
 }
 
-/** 酒馆邀请是私密入口，不能作为后续公开访问的来源记录原始片段。 */
+/** 私密邀请不能作为下一次公开访问的来源记录完整地址（片段含访问码）。 */
 function currentVisitReferrer(): string {
-  return /^\/tavern\/invite\/?$/i.test(window.location.pathname) ? "" : window.location.href;
+  return /^\/(?:tavern\/invite|wish-tree\/share)\/?$/i.test(window.location.pathname) ? "" : window.location.href;
 }
 
 // Honors browser-level do-not-track flags for first-party analytics collection.

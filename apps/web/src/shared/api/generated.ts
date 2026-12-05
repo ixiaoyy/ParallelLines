@@ -696,6 +696,9 @@ export interface components {
     ApiResponse_Union_DraftResponse__NoneType__: {
       [key: string]: unknown;
     };
+    ApiResponse_Union_WishTreeMine__NoneType__: {
+      [key: string]: unknown;
+    };
     ApiResponse_UploadResponse_: {
       [key: string]: unknown;
     };
@@ -718,6 +721,15 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_WebhookEndpointResponse_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WishItemPublic_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WishTreeMine_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WishTreePublic_: {
       [key: string]: unknown;
     };
     ApiResponse_WorkspaceConfigSnapshot_: {
@@ -2900,6 +2912,37 @@ export interface components {
       updated_at: string;
       url: string;
     };
+    WishItemPublic: {
+      can_remove?: boolean;
+      created_on: string;
+      has_photo?: boolean;
+      id: string;
+      kind: "star" | "card" | "letter" | "photo";
+      opens_on?: string | null;
+      ornament?: "star" | "bell" | "ball" | null;
+      place: Array<unknown>;
+      received_light?: boolean;
+      sealed?: boolean;
+      sent_light?: boolean;
+      target_id?: string | null;
+      text?: string | null;
+    };
+    WishTreeCreate: {
+      title: string;
+    };
+    WishTreeMine: {
+      share_id: string;
+      title: string;
+    };
+    WishTreeParticipation: {
+      accepting: boolean;
+    };
+    WishTreePublic: {
+      accepting: boolean;
+      can_manage: boolean;
+      items: Array<components["schemas"]["WishItemPublic"]>;
+      title: string;
+    };
     WorkspaceConfigSnapshot: {
       config: {
       [key: string]: unknown;
@@ -3627,6 +3670,31 @@ export interface paths {
     };
     "/api/v1/users/privacy/retention": {
       get: { response: components["schemas"]["ApiResponse_RetentionPolicyResponse_"]; operationId: "privacy_retention_policy_api_v1_users_privacy_retention_get" };
+    };
+    "/api/v1/wish-trees": {
+      post: { response: components["schemas"]["ApiResponse_WishTreeMine_"]; operationId: "create_wish_tree_api_v1_wish_trees_post" };
+    };
+    "/api/v1/wish-trees/guest": {
+      post: { response: components["schemas"]["ApiResponse_WishTreeMine_"]; operationId: "create_guest_wish_tree_api_v1_wish_trees_guest_post" };
+    };
+    "/api/v1/wish-trees/mine": {
+      get: { response: components["schemas"]["ApiResponse_Union_WishTreeMine__NoneType__"]; operationId: "read_my_wish_tree_api_v1_wish_trees_mine_get" };
+    };
+    "/api/v1/wish-trees/shared": {
+      get: { response: components["schemas"]["ApiResponse_WishTreePublic_"]; operationId: "read_shared_wish_tree_api_v1_wish_trees_shared_get" };
+      patch: { response: components["schemas"]["ApiResponse_WishTreePublic_"]; operationId: "set_wish_tree_participation_api_v1_wish_trees_shared_patch" };
+    };
+    "/api/v1/wish-trees/shared/items": {
+      post: { response: components["schemas"]["ApiResponse_WishItemPublic_"]; operationId: "add_shared_wish_item_api_v1_wish_trees_shared_items_post" };
+    };
+    "/api/v1/wish-trees/shared/items/{item_id}": {
+      delete: { response: components["schemas"]["ApiResponse_dict_str__str__"]; operationId: "remove_wish_item_api_v1_wish_trees_shared_items__item_id__delete" };
+    };
+    "/api/v1/wish-trees/shared/items/{item_id}/light": {
+      put: { response: components["schemas"]["ApiResponse_WishItemPublic_"]; operationId: "light_wish_item_api_v1_wish_trees_shared_items__item_id__light_put" };
+    };
+    "/api/v1/wish-trees/shared/items/{item_id}/photo": {
+      get: { response: unknown; operationId: "read_wish_photo_api_v1_wish_trees_shared_items__item_id__photo_get" };
     };
     "/api/v1/workspace/ai/models": {
       get: { response: components["schemas"]["ModelPolicy"]; operationId: "model_policy_api_v1_workspace_ai_models_get" };

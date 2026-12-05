@@ -99,6 +99,19 @@ export const router = createRouter({
       meta: { seo: { title: "迁移游戏清单", description: "导出此浏览器的游戏清单。", robots: NOINDEX_ROBOTS } },
     }] : []),
     {
+      path: "/wish-tree",
+      name: "wish-tree",
+      component: () => import("@/pages/wish-tree/WishTreePage.vue"),
+      meta: { seo: { title: "许愿星 · {siteTitle}", description: "在树上挂星、照片和信。", robots: NOINDEX_ROBOTS } },
+    },
+    {
+      // 访问码留在 URL 片段，不进入网关日志、来源地址或站内流量采集。
+      path: "/wish-tree/share",
+      name: "wish-tree-shared",
+      component: () => import("@/pages/wish-tree/WishTreeShareEntry.vue"),
+      meta: { seo: { title: "许愿星 · {siteTitle}", description: "在同一棵树上挂下心意。", robots: NOINDEX_ROBOTS } },
+    },
+    {
       path: "/play/generals-soldiers",
       name: "play-generals-soldiers",
       component: () => import("@/pages/play/GeneralsSoldiersPage.vue"),
