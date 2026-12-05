@@ -449,6 +449,7 @@ async function toggleReceiving() {
           </svg>
           <span>{{ music ? "停止音乐" : "播放音乐" }}</span>
         </button>
+        <a v-if="!shareMode" href="/christmas-tree/" class="wish-tree__share-btn">礼盒圣诞树 ↗</a>
         <button v-if="!shareMode || sharedTree" class="wish-tree__share-btn" type="button" @click="openSharePanel">
           <svg class="wish-tree__icon" viewBox="0 0 18 18" aria-hidden="true">
             <path d="M9 2.4 4.2 8.6h3L4.8 13h8.4L10.8 8.6h3L9 2.4ZM9 13v2.6" />

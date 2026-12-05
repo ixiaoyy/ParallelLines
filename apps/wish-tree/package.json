@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "tsc --noEmit",
-    "build:site": "npm run check && vite build --base=/games/wish-tree/",
+    "build:site": "npm run check && vite build --base=/christmas-tree/",
     "preview": "vite preview"
   },
   "dependencies": {

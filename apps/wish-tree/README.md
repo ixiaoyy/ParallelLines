@@ -4,7 +4,7 @@
 
 ## 入口与分发
 
-- 单人场景：/games/wish-tree/index.html。照片、愿望、开盒记录默认只在本次页面。点击邀请时没有任何预选内容。
+- 单人场景：/christmas-tree/index.html。照片、愿望、开盒记录默认只在本次页面。点击邀请时没有任何预选内容。
 - 新邀请：/wish-tree/share#t/<随机分享码>。在本机或公开站点均使用当前 origin。重复邀请或重试建树得到同一个链接；没有复制权限时可手动复制，支持系统分享的浏览器也可以直接转发。
 - 只有显式点击「另建一棵」才创建不同的树。选择「正在邀请到」可以切回本浏览器建过的树；两棵树的内容、链接和管理凭据互不混用。
 - 原 /wish-tree 和旧的 /wish-tree/share#<原分享码> 继续可用；原账号树保持原权限。主站只给新版邀请加载礼盒页面，不同时启动两套三维引擎。
@@ -17,7 +17,7 @@
 
 在此目录使用 package-lock.json 和已准备的 Node 依赖；npm run dev 默认仅监听 127.0.0.1:5202。开发代理只处理 /api/v1/wish-trees，WISH_TREE_DEV_API 可指定明确的测试 API，默认指向本机 5203。没有该服务时私人功能仍能使用，创建邀请明确报错，不生成离线假链接。localhost 链接不能从其他设备访问。
 
-npm run build 生成根路径版本；npm run build:site 生成以 /games/wish-tree/ 为基路径的发布版本。把后者的 dist 内容放入 apps/web/public/games/wish-tree/，仅清理已被本次产物替代的旧哈希资源；主站常规构建直接消费已准备的静态文件，不新增 npm 安装步骤。先显示界面和树，HDR 反射延后加载，手势引擎只在启用相机后加载。生产版点播放音乐后使用主站原有的合成音乐盒，不加载或分发原版录音。依赖许可随构建生成 THIRD-PARTY-NOTICES.txt。
+npm run build 生成根路径版本；npm run build:site 生成以 /christmas-tree/ 为基路径的发布版本。把后者的 dist 内容放入 apps/web/public/christmas-tree/，仅清理已被本次产物替代的旧哈希资源；主站常规构建直接消费已准备的静态文件，不新增 npm 安装步骤。先显示界面和树，HDR 反射延后加载，手势引擎只在启用相机后加载。生产版点播放音乐后使用主站原有的合成音乐盒，不加载或分发原版录音。依赖许可随构建生成 THIRD-PARTY-NOTICES.txt。
 
 ## 发布前置与回退
 
