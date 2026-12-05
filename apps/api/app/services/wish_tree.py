@@ -317,7 +317,11 @@ class WishTreeService:
             raise NotFoundError("wish_photo_missing", "这张照片找不到了。")
         key = item.photo_key
         await self.session.rollback()
-        return await asyncio.to_thread(self.storage.read, key)
+        # 独立文件暂缺只影响该图片，保留树快照、其他照片和写入入口。
+        try:
+            return await asyncio.to_thread(self.storage.read, key)
+        except NotFoundError as exc:
+            raise NotFoundError("wish_photo_missing", "这张照片暂时无法读取。") from exc
 
     async def _request_item(
         self, tree_id: str, digest: str | None, request_id: str, *, lock: bool = False,

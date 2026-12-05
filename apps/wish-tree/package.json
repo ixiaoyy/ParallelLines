@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:site": "vite build --base=/games/wish-tree/",
+    "check": "tsc --noEmit",
+    "build:site": "npm run check && vite build --base=/games/wish-tree/",
     "preview": "vite preview"
   },
   "dependencies": {

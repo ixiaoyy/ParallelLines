@@ -3,7 +3,8 @@ import { defineConfigWithVueTs, vueTsConfigs } from "@vue/eslint-config-typescri
 
 export default defineConfigWithVueTs(
   {
-    ignores: ["dist/**"],
+    // 礼盒版的哈希 JS 与 dist 一样是生成物；可维护源在 apps/wish-tree，发布构建先执行类型检查。
+    ignores: ["dist/**", "public/games/wish-tree/assets/*.js"],
   },
   pluginVue.configs["flat/essential"],
   vueTsConfigs.recommended,

@@ -87,6 +87,7 @@ const CameraRig: React.FC = () => {
 
   useEffect(() => {
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const perspective = camera;
     const element = surface;
     const ownerDocument = element.ownerDocument;
     const activePointers = new Set<number>();
@@ -137,7 +138,7 @@ const CameraRig: React.FC = () => {
       if (!viewportHeight) return;
       drag.moving = true;
       drag.lastY = event.clientY;
-      const visibleHeight = 2 * drag.controls.distance * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2);
+      const visibleHeight = 2 * drag.controls.distance * Math.tan(THREE.MathUtils.degToRad(perspective.getEffectiveFOV()) / 2);
       moveAtHeight(drag.controls, target, deltaY * visibleHeight / viewportHeight, false);
     }
 

@@ -289,6 +289,29 @@ async def test_photo_permissions_and_pause(wishes, monkeypatch):
     assert not list(Path(settings.upload_storage_path).rglob("*.webp"))
 
 
+async def test_one_missing_photo_does_not_block_the_shared_tree(wishes):
+    """只在用例临时目录移走一张照片；同树其他读取、投稿以及快照继续可用。"""
+    client, settings, _, _, _ = wishes
+    owner = str(uuid4())
+    tree = data(
+        await client.post(
+            PATH + "/guest", headers={"X-Wish-Visitor": owner}, json={"title": "同一棵树"}
+        )
+    )
+    guest = visitor(tree["share_id"])
+    first = data(await hang(client, guest, draft("photo"), photo=photo_bytes()))
+    (missing,) = Path(settings.upload_storage_path).rglob("*.webp")
+    missing.rename(missing.with_suffix(".offline"))
+    second = data(await hang(client, guest, draft("photo"), photo=photo_bytes()))
+    url = PATH + "/shared/items/{}/photo"
+    failed = await client.get(url.format(first["id"]), headers=guest)
+    assert failed.status_code == 404 and failed.json()["error"]["code"] == "wish_photo_missing"
+    assert (await client.get(url.format(second["id"]), headers=guest)).is_success
+    data(await hang(client, guest, draft("card", text="愿望仍能挂上")))
+    visible = data(await client.get(PATH + "/shared", headers=guest))["items"]
+    assert len(visible) == 3 and visible[-1]["text"] == "愿望仍能挂上"
+
+
 async def test_invalid_drafts_and_storage_images(wishes):
     client, _, _, auth, _ = wishes
     mine = data(await client.post(PATH, headers=auth("1"), json={"title": "限值"}))
