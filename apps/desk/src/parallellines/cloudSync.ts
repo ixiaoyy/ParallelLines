@@ -406,6 +406,7 @@ export function applyCloudConfigToStore(store: any, cloudConfig: Record<string, 
 }
 
 const SESSION_KEYS = ['parallellines.access_token', 'access_token']
+const SESSION_BOOTSTRAP = '/auth/unified/bootstrap'
 const LAYOUT_OWNER_KEY = 'pl_desk_cloud_layout_owner'
 const DRAFT_REVISION_KEY = 'pl_desk_cloud_draft_revision'
 
@@ -483,21 +484,28 @@ async function runCloudRequest(
   store: any,
   token: string,
   action: (request: (path: string, init?: RequestInit) => Promise<Response>, current: () => boolean) => Promise<boolean>,
+  recoverExpired = true,
 ): Promise<boolean> {
   const controller = new AbortController()
   activeController = controller
   const timer = window.setTimeout(() => controller.abort(), 10_000)
   const sameSession = () => activeController === controller && getMainAccessToken() === token
   const current = () => sameSession() && !controller.signal.aborted
+  let expired = false
   try {
-    return await action((path, init) => {
+    return await action(async (path, init) => {
       if (!current()) throw new DOMException('Cloud session changed', 'AbortError')
-      return fetch(getApiBase() + path, {
+      const headers = new Headers(init?.headers)
+      // 续发只使用主站 Cookie，不用过期 bearer 迁移或替换身份。
+      if (path !== SESSION_BOOTSTRAP) headers.set('Authorization', 'Bearer ' + token)
+      const response = await fetch(getApiBase() + path, {
         ...init,
-        headers: { ...init?.headers, Authorization: 'Bearer ' + token },
+        headers,
         cache: 'no-store',
         signal: controller.signal,
       })
+      if (path !== SESSION_BOOTSTRAP && current() && response.status === 401) expired = true
+      return response
     }, current)
   } catch {
     if (sameSession()) setStatus('offline', '云同步暂时不可用，当前布局已保留')
@@ -506,20 +514,55 @@ async function runCloudRequest(
     window.clearTimeout(timer)
     if (activeController === controller) {
       activeController = null
-      if (getMainAccessToken() !== token) void initCloudSync(store)
+      if (getMainAccessToken() !== token) {
+        void initCloudSync(store, recoverExpired)
+      } else if (expired) {
+        // 先保存临时状态并停写，再尝试接续一次；失败的 PUT 不重发。
+        suspendSession()
+        setStatus('guest', '登录已过期，当前布局已保留')
+        if (recoverExpired) void recoverDeskAccess(store, token)
+      }
     }
   }
 }
 
 function requestRejected(response: Response): boolean {
   if (response.ok) return false
-  if (response.status === 401) {
-    suspendSession()
-    setStatus('guest', '登录已过期，当前布局已保留')
-  } else {
+  if (response.status !== 401) {
     setStatus('error', '云端请求失败，当前布局已保留')
   }
   return true
+}
+
+/** 只为本次失败且未换号的主站会话续发；重读云配置的 401 不再发起第二次续发。 */
+async function recoverDeskAccess(store: any, expiredToken: string): Promise<void> {
+  if (new URL(getApiBase(), window.location.origin).origin !== window.location.origin) return
+  await runCloudRequest(store, expiredToken, async (request, current) => {
+    const response = await request(SESSION_BOOTSTRAP, {
+      method: 'POST',
+      credentials: 'same-origin',
+      redirect: 'error',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ replace: false }),
+    })
+    if (!current() || response.status === 401 || response.status === 404) return false
+    if (!response.ok) throw new Error('Main session temporarily unavailable')
+    const { data } = await response.json()
+    if (!current()) return false
+    if (data?.authenticated !== true || typeof data.subject !== 'string' || !data.subject
+      || data.user?.id !== data.subject || data.token_type !== 'bearer'
+      || typeof data.access_token !== 'string' || !/^[A-Za-z0-9_.-]{1,8192}$/.test(data.access_token)) {
+      throw new Error('Invalid Main session response')
+    }
+    if (!layoutBelongsTo(data.subject)) {
+      showAccountChanged()
+      return false
+    }
+    // 同一凭据没有恢复效果，不再次触发初始化。新凭据由当前操作退出时统一重新核验。
+    if (data.access_token === expiredToken) return false
+    window.localStorage.setItem(SESSION_KEYS[0], data.access_token)
+    return true
+  }, false)
 }
 
 function applySnapshot(store: any, snapshot: WorkspaceSnapshot) {
@@ -556,7 +599,7 @@ function restoreSnapshot(store: any, snapshot: WorkspaceSnapshot) {
 }
 
 /** 核实当前主站账号后才恢复同步；同账号续发凭据时保留本地草稿与原版本。 */
-export async function initCloudSync(store: any): Promise<void> {
+export async function initCloudSync(store: any, recoverExpired = true): Promise<void> {
   suspendSession()
   const token = getMainAccessToken()
   if (!token) {
@@ -600,7 +643,7 @@ export async function initCloudSync(store: any): Promise<void> {
     cloudSyncState.username = user.nickname || user.username
     if (resume?.autoSave) scheduleCloudSync(store)
     return true
-  })
+  }, recoverExpired)
 }
 
 function checkedToken(store: any): string | null {
@@ -645,7 +688,6 @@ export async function pushCloudConfig(store: any, overrideExpectedRevision?: str
     })
     if (!current()) return false
     if (response.status === 401) {
-      requestRejected(response)
       return false
     }
     const json = await response.json()

@@ -32,6 +32,8 @@ API：`apps/api/app/api/v1/auth_unified.py`、`services/unified_auth.py`、`sche
 没有新增数据库表/列或迁移；浏览器指针、授权码和退出票据复用既有安全令牌表。
 主站 access/refresh 不写入跨域 URL、状态消息、Chat/New API Cookie；各站保留自己的受约束原生会话。
 
+同源工作台云同步收到 `401` 后，只凭主站 Cookie 尝试一次续发；布局归属不一致时仍暂停。失败的保存请求不重发，本地草稿保留。
+
 ## 下游候选
 
 本次交付只保留部署需要的运行产物和增量材料；修改继续在 GitHub 维护。不额外重打上游完整源码归档，也不新增产品页脚或源码下载提示。
