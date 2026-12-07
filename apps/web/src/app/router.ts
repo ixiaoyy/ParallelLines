@@ -571,7 +571,7 @@ export const router = createRouter({
     {
       path: "/auth",
       name: "auth",
-      component: IS_FORUM_SITE && UNIFIED_AUTH_ENABLED
+      component: IS_SUBDOMAIN_SITE && UNIFIED_AUTH_ENABLED
         ? () => import("@/pages/auth/UnifiedCircleLoginPage.vue") : () => import("@/pages/auth/AuthPage.vue"),
       meta: {
         forumShell: true,

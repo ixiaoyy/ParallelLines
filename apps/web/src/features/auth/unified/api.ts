@@ -1,8 +1,8 @@
 import { getApiUrl } from "@/shared/api/client";
 import type { UserPublic } from "@/features/auth/model";
 
-import { CIRCLE_CLIENT_ID, isRecord, isUnifiedState } from "./protocol";
-import type { UnifiedState } from "./protocol";
+import { isRecord, isUnifiedState } from "./protocol";
+import type { SubdomainClientId, UnifiedState } from "./protocol";
 
 export interface UnifiedAccess extends UnifiedState {
   authenticated: true;
@@ -103,14 +103,16 @@ export async function bootstrapUnified(replace = false, bearer?: string): Promis
   return accessResponse(await request("unified/bootstrap", { replace }, bearer));
 }
 
-export async function authorizeCircle(payload: { redirect_uri: string; state: string; code_challenge: string }): Promise<string> {
-  const value = await request("unified/authorize", { client_id: CIRCLE_CLIENT_ID, code_challenge_method: "S256", ...payload });
+/** 主站按已确认的子站客户端签发一次码，仍固定使用 S256。 */
+export async function authorizeSubdomain(clientId: SubdomainClientId, payload: { redirect_uri: string; state: string; code_challenge: string }): Promise<string> {
+  const value = await request("unified/authorize", { client_id: clientId, code_challenge_method: "S256", ...payload });
   if (!isRecord(value) || typeof value.redirect_url !== "string") throw new UnifiedApiError("invalid_unified_response", "登录回调无效。", 0);
   return value.redirect_url;
 }
 
-export async function exchangeCircle(payload: { redirect_uri: string; code: string; code_verifier: string }): Promise<UnifiedAccess> {
-  return accessResponse(await request("unified/exchange", { client_id: CIRCLE_CLIENT_ID, ...payload }));
+/** 子站只为自己的固定客户端兑换短期访问令牌。 */
+export async function exchangeSubdomain(clientId: SubdomainClientId, payload: { redirect_uri: string; code: string; code_verifier: string }): Promise<UnifiedAccess> {
+  return accessResponse(await request("unified/exchange", { client_id: clientId, ...payload }));
 }
 
 export async function createUnifiedLogoutTicket(returnUri: string, bearer: string): Promise<string> {

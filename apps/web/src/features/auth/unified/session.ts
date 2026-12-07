@@ -5,11 +5,11 @@ import { clearAuthTokens, getAccessToken, getRefreshToken, registerSessionAccess
   setApiIdentityContext, setSessionAccessToken, suspendSessionAccess } from "@/shared/api/client";
 import { queryClient } from "@/shared/api/queryClient";
 import { queryKeys } from "@/shared/api/queryKeys";
-import { IS_FORUM_SITE } from "@/shared/site/links";
+import { IS_SUBDOMAIN_SITE } from "@/shared/site/links";
 import { resetQueryCacheForAuthChange } from "../sessionCache";
 import { accessResponse, bootstrapUnified, createUnifiedLogoutTicket, fetchUnifiedState, refreshLegacyMainAccess, UnifiedApiError } from "./api";
 import type { UnifiedAccess } from "./api";
-import { beginCircleTransaction, CALLBACK_PATH, CIRCLE_CLIENT_ID, isRecord, isUnifiedStatusMessage,
+import { beginCircleTransaction, CALLBACK_PATH, SUBDOMAIN_CLIENT_ID, SUBDOMAIN_STATUS_CLIENT, isRecord, isUnifiedStatusMessage,
   mainAuthOrigin, randomRequestId, STATUS_PATH, UNIFIED_AUTH_ENABLED,
   UNIFIED_REFRESH_TYPE, UNIFIED_VERSION } from "./protocol";
 import type { UnifiedState } from "./protocol";
@@ -153,21 +153,22 @@ export async function retryPrimaryLogin(): Promise<UnifiedAccess | null> {
   return ensurePrimarySession();
 }
 
-export function circleAuthorizeUrl(state: string, challenge: string, silent: boolean): string {
+/** 圈子与游戏站共用授权入口，但分别使用各自的客户端和回调来源。 */
+export function subdomainAuthorizeUrl(state: string, challenge: string, silent: boolean): string {
   const destination = new URL("/auth/unified", mainAuthOrigin());
-  destination.search = new URLSearchParams({ client_id: CIRCLE_CLIENT_ID, redirect_uri: window.location.origin + CALLBACK_PATH,
+  destination.search = new URLSearchParams({ client_id: SUBDOMAIN_CLIENT_ID, redirect_uri: window.location.origin + CALLBACK_PATH,
     state, code_challenge: challenge, code_challenge_method: "S256", ...(silent ? { silent: "1" } : {}) }).toString();
   return destination.href;
 }
 
 /** 明确受限操作才作顶层登录导航，公开匿名页面不因此变成登录墙。 */
-export async function beginCircleLogin(returnTo: unknown): Promise<void> {
+export async function beginSubdomainLogin(returnTo: unknown): Promise<void> {
   const { transaction, challenge } = await beginCircleTransaction(returnTo, window.location.origin, sessionStorage);
-  window.location.assign(circleAuthorizeUrl(transaction.state, challenge, false));
+  window.location.assign(subdomainAuthorizeUrl(transaction.state, challenge, false));
 }
 
-/** 使用独立隐藏授权帧续短 token；只接收自己帧、Circle来源和本次state的回信。 */
-export async function silentCircleAccess(): Promise<UnifiedAccess> {
+/** 用隐藏授权帧续发子站凭据；只接收自己帧、当前子站来源和本次 state 的回信。 */
+async function silentSubdomainAccess(): Promise<UnifiedAccess> {
   if (silentPromise && silentGeneration !== authorityGeneration) {
     const generation = authorityGeneration;
     // 等旧帧结束再建立新state，不能把旧账号的在途兑换复用到刚确认的新身份。
@@ -205,7 +206,7 @@ export async function silentCircleAccess(): Promise<UnifiedAccess> {
       const timer = window.setTimeout(() => finish(null, new UnifiedApiError("unified_auth_timeout", "统一登录同步超时，请重试。", 0)), 15_000);
       cancelSilent = () => finish(null, new UnifiedApiError("unified_auth_cancelled", "登录已取消。", 0));
       window.addEventListener("message", receive);
-      frame.src = circleAuthorizeUrl(transaction.state, challenge, true);
+      frame.src = subdomainAuthorizeUrl(transaction.state, challenge, true);
       document.body.append(frame);
     });
   })().finally(() => { silentPromise = null; });
@@ -224,14 +225,14 @@ export function startUnifiedBrowserSession(): () => void {
   if (initialized) return () => {};
   initialized = true;
   const previousAccess = getAccessToken();
-  legacyAccess = IS_FORUM_SITE ? null : previousAccess;
-  legacyRefresh = IS_FORUM_SITE ? null : getRefreshToken();
+  legacyAccess = IS_SUBDOMAIN_SITE ? null : previousAccess;
+  legacyRefresh = IS_SUBDOMAIN_SITE ? null : getRefreshToken();
   if (!current || !getAccessToken()) { suspendSessionAccess(); setApiIdentityContext(null); }
   const refresh = registerSessionAccessRefresher(async () => {
     const epoch = current?.auth_epoch;
     const generation = authorityGeneration;
     try {
-      const access = IS_FORUM_SITE ? await silentCircleAccess() : await ensurePrimarySession();
+      const access = IS_SUBDOMAIN_SITE ? await silentSubdomainAccess() : await ensurePrimarySession();
       if (generation !== authorityGeneration) return null;
       if (!access) { await clearUnifiedAccess(); return null; }
       await applyUnifiedAccess(access);
@@ -259,7 +260,7 @@ export function startUnifiedBrowserSession(): () => void {
         && current.expiresAt > Date.now() + 10_000) { availability.value = "authenticated"; return; }
       // 新标签必须由本次PKCE接续认领身份，不拼接跨标签分开写入的磁盘token和元数据。
       if (current && current.auth_epoch !== state.auth_epoch) await clearUnifiedAccess();
-      const access = await silentCircleAccess();
+      const access = await silentSubdomainAccess();
       if (generation === authorityGeneration) await applyUnifiedAccess(access);
     } catch (error) {
       if (generation !== authorityGeneration) return;
@@ -269,12 +270,12 @@ export function startUnifiedBrowserSession(): () => void {
   };
   let cancelChanges = () => {};
   let syncMain = () => {};
-  if (IS_FORUM_SITE) {
+  if (IS_SUBDOMAIN_SITE) {
     statusRequest = randomRequestId();
     statusFrame = document.createElement("iframe");
     statusFrame.hidden = true; statusFrame.title = uiText("主站登录状态"); statusFrame.referrerPolicy = "no-referrer";
     window.addEventListener("message", receive);
-    statusFrame.src = mainAuthOrigin() + STATUS_PATH + "?client=circle&request_id=" + statusRequest;
+    statusFrame.src = mainAuthOrigin() + STATUS_PATH + "?client=" + SUBDOMAIN_STATUS_CLIENT[SUBDOMAIN_CLIENT_ID] + "&request_id=" + statusRequest;
     statusTimer = window.setTimeout(() => { availability.value = "unavailable"; }, 8000);
     document.body.append(statusFrame);
   } else {
@@ -298,7 +299,7 @@ export function startUnifiedBrowserSession(): () => void {
     cancelChanges = () => { disposed = true; unlisten(); };
     syncMain();
   }
-  const focus = () => { if (IS_FORUM_SITE) askStatus(); else syncMain(); };
+  const focus = () => { if (IS_SUBDOMAIN_SITE) askStatus(); else syncMain(); };
   window.addEventListener("focus", focus);
   stopBrowser = () => { refresh(); cancelChanges(); statusFrame?.remove(); statusFrame = null;
     authorityGeneration += 1; observedEpoch = undefined;
@@ -312,10 +313,10 @@ export function startUnifiedBrowserSession(): () => void {
 export async function ensureUnifiedForProtectedRoute(): Promise<boolean> {
   if (!UNIFIED_AUTH_ENABLED) return getAccessToken() !== null;
   startUnifiedBrowserSession();
-  if (!IS_FORUM_SITE) return (await ensurePrimarySession()) !== null;
+  if (!IS_SUBDOMAIN_SITE) return (await ensurePrimarySession()) !== null;
   const generation = authorityGeneration;
   try {
-    const access = await silentCircleAccess();
+    const access = await silentSubdomainAccess();
     if (observedEpoch !== undefined && access.auth_epoch !== observedEpoch) {
       throw new UnifiedApiError("identity_changed", "账号已切换，请重试。", 409);
     }

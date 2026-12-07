@@ -1,4 +1,4 @@
-import { SITE_LINKS } from "@/shared/site/links";
+import { IS_GAMES_SITE, SITE_LINKS } from "@/shared/site/links";
 
 export const UNIFIED_AUTH_ENABLED = import.meta.env.VITE_UNIFIED_AUTH_ENABLED === "true";
 export const UNIFIED_MESSAGE_TYPE = "pl:unified-session";
@@ -6,6 +6,10 @@ export const UNIFIED_REFRESH_TYPE = "pl:unified-session:refresh";
 export const UNIFIED_VERSION = 1;
 export const CIRCLE_CLIENT_ID = "parallellines-circle";
 export const GAMES_CLIENT_ID = "parallellines-games";
+// 子站按构建入口选择固定客户端；主站签发时独立校验请求客户端及对应回调。
+export const SUBDOMAIN_CLIENT_ID = IS_GAMES_SITE ? GAMES_CLIENT_ID : CIRCLE_CLIENT_ID;
+export const SUBDOMAIN_STATUS_CLIENT = { [CIRCLE_CLIENT_ID]: "circle", [GAMES_CLIENT_ID]: "games" } as const;
+export type SubdomainClientId = keyof typeof SUBDOMAIN_STATUS_CLIENT;
 export const CALLBACK_PATH = "/auth/unified/callback";
 export const STATUS_PATH = "/auth/unified/state";
 export const FLOW_STORAGE_KEY = "parallellines.unified-flow.v1";

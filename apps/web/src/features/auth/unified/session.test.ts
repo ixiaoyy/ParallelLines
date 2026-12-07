@@ -89,4 +89,23 @@ describe("Main权威会话与切换", () => {
     expect(write.mock.calls.some(([, value]) => typeof value === "object" && value !== null && "id" in value && value.id === "A")).toBe(false);
     stop();
   });
+  it.each([
+    ["forum", "circle", "forum.pingxingxian.space"],
+    ["games", "games", "games.pingxingxian.space"],
+  ])("%s 用自己的状态通道与 PKCE 客户端，不读取主站本地会话", async (mode, client, hostname) => {
+    vi.stubEnv("VITE_SITE_MODE", mode);
+    Object.assign(window.location, { origin: "https://" + hostname });
+    const session = await import("./session");
+    const frame = { contentWindow: { postMessage: vi.fn() }, remove: vi.fn(), src: "" };
+    vi.stubGlobal("document", { createElement: () => frame, body: { append: vi.fn() } });
+    const stop = session.startUnifiedBrowserSession();
+    const status = new URL(frame.src);
+    const authorize = new URL(session.subdomainAuthorizeUrl("state", "challenge", true));
+    expect(status.searchParams.get("client")).toBe(client);
+    expect(authorize.searchParams.get("client_id")).toBe("parallellines-" + client);
+    expect(authorize.searchParams.get("redirect_uri")).toBe("https://" + hostname + "/auth/unified/callback");
+    expect(authorize.searchParams.get("silent")).toBe("1");
+    expect(api.fetchUnifiedState).not.toHaveBeenCalled();
+    stop();
+  });
 });
