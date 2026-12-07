@@ -1,4 +1,5 @@
 export const catalogText: Record<string, string> = {
+  "圣诞许愿树": "Christmas wish tree",
   "平行线": "ParallelLines",
   "平行线首页": "ParallelLines home",
   "打开游戏分类": "Open game categories",

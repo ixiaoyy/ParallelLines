@@ -102,6 +102,10 @@
       <span class="pill-text pet-label">桌宠</span>
     </button>
 
+    <a class="quick-pill" href="https://pingxingxian.space/christmas-tree/index.html" target="_blank" rel="noopener noreferrer" title="圣诞许愿树">
+      <img src="@/assets/wish-tree-lights.svg" width="24" height="24" alt="圣诞许愿树" />
+    </a>
+
     <!-- 移出工具栏的模糊定位层，让手机上的面板固定到视口。 -->
     <Teleport v-if="showThemePanel" to="#desk-page">
       <DeskThemePanel
@@ -926,6 +930,10 @@ onUnmounted(() => {
     white-space: nowrap;
     flex-shrink: 0;
   }
+}
+
+@media (max-width: 450px) {
+  .quick-pill { padding-inline: 5px; gap: 3px; }
 }
 
 @media (max-width: 420px) {

@@ -11,6 +11,9 @@ import CatalogIcon from "./CatalogIcon.vue";
     <a :href="SITE_LINKS.forum"><CatalogIcon name="circle" />{{ uiText("圈子") }}</a>
     <a :href="SITE_LINKS.tools"><CatalogIcon name="tools" />{{ uiText("工具") }}</a>
     <a :href="SITE_LINKS.chat">{{ uiText("聊天") }}</a>
+    <a href="https://pingxingxian.space/christmas-tree/index.html" :title="uiText('圣诞许愿树')">
+      <img src="/wish-tree-lights.svg" width="26" height="26" :alt="uiText('圣诞许愿树')" />
+    </a>
   </nav>
 </template>
 
