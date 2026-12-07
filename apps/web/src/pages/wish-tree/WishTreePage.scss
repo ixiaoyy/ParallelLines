@@ -157,22 +157,41 @@
     stroke-linejoin: round;
   }
 
-  &__controls button {
+  &__controls button,
+  &__controls a {
     display: inline-flex;
     align-items: center;
     gap: 7px;
+    min-height: 42px;
     padding: 8px 15px;
+    pointer-events: auto;
+    border: 1px solid rgb(225 198 136 / 26%);
+    border-radius: 999px;
+    background: rgb(12 22 30 / 64%);
+    color: inherit;
     font-size: 13.5px;
     letter-spacing: 0.04em;
+    text-decoration: none;
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     box-shadow:
       0 8px 24px rgb(0 0 0 / 28%),
       inset 0 1px 0 rgb(255 246 220 / 8%);
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      color 0.2s ease,
+      box-shadow 0.2s ease,
+      transform 0.2s ease;
 
     &:hover:not(:disabled) {
+      border-color: rgb(238 209 143 / 62%);
       background: rgb(19 34 44 / 78%);
       transform: translateY(-1px);
+    }
+    &:focus-visible {
+      outline: 2px solid #ffd982;
+      outline-offset: 2px;
     }
     &[aria-pressed="true"] {
       border-color: rgb(245 211 134 / 72%);
@@ -869,7 +888,9 @@
     &__controls {
       gap: 6px;
     }
-    &__controls button {
+    &__controls button,
+    &__controls a {
+      min-height: 36px;
       padding: 7px 11px;
       font-size: 12.5px;
     }

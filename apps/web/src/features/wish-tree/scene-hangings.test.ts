@@ -51,4 +51,31 @@ describe("挂件场景", () => {
       .toBe("sample-ball");
     layer.dispose();
   });
+
+  it("近景祝福卡生成实体并可在正中拾取，拉远后收起为光点", () => {
+    const scene = new Scene();
+    const camera = new PerspectiveCamera(38, 1, 0.1, 100);
+    const layer = createWishHangings(scene);
+    layer.sync([{
+      id: "wish-card-1",
+      kind: "card",
+      place: [0, 0, 2],
+      preview: "愿新的一年平安喜乐",
+    }]);
+    const rect = { left: 0, top: 0, width: 800, height: 800 };
+
+    camera.position.set(0, -0.25, 6);
+    camera.updateMatrixWorld();
+    layer.draw(camera, 200, 1, true);
+    scene.updateMatrixWorld();
+    expect(layer.pick(camera, rect, { clientX: 400, clientY: 400, pointerType: "mouse" }))
+      .toBe("wish-card-1");
+
+    camera.position.set(0, 0, 35);
+    camera.updateMatrixWorld();
+    layer.draw(camera, 240, 1, true);
+    expect(layer.pick(camera, rect, { clientX: 400, clientY: 400, pointerType: "mouse" }))
+      .toBeUndefined();
+    layer.dispose();
+  });
 });

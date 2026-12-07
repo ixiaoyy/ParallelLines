@@ -199,6 +199,7 @@ function makeHangingModels() {
 }
 
 function usePhotoTexture(url: string, material: Three.MeshBasicMaterial) {
+  if (typeof document === "undefined") return;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 192;
   const context = canvas.getContext("2d");
@@ -224,6 +225,7 @@ function usePhotoTexture(url: string, material: Three.MeshBasicMaterial) {
 }
 
 function makeDateTexture(date: string) {
+  if (typeof document === "undefined") return;
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 64;
@@ -240,6 +242,7 @@ function makeDateTexture(date: string) {
 }
 
 function makeWishNoteTexture(preview?: string) {
+  if (typeof document === "undefined") return;
   const canvas = document.createElement("canvas");
   canvas.width = 224;
   canvas.height = 280;
