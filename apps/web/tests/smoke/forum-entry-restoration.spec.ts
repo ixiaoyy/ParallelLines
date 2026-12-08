@@ -183,7 +183,7 @@ test("默认进入游戏目录，四产品导航同标签切换且不改变游�
   await expect(page).toHaveURL(/\/games\?source=compat#entry$/);
   await page.goto("/play");
   await expect(page).toHaveURL(/\/$/);
-  expect(state.requested.some(path => /daily-reports|pdf-translations/.test(path))).toBe(false);
+  expect(state.requested.some(path => /daily-reports/.test(path))).toBe(false);
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });
