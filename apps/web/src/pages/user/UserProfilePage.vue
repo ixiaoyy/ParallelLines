@@ -236,7 +236,6 @@ const profileStructuredData = computed(() => {
     bio: current.bio?.trim() || null,
     avatarUrl,
     createdAt: current.created_at,
-    topicCount: current.topic_count,
     postCount: current.post_count,
   });
 });

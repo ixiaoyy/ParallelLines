@@ -296,3 +296,25 @@ async def test_content_activity_queries_compile_without_database_access() -> Non
     assert await service._public_user_activity() == {}  # noqa: SLF001
     assert await service._public_topic_content_activity() == {}  # noqa: SLF001
     assert await service._post_revision_activity(("1", "2")) == {}  # noqa: SLF001
+
+
+def test_public_profile_counts_are_person_actions():
+    from types import SimpleNamespace
+    from app.models.user import User
+
+    profile = cast(User, SimpleNamespace(
+        id="sample", username="author", display_name="Author", bio=None,
+        avatar_url=None, created_at=datetime(2026, 12, 8, tzinfo=UTC), is_persona=False,
+    ))
+    service = SeoService(cast(AsyncSession, object()))
+    result = service._profile_structured_data(
+        profile, post_count=3, base_url="https://forum.pingxingxian.space"
+    )
+    assert result is not None
+    assert "interactionStatistic" not in result
+    assert result["mainEntity"]["agentInteractionStatistic"]["userInteractionCount"] == 3
+    assert result["mainEntity"]["agentInteractionStatistic"]["interactionType"] == "https://schema.org/WriteAction"
+    profile.is_persona = True
+    assert service._profile_structured_data(
+        profile, post_count=3, base_url="https://forum.pingxingxian.space"
+    ) is None

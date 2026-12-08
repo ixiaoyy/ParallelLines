@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>在线互动圣诞树 · 平行线</title>
+  <meta name="description" content="在浏览器里打开一棵装满彩灯和礼盒的 3D 圣诞树。可以直接看场景，想用手势互动时再打开摄像头。">
+  <link rel="canonical" href="https://pingxingxian.space/online-christmas-tree/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="在线互动圣诞树 · 平行线">
+  <meta property="og:description" content="打开就能看彩灯和礼盒，想用手势互动时再打开摄像头。">
+  <meta property="og:url" content="https://pingxingxian.space/online-christmas-tree/">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; background: #102a27; color: #f2f7f3;
+      font: 16px/1.65 system-ui, sans-serif;
+    }
+    main { width: min(100% - 2rem, 48rem); margin: auto; padding: 3.5rem 0; }
+    nav { margin-bottom: 2.25rem; font-size: .92rem; }
+    a { color: #b9dfd7; text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid #ffe395; outline-offset: 5px; }
+    h1 { margin: 0 0 .85rem; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.15; }
+    h2 { font-size: 1.2rem; margin: 0 0 .55rem; }
+    p { max-width: 36rem; margin: .65rem 0; }
+    .action {
+      display: inline-block; margin-top: 1rem; padding: .65rem 1.1rem;
+      color: #16342c; background: #ffdf91; border-radius: .5rem;
+      font-weight: 700; text-decoration: none;
+    }
+    section { margin-top: 2.4rem; padding-top: 1.35rem; border-top: 1px solid #496960; }
+    ul { margin: .4rem 0; padding-left: 1.35rem; }
+    li + li { margin-top: .4rem; }
+    @media (max-width: 480px) { main { padding-top: 2rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <nav aria-label="站点导航"><a href="/">平行线工作台</a></nav>
+    <h1>在线互动圣诞树</h1>
+    <p>打开浏览器里的 3D 圣诞树，看看树上的彩灯、礼盒和示例照片。想用手势互动，再打开摄像头。</p>
+    <a class="action" href="https://pingxingxian.space/christmas-tree/">打开圣诞树</a>
+    <section aria-labelledby="tree-how">
+      <h2 id="tree-how">第一次怎么玩</h2>
+      <ul>
+        <li>进入体验后，不开摄像头也能先看圣诞树场景。</li>
+        <li>想试手势时，点击「开启摄像头」，再按页面提示张开或移动手掌。</li>
+        <li>如果页面显示英文，点左下角的「中」可切换到中文。</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

@@ -56,7 +56,6 @@ export interface ProfileStructuredDataInput {
   bio: string | null;
   avatarUrl: string | null;
   createdAt: string;
-  topicCount: number;
   postCount: number;
 }
 
@@ -296,22 +295,17 @@ export function buildProfileStructuredData(input: ProfileStructuredDataInput): J
   if (input.avatarUrl) {
     person.image = input.avatarUrl;
   }
+  // 与后端首屏一致，只申报公开发帖数；主题数保留在资料页界面。
+  person.agentInteractionStatistic = {
+    ...interactionCounter("https://schema.org/WriteAction", input.postCount),
+    name: "公开帖子",
+  };
   return {
     "@context": "https://schema.org",
     "@type": "ProfilePage",
     url: input.profileUrl,
     dateCreated: input.createdAt,
     mainEntity: person,
-    interactionStatistic: [
-      {
-        ...interactionCounter("https://schema.org/CreateAction", input.topicCount),
-        name: "公开主题",
-      },
-      {
-        ...interactionCounter("https://schema.org/WriteAction", input.postCount),
-        name: "公开帖子",
-      },
-    ],
     inLanguage: "zh-CN",
   };
 }

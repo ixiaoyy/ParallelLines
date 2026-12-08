@@ -667,7 +667,6 @@ class SeoService:
             ),
             page_structured_data=self._profile_structured_data(
                 user,
-                topic_count=topic_count,
                 post_count=post_count,
                 base_url=base_url,
             ),
@@ -1403,7 +1402,6 @@ class SeoService:
         self,
         user: User,
         *,
-        topic_count: int,
         post_count: int,
         base_url: str,
     ) -> JsonObject | None:
@@ -1430,26 +1428,19 @@ class SeoService:
         avatar_url = absolute_asset_url(base_url, user.avatar_url)
         if avatar_url is not None:
             person["image"] = avatar_url
+        # 发帖数描述本人行为，按 Google 资料页规范挂在 Person 下；主题数留给页面显示。
+        person["agentInteractionStatistic"] = {
+            "@type": "InteractionCounter",
+            "interactionType": "https://schema.org/WriteAction",
+            "name": "公开帖子",
+            "userInteractionCount": post_count,
+        }
         return {
             "@context": "https://schema.org",
             "@type": "ProfilePage",
             "url": canonical_url,
             "dateCreated": format_datetime(user.created_at),
             "mainEntity": person,
-            "interactionStatistic": [
-                {
-                    "@type": "InteractionCounter",
-                    "interactionType": "https://schema.org/CreateAction",
-                    "name": "公开主题",
-                    "userInteractionCount": topic_count,
-                },
-                {
-                    "@type": "InteractionCounter",
-                    "interactionType": "https://schema.org/WriteAction",
-                    "name": "公开帖子",
-                    "userInteractionCount": post_count,
-                },
-            ],
             "inLanguage": "zh-CN",
         }
 

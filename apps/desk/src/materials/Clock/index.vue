@@ -9,15 +9,22 @@
     }"
   >
     <div class="clock-stack">
-      <div
-        class="clock-digits"
-        :style="{
-          fontSize: (componentSetting.textFontSize || 82) + 'px',
-          textShadow: componentSetting.textShadow,
-          ...textHollowStyle
-        }"
-      >
-        {{ now }}
+      <div class="clock-face">
+        <div
+          class="clock-digits"
+          :style="{
+            fontSize: (componentSetting.textFontSize || 82) + 'px',
+            textShadow: componentSetting.textShadow,
+            ...textHollowStyle
+          }"
+        >
+          {{ now }}
+        </div>
+        <ClockTimeZone
+          v-if="element?.i === 'pl-clock'"
+          :epoch="minute"
+          :align-end="[3, 6, 9].includes(componentSetting.position)"
+        />
       </div>
       <div class="clock-meta">
         <span>{{ dateLabel }}</span>
@@ -29,14 +36,18 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, onUnmounted, ref, computed, watch } from 'vue'
+import { defineAsyncComponent, defineComponent, onUnmounted, ref, computed, watch } from 'vue'
 import { mapPosition } from '@/plugins/position-selector'
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
 export default defineComponent({
   name: 'Clock',
+  components: {
+    ClockTimeZone: defineAsyncComponent(() => import('./ClockTimeZone.vue'))
+  },
   props: {
+    element: Object,
     componentSetting: {
       type: Object,
       required: true
@@ -46,9 +57,12 @@ export default defineComponent({
     const now = ref('')
     const dateLabel = ref('')
     const greeting = ref('')
+    const minute = ref(0)
 
     function syncTime() {
       const d = new Date()
+      // 时差面板共享主时钟的刷新，不另起定时器；到分钟改变时再更新。
+      minute.value = Math.floor(d.getTime() / 60_000) * 60_000
       const h = d.getHours()
       const m = d.getMinutes()
       now.value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
@@ -84,6 +98,7 @@ export default defineComponent({
 
     return {
       now,
+      minute,
       dateLabel,
       greeting,
       positionCSS,
@@ -106,6 +121,10 @@ export default defineComponent({
   flex-direction: column;
   align-items: center;
   gap: 8px;
+}
+
+.clock-face {
+  position: relative;
 }
 
 .clock-digits {

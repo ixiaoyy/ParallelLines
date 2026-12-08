@@ -85,6 +85,9 @@ async def sitemap_xml(request: Request, session: SessionDep) -> Response:
 async def robots_txt(request: Request, session: SessionDep) -> PlainTextResponse:
     origin = forum_base_url(request) if is_forum_request(request) else catalog_base_url(request)
     content = await SeoService(session).robots_txt(origin)
+    # 只在主站声明公开活动地图，不改变游戏或圈子的现有站点地图。
+    if request.url.hostname == "pingxingxian.space":
+        content += "Sitemap: https://pingxingxian.space/sitemap-experiences.xml\n"
     return PlainTextResponse(content=content)
 
 

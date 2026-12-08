@@ -369,10 +369,19 @@ test("identity catalogue and SEO builders respect explicit ownership", () => {
   expect(result?.comment).toHaveLength(1);
   expect(buildForumTopicStructuredData({ ...input, topicAuthorIsPersona: true })).toBeNull();
   expect(buildForumTopicStructuredData({ ...input, authorIsPersona: null })).toBeNull();
-  expect(buildProfileStructuredData({
-    isPersona: true, profileUrl: "https://example.com/members/1", username: "operator",
-    displayName: "operator", bio: null, avatarUrl: null, createdAt: NOW, topicCount: 1, postCount: 2,
-  })).toBeNull();
+  const profile = {
+    profileUrl: "https://example.com/members/1", username: "author",
+    displayName: "Author", bio: null, avatarUrl: null, createdAt: NOW, postCount: 2,
+  };
+  expect(buildProfileStructuredData({ ...profile, isPersona: true })).toBeNull();
+  const schema = buildProfileStructuredData({ ...profile, isPersona: false });
+  expect(schema).not.toHaveProperty("interactionStatistic");
+  expect(schema).toHaveProperty("mainEntity.agentInteractionStatistic", {
+    "@type": "InteractionCounter",
+    interactionType: "https://schema.org/WriteAction",
+    name: "公开帖子",
+    userInteractionCount: 2,
+  });
 });
 
 test("home, board and search lists expose the same subtype labels", async ({ page }) => {
