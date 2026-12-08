@@ -93,10 +93,15 @@ test('only the YouTube embed sends the site origin; images and source links do n
   assert.match(source, /<iframe\b[^>]*\breferrerpolicy="strict-origin-when-cross-origin"/)
   assert.match(source, /<img\b[^>]*\breferrerpolicy="no-referrer"/)
   assert.match(source, /<a\b[^>]*\breferrerpolicy="no-referrer"/)
-  assert.match(source, /left-sash-mask/)
-  assert.match(source, /right-sash-mask/)
-  assert.match(source, /class="ww-still-life"/)
-  assert.match(source, /class="ww-sill-bar"/)
+})
+
+test('the frameless player keeps native fullscreen and an independent source picker', () => {
+  const source = readFileSync(new URL('../src/parallellines/materials/WorldWindow/index.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /ww-(wall-svg|frame-svg|still-life|sill-bar|handle-hotspot)/)
+  assert.match(source, /<iframe\b[^>]*\ballow="[^"]*fullscreen[^"]*"[^>]*\ballowfullscreen/)
+  assert.match(source, /<summary\b[^>]*aria-label="切换图源"/)
+  assert.match(source, /@click="selectScene\(scene.id\)"/)
+  assert.match(source, /galleryPhoto.credit.*galleryPhoto.license/)
 })
 
 test('parseSavedWindowState falls back safely on invalid local data', () => {

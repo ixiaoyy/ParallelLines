@@ -50,6 +50,7 @@
             }"
           />
           <DeskCardActions
+            v-if="item.material !== 'WorldWindow' || !isLock"
             :locked="isLock"
             :label="getMaterialLabel(item.material)"
             @edit="editCompactItem(item)"
@@ -66,12 +67,12 @@
     <template v-for="(item, idx) in sortedList" :key="item.i">
       <div :id="item.customId || undefined" class="compact-flow-item" :class="`grid-item-${item.material}`">
           <DeskCardActions
-            v-if="!item.refresh"
+            v-if="!item.refresh && (item.material !== 'WorldWindow' || !isLock)"
             compact
             :locked="isLock"
             :label="getMaterialLabel(item.material)"
-            :can-move-up="idx > 0"
-            :can-move-down="idx < sortedList.length - 1"
+            :can-move-up="idx > 0 && idx < list.length"
+            :can-move-down="idx < list.length - 1"
             @move="moveCompactItem(item, $event)"
             @edit="editCompactItem(item)"
             @remove="deleteCompactItem(item)"
@@ -107,7 +108,7 @@
   </div>
   <!-- Keep one widget instance per grid card; only its DOM destination changes. -->
   <div v-if="windowWidth > 0" hidden>
-    <template v-for="item in list" :key="item.i">
+    <template v-for="item in outletItems" :key="item.i">
       <Teleport :to="widgetDestination(item.i) || 'body'" :disabled="!widgetDestination(item.i)">
         <component
           v-if="!item.refresh"
@@ -127,7 +128,7 @@
       v-to-control="{
         positionMode: element.affixInfo ? element.affixInfo.mode : 1,
         moveCursor: false,
-        disabled: () => isLock,
+        disabled: () => isLock || element.material === 'WorldWindow',
         arrowOptions: {
           lineColor: '#9a98c3',
           size: 12,
@@ -135,8 +136,8 @@
         }
       }"
       class="affix-item"
-      :class="[!isLock && 'show-outline-2', isToControlFinishedInit && 'finished-init']"
-      :style="{
+      :class="[!isLock && 'show-outline-2', (isToControlFinishedInit || element.material === 'WorldWindow') && 'finished-init', { 'affix-world-window': element.material === 'WorldWindow' }]"
+      :style="element.material === 'WorldWindow' ? worldWindowPosition(element) : {
         width: `${element.w}px`,
         height: `${element.h}px`,
         zIndex: element.zIndex || 2,
@@ -170,12 +171,18 @@
           }"
         />
         <DeskCardActions
+          v-if="element.material !== 'WorldWindow' || !isLock"
           :locked="isLock"
           :label="getMaterialLabel(element.material)"
           @edit="editCompactItem(element)"
           @remove="deleteCompactItem(element)"
         />
         <span v-if="companionTargets[element.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[element.i].dataset.originHeight }">随行中</span>
+        <!-- 自由摆放只在编辑时提供手柄，播放区域不接管拖动。 -->
+        <template v-if="element.material === 'WorldWindow' && !isLock && !companionTargets[element.i]">
+          <button type="button" class="world-move" aria-label="移动播放器" title="拖动播放器（也可用方向键）" @pointerdown.stop.prevent="startWorldWindowDrag($event, element, false)" @keydown="nudgeWorldWindow($event, element, false)">⋮⋮</button>
+          <button type="button" class="world-resize" aria-label="调整播放器大小" title="拖动缩放（也可用方向键）" @pointerdown.stop.prevent="startWorldWindowDrag($event, element, true)" @keydown="nudgeWorldWindow($event, element, true)">◢</button>
+        </template>
         <Teleport :to="companionTargets?.[element.i] || 'body'" :disabled="!companionTargets?.[element.i]">
           <component
             :is="element.material"
@@ -305,7 +312,14 @@ export default defineComponent({
     })
 
     const isCompactViewport = computed(() => windowWidth.value < 960)
-    const sortedList = computed(() => [...list.value].sort((a, b) => (a.y - b.y) || (a.x - b.x)))
+    // 桌面固定的窗景在窄屏回到流式列表，保留桌面坐标，不参与栅格排序写入。
+    const compactWindows = computed<ComponentOptions[]>(() => isCompactViewport.value
+      ? (store.affix || []).filter(item => item.material === 'WorldWindow' && isAllowedMaterial(item.material)) : [])
+    const outletItems = computed(() => [...list.value, ...compactWindows.value])
+    const sortedList = computed(() => [
+      ...[...list.value].sort((a, b) => (a.y - b.y) || (a.x - b.x)),
+      ...compactWindows.value,
+    ])
 
     const getMaterialLabel = (material: string) =>
       MATERIAL_LIST_MAP[material]?.text || material
@@ -331,7 +345,7 @@ export default defineComponent({
     }
 
     const moveCompactItem = (item: ComponentOptions, delta: -1 | 1) => {
-      const ordered = [...sortedList.value]
+      const ordered = sortedList.value.slice(0, list.value.length)
       const index = ordered.findIndex((entry) => entry.i === item.i)
       const targetIndex = index + delta
       if (index < 0 || targetIndex < 0 || targetIndex >= ordered.length) return
@@ -482,7 +496,8 @@ export default defineComponent({
     const lockedMenuList = computed(() => menuList.value.slice(0, 3))
 
     const affix = computed(() =>
-      (store.affix || []).filter((item: any) => isAllowedMaterial(item?.material))
+      (store.affix || []).filter((item: any) => isAllowedMaterial(item?.material)
+        && (!isCompactViewport.value || item.material !== 'WorldWindow'))
     )
     const computedPosition = ({ mode, x, y }: AffixInfo) => {
       const result = {
@@ -515,6 +530,86 @@ export default defineComponent({
         h: height
       }
       store.editAffixRectInfo(rectInfo)
+    }
+
+    // 固定播放器复用原有像素尺寸和锚点。窗口缩小时只约束显示位置，不覆盖已保存的位置。
+    type WorldRect = { x: number; y: number; w: number; h: number }
+    const dragPreview = ref<{ i: string; rect: WorldRect }>()
+    const boundWorldRect = ({ x, y, w, h }: WorldRect): WorldRect => {
+      const width = Math.min(windowWidth.value, Math.max(240, w))
+      const height = Math.min(windowHeight.value, Math.max(135, h))
+      return {
+        x: Math.min(Math.max(0, x), windowWidth.value - width),
+        y: Math.min(Math.max(0, y), windowHeight.value - height),
+        w: width,
+        h: height
+      }
+    }
+
+    const worldWindowRect = (item: ComponentOptions) => {
+      const { mode, x, y } = item.affixInfo || { mode: 1, x: 0, y: 0 }
+      return boundWorldRect({
+        x: [1, 3].includes(mode) ? x : windowWidth.value - x - item.w,
+        y: [1, 2].includes(mode) ? y : windowHeight.value - y - item.h,
+        w: item.w, h: item.h
+      })
+    }
+
+    const worldWindowPosition = (item: ComponentOptions) => {
+      const preview = dragPreview.value
+      const rect = preview && preview.i === item.i ? preview.rect : worldWindowRect(item)
+      return { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px', zIndex: item.zIndex || 2 }
+    }
+
+    const changeWorldRect = (start: WorldRect, dx: number, dy: number, resize: boolean) => boundWorldRect(resize
+      ? { ...start, w: Math.min(start.w + dx, windowWidth.value - start.x), h: Math.min(start.h + dy, windowHeight.value - start.y) }
+      : { ...start, x: start.x + dx, y: start.y + dy })
+
+    const saveWorldRect = (item: ComponentOptions, rect: WorldRect) => {
+      // 拖动完成后一次性写回既有配置，坐标为 0（贴边）也必须保存。
+      item.w = rect.w
+      item.h = rect.h
+      item.affixInfo = { mode: 1, x: rect.x, y: rect.y }
+    }
+
+    const startWorldWindowDrag = (event: PointerEvent, item: ComponentOptions, resize: boolean) => {
+      const id = item.i
+      if (!id || isLock.value || !event.isPrimary || event.button !== 0 || dragPreview.value) return
+      const handle = event.currentTarget as HTMLButtonElement
+      const start = worldWindowRect(item)
+      const pointer = event.pointerId
+      handle.focus()
+      handle.setPointerCapture(pointer)
+      dragPreview.value = { i: id, rect: start }
+
+      const move = (next: PointerEvent) => {
+        if (next.pointerId !== pointer) return
+        dragPreview.value = { i: id, rect: changeWorldRect(start, next.clientX - event.clientX, next.clientY - event.clientY, resize) }
+      }
+      const finish = (end: PointerEvent) => {
+        if (end.pointerId !== pointer) return
+        if (end.type === 'pointerup' && !isLock.value && dragPreview.value?.i === item.i) {
+          const rect = changeWorldRect(start, end.clientX - event.clientX, end.clientY - event.clientY, resize)
+          saveWorldRect(item, rect)
+        }
+        dragPreview.value = undefined
+        handle.removeEventListener('pointermove', move)
+        handle.removeEventListener('pointerup', finish)
+        handle.removeEventListener('lostpointercapture', finish)
+      }
+      handle.addEventListener('pointermove', move)
+      handle.addEventListener('pointerup', finish)
+      handle.addEventListener('lostpointercapture', finish)
+    }
+
+    const nudgeWorldWindow = (event: KeyboardEvent, item: ComponentOptions, resize: boolean) => {
+      if (isLock.value || dragPreview.value || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+      event.preventDefault()
+      event.stopPropagation()
+      const step = event.shiftKey ? 16 : 2
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+      saveWorldRect(item, changeWorldRect(worldWindowRect(item), dx, dy, resize))
     }
 
     const handleComponentClick = (component: ComponentOptions, $event: MouseEvent) => {
@@ -553,6 +648,7 @@ export default defineComponent({
       windowWidth,
       rowHeight,
       list,
+      outletItems,
       isCompactViewport,
       sortedList,
       getMaterialLabel,
@@ -576,6 +672,9 @@ export default defineComponent({
       isToControlFinishedInit,
       computedPosition,
       handleAffixDragend,
+      worldWindowPosition,
+      startWorldWindowDrag,
+      nudgeWorldWindow,
       handleComponentClick,
       handleLayoutListUpdated,
       handleToControlInit
@@ -707,6 +806,49 @@ export default defineComponent({
   user-select: none;
   cursor: move;
 }
+
+// 只移除窗景自身的外壳；其他卡片与桌面背景仍由原主题控制。
+.grid-item-WorldWindow .item-content,
+.affix-world-window .affix-item-content {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible;
+  background: transparent;
+
+  &::after,
+  > .bg { display: none; }
+}
+
+.grid-wrapper .grid-item-WorldWindow .has-card-edit,
+.affix-world-window .has-card-edit {
+  display: block;
+  > .card-edit-bar {
+    position: absolute;
+    inset: 0 auto auto 0;
+    height: 32px;
+    padding: 0;
+    background: transparent;
+  }
+}
+
+.affix-world-window .affix-item-content > :is(.world-move, .world-resize) {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  border: 0;
+  border-radius: 5px;
+  color: white;
+  background: rgb(16 18 22 / .76);
+  touch-action: none;
+}
+
+.world-move { top: 3px; left: calc(50% - 16px); cursor: move; }
+.world-resize { bottom: 3px; right: 3px; cursor: nwse-resize; }
+
 // 固定尺寸的卡片把工具栏放在独立网格行；挂载点仍保留，切屏和随行时不重建组件。
 .has-card-edit {
   display: grid;

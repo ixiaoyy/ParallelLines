@@ -546,7 +546,7 @@ interface CatalogWidget {
 const featured: CatalogWidget[] = [
   { material: 'Clock', name: '时钟', icon: '◷', iconColor: '#6366f1', w: 6, h: 4, transparentBg: true },
   { material: 'DailyNonogram', name: '5×5 每日涂格', icon: '▦', iconColor: '#60a5fa', w: 4, h: 10 },
-  { material: 'WorldWindow', name: '世界开一扇窗', icon: '🪟', iconColor: '#b68432', w: 7, h: 10 },
+  { material: 'WorldWindow', name: '世界开一扇窗', icon: '🪟', iconColor: '#b68432', w: 7, h: 10, transparentBg: true },
   { material: 'GameLibrary', name: '我的游戏', icon: '游', iconColor: '#4f46e5', w: 5, h: 7 },
   { material: 'CircleHot', name: '圈子热帖', icon: '圈', iconColor: '#2563eb', w: 5, h: 7 },
   { material: 'TimestampConverter', name: '时间戳换算', icon: '时', iconColor: '#2563eb', w: 5, h: 8 },
@@ -665,6 +665,12 @@ const selectMaterial = (item: CatalogWidget) => {
   draft.borderRadius = 16
   draft.customId = ''
   draft.affixInfo = { mode: 1, x: 24, y: 24 }
+  // 新增窗景默认自由摆放；已有网格卡片不迁移，可在编辑中改为固定。
+  if (item.material === 'WorldWindow') {
+    draft.position = 2
+    draft.w = 448
+    draft.h = 252
+  }
   applyBgPreset(item.transparentBg ? 'transparent' : 'glass')
 
   const settingEntry = (SettingMap as Record<string, any>)[item.material]
