@@ -1,4 +1,4 @@
-import{T as Zr}from"./index-Cfed4s77.js";/**
+import{T as Zr}from"./index-BFQl_WV6.js";/**
  * @license
  * Copyright 2010-2025 Three.js Authors
  * SPDX-License-Identifier: MIT

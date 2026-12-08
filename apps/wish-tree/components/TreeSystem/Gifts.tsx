@@ -13,12 +13,24 @@ const LANDMARKS = [
   { resting: [2.15, -3.2, 2.85], scattered: [2.2, -0.6, 1.5], color: '#15803d' },
   { resting: [-2.6, -4.4, 2.65], scattered: [-2.4, -1.1, 1.45], color: '#d97706' },
 ] as const;
-const GIFTS = ['jack', 'love', 'candy', 'snowman', 'wish', 'star', 'bell', 'bless', 'pine', 'wreath'] as const;
+const GIFTS = [
+  'wish', 'love', 'jack', 'wish', 'candy', 'bless', 'wish', 'snowman',
+  'wish', 'bell', 'love', 'wish', 'star', 'bless', 'pine', 'wish', 'wreath',
+] as const;
 const BASE_PILE_COUNT = 22;
 const featuredPhotos = EXAMPLE_PHOTO_FILES.map(file => `${import.meta.env.BASE_URL}static/examples/${file}`);
 type Kind = typeof GIFTS[number];
 const GIFT_PICK_DISTANCE = 19.5;
 const SPARKS = 7;
+
+/** 按同类型槽位的累计出现序号取文案，确保多槽位同类信件不重样。 */
+function variantForKind(index: number, target: Kind): number {
+  let count = 0;
+  for (let i = 0; i < index; i++) {
+    if (GIFTS[i % GIFTS.length] === target) count++;
+  }
+  return count;
+}
 const LOVE_NOTES = [
   ['圣诞只想要两样：\n一场雪，和你。', 'My Christmas list is short:\na little snow, and you beside me.'],
   ['可可煮了两杯。\n另一杯，你愿意来喝吗？', 'I made two mugs of cocoa.\nWant to come over for yours?'],
@@ -42,6 +54,32 @@ const TREE_MAIL = [
   ['热红酒和肉桂的香气飘过来了，\n愿你被稳稳接住、被好好偏爱。', 'Cinnamon and mulled spice fill the air—may you feel held and cherished.'],
   ['把这封信折好放进口袋，\n降温的日子里也能翻出一点暖意。', 'Fold this note into your pocket for a spark of warmth on frosty days.'],
   ['祝你在这个冬天，\n遇见意料之外的惊喜和久违的轻松。', 'May this winter bring unexpected delights and a long-awaited exhale.'],
+  ['邮差猫头鹰飞过三片雪林，\n只为把这句“平安喜乐”准时送到你手里。', 'A postman owl crossed three snowy woods to deliver peace and joy on time.'],
+  ['如果今晚窗外没有下雪，\n就把树上这些亮晶晶的雪花算作你的。', 'If no snow falls outside tonight, count every sparkling flake on this tree as yours.'],
+  ['刚出炉的苹果派还冒着热气，\n记得先许个愿再切第一块。', 'Fresh apple pie is still steaming—make a wish before cutting the first slice.'],
+  ['冬天之所以迷人，\n是因为所有微小的光都显得格外明亮。', 'Winter is magical because every tiny light shines twice as bright.'],
+  ['你的名字被悄悄写在了今年的好运名单最前面。', 'Your name was quietly written at the very top of this year’s good-luck list.'],
+  ['别担心还没完成的计划，\n圣诞夜允许一切暂停，只负责开心。', 'Forget unfinished plans—Christmas Eve pauses everything except joy.'],
+  ['北极星今晚格外亮，\n听说它正在给认真生活的人发徽章。', 'The North Star is extra bright tonight, handing out badges to those who tried their best.'],
+  ['热牛奶上浮着一颗棉花糖，\n甜度刚刚好，就像你值得拥有的日子。', 'A marshmallow floats on warm milk—just the right sweetness for your days ahead.'],
+  ['雪橇铃声经过街角时，\n掉下来一颗专门属于你的许愿星。', 'As sleigh bells passed the corner, a wishing star dropped just for you.'],
+  ['把毛绒袜子挂好吧，\n里面装不下太多东西，但一定装得下好消息。', 'Hang up a cozy stocking—it may be small, yet it always holds good news.'],
+  ['感谢你今年没有放弃自己，\n哪怕走得慢一点，也已经走出很远了。', 'Thank you for not giving up this year—even slow steps have carried you far.'],
+  ['圣诞老人的地图上，\n你所在的那盏灯被标成了最温暖的金色。', 'On Santa’s map, the lamp beside you is marked in the warmest gold.'],
+  ['窗玻璃起雾的时候，\n画一颗小星星，明天醒来好运会顺着星光进来。', 'Draw a tiny star on the frosted window; tomorrow luck will follow its glow inside.'],
+  ['这一封从松林深处寄来：\n愿你的冬天有风也有遮挡，有雪也有暖炉。', 'Sent from deep in the pine woods: may your winter have shelter from wind and a warm hearth.'],
+  ['烤栗子摊的阿姨多塞了两颗进纸袋，\n就像生活偶尔藏起来的温柔彩蛋。', 'Two extra roasted chestnuts in the bag—just like life’s hidden gentle surprises.'],
+  ['今晚的音乐盒会一直转，\n转走疲惫，转来一整年的好睡眠。', 'Tonight’s music box keeps turning—spinning away fatigue and bringing restful nights.'],
+  ['别忘了给自己买一份小礼物，\n你也是今年最值得被犒劳的人。', 'Don’t forget a small gift for yourself—you deserve celebrating this year too.'],
+  ['雪人戴上了新围巾，\n拜托我转告你：明天出门也要笑一笑。', 'The snowman put on a new scarf and asked me to remind you to smile tomorrow.'],
+  ['所有看似绕远的路，\n说不定都在把你带向更美的圣诞集市。', 'Every detour might just be leading you toward an even prettier Christmas market.'],
+  ['茶壶噗噗冒白气，\n愿你心里那点小烦恼也跟着散成云朵。', 'As the kettle puffs steam, may every tiny worry drift away like a cloud.'],
+  ['这封信没有署名，\n因为全世界的冬日善意都在替它落款。', 'This letter is unsigned because all the kindness of winter signs it together.'],
+  ['树顶的星星晃了一下，\n是在向刚刚点开这只礼盒的你打招呼。', 'The star atop the tree just winked to say hello to you for opening this box.'],
+  ['把今年最喜欢的一个瞬间收藏起来，\n它会在明年的冬天继续发光。', 'Tuck away your favorite moment from this year—it will glow again next winter.'],
+  ['愿你新的一年不必总是坚强，\n也能理直气壮地被偏爱、被照顾。', 'Next year, may you not always have to be strong, and feel freely cared for.'],
+  ['平安夜的晚风很轻，\n替你把所有心愿都吹到了星星听得见的地方。', 'The Christmas Eve breeze is gentle, carrying your wishes right up to the stars.'],
+  ['拆到这里辛苦啦！\n最后再塞给你一张“全年万事胜意”兑换券。', 'Thanks for unwrapping all the way here—here is a voucher for a wonderful year ahead.'],
 ] as const;
 const BLESS_CARDS = [
   ['圣诞快乐！\n愿你被温柔、好运与爱意紧紧包围。', 'Merry Christmas!\nMay warmth, good fortune, and love wrap tightly around you.'],
@@ -228,9 +266,9 @@ function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOp
     if (open || !root.current) return;
     // 只在第一次拆这盒时定下信件。愿望没有署名或远端来源，只取本页已经挂好的原文。
     if (kind==='love'||kind==='wish'||kind==='bless') {
-      const variant=Math.floor(index/GIFTS.length);
+      const variant=variantForKind(index,kind);
       const cards=useStore.getState().wishCards;
-      const wish=kind==='wish' && cards.length ? cards[variant%cards.length] : null;
+      const wish=kind==='wish' && cards.length && variant%4===0 ? cards[Math.floor(variant/4)%cards.length] : null;
       if (wish) {
         boundLetter.current={kind:'wish',id:wish.id};
       } else if (kind==='love') {
