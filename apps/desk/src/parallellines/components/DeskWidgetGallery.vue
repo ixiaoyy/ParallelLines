@@ -665,11 +665,9 @@ const selectMaterial = (item: CatalogWidget) => {
   draft.borderRadius = 16
   draft.customId = ''
   draft.affixInfo = { mode: 1, x: 24, y: 24 }
-  // 新增窗景默认自由摆放；已有网格卡片不迁移，可在编辑中改为固定。
   if (item.material === 'WorldWindow') {
     draft.position = 2
-    draft.w = 448
-    draft.h = 252
+    centerWorldWindowDraft()
   }
   applyBgPreset(item.transparentBg ? 'transparent' : 'glass')
 
@@ -686,6 +684,28 @@ const selectMaterial = (item: CatalogWidget) => {
   }
 }
 
+/** 按当前视口比例生成居中的 16:9 草稿，不覆盖用户后续手动输入的尺寸与锚点。 */
+function centerWorldWindowDraft() {
+  const viewportWidth = document.documentElement.clientWidth
+  const viewportHeight = window.innerHeight
+  const aspect = 16 / 9
+  const { min, maxWidth, maxHeight } = sizeBounds.value
+  const width = Math.floor(Math.max(Math.ceil(min * aspect), Math.min(
+    viewportWidth / 2,
+    viewportHeight * aspect / 2,
+    maxWidth,
+    maxHeight * aspect,
+  )))
+  const height = Math.round(width / aspect)
+  draft.w = width
+  draft.h = height
+  draft.affixInfo = {
+    mode: 1,
+    x: Math.max(0, Math.round((viewportWidth - width) / 2)),
+    y: Math.max(0, Math.round((viewportHeight - height) / 2)),
+  }
+}
+
 /** 沿用栅格转固定定位的默认尺寸规则，倍数与旧添加流程保持一致。 */
 function fixedSize(w: number, h: number) {
   return { w: Math.min(640, Math.max(240, w * 64)), h: Math.min(480, Math.max(120, h * 42)) }
@@ -695,6 +715,10 @@ const switchPosition = (pos: 1 | 2) => {
   if (draft.position === pos) return
   draft.position = pos
   if (pos === 2) {
+    if (selectedMaterial.value === 'WorldWindow') {
+      centerWorldWindowDraft()
+      return
+    }
     const size = fixedSize(draft.w, draft.h)
     draft.w = size.w
     draft.h = size.h

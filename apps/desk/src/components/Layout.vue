@@ -24,6 +24,7 @@
         :w="item.w"
         :h="item.h"
         :i="item.i"
+        :drag-allow-from="item.material === 'WorldWindow' ? '.world-grid-move' : null"
         :style="{ 'z-index': item.zIndex || 1 }"
       >
         <div
@@ -57,6 +58,15 @@
             @remove="deleteCompactItem(item)"
           />
           <span v-if="companionTargets[item.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[item.i].dataset.originHeight }">随行中</span>
+          <!-- 网格窗景的编辑手柄放在 iframe 上方；未转换前仍由原栅格调整位置和尺寸。 -->
+          <template v-if="item.material === 'WorldWindow' && !isLock && !companionTargets[item.i]">
+            <span class="world-move world-grid-move" title="拖动播放器" aria-hidden="true">⋮⋮</span>
+            <button type="button" class="world-detach" aria-label="自由摆放" title="自由摆放" @click.stop="detachWorldWindow($event, item)">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3" />
+              </svg>
+            </button>
+          </template>
           <div :ref="outletRef(item.i, 'wide')" class="widget-outlet" />
         </div>
       </grid-item>
@@ -546,6 +556,29 @@ export default defineComponent({
       }
     }
 
+    /** 显式脱离栅格时沿用当前位置、尺寸和组件 ID，确保已选图源继续有效。 */
+    const detachWorldWindow = (event: MouseEvent, item: ComponentOptions) => {
+      if (isLock.value || isCompactViewport.value || !item.i || companionTargets.value[item.i]) return
+      const anchor = (event.currentTarget as HTMLElement).closest('.item-content')
+      if (!anchor || !store.list.some(entry => entry.i === item.i)) return
+      const { left, top, width, height } = anchor.getBoundingClientRect()
+      const rect = boundWorldRect({
+        x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height),
+      })
+      const next = {
+        ...item,
+        position: 2,
+        w: rect.w,
+        h: rect.h,
+        affixInfo: { mode: 1, x: rect.x, y: rect.y },
+      }
+      // 同次更新两个列表，避免本地持久化或云同步看到中间状态。
+      store.$patch(() => {
+        store.updateList(store.list.filter(entry => entry.i !== item.i))
+        store.updateAffix([...store.affix, next])
+      })
+    }
+
     const worldWindowRect = (item: ComponentOptions) => {
       const { mode, x, y } = item.affixInfo || { mode: 1, x: 0, y: 0 }
       return boundWorldRect({
@@ -673,6 +706,7 @@ export default defineComponent({
       computedPosition,
       handleAffixDragend,
       worldWindowPosition,
+      detachWorldWindow,
       startWorldWindowDrag,
       nudgeWorldWindow,
       handleComponentClick,
@@ -832,6 +866,7 @@ export default defineComponent({
   }
 }
 
+.grid-wrapper .grid-item-WorldWindow .item-content > :is(.world-move, .world-detach),
 .affix-world-window .affix-item-content > :is(.world-move, .world-resize) {
   position: absolute;
   z-index: 5;
@@ -846,8 +881,39 @@ export default defineComponent({
   touch-action: none;
 }
 
+.world-detach { top: 3px; left: 78px; cursor: pointer; }
 .world-move { top: 3px; left: calc(50% - 16px); cursor: move; }
 .world-resize { bottom: 3px; right: 3px; cursor: nwse-resize; }
+
+// 编辑网格时 iframe 不能吃掉鼠标移动；锁定后恢复原生播放、音量和全屏。
+.grid-wrapper .grid-item-WorldWindow .show-outline-1 :deep(iframe) {
+  pointer-events: none;
+}
+
+// 底角把手是 grid-item 的原生子节点，需高于 iframe 才能命中缩放。
+.grid-wrapper :deep(.grid-item-WorldWindow > .vue-resizable-handle) {
+  z-index: 6;
+  bottom: 3px;
+  right: 3px;
+  cursor: nwse-resize;
+  border-radius: 5px;
+  transform: none !important;
+  background: rgb(16 18 22 / .76) !important;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 7px;
+    border-right: 2px solid white;
+    border-bottom: 2px solid white;
+  }
+}
+
+.compact-flow-item.grid-item-WorldWindow .item-content { aspect-ratio: 16 / 9; }
+
+@media (any-pointer: coarse) {
+  .world-detach { left: 100px; }
+}
 
 // 固定尺寸的卡片把工具栏放在独立网格行；挂载点仍保留，切屏和随行时不重建组件。
 .has-card-edit {
