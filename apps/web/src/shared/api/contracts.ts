@@ -14,7 +14,6 @@ import type {
   DailyReportSession,
 } from "@/features/dailyReports/model";
 import type { PostResponse } from "@/features/posts/model";
-import type { PdfTranslationCapabilities } from "@/features/pdfTranslations/model";
 import type { MigrationUserRecord } from "@/features/migrations/model";
 import type { UserRelationshipUser } from "@/features/social/model";
 import type {
@@ -113,11 +112,5 @@ export type ApiContractChecks = {
   >;
   dailyReportRecord: AssertApiCompatible<
     IsApiCompatible<DailyReportRecord, components["schemas"]["DailyReportResponse"]>
-  >;
-  pdfTranslationCapabilities: AssertApiCompatible<
-    IsApiCompatible<
-      PdfTranslationCapabilities,
-      components["schemas"]["PdfTranslationCapabilities"]
-    >
   >;
 };
