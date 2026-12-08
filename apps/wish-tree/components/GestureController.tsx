@@ -55,7 +55,7 @@ const GestureController: React.FC = () => {
       landmarkerRef.current = landmarker;
       setIsLoaded(true);
       if (!video) return;
-      const stream = await navigator.mediaDevices.getUserMedia({video:{width:640,height:480}});
+      const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}});
       if (cancelled) { stream.getTracks().forEach(track=>track.stop()); return; }
       video.addEventListener('loadeddata', predictWebcam, { once:true });
       video.srcObject = stream;
@@ -228,8 +228,10 @@ const GestureController: React.FC = () => {
   };
 
   return (
-    <>{cameraError && <button type="button" onClick={()=>setCameraError(false)} className="absolute bottom-16 left-4 z-20 rounded bg-black/85 p-2 text-xs text-white">
-      {zh?'相机未能启动，仍可用鼠标操作。 ×':'Camera unavailable. Mouse controls still work. ×'}
+    <>{isCameraEnabled && !isLoaded && !cameraError && <div role="status" className="tree-camera-error absolute bottom-16 left-4 z-20 rounded-full border border-[#ffd700]/35 bg-black/80 px-3 py-1.5 text-xs text-[#fff5d9] backdrop-blur-md">
+      {zh?'正在准备相机手势…':'Preparing camera gestures…'}
+    </div>}{cameraError && <button type="button" onClick={()=>setCameraError(false)} className="tree-camera-error absolute bottom-16 left-4 z-20 rounded bg-black/85 p-2 text-xs text-white">
+      {zh?'相机未能启动，仍可直接操作圣诞树。 ×':'Camera unavailable. You can still explore the tree. ×'}
     </button>}<div
         id="webcam-container"
         style={{ display: isCameraEnabled && isLoaded ? 'block' : 'none' }}

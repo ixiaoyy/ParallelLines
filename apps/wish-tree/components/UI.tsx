@@ -1,12 +1,13 @@
-import React, { lazy, Suspense, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useStore } from "../store";
 import { TreeMorphState } from "../types";
 import GestureController from "./GestureController";
-import { EXAMPLE_PHOTO_FILES, STATIC_PHOTO_FILES, TREE_CONFIG, WISH_CARD_LIMIT, WISH_TEXT_LIMIT } from "../constants";
+import { EXAMPLE_PHOTO_FILES, STATIC_PHOTO_FILES, TOUCH_LAYOUT, TREE_CONFIG, WISH_CARD_LIMIT, WISH_TEXT_LIMIT } from "../constants";
 import { compressImageFile } from "../utils/photoUpload";
-import MusicButton from "./MusicButton";
 import PageContents from "./PageContents";
+import PhotoPicker from "./PhotoPicker";
+import MusicButton from "./MusicButton";
 
 const InviteDialog=lazy(()=>import("./InviteDialog"));
 const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> = ({shared}) => {
@@ -33,8 +34,24 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
 
   const [wishText, setWishText] = useState("");
   const [invite,setInvite]=useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [hintDismissed, setHintDismissed] = useState(false);
   const uploadVersion = useRef(0);
+
+  useEffect(() => {
+    if (!TOUCH_LAYOUT) return;
+    let timer: number | undefined;
+    const dismissOnInteract = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest(".tree-ui")) return;
+      window.removeEventListener("pointerdown", dismissOnInteract, true);
+      timer = window.setTimeout(() => setHintDismissed(true), 2200);
+    };
+    window.addEventListener("pointerdown", dismissOnInteract, true);
+    return () => {
+      window.removeEventListener("pointerdown", dismissOnInteract, true);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, []);
+
   const isStaticPhotoMode = STATIC_PHOTO_FILES.length > 0;
   const photoCount = showExamplePhotos ? EXAMPLE_PHOTO_FILES.length : uploadedPhotoUrls.length;
   const isZh = language === "zh";
@@ -46,7 +63,10 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
         subtitleLine1: "启用相机，张开或移动手掌",
         subtitleLine2: "以解锁魔法",
         enableCamera: "启用相机",
-        uploadPhotos: "上传照片",
+        cameraGestures: "相机手势",
+        viewHint: "单指环视 · 双指缩放和平移",
+        resetView: "回正视角",
+        uploadPhotos: TOUCH_LAYOUT ? "从相册选照片" : "上传照片",
         staticPhotos: "静态照片",
         examples: "示例",
         startJourney: "开始旅程",
@@ -60,7 +80,10 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
         subtitleLine1: "Enable camera, open or move your hand to",
         subtitleLine2: "unlock the magic",
         enableCamera: "ENABLE CAMERA",
-        uploadPhotos: "Upload Photos",
+        cameraGestures: "Camera",
+        viewHint: "Drag to orbit · Pinch to zoom · Two fingers to pan",
+        resetView: "Reset view",
+        uploadPhotos: TOUCH_LAYOUT ? "Photo album" : "Upload Photos",
         staticPhotos: "Static Photos",
         examples: "Examples",
         startJourney: "Start Journey",
@@ -113,23 +136,41 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
     treeState === TreeMorphState.RIDE_RIBBON ||
     treeState === TreeMorphState.RIDE_FIREWORK;
 
+  // 触屏把可选相机手势放在操作栏，腾出首屏给树；桌面仍在原位置。
+  const cameraToggle = (
+    <button type="button" aria-pressed={isCameraEnabled}
+      onClick={() => setCameraEnabled(!isCameraEnabled)}
+      className="tree-camera-toggle flex items-center gap-3 group transition-all duration-300">
+      <span aria-hidden="true" className={`tree-camera-switch w-8 h-4 rounded-full border border-[#ffd700] flex items-center p-0.5 transition-all duration-500 ${
+        isCameraEnabled ? "bg-[#ffd700]/10 shadow-[0_0_10px_rgba(255,215,0,0.2)]" : "bg-transparent"
+      }`}>
+        <span className={`w-2.5 h-2.5 rounded-full bg-[#ffd700] shadow-sm transition-transform duration-300 ${
+          isCameraEnabled ? "translate-x-3.5 shadow-[0_0_10px_#ffd700]" : "translate-x-0"
+        }`} />
+      </span>
+      <span className="tree-camera-label text-[#ffd700] text-[9px] font-bold tracking-[0.25em] uppercase group-hover:text-white transition-colors">
+        {TOUCH_LAYOUT ? copy.cameraGestures : copy.enableCamera}
+      </span>
+    </button>
+  );
+
   return (
     <>
       <GestureController />
 
       {/* Main UI Layer */}
-      <div className="absolute inset-0 pointer-events-none p-6 md:p-10 z-10 flex flex-col justify-between">
+      <div className={`tree-ui absolute inset-0 pointer-events-none p-6 md:p-10 z-10 flex flex-col justify-between${isRideMode ? " tree-ui--ride" : ""}`}>
         {/* TOP SECTION: Header (Left) + Controls (Right) */}
-        <div className="flex justify-between items-start w-full">
+        <div className="tree-ui-top flex justify-between items-start w-full">
           {/* Header (Top Left) */}
           <div
-            className={`flex flex-col items-start gap-4 transition-opacity duration-1000 ${
+            className={`tree-ui-heading flex flex-col items-start gap-4 transition-opacity duration-1000 ${
               isRideMode ? "opacity-0" : "opacity-100"
             }`}
           >
             <div className="space-y-2">
               <h1
-                className="text-2xl md:text-4xl font-bold tracking-[0.15em]"
+                className="tree-ui-title text-2xl md:text-4xl font-bold tracking-[0.15em]"
                 style={{
                   fontFamily: "serif",
                   background:
@@ -141,73 +182,32 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
               >
                 {copy.title}
               </h1>
-              <p className="text-white text-[10px] md:text-xs font-light tracking-widest opacity-90 max-w-sm leading-relaxed">
+              {!TOUCH_LAYOUT && <p className="text-white text-[10px] md:text-xs font-light tracking-widest opacity-90 max-w-sm leading-relaxed">
                 {copy.subtitleLine1} <br />
                 {copy.subtitleLine2}
-              </p>
+              </p>}
             </div>
 
             {/* Camera Toggle */}
-            <div className="pointer-events-auto mt-1">
-              <button
-                onClick={() => setCameraEnabled(!isCameraEnabled)}
-                className="flex items-center gap-3 group transition-all duration-300"
-              >
-                <div
-                  className={`
-                        w-8 h-4 rounded-full border border-[#ffd700] flex items-center p-0.5 transition-all duration-500
-                        ${
-                          isCameraEnabled
-                            ? "bg-[#ffd700]/10 shadow-[0_0_10px_rgba(255,215,0,0.2)]"
-                            : "bg-transparent"
-                        }
-                    `}
-                >
-                  <div
-                    className={`
-                            w-2.5 h-2.5 rounded-full bg-[#ffd700] shadow-sm transition-transform duration-300
-                            ${
-                              isCameraEnabled
-                                ? "translate-x-3.5 shadow-[0_0_10px_#ffd700]"
-                                : "translate-x-0"
-                            }
-                        `}
-                  />
-                </div>
-                <span className="text-[#ffd700] text-[9px] font-bold tracking-[0.25em] uppercase group-hover:text-white transition-colors">
-                  {copy.enableCamera}
-                </span>
-              </button>
-            </div>
-            <MusicButton zh={isZh} />
+            {!TOUCH_LAYOUT && <div className="pointer-events-auto mt-1">{cameraToggle}</div>}
           </div>
 
           {/* Top Right Controls (Start/Exit Ride) */}
-          <div className="pointer-events-auto flex flex-col items-end gap-2">
+          <div className="tree-tools pointer-events-auto flex flex-col items-end gap-2">
             {!shared && !isStaticPhotoMode && (
-              <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handlePhotoUpload}
-                  className="hidden"
-                />
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
+                <div className="tree-photo-tools flex items-center gap-2">
+                  <PhotoPicker accept="image/*" multiple onChange={handlePhotoUpload}
                     title={uploadedPhotoUrls.length ? (isZh ? "重新选图会替换本页已上传的照片" : "Choosing new photos replaces this page’s uploads") : undefined}
-                    className="group flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/20 bg-black/40 backdrop-blur-md hover:bg-white/10 transition-all duration-300"
+                    className="tree-photo-button group flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/20 bg-black/40 backdrop-blur-md hover:bg-white/10 transition-all duration-300"
                   >
                     <span className="text-white/80 text-[8px] tracking-[0.2em] font-bold uppercase group-hover:text-white">
                       {copy.uploadPhotos}
                     </span>
-                    <div className="text-white/50 text-[8px] tracking-[0.2em] font-bold uppercase">
+                    <span className="tree-photo-count text-white/50 text-[8px] tracking-[0.2em] font-bold uppercase">
                       {photoCount}/{TREE_CONFIG.polaroidCount}
-                      {showExamplePhotos ? ` · ${copy.examples}` : ""}
-                    </div>
-                  </button>
+                      {showExamplePhotos && <span className="tree-photo-example">{` · ${copy.examples}`}</span>}
+                    </span>
+                  </PhotoPicker>
                   {photoCount > 0 && (
                     <button
                       onClick={handleClearPhotos}
@@ -234,7 +234,6 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
                     </button>
                   )}
                 </div>
-              </>
             )}
             {!shared && isStaticPhotoMode && (
               <div className="flex items-center gap-2 px-4 py-2 rounded-full border border-white/10 bg-black/30 backdrop-blur-md">
@@ -246,7 +245,7 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
                 </div>
               </div>
             )}
-            {/* Start Ride Button */}
+            {TOUCH_LAYOUT && cameraToggle}
             {shared ? shared.tools : <>
               <button type="button" className="tree-night-button" onClick={()=>setInvite(true)}>{isZh?'邀请朋友共建':'Invite friends'}</button>
               {invite&&<Suspense fallback={null}><InviteDialog close={()=>setInvite(false)}/></Suspense>}
@@ -257,7 +256,7 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
                 onClick={startRide}
                 className="group flex items-center gap-2 px-4 py-2 rounded-full border border-[#ffd700]/30 bg-black/40 backdrop-blur-md hover:bg-[#ffd700]/10 transition-all duration-300 hover:border-[#ffd700]"
               >
-                <span className="text-[#ffd700] text-[9px] tracking-[0.2em] font-bold uppercase">
+                <span className="tree-journey-label text-[#ffd700] text-[9px] tracking-[0.2em] font-bold uppercase">
                   {copy.startJourney}
                 </span>
                 <div className="w-1.5 h-1.5 rounded-full bg-[#ffd700] shadow-[0_0_6px_#ffd700] group-hover:scale-125 transition-transform duration-300" />
@@ -268,9 +267,9 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
             {isRideMode && (
               <button
                 onClick={exitRide}
-                className="group flex items-center gap-2 px-4 py-2 rounded-full border border-white/20 bg-black/40 backdrop-blur-md hover:bg-white/10 transition-all duration-300"
+                className="tree-exit group flex items-center gap-2 px-4 py-2 rounded-full border border-white/20 bg-black/40 backdrop-blur-md hover:bg-white/10 transition-all duration-300"
               >
-                <span className="text-white/80 text-[9px] tracking-[0.2em] font-bold uppercase group-hover:text-white">
+                <span className="tree-journey-label text-white/80 text-[9px] tracking-[0.2em] font-bold uppercase group-hover:text-white">
                   {copy.exitRide}
                 </span>
                 <div className="w-1.5 h-1.5 rounded-full bg-white/50 group-hover:bg-white transition-colors duration-300" />
@@ -280,10 +279,16 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
         </div>
 
         {/* BOTTOM UI: Wish Input (Centered) */}
-        <div className="relative w-full flex items-end justify-center">
+        <div className="tree-ui-bottom relative w-full flex items-end justify-center">
+          {TOUCH_LAYOUT && !isRideMode && <div className={`tree-viewbar${hintDismissed ? " is-compact" : ""}`}>
+            <p className={hintDismissed ? "is-hidden" : undefined}>{copy.viewHint}</p>
+            <button type="button" className="tree-night-button tree-reset-view" onClick={() => useStore.getState().returnToOverview()}>
+              {copy.resetView}
+            </button>
+          </div>}
           <div
             inert={!isTreeReady || isRideMode}
-            className={`transition-all duration-1000 transform ${
+            className={`tree-composer-wrap transition-all duration-1000 transform ${
               isTreeReady && !isRideMode
                 ? "opacity-100 translate-y-0"
                 : "opacity-0 translate-y-10 pointer-events-none"
@@ -291,7 +296,7 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
           >
             {shared ? shared.composer : <><form
               onSubmit={handleSendWish}
-              className="flex items-center rounded-full px-6 py-3 border backdrop-blur-md pointer-events-auto group animate-breathe-glow"
+              className="tree-personal-composer flex items-center rounded-full px-6 py-3 border backdrop-blur-md pointer-events-auto group animate-breathe-glow"
             >
               <div className="absolute inset-0 rounded-full bg-gradient-to-r from-[#ffd700]/5 via-white/10 to-[#ffd700]/5 opacity-50 pointer-events-none" />
 
@@ -342,7 +347,8 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
           </div>
         </div>
 
-        <div className="absolute bottom-4 left-4 pointer-events-auto">
+        <div className="tree-locale absolute bottom-4 left-4 flex items-center gap-2 pointer-events-auto">
+          <MusicButton zh={isZh} />
           <button
             type="button"
             onClick={toggleLanguage}

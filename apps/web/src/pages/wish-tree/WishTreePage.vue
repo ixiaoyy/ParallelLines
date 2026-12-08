@@ -519,7 +519,7 @@ async function toggleReceiving() {
 
     <dialog ref="dialog" class="wish-tree__paper" aria-label="挂件卡片"
       :data-compact="!writing && selected && (isSealed(selected) || (!selected.text && !selected.photo)) ? 'true' : undefined"
-      @close="onSheetClosed">
+      @close="onSheetClosed" @click="(e) => { if (e.target === dialog && !busy) dialog?.close(); }">
       <button class="wish-tree__close" type="button" aria-label="关闭" @click="dialog?.close()">×</button>
       <template v-if="writing">
         <div class="wish-tree__sheet-head">
@@ -604,13 +604,15 @@ async function toggleReceiving() {
       </template>
     </dialog>
 
-    <dialog ref="shareDialog" class="wish-tree__paper" aria-label="分享与我的树" @close="sharePanelOpen = false">
+    <dialog ref="shareDialog" class="wish-tree__paper" aria-label="分享与我的树"
+      @close="sharePanelOpen = false" @click="(e) => { if (e.target === shareDialog) shareDialog?.close(); }">
       <button class="wish-tree__close" type="button" aria-label="关闭" @click="shareDialog?.close()">×</button>
       <WishTreeSharePanel v-if="sharePanelOpen" :local-items="localHanging" :share-id="shareId ?? undefined"
         :tree-title="sharedTree?.title" :accepting="sharedTree?.accepting" />
     </dialog>
 
-    <dialog ref="listDialog" class="wish-tree__paper" aria-label="树上挂件">
+    <dialog ref="listDialog" class="wish-tree__paper" aria-label="树上挂件"
+      @click="(e) => { if (e.target === listDialog) listDialog?.close(); }">
       <button class="wish-tree__close" type="button" aria-label="关闭" @click="listDialog?.close()">×</button>
       <h2>树上挂件</h2>
       <ul class="wish-tree__hanging-list">

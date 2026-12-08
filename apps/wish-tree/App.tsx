@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect } from "react";
 import UI from "./components/UI";
 import { useStore } from "./store";
 import { sharedIdFromLocation } from "./utils/inviteIdentity";
+import { TOUCH_LAYOUT } from "./constants";
 
 // 先显示可操作的页面，再加载三维引擎；本地树不下载共建管理或摄像头模块。
 const Scene = lazy(() => import("./components/Scene"));
@@ -24,7 +25,7 @@ const App: React.FC = () => {
   }, [isZh]);
 
   return (
-    <div className="relative w-full h-full bg-black">
+    <div className={`relative w-full h-full bg-black${TOUCH_LAYOUT ? " tree-touch" : ""}`}>
       {location.hash.startsWith('#t/')&&!sharedId ? <p role="alert" className="absolute top-8 z-20 bg-black p-4 text-white">邀请链接不完整，请重新复制整条链接。</p>
         : sharedId ? <Suspense fallback={null}><SharedUI shareId={sharedId} /></Suspense> : <UI />}
       <Suspense

@@ -1,16 +1,23 @@
 import React, { useRef, useMemo, useEffect } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { CameraControls } from "@react-three/drei";
+import { CameraControls, CameraControlsImpl } from "@react-three/drei";
 import { useStore } from "../store";
 import { TreeMorphState } from "../types";
 import { generateSpiralPath } from "../utils/geometry";
-import { TREE_CONFIG, DURATIONS } from "../constants";
+import { TOUCH_LAYOUT, TREE_CONFIG } from "../constants";
 
 const NEAR_DRAG_MARGIN = 1.5;
 const HEIGHT_MIN = -9;
 const HEIGHT_MAX = 10;
 const DRAG_SLOP = 4;
+const TOUCH_MAX_DISTANCE = 100;
+const touchActions = {
+  one: CameraControlsImpl.ACTION.TOUCH_ROTATE,
+  two: CameraControlsImpl.ACTION.TOUCH_DOLLY_TRUCK,
+  three: CameraControlsImpl.ACTION.NONE,
+};
+const touchPanBounds = new THREE.Box3(new THREE.Vector3(-8, HEIGHT_MIN, -8), new THREE.Vector3(8, HEIGHT_MAX, 8));
 
 function isRideState(state: TreeMorphState) {
   return state === TreeMorphState.RIDE || state === TreeMorphState.RIDE_RIBBON ||
@@ -24,6 +31,43 @@ function moveAtHeight(controls: CameraControls, target: THREE.Vector3, delta: nu
   if (next !== target.y) void controls.moveTo(target.x, next, target.z, smooth);
 }
 
+/** 全景才量取画布上未被控件占用的范围；smooth 决定复位是否沿用相机过渡。 */
+function frameOverview(controls: CameraControls, canvas: HTMLCanvasElement, smooth: boolean) {
+  if (!TOUCH_LAYOUT) {
+    void controls.setLookAt(0, 6, 50, 0, 0, 0, smooth);
+    return;
+  }
+  const { camera } = controls;
+  if (!(camera instanceof THREE.PerspectiveCamera)) return;
+  const root = canvas.closest('.tree-touch');
+  const header = root?.querySelector('.tree-ui-top')?.getBoundingClientRect();
+  const dock = root?.querySelector('.tree-ui-bottom')?.getBoundingClientRect();
+  const rect = canvas.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+  // 左右沿用工具栏的安全区，上下各留 8px 给星芒和底灯的辉光。
+  const halfWidth = header ? Math.min(cx - header.left, header.right - cx) : rect.width / 2 - 8;
+  const top = (header?.bottom ?? rect.top) + 8, bottom = (dock?.top ?? rect.bottom) - 8;
+  if (halfWidth <= 0 || bottom <= top) return;
+  const focal = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2));
+  const upper = (cy - top) / focal, lower = (cy - bottom) / focal;
+
+  // 在固定俯角下取顶星最高点和最靠近镜头的灯圈前缘，避免按平面树高估算时裁掉前缘。
+  const tilt = Math.atan2(6, 50), sin = Math.sin(tilt), cos = Math.cos(tilt);
+  const radius = TREE_CONFIG.treeRadius * 1.5 + 0.1;
+  const ringY = -TREE_CONFIG.treeHeight / 2 - 0.6;
+  const axis = new THREE.Vector3(1, 0, 0);
+  const tip = new THREE.Vector3(0, TREE_CONFIG.treeHeight / 2 + 0.9, 0).applyAxisAngle(axis, tilt);
+  const rim = new THREE.Vector3(0, ringY, radius).applyAxisAngle(axis, tilt);
+  // 两端各自的透视深度不同；同时满足上下边界和外圈左右切线，才是整树所需的最近距离。
+  const fitHeight = (tip.y - rim.y + upper * tip.z - lower * rim.z) / (upper - lower);
+  const fitWidth = ringY * sin + radius * Math.hypot(cos, focal / halfWidth);
+  const depth = Math.max(fitHeight, fitWidth);
+  const up = (tip.y - upper * (depth - tip.z) + rim.y - lower * (depth - rim.z)) / 2;
+  const targetY = -2 + up / cos; // Scene 中整棵树的中心向下偏移 2。
+  const distance = THREE.MathUtils.clamp(depth - up * Math.tan(tilt), controls.minDistance, controls.maxDistance);
+  void controls.setLookAt(0, targetY + distance * sin, distance * cos, 0, targetY, 0, smooth);
+}
+
 const CameraRig: React.FC = () => {
   const controlsRef = useRef<CameraControls>(null);
   const {
@@ -34,16 +78,33 @@ const CameraRig: React.FC = () => {
     ribbonProgress,
     setMorphProgress,
     setTreeState,
-    setGestureTarget,
     setRibbonProgress,
   } = useStore((state) => state);
   const { camera, pointer } = useThree();
+  const viewportWidth = useThree(state => state.size.width);
+  const canvas = useThree(state => state.gl.domElement);
+  const homeViewRequest = useStore(state => state.homeViewRequest);
   // 相机控制器本来就监听场景容器；折纸和画布共用它，按着纸拖也能继续看树。
   const surface = useThree(state => state.events.connected || state.gl.domElement) as HTMLElement;
 
   const rideStartTime = useRef<number | null>(null);
   const fireworkStartTime = useRef<number | null>(null);
   const ribbonFinishTime = useRef<number | null>(null);
+  const previousTreeState = useRef(treeState);
+
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!TOUCH_LAYOUT || !controls || !viewportWidth) return;
+    // 只限制平移目标；横竖屏宽度变化重新取景，地址栏和键盘改变高度时保留手动视角。
+    controls.setBoundary(touchPanBounds);
+    if (!isRideState(useStore.getState().treeState)) frameOverview(controls, canvas, false);
+  }, [camera, canvas, viewportWidth]);
+
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!homeViewRequest || !controls || isRideState(useStore.getState().treeState)) return;
+    frameOverview(controls, canvas, !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }, [canvas, homeViewRequest]);
 
   // Camera Ride Path
   const ridePath = useMemo(() => {
@@ -103,6 +164,8 @@ const CameraRig: React.FC = () => {
     }
 
     function onPointerDown(event: PointerEvent) {
+      // 单指始终环视；双指平移和捏合缩放交给同一个原版控制器。
+      if (TOUCH_LAYOUT && event.pointerType === "touch") return;
       const ink = event.target instanceof Element ? event.target.closest<HTMLElement>(".wish-ink") : null;
       if (ink && ink.scrollHeight > ink.clientHeight) return;
       activePointers.add(event.pointerId);
@@ -239,20 +302,23 @@ const CameraRig: React.FC = () => {
     if (treeState === TreeMorphState.RIDE_FIREWORK && controlsRef.current) {
       controlsRef.current.enabled = false;
       // Move smoothly to the default assembly view
-      controlsRef.current.setLookAt(0, 6, 50, 0, 0, 0, true);
+      frameOverview(controlsRef.current, canvas, true);
     }
-  }, [treeState]);
+  }, [canvas, treeState]);
 
   // Handle Exit Logic
   useEffect(() => {
+    const previous = previousTreeState.current;
+    previousTreeState.current = treeState;
     if (treeState === TreeMorphState.TREE_SHAPE && controlsRef.current) {
       controlsRef.current.enabled = true;
       rideStartTime.current = null;
       fireworkStartTime.current = null;
       ribbonFinishTime.current = null;
-      controlsRef.current.setLookAt(0, 6, 50, 0, 0, 0, true);
+      // 退出旅程返回全景；触屏相机手势只聚散树形，不打断当前拖出的视角。
+      if (!TOUCH_LAYOUT || isRideState(previous)) frameOverview(controlsRef.current, canvas, true);
     }
-  }, [treeState]);
+  }, [canvas, treeState]);
 
   useFrame((state, delta) => {
     // STEP 1: GROW RIBBON
@@ -366,9 +432,10 @@ const CameraRig: React.FC = () => {
       minPolarAngle={1.4}
       maxPolarAngle={1.85}
       minDistance={15}
-      maxDistance={70}
-      smoothTime={1.0}
-      dollySpeed={0.5}
+      maxDistance={TOUCH_LAYOUT ? TOUCH_MAX_DISTANCE : 70}
+      smoothTime={TOUCH_LAYOUT ? 0.3 : 1.0}
+      dollySpeed={TOUCH_LAYOUT ? 1.15 : 0.5}
+      {...(TOUCH_LAYOUT ? { touches: touchActions } : {})}
     />
   );
 };

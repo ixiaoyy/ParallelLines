@@ -6,7 +6,7 @@ import { ToneMappingMode } from 'postprocessing';
 import ChristmasTree from './TreeSystem';
 import Snow from './Snow';
 import CameraRig from './CameraRig';
-import { COLORS } from '../constants';
+import { COLORS, TOUCH_LAYOUT } from '../constants';
 
 /** 先画树，再加载环境反射；高光资源不阻塞首个可见粒子帧。 */
 function DeferredEnvironment() {
@@ -24,7 +24,8 @@ const Scene: React.FC = () => {
   return (
     <Canvas
       shadows
-      dpr={[1, 2]}
+      // 触屏限制后处理的像素量，保留彩灯辉光和粒子数。
+      dpr={[1, TOUCH_LAYOUT ? 1.5 : 2]}
       gl={{
         antialias: false,
         powerPreference: "high-performance",
@@ -67,14 +68,14 @@ const Scene: React.FC = () => {
       <Snow />
 
       {/* Post Processing */}
-      <EffectComposer enableNormalPass={false}>
+      <EffectComposer enableNormalPass={false} multisampling={TOUCH_LAYOUT ? 0 : 4}>
         {/* Cinematic Bloom */}
         <Bloom
             luminanceThreshold={0.2}
             mipmapBlur
             intensity={1.2}
             radius={0.6}
-            levels={8}
+            levels={TOUCH_LAYOUT ? 5 : 8}
         />
         <Vignette eskil={false} offset={0.1} darkness={1.0} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />

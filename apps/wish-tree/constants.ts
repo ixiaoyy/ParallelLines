@@ -1,5 +1,8 @@
 import { TreeConfig } from './types';
 
+// 以主要输入方式识别触屏布局；横竖屏切换不改变交互模式。
+export const TOUCH_LAYOUT = window.matchMedia('(pointer: coarse)').matches;
+
 export const TREE_CONFIG: TreeConfig = {
   foliageCount: 35000,
   ornamentCount: 150, // Reduced from 500

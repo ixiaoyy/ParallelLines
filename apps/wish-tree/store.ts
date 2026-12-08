@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { TreeMorphState, type HangingCard, type WishCard } from './types';
-import { WISH_CARD_LIMIT, WISH_TEXT_LIMIT } from './constants';
+import { TOUCH_LAYOUT, WISH_CARD_LIMIT, WISH_TEXT_LIMIT } from './constants';
 
 interface AppState {
   treeState: TreeMorphState;
@@ -13,6 +13,7 @@ interface AppState {
   isHandDetected: boolean;
   gestureTargetX: number | null; // -1 to 1 (yaw control)
   gestureTargetY: number | null; // -1 to 1 (pitch control)
+  homeViewRequest: number;
 
   // Wish System
   wishCount: number; // Increment to trigger new wish
@@ -38,6 +39,7 @@ interface AppState {
   setCameraEnabled: (enabled: boolean) => void;
   setHandDetected: (detected: boolean) => void;
   setGestureTarget: (x: number | null, y: number | null) => void;
+  returnToOverview: () => void;
   setUploadedPhotoUrls: (urls: string[], names?: Record<string, string>) => void;
   toggleLanguage: () => void;
 
@@ -54,8 +56,9 @@ interface AppState {
 }
 
 export const useStore = create<AppState>((set, get) => ({
-  treeState: TreeMorphState.SCATTERED,
-  morphProgress: 0,
+  // 触屏没有滚轮，直接展示成形的树和许愿入口；桌面保留散粒子开场。
+  treeState: TOUCH_LAYOUT ? TreeMorphState.TREE_SHAPE : TreeMorphState.SCATTERED,
+  morphProgress: TOUCH_LAYOUT ? 1 : 0,
   ribbonProgress: 0,
   starProgress: 0,
 
@@ -63,6 +66,7 @@ export const useStore = create<AppState>((set, get) => ({
   isHandDetected: false,
   gestureTargetX: null,
   gestureTargetY: null,
+  homeViewRequest: 0,
 
   wishCount: 0,
   lastAbsorptionTime: 0,
@@ -84,6 +88,8 @@ export const useStore = create<AppState>((set, get) => ({
   setCameraEnabled: (enabled) => set({ isCameraEnabled: enabled }),
   setHandDetected: (detected) => set({ isHandDetected: detected }),
   setGestureTarget: (x, y) => set({ gestureTargetX: x, gestureTargetY: y }),
+  // 回正只发出镜头请求，不改变树形、愿望和礼盒状态。
+  returnToOverview: () => set(state => ({ homeViewRequest: state.homeViewRequest + 1, gestureTargetX: null, gestureTargetY: null })),
   // 用户选择了自己的照片，或点了清空，替换初始示例而不是混到一起。
   setUploadedPhotoUrls: (urls, names = get().uploadedPhotoNames) => {
     // 逐张移除和整批替换共用这一入口；只释放已离开本页相册的对象地址。

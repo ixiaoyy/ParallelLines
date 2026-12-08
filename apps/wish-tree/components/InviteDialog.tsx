@@ -41,7 +41,7 @@ export default function InviteDialog({close}:{close:()=>void}){
    }catch(e){setError(issue(e));}
    finally{inflight.current=false;setBusy(false);}
  }
- return <dialog ref={dialog} className="tree-share-dialog" onCancel={e=>{if(busy)e.preventDefault();}} onClose={close} onKeyDown={e=>e.stopPropagation()}>
+ return <dialog ref={dialog} className="tree-share-dialog" onCancel={e=>{if(busy)e.preventDefault();}} onClose={close} onKeyDown={e=>e.stopPropagation()} onClick={e=>{if(e.target===dialog.current&&!busy)dialog.current.close();}}>
  <header><h2>{zh?'邀请朋友共建':'Invite friends'}</h2><button type="button" disabled={busy} onClick={()=>dialog.current?.close()} aria-label={zh?'关闭邀请':'Close invitation'}>×</button></header>
  <p>{zh?'拿到链接的人都能来看、添加照片和愿望，不用登录。':'Anyone with the link can visit and add photos or wishes. No account needed.'}</p>
  {id&&<label>{zh?'正在邀请到':'Inviting to'} <select value={id} disabled={busy} onChange={e=>{selectOwnedTree(e.target.value);setId(e.target.value);setPicked([]);setError('');}}>
