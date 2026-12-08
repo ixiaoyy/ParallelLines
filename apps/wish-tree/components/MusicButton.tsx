@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { playWishMusic } from '../utils/music';
 
-/** 使用主站原有合成旋律；仅在点播放后启动，离开页面时回收声音资源。 */
+/** 播放圣诞树背景音乐；仅在点播放后启动，离开页面时回收声音资源。 */
 export default function MusicButton({ zh }: { zh: boolean }) {
   const stop = useRef<(() => void) | null>(null);
   const live = useRef(true);

@@ -17,14 +17,14 @@
 
 在此目录使用 package-lock.json 和已准备的 Node 依赖；npm run dev 默认仅监听 127.0.0.1:5202。开发代理只处理 /api/v1/wish-trees，WISH_TREE_DEV_API 可指定明确的测试 API，默认指向本机 5203。没有该服务时私人功能仍能使用，创建邀请明确报错，不生成离线假链接。localhost 链接不能从其他设备访问。
 
-npm run build 生成根路径版本；npm run build:site 生成以 /christmas-tree/ 为基路径的发布版本。把后者的 dist 内容放入 apps/web/public/christmas-tree/，仅清理已被本次产物替代的旧哈希资源；主站常规构建直接消费已准备的静态文件，不新增 npm 安装步骤。先显示界面和树，HDR 反射延后加载，手势引擎只在启用相机后加载。生产版点播放音乐后使用主站原有的合成音乐盒，不加载或分发原版录音。依赖许可随构建生成 THIRD-PARTY-NOTICES.txt。
+npm run build 生成根路径版本；npm run build:site 生成以 /christmas-tree/ 为基路径的发布版本。把后者的 dist 内容放入 apps/web/public/christmas-tree/，仅清理已被本次产物替代的旧哈希资源；主站常规构建直接消费已准备的静态文件，不新增 npm 安装步骤。先显示界面和树，HDR 反射延后加载，手势引擎只在启用相机后加载。生产版点播放音乐后加载并循环播放原版背景音乐 `static/music/Christmas_List.m4a`。依赖许可随构建生成 THIRD-PARTY-NOTICES.txt。
 
 ## 发布前置与回退
 
 1. 仅做本地源码、构建和隔离验收不会生成公网邀请。正式分享要求同一可访问的 HTTPS 站点提供分享入口、静态资源及 /api/v1/wish-trees。使用既有 MySQL、Redis 和私有上传卷；Redis 不可用时保留读取，拒绝新的限频写入。
 2. 树表先具备 0121_add_wish_trees 及其完整前序，再按目标库实际版本审查 0122_wish_guest_owner。新迁移仅把 owner_id 改为可空，并增加可空唯一的 guest_owner_digest。不会为旧树改归属、改分享码或迁移照片。由既有 Deploy 启动 API 时执行迁移；发布前核实当前版本及可恢复备份。
 3. 可以单独回退前端。已有匿名树时绝不能切回按两个空账号 ID 相等判树主的旧 API；先停匿名建树，保留兼容授权及数据。数据库降级遇到匿名树直接拒绝，不删树或把树挂到其他账号。
-4. 不将本地预览的 Christmas_List.m4a 放入维护源或发布物。字体许可随 static/fonts/OFL.txt 分发；环境素材为 [Poly Haven · Potsdamer Platz](https://polyhaven.com/a/potsdamer_platz)，见[素材许可](https://polyhaven.com/license)。
+4. 背景音乐 `static/music/Christmas_List.m4a` 随维护源与发布产物分发，仅在用户点击播放后按需加载。字体许可随 static/fonts/OFL.txt 分发；环境素材为 [Poly Haven · Potsdamer Platz](https://polyhaven.com/a/potsdamer_platz)，见[素材许可](https://polyhaven.com/license)。
 
 ## 本次本地验收
 

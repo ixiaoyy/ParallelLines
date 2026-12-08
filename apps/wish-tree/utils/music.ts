@@ -1,40 +1,29 @@
-/** 创建一段本地合成的音乐盒循环；只在用户点播放时调用。 */
-export async function playWishMusic() {
-  const audio = new AudioContext();
+const DEFAULT_TRACK_PATH = "static/music/Christmas_List.m4a";
+
+function resolveTrackUrl(src?: string): string {
+  if (src) return src;
+  const base = import.meta.env.BASE_URL || "/";
+  return `${base.endsWith("/") ? base : `${base}/`}${DEFAULT_TRACK_PATH}`;
+}
+
+/** 播放圣诞树原版背景音乐；仅在用户点播放时加载与启动。 */
+export async function playWishMusic(src?: string) {
+  const audio = new Audio(resolveTrackUrl(src));
+  audio.loop = true;
+  audio.preload = "auto";
+  audio.volume = 0.25;
   try {
-    await audio.resume();
+    await audio.play();
   } catch (error) {
-    await audio.close();
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
     throw error;
   }
-  const line = [64, 67, 71, 74, 72, 67, 64, 67, 62, 66, 69, 72, 71, 67, 66, 62, 60, 64, 67, 71, 69, 64, 62, 67];
-  const out = audio.createGain();
-  out.gain.value = 0.24;
-  out.connect(audio.destination);
-  const beat = 0.48;
-  let next = audio.currentTime + 0.06;
-  let step = 0;
-  const plan = () => {
-    // 后台定时器被节流时不补播过期音符，避免回到页面瞬间创建大量振荡器。
-    if (next < audio.currentTime) next = audio.currentTime + 0.02;
-    while (next < audio.currentTime + 0.35) {
-      const note = line[step % line.length];
-      const oscillator = audio.createOscillator();
-      const envelope = audio.createGain();
-      oscillator.type = "sine";
-      oscillator.frequency.value = 440 * 2 ** ((note - 69) / 12);
-      envelope.gain.setValueAtTime(0.001, next);
-      envelope.gain.exponentialRampToValueAtTime(0.22, next + 0.025);
-      envelope.gain.exponentialRampToValueAtTime(0.001, next + 1.35);
-      oscillator.connect(envelope).connect(out);
-      oscillator.start(next);
-      oscillator.stop(next + 1.4);
-      oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
-      next += beat * (step % 4 === 3 ? 1.8 : 1);
-      step++;
-    }
+  return () => {
+    audio.pause();
+    audio.currentTime = 0;
+    audio.removeAttribute("src");
+    audio.load();
   };
-  plan();
-  const timer = window.setInterval(plan, 150);
-  return () => { window.clearInterval(timer); void audio.close(); };
 }
