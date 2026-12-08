@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useMemo, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../store';
-import { EXPLOSION_PALETTE } from '../constants';
+import { EXAMPLE_WISH_CARDS, EXPLOSION_PALETTE } from '../constants';
 import { TreeMorphState } from '../types';
 import { chooseWishBranch, wishBranchPosition } from '../utils/wishBranches';
 import './TreeSystem/Shaders';
@@ -56,8 +56,11 @@ const WishSystem: React.FC<{ tree: React.RefObject<THREE.Group | null> }> = ({ t
     if (!flyingCard) { setActiveWish(null); return; }
     if (!group?.parent) return;
     const { camera, size } = getScene();
-    const { morphProgress, wishCards } = useStore.getState();
-    const branch = chooseWishBranch(group, camera, morphProgress, wishCards, size);
+    const { morphProgress, wishCards, showExampleCards } = useStore.getState();
+    const occupiedCards = showExampleCards
+      ? [...wishCards, ...EXAMPLE_WISH_CARDS.map(c => ({ id: c.id, branch: c.branch, text: c.zh, createdAt: 0 }))]
+      : wishCards;
+    const branch = chooseWishBranch(group, camera, morphProgress, occupiedCards, size);
     const end = wishBranchPosition(branch, morphProgress, new THREE.Vector3()).applyMatrix4(group.matrix);
     const eye = camera.getWorldPosition(new THREE.Vector3());
     const depth = eye.distanceTo(group.parent.localToWorld(end.clone()));

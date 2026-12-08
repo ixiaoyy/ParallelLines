@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { TreeMorphState, type HangingCard, type WishCard } from './types';
-import { TOUCH_LAYOUT, WISH_CARD_LIMIT, WISH_TEXT_LIMIT } from './constants';
+import { EXAMPLE_WISH_CARDS, TOUCH_LAYOUT, WISH_CARD_LIMIT, WISH_TEXT_LIMIT } from './constants';
 
 interface AppState {
   treeState: TreeMorphState;
@@ -27,6 +27,7 @@ interface AppState {
   uploadedPhotoNames: Record<string, string>;
   sharedPhotoBranches: Record<string,number>;
   showExamplePhotos: boolean;
+  showExampleCards: boolean;
 
   // UI Language
   language: 'zh' | 'en';
@@ -79,6 +80,7 @@ export const useStore = create<AppState>((set, get) => ({
   uploadedPhotoNames: {},
   sharedPhotoBranches: {},
   showExamplePhotos: true,
+  showExampleCards: true,
   language: 'en',
 
   setTreeState: (state) => set({ treeState: state }),
@@ -115,9 +117,13 @@ export const useStore = create<AppState>((set, get) => ({
     if (card?.id !== id) return;
     set((state) => ({ flyingCard: null, isFlyingWish: false, wishCards: [...state.wishCards, { ...card, branch }] }));
   },
-  readWish: (id) => set((state) => ({
-    readingCardId: id !== null && state.wishCards.some((wish) => wish.id === id) ? id : null,
-  })),
+  readWish: (id) => set((state) => {
+    const valid = id !== null && (
+      state.wishCards.some((wish) => wish.id === id) ||
+      (state.showExampleCards && EXAMPLE_WISH_CARDS.some((card) => card.id === id))
+    );
+    return { readingCardId: valid ? id : null };
+  }),
   // 用投递编号移除同一份愿望，重名或同文的另一张保留；飞行中取消后不会再落卡。
   removeWish: (id) => set(state => ({
     wishCards: state.wishCards.filter(card => card.id !== id),

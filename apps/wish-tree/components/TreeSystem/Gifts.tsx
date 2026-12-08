@@ -10,8 +10,11 @@ import { useStore } from '../../store';
 const LANDMARKS = [
   { resting: [-1.8, -1.5, 2.9], scattered: [-1.2, 0.35, 1.4], color: '#bb233a' },
   { resting: [1.4, 1.4, 2.05], scattered: [1.15, 0.8, 1.65], color: '#1f538e' },
+  { resting: [2.15, -3.2, 2.85], scattered: [2.2, -0.6, 1.5], color: '#15803d' },
+  { resting: [-2.6, -4.4, 2.65], scattered: [-2.4, -1.1, 1.45], color: '#d97706' },
 ] as const;
-const GIFTS = ['jack', 'love', 'candy', 'star', 'wish', 'pine'] as const;
+const GIFTS = ['jack', 'love', 'candy', 'snowman', 'wish', 'star', 'bell', 'bless', 'pine', 'wreath'] as const;
+const BASE_PILE_COUNT = 22;
 const featuredPhotos = EXAMPLE_PHOTO_FILES.map(file => `${import.meta.env.BASE_URL}static/examples/${file}`);
 type Kind = typeof GIFTS[number];
 const GIFT_PICK_DISTANCE = 19.5;
@@ -21,12 +24,38 @@ const LOVE_NOTES = [
   ['可可煮了两杯。\n另一杯，你愿意来喝吗？', 'I made two mugs of cocoa.\nWant to come over for yours?'],
   ['有件事想赶在铃响前告诉你：\n我喜欢你。', 'Before the bells ring, there is something I want to say:\nI like you.'],
   ['明年的第一场雪，\n也给我留个你身边的位置吧。', 'When the first snow falls next year, save me a place beside you.'],
+  ['冬天的风有点冷，\n但想到你的时候，口袋里就像揣了暖炉。', 'The winter wind is chilly, yet thinking of you feels like a pocket warmer.'],
+  ['如果圣诞老人问我想要什么，\n我会把你的名字写满整张纸。', 'If Santa asks what I want, I will fill the whole page with your name.'],
+  ['树上的彩灯一闪一闪，\n像我每次见到你时藏不住的心跳。', 'The fairy lights blink just like my heart whenever I see you.'],
+  ['今晚的月色和雪都很温柔，\n但都不及你抬头笑的那一下。', 'Tonight the moon and snow are gentle, yet nothing beats your smile.'],
+  ['想和你一起从这棵圣诞树下，\n慢慢走到下一个春天。', 'I want to walk from beneath this Christmas tree all the way into spring with you.'],
+  ['把围巾分你一半，\n剩下的冷风就都吹不到我们啦。', 'Take half of my scarf so the winter breeze cannot reach either of us.'],
 ] as const;
 const TREE_MAIL = [
   ['今晚不急着赶路。\n把手烤暖，再去看雪。', 'No hurry tonight.\nWarm your hands before you go out into the snow.'],
   ['给你留了一块姜饼。\n缺的那个角，是驯鹿先尝了。', 'I saved you a gingerbread cookie.\nThe reindeer got to one corner first.'],
+  ['铃铛响三声的时候，\n把今年的不开心全都放走吧。', 'When the bell rings three times, let every worry from this year drift away.'],
+  ['松针上落了一层细雪，\n明天出门记得踩出最好看的脚印。', 'Fine snow dusted the pine needles—leave the prettiest footprints tomorrow.'],
+  ['壁炉里的柴火噼啪作响，\n替你守着一整夜的好梦。', 'Crackling logs in the hearth are keeping watch over your dreams tonight.'],
+  ['驯鹿车队刚刚飞过屋顶，\n把一大把星光撒进了你的窗台。', 'The reindeer sleigh just crossed the roof and scattered starlight on your sill.'],
+  ['这一年辛苦啦，\n今晚只管拆礼物、听歌、吃甜点。', 'You worked hard this year—tonight is just for gifts, songs, and sweets.'],
+  ['热红酒和肉桂的香气飘过来了，\n愿你被稳稳接住、被好好偏爱。', 'Cinnamon and mulled spice fill the air—may you feel held and cherished.'],
+  ['把这封信折好放进口袋，\n降温的日子里也能翻出一点暖意。', 'Fold this note into your pocket for a spark of warmth on frosty days.'],
+  ['祝你在这个冬天，\n遇见意料之外的惊喜和久违的轻松。', 'May this winter bring unexpected delights and a long-awaited exhale.'],
 ] as const;
-type Letter = { kind: 'love' | 'mail'; zh: string; en: string } | { kind: 'wish'; id: number };
+const BLESS_CARDS = [
+  ['圣诞快乐！\n愿你被温柔、好运与爱意紧紧包围。', 'Merry Christmas!\nMay warmth, good fortune, and love wrap tightly around you.'],
+  ['愿新的一年：\n所求皆如愿，所行化坦途。', 'For the year ahead:\nmay your wishes come true and every road stay smooth.'],
+  ['星光落满树梢，\n祝你日子常甜，眼里总有光。', 'Starlight crowns the branches—may your days stay sweet and bright.'],
+  ['把一整年的幸运打包进这只礼盒，\n签收即生效。', 'A full year of luck is packed inside this box—activated upon opening.'],
+  ['愿你平安喜乐，\n哪怕在最冷的夜里也有热茶与明灯。', 'Wishing you peace and joy, with warm tea and bright lamps on the coldest nights.'],
+  ['圣诞钟声敲响，\n愿所有等待都有回应，所有奔赴都不落空。', 'As Christmas bells chime, may every hope find its answer.'],
+  ['送你一束冬日暖阳，\n照亮接下来每一个平凡又闪亮的日子。', 'Sending a beam of winter sun for every ordinary, shining day to come.'],
+  ['愿你永远保有拆礼盒时的雀跃，\n和对明天的好奇心。', 'May you always keep the spark of unwrapping a gift and wonder for tomorrow.'],
+  ['这一页写满祝福：\n健康、自在、丰盛、常乐。', 'This card is filled with wishes: health, freedom, abundance, and joy.'],
+  ['圣诞快乐！\n愿此刻的雪花，替我捎去最真诚的问候。', 'Merry Christmas!\nMay tonight’s snowflakes carry my warmest greetings to you.'],
+] as const;
+type Letter = { kind: 'love' | 'mail' | 'bless'; zh: string; en: string } | { kind: 'wish'; id: number };
 
 /** 共享盒身和玩具的固定造型；盒口留空，缎带只沿四面走，不穿过礼物。 */
 function makeGiftParts() {
@@ -82,10 +111,33 @@ function JackHead({ parts }: { parts: Parts }) {
   </>;
 }
 
-/** 非文字礼物都在盒内生成；糖杖有螺旋糖纹，小树的顶星和金星共用造型。 */
+/** 非文字礼物都在盒内生成；糖杖有螺旋糖纹，雪人/铃铛/花环/小树各有造型。 */
 function Keepsake({kind,parts}:{kind:Kind;parts:Parts}) {
   if (kind==='candy') return <mesh geometry={parts.cane} rotation={[0,0,-.16]}><meshStandardMaterial vertexColors roughness={.32}/></mesh>;
   if (kind==='star') return <mesh geometry={parts.star} position={[0,.19,0]}><meshStandardMaterial color="#ffcb60" metalness={.38} roughness={.28} emissive="#a64a08" emissiveIntensity={.3}/></mesh>;
+  if (kind==='snowman') return <>
+    <mesh position={[0,.13,0]}><sphereGeometry args={[.145,16,14]}/><meshStandardMaterial color="#f8fafc" roughness={.55}/></mesh>
+    <mesh position={[0,.32,0]}><sphereGeometry args={[.102,16,14]}/><meshStandardMaterial color="#ffffff" roughness={.5}/></mesh>
+    <mesh position={[0,.235,0]}><torusGeometry args={[.095,.024,10,18]}/><meshStandardMaterial color="#c82333" roughness={.5}/></mesh>
+    <mesh position={[.06,.185,.085]} rotation={[.2,0,-.35]}><boxGeometry args={[.035,.11,.02]}/><meshStandardMaterial color="#c82333" roughness={.5}/></mesh>
+    <mesh position={[0,.32,.115]} rotation={[Math.PI/2,0,0]}><coneGeometry args={[.022,.085,10]}/><meshStandardMaterial color="#f97316" roughness={.45}/></mesh>
+    {[-1,1].map(s=><mesh key={s} position={[s*.036,.345,.088]}><sphereGeometry args={[.013,8,8]}/><meshBasicMaterial color="#1f2937"/></mesh>)}
+    <mesh position={[0,.415,0]}><cylinderGeometry args={[.095,.095,.018,16]}/><meshStandardMaterial color="#1f2937" roughness={.6}/></mesh>
+    <mesh position={[0,.475,0]}><cylinderGeometry args={[.065,.068,.11,16]}/><meshStandardMaterial color="#1f2937" roughness={.6}/></mesh>
+    <mesh position={[0,.432,0]}><cylinderGeometry args={[.069,.069,.02,16]}/><meshStandardMaterial color="#d97706" roughness={.4}/></mesh>
+  </>;
+  if (kind==='bell') return <>
+    <mesh position={[0,.22,0]}><coneGeometry args={[.165,.28,20,1,true]}/><meshStandardMaterial color="#f5b83d" metalness={.72} roughness={.24} side={THREE.DoubleSide}/></mesh>
+    <mesh position={[0,.085,0]}><torusGeometry args={[.165,.02,10,24]}/><meshStandardMaterial color="#f8cc63" metalness={.72} roughness={.24}/></mesh>
+    <mesh position={[0,.065,0]}><sphereGeometry args={[.045,12,10]}/><meshStandardMaterial color="#b45309" metalness={.6} roughness={.3}/></mesh>
+    <mesh position={[0,.37,0]}><torusGeometry args={[.04,.012,8,16]}/><meshStandardMaterial color="#f8cc63" metalness={.72} roughness={.24}/></mesh>
+    {[-1,1].map(s=><mesh key={s} position={[s*.075,.35,.04]} rotation={[0,0,s*.45]} scale={[1.3,.7,.5]}><sphereGeometry args={[.045,10,8]}/><meshStandardMaterial color="#c82333" roughness={.4}/></mesh>)}
+  </>;
+  if (kind==='wreath') return <>
+    <mesh position={[0,.23,0]}><torusGeometry args={[.165,.055,12,24]}/><meshStandardMaterial color="#166534" roughness={.6}/></mesh>
+    {[0,1,2,3,4,5].map(i=>{const a=i*Math.PI/3;return <mesh key={i} position={[Math.cos(a)*.165,.23+Math.sin(a)*.165,.052]}><sphereGeometry args={[.024,10,8]}/><meshStandardMaterial color="#dc2626" roughness={.3}/></mesh>;})}
+    {[-1,1].map(s=><mesh key={s} position={[s*.055,.06,.055]} rotation={[0,0,s*.4]} scale={[1.2,.65,.5]}><sphereGeometry args={[.04,10,8]}/><meshStandardMaterial color="#eab308" metalness={.4} roughness={.35}/></mesh>)}
+  </>;
   return <>
     <mesh position={[0,.06,0]}><cylinderGeometry args={[.045,.054,.12,8]}/><meshStandardMaterial color="#b57343"/></mesh>
     {[0,1,2].map(i=><mesh key={i} position={[0,.18+.095*i,0]} rotation={[0,i*.44,0]}>
@@ -121,7 +173,11 @@ function GiftPhoto({url}:{url:string}) {
 function GiftLetter({letter, paper}:{letter:Letter;paper:RefObject<HTMLElement|null>}) {
   const zh=useStore(s=>s.language==='zh');
   const label=letter.kind==='love' ? (zh?'圣诞悄悄话':'A Christmas crush') :
+    letter.kind==='bless' ? (zh?'圣诞祝福卡':'Holiday blessing') :
     letter.kind==='wish' ? (zh?'你在树上许的愿望':'Your wish from the tree') : (zh?'圣诞来信':'Christmas post');
+  const accent=letter.kind==='love' ? '#ab4350' : letter.kind==='bless' ? '#b88224' : '#377667';
+  const headColor=letter.kind==='love' ? '#92394b' : letter.kind==='bless' ? '#8f6215' : '#326459';
+  const mark=letter.kind==='love' ? '♥' : letter.kind==='bless' ? '★' : '✦';
   const pos=useMemo(()=>new THREE.Vector3(),[]);
   // 礼盒只绑定愿望编号；移除原愿望后，所有引用它的盒子只留开盖状态。
   const wish=useStore(s=>letter.kind==='wish' ? s.wishCards.find(card=>card.id===letter.id) : undefined);
@@ -138,10 +194,10 @@ function GiftLetter({letter, paper}:{letter:Letter;paper:RefObject<HTMLElement|n
     }}>
     <article ref={paper} aria-label={label} className="relative rounded-sm px-4 pt-3 pb-2 shadow-md"
       style={{width:'min(204px, 68vw)',pointerEvents:'auto',transform:'rotate(-2deg)',transformOrigin:'50% 100%',
-        color:'#473b32',background:'linear-gradient(130deg,#fff8e4,#f4e7cc)',borderTop:'3px solid '+(letter.kind==='love'?'#ab4350':'#377667')}}
+        color:'#473b32',background:'linear-gradient(130deg,#fff8e4,#f4e7cc)',borderTop:'3px solid '+accent}}
       onPointerDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}>
-      <header className="flex items-center justify-between" style={{fontSize:11,letterSpacing:'.09em',color:letter.kind==='love'?'#92394b':'#326459'}}>
-        <span>{label}</span><span aria-hidden="true">{letter.kind==='love'?'♥':'✦'}</span>
+      <header className="flex items-center justify-between" style={{fontSize:11,letterSpacing:'.09em',color:headColor}}>
+        <span>{label}</span><span aria-hidden="true">{mark}</span>
       </header>
       <div className="wish-ink" tabIndex={0} aria-label={label}
         style={{visibility:'visible',opacity:1,maxHeight:'min(26dvh, 146px)',marginTop:7,whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:18,lineHeight:1.5}}>
@@ -171,12 +227,22 @@ function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOp
     event.stopPropagation();
     if (open || !root.current) return;
     // 只在第一次拆这盒时定下信件。愿望没有署名或远端来源，只取本页已经挂好的原文。
-    if (kind==='love'||kind==='wish') {
+    if (kind==='love'||kind==='wish'||kind==='bless') {
       const variant=Math.floor(index/GIFTS.length);
       const cards=useStore.getState().wishCards;
       const wish=kind==='wish' && cards.length ? cards[variant%cards.length] : null;
-      const [zh,en]=kind==='love'? LOVE_NOTES[variant%LOVE_NOTES.length] : TREE_MAIL[variant%TREE_MAIL.length];
-      boundLetter.current=wish?{kind:'wish',id:wish.id}:{kind:kind==='love'?'love':'mail',zh,en};
+      if (wish) {
+        boundLetter.current={kind:'wish',id:wish.id};
+      } else if (kind==='love') {
+        const [zh,en]=LOVE_NOTES[variant%LOVE_NOTES.length];
+        boundLetter.current={kind:'love',zh,en};
+      } else if (kind==='bless') {
+        const [zh,en]=BLESS_CARDS[variant%BLESS_CARDS.length];
+        boundLetter.current={kind:'bless',zh,en};
+      } else {
+        const [zh,en]=TREE_MAIL[variant%TREE_MAIL.length];
+        boundLetter.current={kind:'mail',zh,en};
+      }
       steadyLetter(index);
     }
     const eye=root.current.worldToLocal(event.camera.getWorldPosition(new THREE.Vector3()));
@@ -223,13 +289,14 @@ function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOp
     }
     if (t>=1.9) anim.settled=true;
   });
+  const ribbonColor = index % 2 === 0 ? '#ffffff' : '#ffe29a';
   const letter=boundLetter.current;
   return <group ref={root} name={`gift-${index+1}-${kind}`} onClick={openGift}>
     <mesh geometry={parts.shell} castShadow receiveShadow><meshStandardMaterial color={color} roughness={.3} metalness={.4}/></mesh>
-    <mesh geometry={parts.bands}><meshStandardMaterial color="#ffffff" roughness={.4}/></mesh>
+    <mesh geometry={parts.bands}><meshStandardMaterial color={ribbonColor} roughness={.36} metalness={index % 2 === 0 ? 0.05 : 0.35}/></mesh>
     <group name="lid" ref={hinge} position={[0,.5,-.3]}>
       <mesh geometry={parts.lid} castShadow receiveShadow><meshStandardMaterial color={color} roughness={.3} metalness={.4}/></mesh>
-      <mesh geometry={parts.lidBands}><meshStandardMaterial color="#ffffff" roughness={.4}/></mesh>
+      <mesh geometry={parts.lidBands}><meshStandardMaterial color={ribbonColor} roughness={.36} metalness={index % 2 === 0 ? 0.05 : 0.35}/></mesh>
     </group>
     {open&&<>
       {!letter&&<group ref={toy} name={kind} position={[0,.23,0]} visible={false}>
@@ -269,17 +336,39 @@ const Gifts = () => {
     return assigned;
   },[photos,count]);
 
-  // Generate Positions using same logic as Ornaments (Surface of tree)
-  const { chaosPositions, targetPositions, scales } = useMemo(
-    () => generateTreeAttributes(count, 'ornament'),
-    [count]
-  );
+  // Generate Positions using same logic as Ornaments (Surface of tree) + full base pile around tree foot
+  const { chaosPositions, targetPositions, scales } = useMemo(() => {
+    const attrs = generateTreeAttributes(count, 'ornament');
+    const pileStart = Math.max(LANDMARKS.length, count - BASE_PILE_COUNT);
+    for (let i = 0; i < count; i++) {
+      if (i >= pileStart) {
+        const k = i - pileStart;
+        const inner = k < 10;
+        const ringCount = inner ? 10 : BASE_PILE_COUNT - 10;
+        const slot = inner ? k : k - 10;
+        const angle = (slot / ringCount) * Math.PI * 2 + (inner ? 0.18 : 0.48) + ((k * 37) % 11) * 0.025;
+        const radius = inner ? 4.35 + (k % 3) * 0.42 : 5.65 + (k % 4) * 0.36;
+        const y = -8.75 + (inner && k % 3 === 0 ? 0.48 : 0) + (k % 2) * 0.12;
+        attrs.targetPositions[i * 3] = Math.cos(angle) * radius;
+        attrs.targetPositions[i * 3 + 1] = y;
+        attrs.targetPositions[i * 3 + 2] = Math.sin(angle) * radius;
+        attrs.scales[i] = inner ? 0.88 + (k % 3) * 0.14 : 0.78 + (k % 4) * 0.12;
+      } else {
+        // 树身礼盒保留明显可见的最小尺寸，不缩到看不清
+        attrs.scales[i] = Math.max(0.42, attrs.scales[i] * 0.72 + 0.32);
+      }
+    }
+    return attrs;
+  }, [count]);
 
   const parts=useMemo(makeGiftParts,[]);
   useEffect(()=>()=>{Object.values(parts).forEach(g=>g.dispose());},[parts]);
   const colors=useMemo(()=>{
-    const palette=[COLORS.giftRed,COLORS.giftGreen,COLORS.giftBlue,COLORS.giftGold,COLORS.ornamentRed];
-    return Array.from({length:count},(_,i)=>LANDMARKS[i]?.color??palette[Math.floor(Math.random()*palette.length)]);
+    const palette=[
+      COLORS.giftRed, COLORS.giftGreen, COLORS.giftBlue, COLORS.giftGold, COLORS.ornamentRed,
+      '#9f1239', '#0f766e', '#7e22ce', '#b45309', '#be185d',
+    ];
+    return Array.from({length:count},(_,i)=>LANDMARKS[i]?.color??palette[i % palette.length]);
   },[count]);
   const clock=useThree(s=>s.clock);
   const letterPhases=useRef(new Map<number,number>());

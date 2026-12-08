@@ -47,7 +47,7 @@ export default function WishCardReader({ card, open, dimensions }: Props) {
     <div className="branch-letter" data-open={open} style={{ "--tilt": `${card.id % 2 ? -8 : 6}deg` } as CSSProperties}>
       <span className="wish-thread" aria-hidden="true" />
       <button type="button" id={`wish-pick-${card.id}`} className="wish-pick"
-        aria-label={isZh ? `${open ? "合起" : "展开"}第 ${card.id} 张愿望信纸` : `${open ? "Fold" : "Unfold"} wish ${card.id}`}
+        aria-label={isZh ? `${open ? "合起" : "展开"}第 ${Math.abs(card.id)} 张愿望信纸` : `${open ? "Fold" : "Unfold"} wish ${Math.abs(card.id)}`}
         aria-expanded={open} aria-controls={`wish-ink-${card.id}`}
         onClick={() => readWish(open ? null : card.id)} />
       <article ref={paper} className="wish-paper" aria-hidden={!open}>

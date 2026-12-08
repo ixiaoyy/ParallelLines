@@ -3,12 +3,14 @@ import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 
+import { EXAMPLE_WISH_CARDS } from "../../constants";
 import { useStore } from "../../store";
 import type { HangingCard } from "../../types";
 import { wishBranchPosition } from "../../utils/wishBranches";
 import WishCardReader from "../WishCardReader";
 
 const origin = new Float32Array([0, 0, 0]);
+const EXAMPLE_CARD_DATE = Date.parse("2026-12-25T00:00:00+08:00");
 
 /** 同一个枝头负责远处的星光和近处的折纸；读信时镜头和树都不冻结。 */
 function HangingWish({ card }: { card: HangingCard }) {
@@ -37,7 +39,7 @@ function HangingWish({ card }: { card: HangingCard }) {
     // 刚送达时即使在远景也能认出这张纸，随后渐隐；树背面不透出可点击的信。
     const now = performance.now();
     const fresh = 1 - THREE.MathUtils.smoothstep((now - landed.current) / 1000, 4, 6);
-    const near = 1 - THREE.MathUtils.smoothstep(distance, 17, 31);
+    const near = 1 - THREE.MathUtils.smoothstep(distance, 20, 36);
     if (open) lastRead.current = now;
     // 远处读完也先沿折痕合回去，再把这张纸淡回光点。
     const folding = 1 - THREE.MathUtils.smoothstep(now - lastRead.current, 700, 1250);
@@ -85,7 +87,17 @@ function HangingWish({ card }: { card: HangingCard }) {
 }
 
 export default function WishCards() {
-  const cards = useStore(state => state.wishCards);
+  const userCards = useStore(state => state.wishCards);
+  const showExampleCards = useStore(state => state.showExampleCards);
+  const language = useStore(state => state.language);
+  const cards = useMemo<HangingCard[]>(() => {
+    if (!showExampleCards) return userCards;
+    const occupied = new Set(userCards.map(c => c.branch));
+    const presets: HangingCard[] = EXAMPLE_WISH_CARDS
+      .filter(c => !occupied.has(c.branch))
+      .map(c => ({ id: c.id, branch: c.branch, text: language === "zh" ? c.zh : c.en, createdAt: EXAMPLE_CARD_DATE }));
+    return [...presets, ...userCards];
+  }, [userCards, showExampleCards, language]);
   const stage = useThree(state => state.events.connected || state.gl.domElement) as HTMLElement;
   const hasWishes = cards.length > 0;
 

@@ -101,7 +101,7 @@ export function useSharedTree(share: string) {
             return { id: ids.get(i.id)!, text: i.text!, createdAt: Date.parse(i.created_on+'T12:00:00+08:00'), branch: branches.get(i.id)! };
           });
           const reading = useStore.getState().readingCardId;
-          useStore.setState({ wishCards, readingCardId: wishCards.some(w => w.id === reading) ? reading : null });
+          useStore.setState({ showExampleCards: false, wishCards, readingCardId: wishCards.some(w => w.id === reading) ? reading : null });
           showPhotos();
         }
         failures = 0;
