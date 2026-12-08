@@ -20,7 +20,8 @@ const GIFTS = [
 const BASE_PILE_COUNT = 22;
 const featuredPhotos = EXAMPLE_PHOTO_FILES.map(file => `${import.meta.env.BASE_URL}static/examples/${file}`);
 type Kind = typeof GIFTS[number];
-const GIFT_PICK_DISTANCE = 19.5;
+const GIFT_PICK_DISTANCE = 58;
+const CLICK_SLOP = 8;
 const SPARKS = 7;
 
 /** 按同类型槽位的累计出现序号取文案，确保多槽位同类信件不重样。 */
@@ -207,8 +208,8 @@ function GiftPhoto({url}:{url:string}) {
   </group>;
 }
 
-/** 圣诞卡从实际盒口向上露出，视口边缘让位；正文可滚动，滚动不会带动镜头。 */
-function GiftLetter({letter, paper}:{letter:Letter;paper:RefObject<HTMLElement|null>}) {
+/** 圣诞卡从实际盒口向上露出，视口边缘让位；带关闭按钮，不长期遮挡拖动。 */
+function GiftLetter({letter, paper, onClose}:{letter:Letter;paper:RefObject<HTMLElement|null>;onClose:()=>void}) {
   const zh=useStore(s=>s.language==='zh');
   const label=letter.kind==='love' ? (zh?'圣诞悄悄话':'A Christmas crush') :
     letter.kind==='bless' ? (zh?'圣诞祝福卡':'Holiday blessing') :
@@ -223,22 +224,27 @@ function GiftLetter({letter, paper}:{letter:Letter;paper:RefObject<HTMLElement|n
   return <Html position={[0,.76,.03]} zIndexRange={[6,6]} style={{pointerEvents:'none'}}
     calculatePosition={(node,camera,size)=>{
       node.getWorldPosition(pos);
-      if (pos.distanceTo(camera.position)>GIFT_PICK_DISTANCE+2) return [-3000,-3000];
+      if (pos.distanceTo(camera.position)>GIFT_PICK_DISTANCE+12) return [-3000,-3000];
       pos.project(camera);
       if (Math.abs(pos.x)>1 || Math.abs(pos.y)>1 || Math.abs(pos.z)>1) return [-3000,-3000];
-      const w=paper.current?.offsetWidth??196,h=paper.current?.offsetHeight??126;
+      const w=paper.current?.offsetWidth??204,h=paper.current?.offsetHeight??130;
       return [THREE.MathUtils.clamp((1+pos.x)*size.width/2-w/2,10,size.width-w-10),
         THREE.MathUtils.clamp((1-pos.y)*size.height/2-h,12,size.height-h-12)];
     }}>
-    <article ref={paper} aria-label={label} className="relative rounded-sm px-4 pt-3 pb-2 shadow-md"
-      style={{width:'min(204px, 68vw)',pointerEvents:'auto',transform:'rotate(-2deg)',transformOrigin:'50% 100%',
-        color:'#473b32',background:'linear-gradient(130deg,#fff8e4,#f4e7cc)',borderTop:'3px solid '+accent}}
-      onPointerDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}>
-      <header className="flex items-center justify-between" style={{fontSize:11,letterSpacing:'.09em',color:headColor}}>
-        <span>{label}</span><span aria-hidden="true">{mark}</span>
+    <article ref={paper} aria-label={label} className="relative rounded-sm px-4 pt-2.5 pb-2.5 shadow-lg"
+      style={{width:'min(216px, 70vw)',pointerEvents:'auto',transform:'rotate(-2deg)',transformOrigin:'50% 100%',
+        color:'#473b32',background:'linear-gradient(130deg,#fff8e4,#f4e7cc)',borderTop:'3px solid '+accent}}>
+      <header className="flex items-center justify-between gap-2" style={{fontSize:11,letterSpacing:'.09em',color:headColor}}>
+        <span className="flex items-center gap-1"><span>{label}</span><span aria-hidden="true">{mark}</span></span>
+        <button type="button" aria-label={zh?'收起信纸':'Close letter'}
+          onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();onClose();}}
+          className="w-6 h-6 -mr-1.5 -mt-0.5 rounded-full flex items-center justify-center text-sm leading-none hover:bg-black/10 active:scale-90 transition-transform"
+          style={{color:headColor}}>×</button>
       </header>
       <div className="wish-ink" tabIndex={0} aria-label={label}
-        style={{visibility:'visible',opacity:1,maxHeight:'min(26dvh, 146px)',marginTop:7,whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:18,lineHeight:1.5}}>
+        onWheel={e=>{if(e.currentTarget.scrollHeight>e.currentTarget.clientHeight) e.stopPropagation();}}
+        onPointerDown={e=>{if(e.currentTarget.scrollHeight>e.currentTarget.clientHeight) e.stopPropagation();}}
+        style={{visibility:'visible',opacity:1,maxHeight:'min(26dvh, 152px)',marginTop:6,whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:18,lineHeight:1.5}}>
         {letter.kind==='wish' ? wish?.text : zh?letter.zh:letter.en}
       </div>
     </article>
@@ -248,10 +254,12 @@ function GiftLetter({letter, paper}:{letter:Letter;paper:RefObject<HTMLElement|n
 interface BoxProps {
   index:number; color:string; parts:Parts; tap:RefObject<boolean>; steadyLetter:(index:number)=>void;
   photoUrl?:string; rememberOpened:(index:number,photo?:string)=>void;
+  letterVisible:boolean; onFocusLetter:(index:number|null)=>void; onHoverChange:(hovered:boolean)=>void;
 }
-/** 每盒只在本页首次点击时打开；动画停在终点，刷新后重新从合盖开始。 */
-function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOpened}:BoxProps) {
+/** 每盒首次点击打开；信纸收起后再次点击已开盖礼盒可重看；悬停给与发光和放大反馈。 */
+function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOpened,letterVisible,onFocusLetter,onHoverChange}:BoxProps) {
   const [openedKind,setOpenedKind]=useState<Kind|'photo'|null>(null);
+  const [hovered,setHovered]=useState(false);
   const kind=openedKind ?? (photoUrl?'photo':GIFTS[index%GIFTS.length]);
   const open=openedKind!==null;
   const root=useRef<THREE.Group>(null), hinge=useRef<THREE.Group>(null), toy=useRef<THREE.Group>(null);
@@ -259,11 +267,16 @@ function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOp
   const paper=useRef<HTMLElement>(null);
   const boundLetter=useRef<Letter|null>(null);
   const timing=useRef({start:0,yaw:0,settled:false,reduced:false});
+  const hoverScale=useRef(1);
   const positions=useMemo(()=>new Float32Array(SPARKS*3),[]);
   function openGift(event:ThreeEvent<MouseEvent>) {
-    if (!tap.current || event.nativeEvent.button!==0 || event.distance>GIFT_PICK_DISTANCE || event.delta>5) return;
+    if (!tap.current || event.nativeEvent.button!==0 || event.distance>GIFT_PICK_DISTANCE || event.delta>CLICK_SLOP) return;
     event.stopPropagation();
-    if (open || !root.current) return;
+    if (!root.current) return;
+    if (open) {
+      if (boundLetter.current) onFocusLetter(letterVisible ? null : index);
+      return;
+    }
     // 只在第一次拆这盒时定下信件。愿望没有署名或远端来源，只取本页已经挂好的原文。
     if (kind==='love'||kind==='wish'||kind==='bless') {
       const variant=variantForKind(index,kind);
@@ -282,6 +295,7 @@ function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOp
         boundLetter.current={kind:'mail',zh,en};
       }
       steadyLetter(index);
+      onFocusLetter(index);
     }
     const eye=root.current.worldToLocal(event.camera.getWorldPosition(new THREE.Vector3()));
     timing.current={start:performance.now(),yaw:Math.atan2(eye.x,eye.z),
@@ -289,7 +303,14 @@ function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOp
     rememberOpened(index,photoUrl);
     setOpenedKind(kind);
   }
-  useFrame(()=>{
+  useFrame((_, delta)=>{
+    if (root.current) {
+      const targetScale = hovered && (!open || boundLetter.current) ? 1.12 : 1;
+      if (Math.abs(hoverScale.current - targetScale) > 0.002) {
+        hoverScale.current = THREE.MathUtils.lerp(hoverScale.current, targetScale, Math.min(1, delta * 14));
+        root.current.scale.setScalar(hoverScale.current);
+      }
+    }
     if (!open||!hinge.current||timing.current.settled) return;
     const anim=timing.current, t=(performance.now()-anim.start)/1000;
     const ease=THREE.MathUtils.smoothstep;
@@ -328,12 +349,15 @@ function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOp
     if (t>=1.9) anim.settled=true;
   });
   const ribbonColor = index % 2 === 0 ? '#ffffff' : '#ffe29a';
+  const glow = hovered && (!open || boundLetter.current) ? 0.24 : 0;
   const letter=boundLetter.current;
-  return <group ref={root} name={`gift-${index+1}-${kind}`} onClick={openGift}>
-    <mesh geometry={parts.shell} castShadow receiveShadow><meshStandardMaterial color={color} roughness={.3} metalness={.4}/></mesh>
+  return <group ref={root} name={`gift-${index+1}-${kind}`} onClick={openGift}
+    onPointerOver={e=>{if(e.distance<=GIFT_PICK_DISTANCE){e.stopPropagation();setHovered(true);onHoverChange(true);}}}
+    onPointerOut={()=>{setHovered(false);onHoverChange(false);}}>
+    <mesh geometry={parts.shell} castShadow receiveShadow><meshStandardMaterial color={color} roughness={.3} metalness={.4} emissive="#ffe29a" emissiveIntensity={glow}/></mesh>
     <mesh geometry={parts.bands}><meshStandardMaterial color={ribbonColor} roughness={.36} metalness={index % 2 === 0 ? 0.05 : 0.35}/></mesh>
     <group name="lid" ref={hinge} position={[0,.5,-.3]}>
-      <mesh geometry={parts.lid} castShadow receiveShadow><meshStandardMaterial color={color} roughness={.3} metalness={.4}/></mesh>
+      <mesh geometry={parts.lid} castShadow receiveShadow><meshStandardMaterial color={color} roughness={.3} metalness={.4} emissive="#ffe29a" emissiveIntensity={glow}/></mesh>
       <mesh geometry={parts.lidBands}><meshStandardMaterial color={ribbonColor} roughness={.36} metalness={index % 2 === 0 ? 0.05 : 0.35}/></mesh>
     </group>
     {open&&<>
@@ -343,7 +367,7 @@ function GiftBoxGeometry({index,color,parts,tap,steadyLetter,photoUrl,rememberOp
           <group ref={head} name="jack-head"><JackHead parts={parts}/></group>
         </>:kind==='photo' ? (photoUrl&&<Suspense fallback={null}><GiftPhoto url={photoUrl}/></Suspense>) : <Keepsake kind={kind} parts={parts}/>}
       </group>}
-      {letter&&<GiftLetter letter={letter} paper={paper}/>}
+      {letter&&letterVisible&&<GiftLetter letter={letter} paper={paper} onClose={()=>onFocusLetter(null)}/>}
       <points ref={sparks} visible={false} frustumCulled={false} raycast={()=>{}}>
         <bufferGeometry><bufferAttribute attach="attributes-position" args={[positions,3]}/></bufferGeometry>
         <pointsMaterial color="#ffdc86" size={.037} transparent blending={THREE.AdditiveBlending} depthWrite={false}/>
@@ -412,23 +436,34 @@ const Gifts = () => {
   const letterPhases=useRef(new Map<number,number>());
   const steadyLetter=(index:number)=>{letterPhases.current.set(index,clock.elapsedTime);};
   const tap=useRef(false);
+  const [activeLetter, setActiveLetter] = useState<number | null>(null);
+  const hoverCount = useRef(0);
   const surface=useThree(s=>s.events.connected||s.gl.domElement) as HTMLElement;
   const canvas=useThree(s=>s.gl.domElement);
+  const onHoverChange = (hovered: boolean) => {
+    hoverCount.current = Math.max(0, hoverCount.current + (hovered ? 1 : -1));
+    if (hoverCount.current > 0) canvas.dataset.hoverGift = 'true';
+    else delete canvas.dataset.hoverGift;
+  };
+  useEffect(()=>()=>{ delete canvas.dataset.hoverGift; },[canvas]);
   useEffect(()=>{
-    // 记录整段手势，拖出再拖回或双指缩放都不能拆礼物；信纸上的点击也不穿透。
+    // 记录整段手势，拖出再拖回或双指缩放都不能拆礼物；Esc 收起当前信纸。
     let pointer=-1,x=0,y=0;
     const down=(e:PointerEvent)=>{tap.current=e.isPrimary&&e.button===0&&e.target===canvas;pointer=e.pointerId;x=e.clientX;y=e.clientY;};
-    const move=(e:PointerEvent)=>{if(e.pointerId===pointer&&Math.hypot(e.clientX-x,e.clientY-y)>5) tap.current=false;};
+    const move=(e:PointerEvent)=>{if(e.pointerId===pointer&&Math.hypot(e.clientX-x,e.clientY-y)>CLICK_SLOP) tap.current=false;};
     const cancel=()=>{tap.current=false;};
+    const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape') setActiveLetter(null);};
     surface.addEventListener('pointerdown',down,true);
     document.addEventListener('pointermove',move,true);
     document.addEventListener('pointercancel',cancel,true);
     window.addEventListener('blur',cancel);
+    window.addEventListener('keydown',onKey);
     return ()=>{
       surface.removeEventListener('pointerdown',down,true);
       document.removeEventListener('pointermove',move,true);
       document.removeEventListener('pointercancel',cancel,true);
       window.removeEventListener('blur',cancel);
+      window.removeEventListener('keydown',onKey);
     };
   },[surface,canvas]);
 
@@ -488,7 +523,8 @@ const Gifts = () => {
         {colors.map((color, i) => (
             <group key={i} ref={(el) => { if (el) itemRefs.current[i] = el; }}>
                 <GiftBoxGeometry index={i} color={color} parts={parts} tap={tap} steadyLetter={steadyLetter}
-                  photoUrl={photoSlots.get(i)} rememberOpened={rememberOpened} />
+                  photoUrl={photoSlots.get(i)} rememberOpened={rememberOpened}
+                  letterVisible={activeLetter === i} onFocusLetter={setActiveLetter} onHoverChange={onHoverChange} />
             </group>
         ))}
     </group>

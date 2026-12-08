@@ -7,17 +7,15 @@ import { TreeMorphState } from "../types";
 import { generateSpiralPath } from "../utils/geometry";
 import { TOUCH_LAYOUT, TREE_CONFIG } from "../constants";
 
-const NEAR_DRAG_MARGIN = 1.5;
-const HEIGHT_MIN = -9;
-const HEIGHT_MAX = 10;
-const DRAG_SLOP = 4;
+const HEIGHT_MIN = -10.5;
+const HEIGHT_MAX = 10.5;
 const TOUCH_MAX_DISTANCE = 100;
 const touchActions = {
   one: CameraControlsImpl.ACTION.TOUCH_ROTATE,
   two: CameraControlsImpl.ACTION.TOUCH_DOLLY_TRUCK,
   three: CameraControlsImpl.ACTION.NONE,
 };
-const touchPanBounds = new THREE.Box3(new THREE.Vector3(-8, HEIGHT_MIN, -8), new THREE.Vector3(8, HEIGHT_MAX, 8));
+const touchPanBounds = new THREE.Box3(new THREE.Vector3(-11, HEIGHT_MIN, -11), new THREE.Vector3(11, HEIGHT_MAX, 11));
 
 function isRideState(state: TreeMorphState) {
   return state === TreeMorphState.RIDE || state === TreeMorphState.RIDE_RIBBON ||
@@ -131,6 +129,9 @@ const CameraRig: React.FC = () => {
 
       const delta = e.deltaY * 0.0015;
       const current = state.morphProgress;
+      const dist = controlsRef.current?.distance ?? 50;
+      // 树已成形且在近/中景浏览时，滚轮专心缩放镜头，不再误触把树打散；退到远景或散开态下照常控制聚散。
+      if (current >= 0.95 && delta < 0 && dist < 44) return;
       const next = Math.max(0, Math.min(1, current + delta));
 
       state.setMorphProgress(next);
@@ -146,95 +147,31 @@ const CameraRig: React.FC = () => {
     return () => surface.removeEventListener("wheel", handleWheel);
   }, [surface]);
 
+  // 画布抓手光标反馈：悬停可抓，拖动时紧握
   useEffect(() => {
-    if (!(camera instanceof THREE.PerspectiveCamera)) return;
-    const perspective = camera;
-    const element = surface;
-    const ownerDocument = element.ownerDocument;
-    const activePointers = new Set<number>();
-    const target = new THREE.Vector3();
-    let drag: {
-      id: number; lastY: number; controls: CameraControls; polarSpeed: number; moving: boolean;
-    } | undefined;
-
-    function endDrag() {
-      if (!drag) return;
-      drag.controls.polarRotateSpeed = drag.polarSpeed;
-      drag = undefined;
-    }
-
-    function onPointerDown(event: PointerEvent) {
-      // 单指始终环视；双指平移和捏合缩放交给同一个原版控制器。
-      if (TOUCH_LAYOUT && event.pointerType === "touch") return;
-      const ink = event.target instanceof Element ? event.target.closest<HTMLElement>(".wish-ink") : null;
-      if (ink && ink.scrollHeight > ink.clientHeight) return;
-      activePointers.add(event.pointerId);
-      if (activePointers.size !== 1) {
-        // 双指缩放仍由原版控制器处理，不接着拖单指留下的视角。
-        endDrag();
-        return;
-      }
-      const controls = controlsRef.current;
-      const state = useStore.getState();
-      if (!controls?.enabled || !event.isPrimary || event.button !== 0 ||
-        controls.distance > controls.minDistance + NEAR_DRAG_MARGIN ||
-        isRideState(state.treeState) || (state.isCameraEnabled && state.isHandDetected)) return;
-      drag = {
-        id: event.pointerId, lastY: event.clientY, controls,
-        polarSpeed: controls.polarRotateSpeed, moving: false,
-      };
-      // 拉到最近时，竖向拖动沿树身平移；横向仍交给原版环视。
-      controls.polarRotateSpeed = 0;
-    }
-
-    function onPointerMove(event: PointerEvent) {
-      if (!drag || event.pointerId !== drag.id) return;
-      const state = useStore.getState();
-      if (!drag.controls.enabled || isRideState(state.treeState) ||
-        (state.isCameraEnabled && state.isHandDetected)) {
-        endDrag();
-        return;
-      }
-      const deltaY = event.clientY - drag.lastY;
-      if (!drag.moving && Math.abs(deltaY) < DRAG_SLOP) return;
-      const viewportHeight = element.clientHeight;
-      if (!viewportHeight) return;
-      drag.moving = true;
-      drag.lastY = event.clientY;
-      const visibleHeight = 2 * drag.controls.distance * Math.tan(THREE.MathUtils.degToRad(perspective.getEffectiveFOV()) / 2);
-      moveAtHeight(drag.controls, target, deltaY * visibleHeight / viewportHeight, false);
-    }
-
-    function onPointerEnd(event: PointerEvent) {
-      activePointers.delete(event.pointerId);
-      if (event.pointerId === drag?.id) endDrag();
-    }
-
-    function cancelPointers() {
-      activePointers.clear();
-      endDrag();
-    }
-
-    element.addEventListener("pointerdown", onPointerDown, true);
-    ownerDocument.addEventListener("pointermove", onPointerMove, true);
-    ownerDocument.addEventListener("pointerup", onPointerEnd, true);
-    ownerDocument.addEventListener("pointercancel", onPointerEnd, true);
-    window.addEventListener("blur", cancelPointers);
-    return () => {
-      cancelPointers();
-      element.removeEventListener("pointerdown", onPointerDown, true);
-      ownerDocument.removeEventListener("pointermove", onPointerMove, true);
-      ownerDocument.removeEventListener("pointerup", onPointerEnd, true);
-      ownerDocument.removeEventListener("pointercancel", onPointerEnd, true);
-      window.removeEventListener("blur", cancelPointers);
+    const down = (e: PointerEvent) => {
+      if (e.target === canvas && e.isPrimary) canvas.dataset.dragging = "true";
     };
-  }, [camera, surface]);
+    const up = () => { delete canvas.dataset.dragging; };
+    canvas.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", up);
+    return () => {
+      delete canvas.dataset.dragging;
+      canvas.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", up);
+    };
+  }, [canvas]);
 
-  // Keyboard Controls
+  // Keyboard Controls (方向键 / WASD 环视与升降，+/- 缩放)
   useEffect(() => {
     const target = new THREE.Vector3();
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key))
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "w", "a", "s", "d", "+", "=", "-"].includes(key))
         return;
       if (e.target instanceof HTMLElement &&
         (e.target.matches("input, textarea, select, .wish-ink") || e.target.isContentEditable)) return;
@@ -244,21 +181,32 @@ const CameraRig: React.FC = () => {
       if (!controls?.enabled || isRideState(state.treeState)) return;
       e.preventDefault();
 
-      const rotSpeed = 0.05;
-      const moveSpeed = 0.5;
+      const rotSpeed = 0.08;
+      const moveSpeed = 0.8;
 
-      switch (e.key) {
+      switch (key) {
         case "ArrowLeft":
+        case "a":
           void controls.rotate(-rotSpeed, 0, true);
           break;
         case "ArrowRight":
+        case "d":
           void controls.rotate(rotSpeed, 0, true);
           break;
         case "ArrowUp":
+        case "w":
           moveAtHeight(controls, target, moveSpeed, true);
           break;
         case "ArrowDown":
+        case "s":
           moveAtHeight(controls, target, -moveSpeed, true);
+          break;
+        case "+":
+        case "=":
+          void controls.dolly(3.5, true);
+          break;
+        case "-":
+          void controls.dolly(-3.5, true);
           break;
       }
     };
@@ -429,12 +377,17 @@ const CameraRig: React.FC = () => {
     <CameraControls
       ref={controlsRef}
       makeDefault
-      minPolarAngle={1.4}
-      maxPolarAngle={1.85}
-      minDistance={15}
-      maxDistance={TOUCH_LAYOUT ? TOUCH_MAX_DISTANCE : 70}
-      smoothTime={TOUCH_LAYOUT ? 0.3 : 1.0}
-      dollySpeed={TOUCH_LAYOUT ? 1.15 : 0.5}
+      minPolarAngle={0.72}
+      maxPolarAngle={2.12}
+      minDistance={9.5}
+      maxDistance={TOUCH_LAYOUT ? TOUCH_MAX_DISTANCE : 76}
+      smoothTime={TOUCH_LAYOUT ? 0.18 : 0.22}
+      draggingSmoothTime={0.11}
+      dollySpeed={TOUCH_LAYOUT ? 1.25 : 0.9}
+      polarRotateSpeed={0.85}
+      azimuthRotateSpeed={0.95}
+      truckSpeed={1.25}
+      boundaryFriction={0.15}
       {...(TOUCH_LAYOUT ? { touches: touchActions } : {})}
     />
   );

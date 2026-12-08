@@ -110,13 +110,13 @@ export default function WishCards() {
       tap = e.isPrimary && e.button === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
     };
     const move = (e: PointerEvent) => {
-      if (tap && e.pointerId === tap.id && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 5) cancel();
+      if (tap && e.pointerId === tap.id && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8) cancel();
     };
     const click = (e: MouseEvent) => {
       const target = e.target;
       if (!(target instanceof Element)) return;
       // 判整段轨迹而非起终点；从纸上起拖又拖回原地，也只算移动镜头。键盘点击不受影响。
-      const dragged = e.detail !== 0 && (!tap || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 5);
+      const dragged = e.detail !== 0 && (!tap || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8);
       cancel();
       if (dragged) {
         if (target.closest(".wish-pick")) e.stopPropagation();
