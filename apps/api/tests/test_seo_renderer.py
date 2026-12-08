@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -14,6 +15,7 @@ from starlette.requests import Request
 from app.api.seo import base_url
 from app.core.config import Settings
 from app.core.exceptions import AppError
+from app.models.user import User
 from app.schemas.seo import SeoMetaResponse, SitemapUrl
 from app.services.seo import (
     SeoPageDocument,
@@ -299,9 +301,6 @@ async def test_content_activity_queries_compile_without_database_access() -> Non
 
 
 def test_public_profile_counts_are_person_actions():
-    from types import SimpleNamespace
-    from app.models.user import User
-
     profile = cast(User, SimpleNamespace(
         id="sample", username="author", display_name="Author", bio=None,
         avatar_url=None, created_at=datetime(2026, 12, 8, tzinfo=UTC), is_persona=False,

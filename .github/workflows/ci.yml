@@ -195,6 +195,9 @@ jobs:
           cache: pnpm
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
+      # 主站的会话测试会导入 Desk，按 Desk 独立工作区安装其依赖。
+      - name: Install Desk dependencies for the cross-app session test
+        run: pnpm --dir apps/desk install --no-frozen-lockfile
       - name: Lint
         run: pnpm --dir apps/web lint
       - name: OpenAPI generated types
