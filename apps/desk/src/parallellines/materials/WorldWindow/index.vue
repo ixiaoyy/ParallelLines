@@ -1,5 +1,5 @@
 <template>
-  <section class="world-window" aria-label="世界开一扇窗">
+  <section class="world-window" :aria-label="MATERIAL_LIST_MAP.WorldWindow.text">
     <!-- 组件库复用静态预览，不加载第三方媒体。 -->
     <svg
       v-if="preview"
@@ -140,6 +140,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { uid } from '@/utils'
+import { MATERIAL_LIST_MAP } from '@/constanst'
 import { loadGalleryPhoto } from './gallery'
 import {
   DEFAULT_CATEGORY,

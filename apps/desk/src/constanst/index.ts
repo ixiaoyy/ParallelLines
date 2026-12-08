@@ -3,6 +3,8 @@ const badgeSvg = (title: string, accent: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="140" viewBox="0 0 256 140"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${accent}" stop-opacity="0.22"/><stop offset="100%" stop-color="#1e293b" stop-opacity="0.08"/></linearGradient></defs><rect width="256" height="140" rx="14" fill="url(#g)"/><rect x="1" y="1" width="254" height="138" rx="13" fill="none" stroke="${accent}" stroke-opacity="0.35"/><text x="128" y="76" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="20" font-weight="600" fill="#334155">${title}</text></svg>`
   )}`
 
+const WORLD_WINDOW_LABEL = '世界云窗'
+
 export const MATERIAL_LIST_MAP: Record<string, MaterialConstanst> = {
   Clock: {
     label: 'Clock',
@@ -35,7 +37,7 @@ export const MATERIAL_LIST_MAP: Record<string, MaterialConstanst> = {
     img: badgeSvg('闹钟与定时', '#a78bfa')
   },
   DailyNonogram: { label: 'DailyNonogram', text: '5×5 每日涂格', img: badgeSvg('5×5 每日涂格', '#2563eb') },
-  WorldWindow: { label: 'WorldWindow', text: '世界开一扇窗', img: badgeSvg('世界开一扇窗', '#0284c7') },
+  WorldWindow: { label: 'WorldWindow', text: WORLD_WINDOW_LABEL, img: badgeSvg(WORLD_WINDOW_LABEL, '#0284c7') },
   GameLibrary: { label: 'GameLibrary', text: '我的游戏', img: badgeSvg('我的游戏', '#4f46e5') },
   CircleHot: { label: 'CircleHot', text: '圈子热帖', img: badgeSvg('圈子热帖', '#2563eb') },
   TimestampConverter: { label: 'TimestampConverter', text: '时间戳换算', img: badgeSvg('时间戳换算', '#2563eb') },

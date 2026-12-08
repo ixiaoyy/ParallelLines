@@ -24,7 +24,7 @@ export const WORLD_WINDOW_CATEGORIES: ReadonlyArray<{ value: WorldWindowCategory
 ]
 
 /**
- * 首批「世界开一扇窗」窗景清单：
+ * 首批图源清单：
  * GOES 云图使用 SSEC 和加拿大环境与气候变化部发布的红外静图，避免依赖当前网络无法访问的 STAR CDN。
  * 康奈尔鸟站直播仍默认静音。
  */
