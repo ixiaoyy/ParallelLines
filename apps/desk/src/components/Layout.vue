@@ -24,8 +24,9 @@
         :w="item.w"
         :h="item.h"
         :i="item.i"
-        :drag-allow-from="item.material === 'WorldWindow' ? '.world-grid-move' : null"
-        :style="{ 'z-index': item.zIndex || 1 }"
+        :is-draggable="item.material === 'WorldWindow' ? false : null"
+        :is-resizable="item.material === 'WorldWindow' ? false : null"
+        :style="[{ 'z-index': item.zIndex || 1 }, gridWorldWindowPreview(item)]"
       >
         <div
           v-if="!item.refresh"
@@ -58,14 +59,11 @@
             @remove="deleteCompactItem(item)"
           />
           <span v-if="companionTargets[item.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[item.i].dataset.originHeight }">随行中</span>
-          <!-- 网格窗景的编辑手柄放在 iframe 上方；未转换前仍由原栅格调整位置和尺寸。 -->
+          <!-- 旧栅格窗景直接拖动或缩放；松手才转成自由摆放，不打断正在进行的指针捕获。 -->
           <template v-if="item.material === 'WorldWindow' && !isLock && !companionTargets[item.i]">
-            <span class="world-move world-grid-move" title="拖动播放器" aria-hidden="true">⋮⋮</span>
-            <button type="button" class="world-detach" aria-label="自由摆放" title="自由摆放" @click.stop="detachWorldWindow($event, item)">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3" />
-              </svg>
-            </button>
+            <button type="button" class="world-move" aria-label="移动播放器" title="按住画面即可移动（也可用方向键）" @pointerdown.stop.prevent="startWorldWindowDrag($event, item, false)" @keydown="nudgeWorldWindow($event, item, false)"><span class="world-grip" aria-hidden="true">⋮⋮</span></button>
+            <button type="button" class="world-center" aria-label="水平居中" title="水平居中" @click.stop="centerWorldWindow($event, item)">居中</button>
+            <button type="button" class="world-resize" aria-label="调整播放器大小" title="拖动缩放（也可用方向键）" @pointerdown.stop.prevent="startWorldWindowDrag($event, item, true)" @keydown="nudgeWorldWindow($event, item, true)">◢</button>
           </template>
           <div :ref="outletRef(item.i, 'wide')" class="widget-outlet" />
         </div>
@@ -190,7 +188,8 @@
         <span v-if="companionTargets[element.i]" class="companion-origin-note" :style="{ minHeight: companionTargets[element.i].dataset.originHeight }">随行中</span>
         <!-- 自由摆放只在编辑时提供手柄，播放区域不接管拖动。 -->
         <template v-if="element.material === 'WorldWindow' && !isLock && !companionTargets[element.i]">
-          <button type="button" class="world-move" aria-label="移动播放器" title="拖动播放器（也可用方向键）" @pointerdown.stop.prevent="startWorldWindowDrag($event, element, false)" @keydown="nudgeWorldWindow($event, element, false)">⋮⋮</button>
+          <button type="button" class="world-move" aria-label="移动播放器" title="按住画面即可移动（也可用方向键）" @pointerdown.stop.prevent="startWorldWindowDrag($event, element, false)" @keydown="nudgeWorldWindow($event, element, false)"><span class="world-grip" aria-hidden="true">⋮⋮</span></button>
+          <button type="button" class="world-center" aria-label="水平居中" title="水平居中" @click.stop="centerWorldWindow($event, element)">居中</button>
           <button type="button" class="world-resize" aria-label="调整播放器大小" title="拖动缩放（也可用方向键）" @pointerdown.stop.prevent="startWorldWindowDrag($event, element, true)" @keydown="nudgeWorldWindow($event, element, true)">◢</button>
         </template>
         <Teleport :to="companionTargets?.[element.i] || 'body'" :disabled="!companionTargets?.[element.i]">
@@ -544,7 +543,7 @@ export default defineComponent({
 
     // 固定播放器复用原有像素尺寸和锚点。窗口缩小时只约束显示位置，不覆盖已保存的位置。
     type WorldRect = { x: number; y: number; w: number; h: number }
-    const dragPreview = ref<{ i: string; rect: WorldRect }>()
+    const dragPreview = ref<{ i: string; rect: WorldRect; gridOrigin?: WorldRect }>()
     const boundWorldRect = ({ x, y, w, h }: WorldRect): WorldRect => {
       const width = Math.min(windowWidth.value, Math.max(240, w))
       const height = Math.min(windowHeight.value, Math.max(135, h))
@@ -556,15 +555,20 @@ export default defineComponent({
       }
     }
 
-    /** 显式脱离栅格时沿用当前位置、尺寸和组件 ID，确保已选图源继续有效。 */
-    const detachWorldWindow = (event: MouseEvent, item: ComponentOptions) => {
-      if (isLock.value || isCompactViewport.value || !item.i || companionTargets.value[item.i]) return
-      const anchor = (event.currentTarget as HTMLElement).closest('.item-content')
-      if (!anchor || !store.list.some(entry => entry.i === item.i)) return
+    // 用实际视口计算水平中点，避免桌面栅格预留的间距把窗景带偏。
+    const centeredWorldX = (width: number) => Math.max(0, Math.round((document.documentElement.clientWidth - width) / 2))
+
+    /** 以旧卡片当前屏幕位置为起点，避免首次拖动或居中时跳回初始位置。 */
+    const gridWorldWindowRect = (handle: HTMLElement): WorldRect | undefined => {
+      const anchor = handle.closest('.item-content')
+      if (!anchor) return
       const { left, top, width, height } = anchor.getBoundingClientRect()
-      const rect = boundWorldRect({
-        x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height),
-      })
+      return { x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height) }
+    }
+
+    /** 保留旧卡 ID、图源和配置，只在用户实际移动、缩放或居中后切成自由摆放。 */
+    const detachWorldWindow = (item: ComponentOptions, rect: WorldRect) => {
+      if (!item.i || !store.list.some(entry => entry.i === item.i)) return
       const next = {
         ...item,
         position: 2,
@@ -588,6 +592,39 @@ export default defineComponent({
       })
     }
 
+    /** 固定窗景只改横向锚点和偏移，保留纵向锚点及原始尺寸。 */
+    const centerWorldWindow = (event: MouseEvent, item: ComponentOptions) => {
+      if (isLock.value || isCompactViewport.value || dragPreview.value) return
+      if (item.position === 1) {
+        const origin = gridWorldWindowRect(event.currentTarget as HTMLElement)
+        if (origin) {
+          const rect = boundWorldRect(origin)
+          detachWorldWindow(item, { ...rect, x: centeredWorldX(rect.w) })
+        }
+        return
+      }
+      const { mode, y } = item.affixInfo || { mode: 1, y: 0 }
+      item.affixInfo = {
+        mode: [1, 2].includes(mode) ? 1 : 3,
+        x: centeredWorldX(worldWindowRect(item).w),
+        y,
+      }
+    }
+
+    /** 用现有网格 DOM 预览移动和缩放，不在拖动中修改布局或重建播放器。 */
+    const gridWorldWindowPreview = (item: ComponentOptions) => {
+      const preview = dragPreview.value
+      if (!preview?.gridOrigin || preview.i !== item.i) return
+      const { rect, gridOrigin } = preview
+      return {
+        transform: `translate(${rect.x - gridOrigin.x}px, ${rect.y - gridOrigin.y}px)`,
+        width: rect.w + 'px',
+        height: rect.h + 'px',
+        zIndex: 10000,
+        transition: 'none',
+      }
+    }
+
     const worldWindowPosition = (item: ComponentOptions) => {
       const preview = dragPreview.value
       const rect = preview && preview.i === item.i ? preview.rect : worldWindowRect(item)
@@ -599,6 +636,10 @@ export default defineComponent({
       : { ...start, x: start.x + dx, y: start.y + dy })
 
     const saveWorldRect = (item: ComponentOptions, rect: WorldRect) => {
+      if (item.position === 1) {
+        detachWorldWindow(item, rect)
+        return
+      }
       // 拖动完成后一次性写回既有配置，坐标为 0（贴边）也必须保存。
       item.w = rect.w
       item.h = rect.h
@@ -609,21 +650,29 @@ export default defineComponent({
       const id = item.i
       if (!id || isLock.value || !event.isPrimary || event.button !== 0 || dragPreview.value) return
       const handle = event.currentTarget as HTMLButtonElement
-      const start = worldWindowRect(item)
+      const gridOrigin = item.position === 1 ? gridWorldWindowRect(handle) : undefined
+      if (item.position === 1 && !gridOrigin) return
+      const start = gridOrigin || worldWindowRect(item)
       const pointer = event.pointerId
-      handle.focus()
+      handle.focus({ preventScroll: true })
       handle.setPointerCapture(pointer)
-      dragPreview.value = { i: id, rect: start }
+      dragPreview.value = { i: id, rect: start, gridOrigin }
 
+      const changedRect = (next: PointerEvent) => {
+        const dx = next.clientX - event.clientX
+        const dy = next.clientY - event.clientY
+        // 单击或轻微抖动不应修改布局，也不应把旧卡切换为固定卡。
+        return Math.hypot(dx, dy) >= 3 ? changeWorldRect(start, dx, dy, resize) : start
+      }
       const move = (next: PointerEvent) => {
         if (next.pointerId !== pointer) return
-        dragPreview.value = { i: id, rect: changeWorldRect(start, next.clientX - event.clientX, next.clientY - event.clientY, resize) }
+        dragPreview.value = { i: id, rect: changedRect(next), gridOrigin }
       }
       const finish = (end: PointerEvent) => {
         if (end.pointerId !== pointer) return
-        if (end.type === 'pointerup' && !isLock.value && dragPreview.value?.i === item.i) {
-          const rect = changeWorldRect(start, end.clientX - event.clientX, end.clientY - event.clientY, resize)
-          saveWorldRect(item, rect)
+        if (end.type === 'pointerup' && !isLock.value && dragPreview.value?.i === id) {
+          const rect = changedRect(end)
+          if (rect !== start) saveWorldRect(item, rect)
         }
         dragPreview.value = undefined
         handle.removeEventListener('pointermove', move)
@@ -642,7 +691,10 @@ export default defineComponent({
       const step = event.shiftKey ? 16 : 2
       const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
       const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
-      saveWorldRect(item, changeWorldRect(worldWindowRect(item), dx, dy, resize))
+      const start = item.position === 1
+        ? gridWorldWindowRect(event.currentTarget as HTMLElement)
+        : worldWindowRect(item)
+      if (start) saveWorldRect(item, changeWorldRect(start, dx, dy, resize))
     }
 
     const handleComponentClick = (component: ComponentOptions, $event: MouseEvent) => {
@@ -706,7 +758,8 @@ export default defineComponent({
       computedPosition,
       handleAffixDragend,
       worldWindowPosition,
-      detachWorldWindow,
+      gridWorldWindowPreview,
+      centerWorldWindow,
       startWorldWindowDrag,
       nudgeWorldWindow,
       handleComponentClick,
@@ -866,8 +919,8 @@ export default defineComponent({
   }
 }
 
-.grid-wrapper .grid-item-WorldWindow .item-content > :is(.world-move, .world-detach),
-.affix-world-window .affix-item-content > :is(.world-move, .world-resize) {
+.grid-wrapper .grid-item-WorldWindow .item-content > :is(.world-move, .world-resize, .world-center),
+.affix-wrapper .affix-world-window .affix-item-content > :is(.world-move, .world-resize, .world-center) {
   position: absolute;
   z-index: 5;
   display: grid;
@@ -881,38 +934,54 @@ export default defineComponent({
   touch-action: none;
 }
 
-.world-detach { top: 3px; left: 78px; cursor: pointer; }
-.world-move { top: 3px; left: calc(50% - 16px); cursor: move; }
-.world-resize { bottom: 3px; right: 3px; cursor: nwse-resize; }
+// 编辑时整个画面都可抓取，覆盖 iframe 的鼠标区；编辑按钮仍在拖动层上方。
+.grid-wrapper .grid-item-WorldWindow .item-content > .world-move,
+.affix-wrapper .affix-world-window .affix-item-content > .world-move {
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: grab;
 
-// 编辑网格时 iframe 不能吃掉鼠标移动；锁定后恢复原生播放、音量和全屏。
-.grid-wrapper .grid-item-WorldWindow .show-outline-1 :deep(iframe) {
+  &:active { cursor: grabbing; }
+  &:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+}
+
+.world-grip {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  border-radius: 5px;
+  background: rgb(16 18 22 / .76);
   pointer-events: none;
 }
 
-// 底角把手是 grid-item 的原生子节点，需高于 iframe 才能命中缩放。
-.grid-wrapper :deep(.grid-item-WorldWindow > .vue-resizable-handle) {
-  z-index: 6;
-  bottom: 3px;
-  right: 3px;
-  cursor: nwse-resize;
-  border-radius: 5px;
-  transform: none !important;
-  background: rgb(16 18 22 / .76) !important;
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 7px;
-    border-right: 2px solid white;
-    border-bottom: 2px solid white;
-  }
+.grid-wrapper .grid-item-WorldWindow .item-content > .world-center,
+.affix-wrapper .affix-world-window .affix-item-content > .world-center {
+  top: 36px;
+  left: 3px;
+  width: auto;
+  padding: 0 9px;
+  white-space: nowrap;
+  cursor: pointer;
+  font-size: 12px;
 }
+
+.world-resize { bottom: 3px; right: 3px; cursor: nwse-resize; }
 
 .compact-flow-item.grid-item-WorldWindow .item-content { aspect-ratio: 16 / 9; }
 
 @media (any-pointer: coarse) {
-  .world-detach { left: 100px; }
+  .grid-wrapper .grid-item-WorldWindow .item-content > .world-center,
+  .affix-wrapper .affix-world-window .affix-item-content > .world-center { top: 48px; }
 }
 
 // 固定尺寸的卡片把工具栏放在独立网格行；挂载点仍保留，切屏和随行时不重建组件。
