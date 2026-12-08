@@ -11,6 +11,8 @@ RUN --mount=type=cache,id=parallellines-pnpm-11,target=/pnpm/store \
     pnpm install --filter @parallellines/web... --frozen-lockfile --store-dir=/pnpm/store
 
 COPY apps/web apps/web
+# Web 的圣诞树入口复用这两段浏览器逻辑；运行镜像仍仅复制 dist。
+COPY apps/wish-tree/utils/music.ts apps/wish-tree/utils/inviteIdentity.ts apps/wish-tree/utils/
 ARG VITE_API_BASE_URL=/api/v1
 ARG VITE_STATIC_ASSET_BASE_URL=https://img.pingxingxian.space/static/web
 ARG VITE_UNIFIED_AUTH_ENABLED=false
