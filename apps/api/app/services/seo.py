@@ -193,9 +193,10 @@ class SeoService:
         normalized = normalize_path(path)
         # 独立站空间和公开讨论分列，兼容旧网址只改变来源，不合并两个规范路径。
         if forum_home and normalized in {"/", "/forum"}:
+            title = site_brand_name(identity.title)
             return self._site_meta(
                 identity, base_url, normalized,
-                title=f"{site_brand_name(identity.title)} · 圈子" if normalized == "/" else site_brand_name(identity.title),
+                title=f"{title} · 圈子" if normalized == "/" else title,
                 description=forum_description(identity),
             )
         # 游戏元信息和首屏使用同一登记文案，参数与片段不形成额外规范地址。
