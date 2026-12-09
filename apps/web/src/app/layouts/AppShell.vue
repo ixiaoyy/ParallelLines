@@ -101,6 +101,9 @@ const LEGACY_BRAND_LOGO_URLS = new Set([
 const PUBLIC_ROUTE_PREFETCH_DELAY_MS = 2_400;
 const ACCOUNT_ROUTE_PREFETCH_DELAY_MS = 1_800;
 const IDLE_PREFETCH_TIMEOUT_MS = 4_000;
+const isForumLandingRoute = computed(() =>
+  route.name === "forum-home" || (IS_FORUM_SITE && route.name === "personal-space"),
+);
 const currentUser = computed(() => currentUserQuery.data.value);
 // Normalizes deferred taxonomy results into stable arrays consumed by the reusable rail.
 // Parameters: none. Return values are current board/tag lists; side effect: none.
@@ -387,8 +390,12 @@ function scheduleAccountRoutePrefetch(user: UserPublic) {
 // Schedules non-critical work after the initial route has had time to fetch and paint.
 // Key parameters: `callback` runs once and `delayMs` keeps route prefetches off the critical path. Side effect: registers timers/idle callbacks.
 function scheduleIdleTask(callback: () => void, delayMs: number) {
+  // 圈子与公共论坛首页只加载当前页面；从其他页返回首页时也不执行已排队的路由预取。
+  if (isForumLandingRoute.value) return;
   window.setTimeout(() => {
-    void runWhenBrowserIdle(IDLE_PREFETCH_TIMEOUT_MS).then(callback);
+    void runWhenBrowserIdle(IDLE_PREFETCH_TIMEOUT_MS).then(() => {
+      if (!isForumLandingRoute.value) callback();
+    });
   }, delayMs);
 }
 
@@ -614,6 +621,17 @@ function t(key: string, fallback: string) {
     </Transition>
 
     <main class="shell-main">
+      <!-- 圈子两类首页都保留常显入口，窄屏不依赖折叠菜单。 -->
+      <nav
+        v-if="IS_FORUM_SITE && isForumLandingRoute"
+        class="forum-section-nav"
+        :aria-label="uiText('圈子与论坛导航')"
+      >
+        <RouterLink :to="{ name: 'personal-space' }">
+          {{ t('nav.my_space', '我的空间') }}
+        </RouterLink>
+        <RouterLink :to="{ name: 'forum-home' }">{{ uiText('公共论坛') }}</RouterLink>
+      </nav>
       <slot />
     </main>
     <footer v-if="!isAuthRoute && !isPlayGameRoute" class="forum-site-footer">

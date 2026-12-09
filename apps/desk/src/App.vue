@@ -23,14 +23,7 @@
       @show-auxiliary-config="showAuxiliaryConfig"
     />
     <DeskOfficePet v-if="officePetEnabled" @hide="setOfficePet(false)" />
-    <DeskFirstRun
-      v-if="firstRunVisible && firstRunCountdown && !toolPinRequest"
-      :work-end="firstRunCountdown.componentSetting?.workEnd || '18:00'"
-      :payday-day="Number(firstRunCountdown.componentSetting?.paydayDay) || 15"
-      @finish="finishFirstRun"
-      @save="saveFirstRun"
-    />
-    <div class="desk-widget-layer" :class="{ 'has-first-run': firstRunVisible && firstRunCountdown && !toolPinRequest }">
+    <div class="desk-widget-layer">
       <Layout @edit="showEditDialog" />
     </div>
     <DeskWidgetGallery
@@ -67,7 +60,6 @@ import { sanitizeComponent, sanitizeComponentList, sanitizeGlobal } from '@/para
 import { handleIncomingPinShortcut } from '@/parallellines/pinShortcut'
 import { resolvePublicToolPin } from '@/parallellines/publicToolPin'
 import DeskPublicToolPin from '@/parallellines/components/DeskPublicToolPin.vue'
-import DeskFirstRun from '@/parallellines/components/DeskFirstRun.vue'
 import DeskQuickBar from '@/parallellines/components/DeskQuickBar.vue'
 import { startCloudSync } from '@/parallellines/cloudSync'
 import { DEFAULT_DESK_PRESET, deskPalette, type DeskThemeSetting } from '@/parallellines/deskTheme'
@@ -284,27 +276,6 @@ const mouseMenuOptions = computed(() => ({
 const cleanList = sanitizeComponentList(store.list).items
 const cleanAffix = sanitizeComponentList(store.affix).items
 const savedPresetVersion = localStorage.getItem('pl_desk_preset_version')
-const firstRunKey = 'pl_desk_first_run_status_v1'
-const firstRunVisible = ref(false)
-try {
-  const status = localStorage.getItem(firstRunKey)
-  firstRunVisible.value = status === 'pending'
-    || (status === null && savedPresetVersion === null && localStorage.getItem('config') === null)
-  if (firstRunVisible.value && status === null) localStorage.setItem(firstRunKey, 'pending')
-} catch { /* do not interrupt a desk that cannot persist welcome state */ }
-const firstRunCountdown = computed(() =>
-  store.list.find(item => item.i === 'pl-slack-countdown' && item.material === 'SlackCountdown')
-)
-function finishFirstRun() {
-  firstRunVisible.value = false
-  try { localStorage.setItem(firstRunKey, 'finished') } catch { /* session only */ }
-}
-function saveFirstRun(value: { workEnd: string, paydayDay: number }) {
-  const item = firstRunCountdown.value
-  if (!item) return
-  store.editComponent({ ...item, componentSetting: { ...item.componentSetting, ...value } })
-  finishFirstRun()
-}
 const shouldApplyDefaultPreset =
   (cleanList.length === 0 && cleanAffix.length === 0 && (!store.tabList || store.tabList.length <= 1)) ||
   savedPresetVersion !== DEFAULT_PRESET_VERSION
@@ -360,6 +331,5 @@ onMounted(async () => {
 // 组件的自定义层级只在桌面内生效；右上角工具栏和挂到 body 的弹窗各保留原层级。
 .desk-widget-layer {
   isolation: isolate;
-  &.has-first-run :deep(.compact-flow-wrapper) { padding-top: 12px; }
 }
 </style>

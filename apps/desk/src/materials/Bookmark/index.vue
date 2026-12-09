@@ -488,7 +488,11 @@ const jump = (element: Bookmark, $event?: any) => {
   if (!isInBatch.value) {
     if (element.type === 'icon') {
       const target = judgeAddHttps(element.url as string)
-      if (props.componentSetting.jumpType === 3) {
+      // 工作台内置多人聊天使用当前页接续登录；用户自建书签和显式嵌入模式保持原行为。
+      if (props.componentSetting.jumpType === 1 && props.element.i === 'pl-links'
+        && element.id === 'pl-b-multi-chat' && target === 'https://tavern.pingxingxian.space/') {
+        window.location.assign(target)
+      } else if (props.componentSetting.jumpType === 3) {
         iframeOpener.value.open(target, $event.currentTarget)
       } else if (props.componentSetting.jumpType === 2) {
         try {

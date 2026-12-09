@@ -143,6 +143,7 @@ class SeoService:
         users = await self._public_users(MAX_SITEMAP_ITEMS_PER_TYPE)
         return [
             SitemapUrl(loc=absolute_url(base_url, "/")),
+            SitemapUrl(loc=absolute_url(base_url, "/forum")),
             SitemapUrl(loc=absolute_url(base_url, "/boards")),
             *(
                 SitemapUrl(loc=absolute_url(base_url, f"/b/{encode_path_segment(board.slug)}"))
@@ -190,10 +191,11 @@ class SeoService:
 
         identity = await self._site_identity()
         normalized = normalize_path(path)
-        # 独立论坛根页使用原论坛介绍，不改变游戏站根页和旧调用默认行为。
+        # 独立站空间和公开讨论分列，兼容旧网址只改变来源，不合并两个规范路径。
         if forum_home and normalized in {"/", "/forum"}:
             return self._site_meta(
-                identity, base_url, "/", title=f"{site_brand_name(identity.title)} · 圈子",
+                identity, base_url, normalized,
+                title=f"{site_brand_name(identity.title)} · 圈子" if normalized == "/" else site_brand_name(identity.title),
                 description=forum_description(identity),
             )
         # 游戏元信息和首屏使用同一登记文案，参数与片段不形成额外规范地址。

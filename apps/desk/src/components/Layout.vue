@@ -123,6 +123,7 @@
           :is="item.material"
           :element="item"
           :component-setting="item.componentSetting"
+          v-on="item.i === 'pl-ai-search' ? { 'shortcut-footprint': updateSearchFootprint } : {}"
           @click="!companionTargets[item.i] && handleComponentClick(item, $event)"
         />
       </Teleport>
@@ -372,9 +373,20 @@ export default defineComponent({
     const actionElement = computed(() => store.actionElement)
     const actionSetting = computed(() => actionElement.value?.actionSetting)
 
+    const searchFootprint = ref(0)
+    /** 记录默认搜索组件的实际内容高度；切回桌面栅格时即使内容同宽也能复用。 */
+    function updateSearchFootprint(height: number) {
+      if (!companionTargets.value['pl-ai-search']) searchFootprint.value = height
+    }
     const rowHeight = computed(() => {
       const h = windowHeight.value / 27
-      return h > 40 ? 40 : h < 20 ? 20 : h
+      const base = Math.min(40, Math.max(20, h))
+      const search = list.value.find(item => item.i === 'pl-ai-search' && item.material === 'AiSearch')
+      const links = list.value.find(item => item.i === 'pl-links' && item.material === 'Bookmark')
+      // 仅默认相邻的两块共享高度下限，不写回组件坐标或约束自定义布局。
+      if (!searchFootprint.value || search?.h !== 4 || !links || links.y !== search.y + search.h
+        || links.x !== search.x || links.w !== search.w || companionTargets.value['pl-ai-search']) return base
+      return Math.max(base, (searchFootprint.value + 12) / search.h - global.value.gutter)
     })
 
     const { companionTargets, toggleCompanion, reconcileCompanion } = useDeskCompanion()
@@ -732,6 +744,7 @@ export default defineComponent({
     return {
       windowWidth,
       rowHeight,
+      updateSearchFootprint,
       list,
       outletItems,
       isCompactViewport,

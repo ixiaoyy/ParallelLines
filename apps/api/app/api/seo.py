@@ -192,18 +192,18 @@ async def tools_page(request: Request, session: SessionDep) -> Response:
 
 @public_seo_router.get("/forum", response_class=HTMLResponse, include_in_schema=False)
 async def forum_page(request: Request, session: SessionDep) -> Response:
-    """独立论坛启用后规范跳转到其根页；未启用时保留原论坛公开语义文档。
+    """独立论坛的 /forum 返回公开讨论；旧主域入口跳到独立论坛同一路径。
 
     ``request`` 的查询串仅随固定目标保留；``session`` 仅在旧模式读取公开内容，
     不写计数、账号或权限，也不改变目录首页。
     """
 
     settings = get_settings()
-    if settings.public_forum_url is not None:
-        # 已启用独立论坛时归一化旧入口；原始查询串保留，片段由浏览器继承。
+    if settings.public_forum_url is not None and not is_forum_request(request, settings):
+        # 旧主域讨论入口保留路径和原始查询串，片段由浏览器继承。
         suffix = f"?{request.url.query}" if request.url.query else ""
-        return RedirectResponse(f"{settings.public_forum_url}/{suffix}", status_code=301)
-    document = await SeoService(session).forum_page(base_url(request))
+        return RedirectResponse(f"{settings.public_forum_url}/forum{suffix}", status_code=301)
+    document = await SeoService(session).forum_page(forum_base_url(request, settings))
     return await html_page_response(document)
 
 

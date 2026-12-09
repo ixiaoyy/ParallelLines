@@ -310,8 +310,7 @@ const displaySpaceTitle = computed(() => {
   if (spaceSettings.value?.space_title?.trim()) {
     return spaceSettings.value.space_title.trim();
   }
-  const name = currentUser.value?.display_name?.trim() || currentUser.value?.username;
-  return name ? uiText("{name} 的手账空间", { name }) : uiText("我 的手账空间");
+  return builtinSiteText("nav.my_space", "我的空间", currentLocale.value);
 });
 
 const displaySpaceSubtitle = computed(() => {

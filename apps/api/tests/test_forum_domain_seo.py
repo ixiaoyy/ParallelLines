@@ -107,7 +107,7 @@ async def test_forum_sitemap_is_separate_bounded_and_does_not_invent_timestamps(
     service = public_service
     urls = await service.forum_sitemap_urls(FORUM)
     assert [item.loc for item in urls] == [
-        f"{FORUM}/", f"{FORUM}/boards", f"{FORUM}/b/public",
+        f"{FORUM}/", f"{FORUM}/forum", f"{FORUM}/boards", f"{FORUM}/b/public",
         f"{FORUM}/topics/1/public-topic", f"{FORUM}/members/2",
     ]
     assert all(item.lastmod is None for item in urls)
@@ -130,7 +130,9 @@ async def test_sitemap_reuses_three_public_filter_queries_without_a_connection()
             return []
 
     service = SeoService(cast(AsyncSession, CompileOnly()))
-    assert len(await service.forum_sitemap_urls(FORUM)) == 2
+    assert [item.loc for item in await service.forum_sitemap_urls(FORUM)] == [
+        f"{FORUM}/", f"{FORUM}/forum", f"{FORUM}/boards",
+    ]
     assert len(statements) == 3
     assert "boards.visibility = 'public'" in statements[0]
     assert "topics.visibility = 'public'" in statements[1]
@@ -202,12 +204,13 @@ async def test_both_roots_render_their_own_content_shell_and_canonical(isolated_
 @pytest.mark.asyncio
 async def test_old_forum_entry_and_topic_aliases_redirect_to_fixed_forum(isolated_app):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=isolated_app)) as client:
-        for host in [MAIN, FORUM]:
-            response = await client.get(
-                f"{host}/forum?tag=one&tag=two&empty=", follow_redirects=False,
-            )
-            assert response.status_code == 301
-            assert response.headers["location"] == f"{FORUM}/?tag=one&tag=two&empty="
+        query = "?tag=one&tag=two&empty="
+        response = await client.get(f"{MAIN}/forum{query}", follow_redirects=False)
+        assert response.status_code == 301
+        assert response.headers["location"] == f"{FORUM}/forum{query}"
+        response = await client.get(f"{FORUM}/forum{query}", follow_redirects=False)
+        assert response.status_code == 200
+        assert f'rel="canonical" href="{FORUM}/forum"' in response.text
         for path in ["/t/old-title/1", "/p/1"]:
             response = await client.get(f"{MAIN}{path}", follow_redirects=False)
             assert response.status_code == 301
@@ -238,9 +241,9 @@ async def test_metadata_uses_forum_root_and_fixed_forum_content_origins(isolated
         boards = await client.get(f"{MAIN}/api/v1/seo/meta?path=/boards")
         main = await client.get(f"{MAIN}/api/v1/seo/meta?path=/")
     assert forum_root.json()["data"]["canonical_url"] == f"{FORUM}/"
-    assert old_entry.json()["data"]["canonical_url"] == f"{FORUM}/"
+    assert old_entry.json()["data"]["canonical_url"] == f"{FORUM}/forum"
     assert forum_root.json()["data"]["title"] == "平行线 ParallelLines · 圈子"
-    assert old_entry.json()["data"]["title"] == "平行线 ParallelLines · 圈子"
+    assert old_entry.json()["data"]["title"] == "平行线 ParallelLines"
     assert boards.json()["data"]["canonical_url"] == f"{FORUM}/boards"
     assert main.json()["data"]["canonical_url"] == f"{MAIN}/"
 

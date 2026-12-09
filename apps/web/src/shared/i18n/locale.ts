@@ -138,6 +138,7 @@ const EN_SITE_TEXT: Record<string, string> = {
   "nav.events": "Events",
   "nav.expand_aria": "Expand navigation",
   "nav.home": "Home",
+  "nav.my_space": "My space",
   "nav.menu": "Menu",
   "nav.messages": "Messages",
   "nav.moderation": "Moderation",

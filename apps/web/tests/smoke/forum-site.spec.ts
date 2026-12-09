@@ -2,13 +2,17 @@ import { expect, test } from "@playwright/test";
 
 import { fixture, TOPIC, USER } from "./fixtures/forum";
 
-test.use({ serviceWorkers: "block" });
+test.use({ serviceWorkers: "block", locale: "zh-CN" });
 
 test("独立论坛根入口保留原主站内容、筛选、旧首页和帖子片段", async ({ page }, testInfo) => {
   const state = await fixture(page);
   await page.goto("/");
+  await expect(page.locator(".space-page")).toBeVisible();
+  const sections = page.getByRole("navigation", { name: "圈子与论坛导航", exact: true }).first();
+  await expect(sections.getByRole("link", { name: "我的空间" })).toHaveAttribute("aria-current", "page");
+  await sections.getByRole("link", { name: "公共论坛" }).click();
+  await expect(page).toHaveURL(/\/forum$/);
   await expect(page.locator(".forum-home")).toBeVisible();
-  await expect(page).toHaveTitle("平行线 ParallelLines · 圈子");
   await expect(page.locator(".catalog-page")).toHaveCount(0);
   await expect(page.getByRole("link", { name: TOPIC.title, exact: true }).first()).toBeVisible();
   expect(state.requested.some((path) => path.includes("/catalog"))).toBe(false);
@@ -30,7 +34,7 @@ test("独立论坛根入口保留原主站内容、筛选、旧首页和帖子�
     await nav.screenshot({ path: testInfo.outputPath(`forum-navigation-${width}.png`) });
   }
   await page.goto("/forum?title=固定主题#top");
-  await expect(page).toHaveURL(/\/\?title=.*#top$/);
+  await expect(page).toHaveURL(/\/forum\?title=.*#top$/);
   await page.reload();
   await expect(page.locator(".forum-home")).toBeVisible();
   await page.getByRole("link", { name: TOPIC.title, exact: true }).first().click();
@@ -38,6 +42,7 @@ test("独立论坛根入口保留原主站内容、筛选、旧首页和帖子�
   await expect(page.getByRole("heading", { name: TOPIC.title })).toBeVisible();
   await page.locator('.brand[href="/"]').click();
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator(".space-page")).toBeVisible();
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });

@@ -6,7 +6,7 @@
       color: componentSetting.textColor || '#f8fafc'
     }"
   >
-    <div class="ai-search-container" :style="{ maxWidth: `${componentSetting.maxWidth || 680}px` }">
+    <div ref="searchContent" class="ai-search-container" :style="{ maxWidth: `${componentSetting.maxWidth || 680}px` }">
       <!-- 一键切换引擎图标栏（AI / 谷歌 / 百度 / Bing / GitHub） -->
       <div class="engine-tabs">
         <button
@@ -22,11 +22,6 @@
           <span class="engine-tab-label">{{ engine.label }}</span>
         </button>
       </div>
-
-      <p v-if="activeMode === 'ai' && !canAskAi && element?.i !== 'preview-only'"
-        :id="'desk-ai-guest-note-' + element?.i" class="ai-guest-note">
-        问 AI 需要登录。查工具、天气和算式不用登录。
-      </p>
 
       <!-- 附件和听写是草稿，不随粘贴触发识别或请求。 -->
       <div class="search-composer">
@@ -73,8 +68,6 @@
           v-model="queryText"
           type="text"
           class="search-input"
-          :aria-describedby="activeMode === 'ai' && !canAskAi && element?.i !== 'preview-only'
-            ? 'desk-ai-guest-note-' + element?.i : undefined"
           :placeholder="
             activeMode === 'ai'
               ? (followUp ? '继续追问' : '搜工具、书签，或输入算式')
@@ -200,7 +193,7 @@
       </transition>
 
       <!-- 下方可拖拽、可删除、可设置的快捷图标栏 -->
-      <div v-show="!aiResponseVisible && !quickVisible && !weatherRequest && !screenshotFile && voiceDraft === null && !showVoiceHelp && !preparingImage" class="shortcut-bar">
+      <div ref="shortcutBar" v-show="!aiResponseVisible && !quickVisible && !weatherRequest && !screenshotFile && voiceDraft === null && !showVoiceHelp && !preparingImage" class="shortcut-bar">
         <draggable
           v-model="shortcuts"
           item-key="id"
@@ -343,6 +336,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import draggable from 'vuedraggable'
 import { ElColorPicker, ElNotification } from 'element-plus'
 import { useStore } from '@/store'
@@ -425,8 +419,20 @@ export default defineComponent({
       required: true
     }
   },
-  setup(props) {
+  emits: { 'shortcut-footprint': (height: number) => Number.isFinite(height) && height > 0 },
+  setup(props, { emit }) {
     const store = useStore()
+    const searchContent = ref<HTMLElement>()
+    const shortcutBar = ref<HTMLElement>()
+    // 只上报默认快捷区的实际高度；回答、附件等临时面板不重新排版桌面。
+    if (props.element?.i === 'pl-ai-search') {
+      useResizeObserver(searchContent, () => {
+        const content = searchContent.value
+        const bar = shortcutBar.value
+        if (!content || !bar || !bar.offsetHeight) return
+        emit('shortcut-footprint', content.offsetHeight + 2 * (props.componentSetting.padding ?? 8))
+      })
+    }
     const inputRef = ref<HTMLInputElement>()
     const entryList = ref<HTMLUListElement>()
     const queryText = ref('')
@@ -492,7 +498,6 @@ export default defineComponent({
     let controller: AbortController | null = null
     let aiToken: string | null = null
     let lastAuthToken = getMainAccessToken()
-    const canAskAi = ref(Boolean(lastAuthToken))
     const canAskImage = ref(false)
     const preparingImage = ref(false)
     let imagePolicyRequest: AbortController | null = null
@@ -790,7 +795,6 @@ export default defineComponent({
 
     const resetAiSession = () => {
       const currentToken = getMainAccessToken()
-      canAskAi.value = Boolean(currentToken)
       if (ocrOwner !== undefined && ocrOwner !== currentToken) clearOcr()
       if (currentToken !== lastAuthToken) {
         lastAuthToken = currentToken
@@ -1151,6 +1155,8 @@ export default defineComponent({
 
     return {
       engines: ENGINES,
+      searchContent,
+      shortcutBar,
       inputRef,
       imagePicker,
       imagePreview,
@@ -1202,7 +1208,6 @@ export default defineComponent({
       aiPending,
       aiComplete,
       aiLoginVisible,
-      canAskAi,
       aiLoginDialog,
       followUp,
       goToAuth,
@@ -1232,12 +1237,6 @@ export default defineComponent({
 </script>
 
 <style lang="scss" scoped>
-.ai-guest-note {
-  margin: 0;
-  color: var(--desk-theme-text, #e2e8f0);
-  font-size: 12px;
-  line-height: 1.4;
-}
 .ai-search-wrapper {
   width: 100%;
   height: 100%;
