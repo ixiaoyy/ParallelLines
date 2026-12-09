@@ -24,6 +24,7 @@ from app.core.exceptions import (
 )
 from app.core.security import create_token, hash_password, verify_password
 from app.db.base import utcnow
+from app.models.background_job import BackgroundJob
 from app.models.user import (
     EmailVerificationCode,
     User,
@@ -437,11 +438,31 @@ class AuthService:
         await self._queue_account_projection(user)
         return await self._token_pair(user, request)
 
+    async def signup_readiness(self, subject: str):
+        """按当前主站 ID 读取注册任务，旧补号回执不能代表新注册赠额成功。"""
+        job = await self.session.scalar(
+            select(BackgroundJob).where(
+                BackgroundJob.idempotency_key == f"account-projection:v1:{subject}",
+                BackgroundJob.queue == "account_projection",
+                BackgroundJob.task_name == "project_verified_account",
+            )
+        )
+        if job is None or (job.payload or {}).get("signup_v1") is not True:
+            return "unavailable"
+        if job.status == "succeeded" and (job.result or {}).get("status") == "success":
+            return "ready"
+        return "pending" if job.status in {"queued", "running"} else "failed"
+
     async def _queue_account_projection(self, user: User) -> None:
         if self.settings.account_projection_enabled and not user.is_persona:
+            # 资格随本次注册事务提交；旧队列和人工补号不能通过重放取得赠额。
             await BackgroundJobService(self.session).enqueue(
                 "project_verified_account",
-                payload={"subject": user.id},
+                payload=(
+                    {"subject": user.id, "signup_v1": True}
+                    if self.settings.includes_new_signup(user.created_at)
+                    else {"subject": user.id}
+                ),
                 queue="account_projection",
                 idempotency_key=f"account-projection:v1:{user.id}",
                 commit=False,

@@ -63,7 +63,7 @@ def provider_status(output: str, *, apply: bool) -> str:
     return value
 
 
-def reconcile(source, adapters, *, apply=False, only_subject=None, invoke=run):
+def reconcile(source, adapters, *, apply=False, only_subject=None, invoke=run, confirm_present=False):
     def is_eligible(subject):
         row = json.loads(invoke([*source, "--subject", subject]))
         if not isinstance(row, dict) or set(row) != {"eligible"} or type(row["eligible"]) is not bool:
@@ -81,20 +81,22 @@ def reconcile(source, adapters, *, apply=False, only_subject=None, invoke=run):
     results = {name: Counter() for name in adapters}
     preview: dict[str, dict[str, str]] = {}
 
-    def eligible_profile(subject):
-        row = json.loads(invoke([*source, "--subject", subject, "--profile"]))
+    def eligible_profile(subject, with_name):
+        row = json.loads(invoke([*source, "--subject", subject, "--profile", *(["--include-name"] if with_name else [])]))
         if isinstance(row, dict) and set(row) == {"eligible"} and row["eligible"] is False:
             return None
-        if (not isinstance(row, dict) or set(row) != {"eligible", "subject", "username", "email"}
+        if (not isinstance(row, dict) or set(row) != ({"eligible", "subject", "username", "email"} | ({"display_name"} if with_name else set()))
                 or row["eligible"] is not True or row["subject"] != subject
                 or not isinstance(row["username"], str) or not row["username"] or len(row["username"]) > 32
                 or (row["email"] is not None
                     and (not isinstance(row["email"], str) or not row["email"] or len(row["email"]) > 255))):
             raise ProtocolError("unexpected_private_profile_response")
-        return {k: row[k] for k in ("subject", "username", "email")}
+        if with_name and (not isinstance(row["display_name"], str) or not 1 <= len(row["display_name"]) <= 80):
+            raise ProtocolError("unexpected_main_display_name")
+        return {k: v for k, v in row.items() if k != "eligible"}
 
     def adapter_call(name, argv, subject, *, write=False):
-        payload = eligible_profile(subject) if name == "new_api" else {"subject": subject}
+        payload = eligible_profile(subject, name == "new_api" and confirm_present) if name in {"new_api", "chat"} else {"subject": subject}
         if payload is None:
             return "skipped_ineligible"
         output = invoke([*argv, "--apply"] if write else argv, payload)
@@ -108,7 +110,7 @@ def reconcile(source, adapters, *, apply=False, only_subject=None, invoke=run):
     for subject, statuses in preview.items():
         conflict = any(state in {"conflict", "skipped_ineligible"} for state in statuses.values())
         for name, status in statuses.items():
-            if apply and status == "missing":
+            if apply and (status == "missing" or (confirm_present and status == "present")):
                 if conflict:
                     status = "skipped_conflict"
                 else:
@@ -126,6 +128,28 @@ def reconcile(source, adapters, *, apply=False, only_subject=None, invoke=run):
     return {"mode": "apply" if apply else "preview", "eligible": len(subjects), "targets": results}
 
 
+def signup_outcome(source, adapters, subject, invoke):
+    """只消费注册队列；普通补号没有赠额参数。各站独立失败并只重试未确认的写入。"""
+    if set(adapters) != {"chat", "new_api", "tavern"}:
+        raise ProtocolError("signup_adapters_incomplete")
+    outcomes = set()
+    for name, argv in adapters.items():
+        if name == "new_api":
+            argv = [*argv, "--signup-credit"]
+        try:
+            # 钱包在写后缓存失效失败时仍需确认；已使用的同一赠券不会再增加余额。
+            report = reconcile(source, {name: argv}, apply=True, only_subject=subject, invoke=invoke,
+                               confirm_present=name == "new_api")
+            states = report["targets"][name]
+            if report["eligible"] != 1 or states["skipped_ineligible"] or states["conflict"]:
+                outcomes.add("conflict")
+            elif states["write_unconfirmed"]:
+                outcomes.add("retry")
+        except (ProtocolError, ValueError, KeyError):
+            outcomes.add("retry")
+    return "retry" if "retry" in outcomes else "conflict" if "conflict" in outcomes else "success"
+
+
 def drain(queue, source, adapters, *, invoke=run, max_jobs=20):
     owner = "account-projection-" + uuid.uuid4().hex
     totals = Counter()
@@ -133,16 +157,22 @@ def drain(queue, source, adapters, *, invoke=run, max_jobs=20):
         job = json.loads(invoke([*queue, "claim", "--owner", owner]))
         if job == {"job": None}:
             break
-        if (not isinstance(job, dict) or set(job) != {"job", "subject"}
-                or any(not isinstance(value, str) or not SUBJECT.fullmatch(value) for value in job.values())):
+        new_signup = isinstance(job, dict) and job.get("signup_v1") is True
+        expected = {"job", "subject", "signup_v1"} if new_signup else {"job", "subject"}
+        if (not isinstance(job, dict) or set(job) != expected
+                or any(not isinstance(job[k], str) or not SUBJECT.fullmatch(job[k]) for k in ("job", "subject"))):
             raise ProtocolError("unexpected_queue_response")
         try:
-            results = reconcile(source, adapters, apply=True, only_subject=job["subject"], invoke=invoke)
-            states = {state for counts in results["targets"].values() for state in counts}
-            outcome = (
-                "retry" if "write_unconfirmed" in states else
-                "conflict" if "conflict" in states else "success"
-            )
+            if new_signup:
+                outcome = signup_outcome(source, adapters, job["subject"], invoke)
+            else:
+                previous = {k: v for k, v in adapters.items() if k != "chat"}
+                results = reconcile(source, previous, apply=True, only_subject=job["subject"], invoke=invoke)
+                states = {state for counts in results["targets"].values() for state in counts}
+                outcome = (
+                    "retry" if "write_unconfirmed" in states else
+                    "conflict" if "conflict" in states else "success"
+                )
         except (ProtocolError, ValueError):
             outcome = "retry"
         done = json.loads(invoke([
@@ -158,6 +188,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=command, required=True)
     parser.add_argument("--new-api", type=command, required=True)
+    parser.add_argument("--chat", type=command, help="Private Open WebUI account adapter")
     parser.add_argument("--tavern", type=command, required=True)
     parser.add_argument("--apply", action="store_true", help="Create missing mappings after preflight")
     parser.add_argument("--only-subject", help="Reconcile only this exact eligible main subject")
@@ -167,6 +198,8 @@ def main() -> None:
         parser.error("--drain requires --apply and cannot be used with --only-subject")
     try:
         adapters = {"new_api": args.new_api, "tavern": args.tavern}
+        if args.chat:
+            adapters["chat"] = args.chat
         if args.drain:
             result = drain(args.drain, args.source, adapters)
         else:

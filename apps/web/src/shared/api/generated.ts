@@ -621,6 +621,12 @@ export interface components {
     ApiResponse_SeoMetaResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_SignupReadiness_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_SignupTokenPair_: {
+      [key: string]: unknown;
+    };
     ApiResponse_SiteSettingResponse_: {
       [key: string]: unknown;
     };
@@ -2182,6 +2188,18 @@ export interface components {
       revoked_at?: string | null;
       user_agent: string | null;
     };
+    SignupReadiness: {
+      state: "pending" | "ready" | "failed" | "unavailable";
+      subject: string;
+    };
+    SignupTokenPair: {
+      access_token: string;
+      platform_accounts_pending?: boolean;
+      refresh_token: string;
+      session_id?: string | null;
+      token_type?: string;
+      user: components["schemas"]["UserPublic"];
+    };
     SimilarTopicResponse: {
       board_name: string;
       board_slug: string;
@@ -3199,7 +3217,7 @@ export interface paths {
       get: { response: components["schemas"]["ApiResponse_dict_str__bool__"]; operationId: "phone_signup_available_api_v1_auth_phone_signup_get" };
     };
     "/api/v1/auth/phone-signup/complete": {
-      post: { response: components["schemas"]["ApiResponse_TokenPair_"]; operationId: "complete_phone_signup_api_v1_auth_phone_signup_complete_post" };
+      post: { response: components["schemas"]["ApiResponse_SignupTokenPair_"]; operationId: "complete_phone_signup_api_v1_auth_phone_signup_complete_post" };
     };
     "/api/v1/auth/phone-signup/send": {
       post: { response: components["schemas"]["ApiResponse_PhoneSignupSendResponse_"]; operationId: "send_phone_signup_api_v1_auth_phone_signup_send_post" };
@@ -3221,6 +3239,9 @@ export interface paths {
     };
     "/api/v1/auth/sessions/revoke-others": {
       post: { response: components["schemas"]["ApiResponse_dict_str__int__"]; operationId: "revoke_other_sessions_api_v1_auth_sessions_revoke_others_post" };
+    };
+    "/api/v1/auth/signup-readiness": {
+      get: { response: components["schemas"]["ApiResponse_SignupReadiness_"]; operationId: "signup_readiness_api_v1_auth_signup_readiness_get" };
     };
     "/api/v1/auth/unified/authorize": {
       post: { response: components["schemas"]["ApiResponse_UnifiedAuthorizeResponse_"]; operationId: "authorize_api_v1_auth_unified_authorize_post" };
@@ -3244,7 +3265,7 @@ export interface paths {
       get: { response: components["schemas"]["ApiResponse_UnifiedStateResponse_"]; operationId: "state_api_v1_auth_unified_state_get" };
     };
     "/api/v1/auth/verify-email": {
-      post: { response: components["schemas"]["ApiResponse_TokenPair_"]; operationId: "verify_email_api_v1_auth_verify_email_post" };
+      post: { response: components["schemas"]["ApiResponse_SignupTokenPair_"]; operationId: "verify_email_api_v1_auth_verify_email_post" };
     };
     "/api/v1/boards": {
       get: { response: components["schemas"]["ApiResponse_list_BoardResponse__"]; operationId: "list_boards_api_v1_boards_get" };

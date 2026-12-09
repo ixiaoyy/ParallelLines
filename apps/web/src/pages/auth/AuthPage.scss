@@ -225,6 +225,16 @@
   box-sizing: border-box;
 }
 
+.auth-card.auth-setup {
+  min-height: 0;
+  align-content: start;
+  display: grid;
+  gap: 1rem;
+  h2, p { margin: 0; }
+  p { line-height: 1.6; }
+  .auth-setup__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1.25rem; }
+}
+
 .auth-card--dense {
   min-height: auto;
   padding-top: 2.9rem;

@@ -12,6 +12,8 @@ import { approveUnifiedChat, UnifiedApiError } from "@/features/auth/unified/api
 import { UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { ensurePrimarySession } from "@/features/auth/unified/session";
 
+const props = defineProps<{ interaction?: string }>();
+const emit = defineEmits<{ "login-required": [] }>();
 const route = useRoute();
 const router = useRouter();
 const pending = ref(false);
@@ -30,7 +32,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 async function connectChat(): Promise<void> {
   if (pending.value) return;
   error.value = "";
-  const interactionId = route.query.interaction_id;
+  const interactionId = props.interaction ?? route.query.interaction_id;
   if (typeof interactionId !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(interactionId)) {
     error.value = "聊天登录请求无效，请从聊天入口重新进入。";
     return;
@@ -97,6 +99,7 @@ async function connectChat(): Promise<void> {
 }
 
 async function openMainLogin(interactionId: string, reauthenticate = false): Promise<void> {
+  if (props.interaction) { emit("login-required"); return; }
   const failure = await router.replace({ name: "auth", query: {
     redirect: `/auth/chat?interaction_id=${encodeURIComponent(interactionId)}`,
     ...(reauthenticate ? { reauth: "chat" } : {}),

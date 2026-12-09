@@ -65,6 +65,10 @@ export interface TokenPair {
   session_id: string | null;
 }
 
+export interface SignupTokenPair extends TokenPair {
+  platform_accounts_pending?: boolean;
+}
+
 export interface LoginResponse {
   access_token: string | null;
   refresh_token: string | null;

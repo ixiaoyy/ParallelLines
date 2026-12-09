@@ -1,9 +1,9 @@
-from datetime import time
+from datetime import UTC, datetime, time
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, computed_field, field_validator
+from pydantic import Field, SecretStr, computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     workspace_ai_service_secret: SecretStr | None = None
     workspace_ai_vision_enabled: bool = False
     account_projection_enabled: bool = False
+    # 只为开始时间后创建并完成验证的账号登记开户和一次性赠额；不改变历史任务。
+    unified_signup_starts_at: datetime | None = None
     phone_signup_enabled: bool = False
     phone_reset_enabled: bool = False
     phone_signup_digest_key: SecretStr | None = None
@@ -178,6 +180,23 @@ class Settings(BaseSettings):
     @property
     def sync_database_url(self) -> str:
         return self.database_url.replace("+asyncmy", "")
+
+    @model_validator(mode="after")
+    def validate_signup_rollout(self):
+        """启用注册赠额前必须有私有队列及明确时区，避免误发历史账号。"""
+        start = self.unified_signup_starts_at
+        if start is not None and (not self.account_projection_enabled or start.utcoffset() is None):
+            raise ValueError(
+                "UNIFIED_SIGNUP_STARTS_AT needs a timezone and ACCOUNT_PROJECTION_ENABLED"
+            )
+        return self
+
+    def includes_new_signup(self, created_at: datetime) -> bool:
+        """以主站账号创建时间判断资格，旧待激活账号不会因后来验证而领新客赠额。"""
+        if self.unified_signup_starts_at is None:
+            return False
+        stamp = created_at if created_at.tzinfo else created_at.replace(tzinfo=UTC)
+        return stamp >= self.unified_signup_starts_at
 
     @field_validator("public_site_url")
     @classmethod

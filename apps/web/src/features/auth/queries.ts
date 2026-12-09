@@ -55,12 +55,10 @@ import type {
   TokenPair,
   TwoFactorDisableRequest,
   TwoFactorEnableRequest,
-  TwoFactorLoginVerifyRequest,
   TwoFactorRecoveryCodesResponse,
   TwoFactorSetupRequest,
   TwoFactorSetupResponse,
   UserPublic,
-  VerifyEmailRequest,
 } from "./model";
 
 // Provides the current user's FableSpace entitlement so product entry visibility never depends on the forum role.
@@ -129,15 +127,15 @@ export function useRegister() {
 }
 
 export function useVerifyEmail() {
-  return useTokenPairMutation<VerifyEmailRequest>(verifyEmail);
+  return useTokenPairMutation(verifyEmail, true);
 }
 
 export function useCompletePhoneSignup() {
-  return useTokenPairMutation(completePhoneSignup);
+  return useTokenPairMutation(completePhoneSignup, true);
 }
 
 export function useVerifyTwoFactorLogin() {
-  return useTokenPairMutation<TwoFactorLoginVerifyRequest>(verifyTwoFactorLogin);
+  return useTokenPairMutation(verifyTwoFactorLogin);
 }
 
 export function useResendVerification() {
@@ -279,15 +277,30 @@ export function useOAuthProviders() {
   });
 }
 
-function useTokenPairMutation<TPayload>(
-  mutationFn: (payload: TPayload) => Promise<TokenPair>,
+/** 注册已成功、仅浏览器主会话尚未建立。错误对象不携带令牌、密码或验证码。 */
+export class SignupSessionPending extends Error {
+  constructor(readonly subject: string, readonly needsAccounts: boolean) { super("signup_session_pending"); }
+}
+
+function useTokenPairMutation<TPayload, TResult extends TokenPair>(
+  mutationFn: (payload: TPayload) => Promise<TResult>,
+  isSignup = false,
 ) {
   const queryClient = useQueryClient();
 
-  return useMutation<TokenPair, Error, TPayload>({
+  return useMutation<TResult, Error, TPayload>({
     mutationFn,
     onSuccess: async (tokenPair) => {
-      if (UNIFIED_AUTH_ENABLED) { await completePrimaryLogin(tokenPair.access_token); return; }
+      if (UNIFIED_AUTH_ENABLED) {
+        try {
+          await completePrimaryLogin(tokenPair.access_token);
+        } catch (error) {
+          if (!isSignup) throw error;
+          throw new SignupSessionPending(tokenPair.user.id,
+            "platform_accounts_pending" in tokenPair && tokenPair.platform_accounts_pending === true);
+        }
+        return;
+      }
       setAuthTokens(tokenPair.access_token, tokenPair.refresh_token);
       await resetQueryCacheForAuthChange(queryClient, tokenPair.user);
       await queryClient.invalidateQueries({ queryKey: queryKeys.auth });

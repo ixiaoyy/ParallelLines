@@ -56,7 +56,10 @@ async def operate(action: str, owner: str, job_id: str | None, outcome: str | No
             subject = (job.payload or {}).get("subject")
             if job.task_name != TASK or not isinstance(subject, str) or not ID.fullmatch(subject):
                 raise SystemExit("invalid account projection job")
-            return {"job": job.id, "subject": subject}
+            claim = {"job": job.id, "subject": subject}
+            if job.payload.get("signup_v1") is True:
+                claim["signup_v1"] = True
+            return claim
 
         job = await session.scalar(
             select(BackgroundJob)
@@ -86,14 +89,53 @@ async def operate(action: str, owner: str, job_id: str | None, outcome: str | No
         return {"finished": True}
 
 
+async def retry_signup(job_id: str, subject: str) -> dict:
+    """人工解决故障后只重试一个原始新注册任务；不修改主体、赠额资格或累计尝试数。"""
+    if not get_settings().account_projection_enabled:
+        raise SystemExit("account projection is disabled")
+    async with AsyncSessionLocal() as session:
+        job = await session.scalar(
+            select(BackgroundJob)
+            .where(
+                BackgroundJob.id == job_id,
+                BackgroundJob.queue == QUEUE,
+                BackgroundJob.task_name == TASK,
+                BackgroundJob.status == "dead",
+                BackgroundJob.idempotency_key == f"account-projection:v1:{subject}",
+            )
+            .with_for_update()
+        )
+        if (
+            job is None
+            or job.payload.get("signup_v1") is not True
+            or job.payload.get("subject") != subject
+        ):
+            raise SystemExit("no matching failed signup")
+        job.status, job.run_at, job.finished_at = "queued", utcnow(), None
+        job.max_attempts = job.attempts + 1
+        await session.commit()
+        return {"requeued": True}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("claim", "finish"))
-    parser.add_argument("--owner", required=True)
+    parser.add_argument("action", choices=("claim", "finish", "retry"))
+    parser.add_argument("--owner")
+    parser.add_argument("--subject")
     parser.add_argument("--job")
     parser.add_argument("--outcome", choices=("success", "retry", "conflict"))
     args = parser.parse_args()
-    if not OWNER.fullmatch(args.owner):
+    if args.action == "retry":
+        if (
+            not ID.fullmatch(args.job or "")
+            or not ID.fullmatch(args.subject or "")
+            or args.owner is not None
+            or args.outcome is not None
+        ):
+            parser.error("retry requires an exact job and subject")
+        print(json.dumps(asyncio.run(retry_signup(args.job, args.subject))))
+        return
+    if args.subject is not None or not OWNER.fullmatch(args.owner or ""):
         parser.error("invalid lease owner")
     if (
         args.action == "finish" and (not args.job or not ID.fullmatch(args.job) or not args.outcome)

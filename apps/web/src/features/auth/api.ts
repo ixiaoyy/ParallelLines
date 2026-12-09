@@ -17,6 +17,7 @@ import type {
   RegisterRequest,
   ResendVerificationRequest,
   SessionResponse,
+  SignupTokenPair,
   TokenPair,
   TwoFactorDisableRequest,
   TwoFactorEnableRequest,
@@ -36,8 +37,8 @@ export function register(payload: RegisterRequest): Promise<RegistrationStartRes
   return apiPost<RegistrationStartResponse, RegisterRequest>("/auth/register", payload);
 }
 
-export function verifyEmail(payload: VerifyEmailRequest): Promise<TokenPair> {
-  return apiPost<TokenPair, VerifyEmailRequest>("/auth/verify-email", payload);
+export function verifyEmail(payload: VerifyEmailRequest): Promise<SignupTokenPair> {
+  return apiPost<SignupTokenPair, VerifyEmailRequest>("/auth/verify-email", payload);
 }
 
 export interface PhoneSignupPayload {
@@ -65,8 +66,15 @@ export function completePhoneReset(payload: {
   return apiPost<{ success: boolean }, typeof payload>("/auth/phone-reset/complete", payload);
 }
 
-export function completePhoneSignup(payload: PhoneSignupPayload): Promise<TokenPair> {
-  return apiPost<TokenPair, PhoneSignupPayload>("/auth/phone-signup/complete", payload);
+export function completePhoneSignup(payload: PhoneSignupPayload): Promise<SignupTokenPair> {
+  return apiPost<SignupTokenPair, PhoneSignupPayload>("/auth/phone-signup/complete", payload);
+}
+
+/** 按当前用户读取后台回执；网络故障不等同于账号未激活。 */
+export function signupReadiness(signal: AbortSignal) {
+  return apiGet<{ subject: string; state: "pending" | "ready" | "failed" | "unavailable" }>(
+    "/auth/signup-readiness", { signal, cache: "no-store" },
+  );
 }
 
 export function resendVerification(

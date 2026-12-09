@@ -19,6 +19,7 @@ import {
 } from "@ant-design/icons-vue";
 
 import {
+  SignupSessionPending,
   useConfirmPasswordReset,
   useCompletePhoneSignup,
   useCurrentUser,
@@ -30,7 +31,7 @@ import {
   useVerifyTwoFactorLogin,
   useVerifyEmail,
 } from "@/features/auth/queries";
-import { completePhoneReset, phoneSignupAvailability, sendPhoneSignupCode } from "@/features/auth/api";
+import { completePhoneReset, phoneSignupAvailability, sendPhoneSignupCode, signupReadiness } from "@/features/auth/api";
 import { ApiError, hasAccessToken } from "@/shared/api/client";
 import { isChatSsoContinuation, isUnifiedSsoContinuation, needsFullAuthNavigation, resolveAuthReturn } from "@/shared/router/authReturn";
 import { UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
@@ -38,6 +39,7 @@ import { retryPrimaryLogin, unifiedAvailability } from "@/features/auth/unified/
 import { cssUrl, staticAssetUrl } from "@/shared/assets/staticAssets";
 import UiButton from "@/shared/ui/Button.vue";
 import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
+import ChatSsoPage from "./ChatSsoPage.vue";
 import ChatEntryLoading from "./ChatEntryLoading.vue";
 
 type AuthTab = "login" | "register" | "forgot";
@@ -186,12 +188,60 @@ const awaitingCurrentUser = computed(() => chatContinuation.value && hasAccessTo
   && !requiresChatLogin.value && currentUserQuery.isFetching.value && !currentUserQuery.error.value);
 const enteringChat = computed(() => chatContinuation.value && !formError.value
   && (awaitingCurrentUser.value || completingAuth.value));
+const inlineInteraction = ref("");
+const resumingSignup = ref(false);
+const provisionSubject = ref("");
+const signupSession = ref<SignupSessionPending | null>(null);
+const provisionState = ref<"checking" | "pending" | "failed" | "unavailable">("checking");
+let provisionTimer: number | undefined;
+let provisionRequest: AbortController | undefined;
+let disposed = false;
+
+/** 验证只交一次；自动查三次后留在本页，用户可查看进度或先回主站。 */
+async function checkProvisioning(attempt = 0): Promise<void> {
+  if (provisionRequest || !provisionSubject.value) return;
+  window.clearTimeout(provisionTimer);
+  provisionState.value = "checking";
+  const req = new AbortController();
+  provisionRequest = req;
+  const deadline = window.setTimeout(() => req.abort(), 4000);
+  try {
+    const receipt = await signupReadiness(req.signal);
+    if (disposed || req !== provisionRequest) return;
+    if (receipt.subject !== provisionSubject.value) { provisionState.value = "unavailable"; return; }
+    if (receipt.state === "ready") {
+      provisionSubject.value = "";
+      await finishAuthReturn();
+    } else if (receipt.state === "pending" && attempt < 2) {
+      provisionTimer = window.setTimeout(() => void checkProvisioning(attempt + 1), 1500);
+    } else {
+      provisionState.value = receipt.state;
+    }
+  } catch {
+    if (!disposed && req === provisionRequest) provisionState.value = "unavailable";
+  } finally {
+    window.clearTimeout(deadline);
+    if (req === provisionRequest) provisionRequest = undefined;
+  }
+}
+
+async function finishSignup(result: { user: { id: string }; platform_accounts_pending?: boolean }) {
+  if (!result.platform_accounts_pending) { await finishAuthReturn(); return; }
+  provisionSubject.value = result.user.id;
+  await checkProvisioning();
+}
+
 let authReturnTimer: number | undefined;
 async function finishAuthReturn(): Promise<void> {
   if (completingAuth.value) return;
   completingAuth.value = true;
   const target = redirectTarget.value;
   try {
+    if (UNIFIED_AUTH_ENABLED && chatContinuation.value) {
+      // 在当前页直接完成原有受信交换，不插入一条 /auth/chat 浏览历史。
+      inlineInteraction.value = new URL(target, window.location.origin).searchParams.get("interaction_id")!;
+      return;
+    }
     if (chatContinuation.value) {
       const failure = await router.replace(target);
       if (failure) throw failure;
@@ -216,14 +266,26 @@ async function finishAuthReturn(): Promise<void> {
 
 // Only an explicit SSO resume auto-continues an already authenticated main account.
 watch(() => [currentUserQuery.data.value, chatContinuation.value || unifiedContinuation.value, requiresChatLogin.value] as const, ([user, continuation, requiresLogin]) => {
-  if (user && continuation && !requiresLogin && hasAccessToken()) void finishAuthReturn();
+  if (!resumingSignup.value && !signupSession.value && !provisionSubject.value && user && continuation && !requiresLogin && hasAccessToken()) void finishAuthReturn();
 }, { immediate: true });
 
 async function retryUnifiedContinuation(): Promise<void> {
-  try { if (await retryPrimaryLogin()) await finishAuthReturn(); }
+  try {
+    const access = await retryPrimaryLogin();
+    if (!access) return;
+    if (signupSession.value) {
+      if (access.subject !== signupSession.value.subject) { formError.value = "请重新登录。"; return; }
+      const needsAccounts = signupSession.value.needsAccounts;
+      signupSession.value = null;
+      await finishSignup({ user: { id: access.subject }, platform_accounts_pending: needsAccounts });
+    } else await finishAuthReturn();
+  }
   catch { formError.value = "登录未完成，请重试。"; }
 }
 onBeforeUnmount(() => {
+  disposed = true;
+  window.clearTimeout(provisionTimer);
+  provisionRequest?.abort();
   window.clearTimeout(authReturnTimer);
   window.clearInterval(smsCountdown);
 });
@@ -307,16 +369,20 @@ async function submitPhoneRegistration() {
     return;
   }
   try {
-    await phoneSignupMutation.mutateAsync({
+    resumingSignup.value = true;
+    const result = await phoneSignupMutation.mutateAsync({
       phone, code, username: name, challenge: challenge.value, password: registerPassword.value,
     });
     registerPassword.value = "";
     registerConfirmPassword.value = "";
     signupSmsCode.value = "";
     signupChallenge.value = null;
-    await finishAuthReturn();
+    await finishSignup(result);
   } catch (error) {
+    if (error instanceof SignupSessionPending) { signupSession.value = error; return; }
     formError.value = toAuthError(error, "手机号注册未完成，请检查验证码后重试。");
+  } finally {
+    resumingSignup.value = false;
   }
 }
 
@@ -486,13 +552,17 @@ async function submitVerification() {
   }
 
   try {
-    await verifyEmailMutation.mutateAsync({
+    resumingSignup.value = true;
+    const result = await verifyEmailMutation.mutateAsync({
       email: pendingVerificationEmail.value,
       code,
     });
-    await finishAuthReturn();
+    await finishSignup(result);
   } catch (error) {
+    if (error instanceof SignupSessionPending) { signupSession.value = error; return; }
     formError.value = toAuthError(error, "验证码校验失败，请确认后重试。");
+  } finally {
+    resumingSignup.value = false;
   }
 }
 
@@ -657,7 +727,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 </script>
 
 <template>
-  <ChatEntryLoading v-if="enteringChat" />
+  <ChatSsoPage v-if="inlineInteraction" :interaction="inlineInteraction" @login-required="inlineInteraction = ''; completingAuth = false; formError = '请重新登录。'" />
+  <ChatEntryLoading v-else-if="enteringChat && !provisionSubject && !signupSession" />
   <div v-else class="auth-page" :class="[`auth-page--${activeTab}`, { 'auth-page--admin-login': adminLoginOnly }]" :style="authPageStyle">
     <!-- 手机与后台登录原本隐藏顶栏，仍需保留独立语言入口。 -->
     <LanguageSwitcher class="auth-standalone-language" :class="{ 'auth-standalone-language--admin': adminLoginOnly }" />
@@ -700,8 +771,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
       </aside>
 
       <main class="auth-panel" :aria-label="uiText('账号认证')">
-        <p v-if="UNIFIED_AUTH_ENABLED && unifiedAvailability === 'unavailable'" class="auth-error" role="alert">{{ uiText("暂时无法登录。") }}<button type="button" @click="retryUnifiedContinuation">{{ uiText("重试") }}</button></p>
-        <div class="auth-card" :class="{ 'auth-card--dense': activeTab !== 'login' || twoFactorChallengeToken }">
+        <p v-if="!signupSession && UNIFIED_AUTH_ENABLED && unifiedAvailability === 'unavailable'" class="auth-error" role="alert">{{ uiText("暂时无法登录。") }}<button type="button" @click="retryUnifiedContinuation">{{ uiText("重试") }}</button></p>
+        <div v-if="signupSession" class="auth-card auth-setup" role="status">
+          <h2>{{ uiText("账号已验证") }}</h2>
+          <p>{{ uiText("登录连接中断，无需重新输入验证码。") }}</p>
+          <div class="auth-setup__actions"><UiButton @click="retryUnifiedContinuation">{{ uiText("重试登录") }}</UiButton></div>
+          <p v-if="formError" role="alert">{{ uiText(formError) }}</p>
+        </div>
+        <div v-else-if="provisionSubject" class="auth-card auth-setup" aria-live="polite">
+          <h2>{{ uiText("账号已验证") }}</h2>
+          <p>{{ uiText(provisionState === "checking" || provisionState === "pending" ? "正在开通聊天和 AI 钱包，不需要再次验证。" : provisionState === "failed" ? "部分平台未能开通，请联系管理员。无需重新注册。" : "暂时查不到开户进度，请稍后重试。") }}</p>
+          <div class="auth-setup__actions">
+            <UiButton v-if="provisionState !== 'checking'" @click="checkProvisioning()">{{ uiText("查看开户进度") }}</UiButton>
+            <RouterLink class="auth-link-button" to="/">{{ uiText("先回主站") }}</RouterLink>
+          </div>
+        </div>
+        <div v-else class="auth-card" :class="{ 'auth-card--dense': activeTab !== 'login' || twoFactorChallengeToken }">
           <div class="auth-card__brand">
             <img :src="authMarkUrl" alt="" class="auth-card__mark" />
             <strong>ParallelLines</strong>

@@ -137,3 +137,17 @@ async def test_phone_reset_changes_password_revokes_old_sessions_and_preserves_2
     )
     session.commit.assert_awaited_once()
     service._token_pair.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_only_new_verified_signup_gets_bundle_marker(signup):
+    svc, _, challenges, _, queue = signup
+    svc.settings.unified_signup_starts_at = datetime(2020, 1, 1, tzinfo=UTC)
+    await svc.register_verified_phone(PAYLOAD, None, challenges)
+    assert queue.await_args.kwargs["payload"] == {"subject": "101", "signup_v1": True}
+
+
+def test_signup_cutoff_keeps_older_pending_accounts_out():
+    start = datetime(2026, 12, 9, tzinfo=UTC)
+    cfg = Settings(account_projection_enabled=True, unified_signup_starts_at=start)
+    assert cfg.includes_new_signup(start)
+    assert not cfg.includes_new_signup(datetime(2026, 12, 8, 23, 59, 59))

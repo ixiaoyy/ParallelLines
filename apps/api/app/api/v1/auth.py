@@ -39,6 +39,8 @@ from app.schemas.auth import (
     RegistrationStartResponse,
     ResendVerificationRequest,
     SessionResponse,
+    SignupReadiness,
+    SignupTokenPair,
     TokenPair,
     TwoFactorDisableRequest,
     TwoFactorEnableRequest,
@@ -295,14 +297,14 @@ async def send_phone_signup(
     )
 
 
-@router.post("/phone-signup/complete", response_model=ApiResponse[TokenPair])
+@router.post("/phone-signup/complete", response_model=ApiResponse[SignupTokenPair])
 async def complete_phone_signup(
     payload: PhoneSignupRequest,
     request: Request,
     response: Response,
     session: SessionDep,
     settings: SettingsDep,
-) -> ApiResponse[TokenPair]:
+) -> ApiResponse[SignupTokenPair]:
     response.headers["Cache-Control"] = "no-store"
     try:
         result = await AuthService(session, settings).register_verified_phone(
@@ -312,7 +314,12 @@ async def complete_phone_signup(
         raise AppError(
             "phone_sms_unavailable", "SMS is temporarily unavailable", status_code=503
         ) from None
-    return ApiResponse(data=result)
+    return ApiResponse(
+        data=SignupTokenPair(
+            **result.model_dump(),
+            platform_accounts_pending=settings.includes_new_signup(result.user.created_at),
+        )
+    )
 
 
 @router.get(
@@ -411,18 +418,23 @@ async def register(
     return ApiResponse(data=registration)
 
 
-@router.post("/verify-email", response_model=ApiResponse[TokenPair])
+@router.post("/verify-email", response_model=ApiResponse[SignupTokenPair])
 async def verify_email(
     payload: VerifyEmailRequest,
     request: Request,
     session: SessionDep,
     settings: SettingsDep,
-) -> ApiResponse[TokenPair]:
+) -> ApiResponse[SignupTokenPair]:
     token_pair = await AuthService(session, settings).verify_email(payload, request)
     from app.api.seo import invalidate_sitemap_response_cache
 
     invalidate_sitemap_response_cache()
-    return ApiResponse(data=token_pair)
+    return ApiResponse(
+        data=SignupTokenPair(
+            **token_pair.model_dump(),
+            platform_accounts_pending=settings.includes_new_signup(token_pair.user.created_at),
+        )
+    )
 
 
 @router.post("/resend-verification", response_model=ApiResponse[RegistrationStartResponse])
@@ -478,6 +490,16 @@ async def logout(
     if current_session_id:
         await AuthService(session, settings).revoke_session(current_session_id, current_user)
     return ApiResponse(data={"ok": True})
+
+
+@router.get("/signup-readiness", response_model=ApiResponse[SignupReadiness])
+async def signup_readiness(
+    response: Response, current_user: CurrentUserDep, session: SessionDep, settings: SettingsDep
+) -> ApiResponse[SignupReadiness]:
+    """仅返回当前账号的开户回执，禁止跨用户读取或缓存。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    state = await AuthService(session, settings).signup_readiness(current_user.id)
+    return ApiResponse(data=SignupReadiness(subject=current_user.id, state=state))
 
 
 @router.get("/me", response_model=ApiResponse[UserPublic])

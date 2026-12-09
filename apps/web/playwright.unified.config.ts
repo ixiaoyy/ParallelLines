@@ -6,7 +6,7 @@ const env = {
   VITE_STATIC_ASSET_BASE_URL: "/static/web",
 };
 export default defineConfig({
-  testDir: "./tests/smoke", testMatch: "unified-login.spec.ts", workers: 1, timeout: 45_000,
+  testDir: "./tests/smoke", testMatch: ["unified-login.spec.ts", "unified-signup.spec.ts"], workers: 1, timeout: 45_000,
   use: { headless: true, launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }, trace: "retain-on-failure" },
   webServer: [
     { command: "pnpm exec vite --host 127.0.0.1 --port 4183 --strictPort", url: "http://127.0.0.1:4183", env, reuseExistingServer: false },

@@ -1873,6 +1873,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_SignupReadiness_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_SignupTokenPair_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_SiteSettingResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -11394,6 +11402,73 @@
         "title": "SessionResponse",
         "type": "object"
       },
+      "SignupReadiness": {
+        "properties": {
+          "state": {
+            "enum": [
+              "pending",
+              "ready",
+              "failed",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "state"
+        ],
+        "title": "SignupReadiness",
+        "type": "object"
+      },
+      "SignupTokenPair": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "platform_accounts_pending": {
+            "default": false,
+            "title": "Platform Accounts Pending",
+            "type": "boolean"
+          },
+          "refresh_token": {
+            "title": "Refresh Token",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "token_type": {
+            "default": "bearer",
+            "title": "Token Type",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserPublic"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "user"
+        ],
+        "title": "SignupTokenPair",
+        "type": "object"
+      },
       "SimilarTopicResponse": {
         "properties": {
           "board_name": {
@@ -20739,7 +20814,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_TokenPair_"
+                  "$ref": "#/components/schemas/ApiResponse_SignupTokenPair_"
                 }
               }
             },
@@ -21020,6 +21095,33 @@
           }
         ],
         "summary": "Revoke Session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/signup-readiness": {
+      "get": {
+        "description": "仅返回当前账号的开户回执，禁止跨用户读取或缓存。",
+        "operationId": "signup_readiness_api_v1_auth_signup_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SignupReadiness_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Signup Readiness",
         "tags": [
           "auth"
         ]
@@ -21327,7 +21429,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_TokenPair_"
+                  "$ref": "#/components/schemas/ApiResponse_SignupTokenPair_"
                 }
               }
             },

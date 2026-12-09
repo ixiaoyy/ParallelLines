@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -45,6 +46,15 @@ class TokenPair(BaseModel):
     token_type: str = "bearer"
     user: UserPublic
     session_id: str | None = None
+
+
+class SignupTokenPair(TokenPair):
+    platform_accounts_pending: bool = False
+
+
+class SignupReadiness(BaseModel):
+    subject: str
+    state: Literal["pending", "ready", "failed", "unavailable"]
 
 
 class LoginResponse(BaseModel):

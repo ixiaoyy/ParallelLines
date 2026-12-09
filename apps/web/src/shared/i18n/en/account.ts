@@ -1,5 +1,14 @@
 // 账号、公开成员及邮件偏好界面词条；身份枚举、用户资料和请求内容保持原值。
 export const accountText: Record<string, string> = {
+  "登录连接中断，无需重新输入验证码。": "The sign-in connection was interrupted. You don’t need another verification code.",
+  "重试登录": "Retry sign-in",
+  "账号已验证": "Account verified",
+  "正在开通聊天和 AI 钱包，不需要再次验证。": "We’re setting up your chat accounts and AI wallet. No more verification is needed.",
+  "部分平台未能开通，请联系管理员。无需重新注册。": "Some accounts could not be set up. Contact an administrator; there is no need to register again.",
+  "暂时查不到开户进度，请稍后重试。": "We couldn’t check your account setup. Try again shortly.",
+  "查看开户进度": "Check setup status",
+  "先回主站": "Return to the main site",
+
   "account.trust_label.new": "New member",
   "account.trust_label.basic": "Basic member",
   "account.trust_label.regular": "Regular member",

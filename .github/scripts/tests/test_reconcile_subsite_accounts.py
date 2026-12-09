@@ -126,6 +126,37 @@ class ReconcileTests(unittest.TestCase):
                                      invoke=invoke)["jobs"], {"success": 1})
         self.assertFalse(any(argv == ["main"] for argv, _ in self.calls))
 
+    def test_new_signup_retries_only_missing_accounts_and_confirms_gift(self):
+        state = {"chat": "missing", "new": "missing", "matrix": "missing"}
+        writes = []
+        attempts = []
+        def invoke(argv, record=None):
+            if argv[0] == "main":
+                result = {"eligible": True}
+                if "--profile" in argv:
+                    result.update(subject="19", username="main", email=None)
+                    if "--include-name" in argv:
+                        result["display_name"] = "主站显示名"
+                return json.dumps(result)
+            who = argv[0]
+            self.assertEqual("--signup-credit" in argv, who == "new")
+            self.assertEqual("display_name" in record, who == "new")
+            self.assertEqual("email" in record, who != "matrix")
+            if who == "matrix" and not attempts:
+                attempts.append(1)
+                raise module.ProtocolError("temporary")
+            if "--apply" in argv:
+                writes.append(who)
+                if state[who] == "missing":
+                    state[who] = "present"
+                    return '{"status":"created"}'
+            return json.dumps({"status": state[who]})
+        adapters = {"chat":["chat"], "new_api":["new"], "tavern":["matrix"]}
+        self.assertEqual(module.signup_outcome(["main"], adapters, "19", invoke), "retry")
+        self.assertEqual(module.signup_outcome(["main"], adapters, "19", invoke), "success")
+        self.assertEqual(writes, ["chat","new","new","matrix"])
+        self.assertEqual(set(state.values()), {"present"})
+
     def test_noncanonical_or_duplicate_subjects_are_rejected(self):
         for text in ('{"subject":"02"}', '{"subject":"2"}\n{"subject":"2"}', '{"subject":2}'):
             with self.subTest(text=text), self.assertRaises(module.ProtocolError):
