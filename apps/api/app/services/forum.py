@@ -1,18 +1,11 @@
 from __future__ import annotations
 
-import html
 import json
 import re
 from asyncio import gather
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
-
-from sqlalchemy import case, desc, func, not_, or_, select, update
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import contains_eager, joinedload, noload, selectinload
-from starlette.requests import Request
 
 from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError, ValidationError
 from app.core.permissions import BOARD_MODERATOR_ROLES, is_admin, is_global_moderator
@@ -72,32 +65,22 @@ from app.services.board_access import (
     is_admin_only_board,
 )
 from app.services.content_safety import moderate_text_fields
+from app.services.forum_markdown import _topic_list_excerpt, render_markdown
 from app.services.growth import GrowthService
 from app.services.integrations import IntegrationService
 from app.services.search import SearchIndexService
 from app.services.spam import SpamPreventionService
 from app.services.uploads import UploadService
+from sqlalchemy import case, desc, func, not_, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import contains_eager, joinedload, noload, selectinload
+from starlette.requests import Request
 
 SLUG_SEPARATOR_PATTERN = re.compile(r"[^a-z0-9]+")
 TAG_SEPARATOR_PATTERN = re.compile(r"[^a-z0-9一-鿿_.-]+")
 MENTION_PATTERN = re.compile(r"(?<![A-Za-z0-9_.-])@([A-Za-z0-9_.-]{3,32})")
 LIKE_ESCAPE_PATTERN = re.compile(r"([%_\\])")
-NEWS_CARD_START = ":::news-card"
-NEWS_CARD_END = ":::"
-INLINE_MARKDOWN_LINK_PATTERN = re.compile(
-    r"(!?)\[([^\]\n]{0,160})\]\("
-    r"(https?://[^)\s]+|/[^\s)]+)"
-    r"(?:\s+['\"][^'\"\n)]{0,255}['\"])?"
-    r"\)"
-)
-SAFE_UPLOAD_PATH_PATTERN = re.compile(
-    r"^/(?:api/v1/)?uploads/(?:"
-    r"[1-9][0-9]*|"
-    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
-    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-    r")/content(?:\?[^<>\"]*)?$"
-)
-
 FEEDBACK_BOARD_SLUG = "feedback"
 
 BOARD_DISPLAY_ORDER = (
@@ -184,274 +167,6 @@ def notification_idempotency_key(
         default=str,
     )
     return f"notification:{kind}:{user_id}:{sha256(payload.encode()).hexdigest()}"
-
-
-def render_markdown(raw_md: str) -> str:
-    """Render a safe, small Markdown subset until the sanitizer pipeline lands."""
-
-    lines = raw_md.strip().splitlines()
-    html_parts: list[str] = []
-    paragraph_lines: list[str] = []
-    code_lines: list[str] = []
-    news_card_lines: list[str] = []
-    in_code = False
-    in_news_card = False
-
-    def flush_paragraph() -> None:
-        if not paragraph_lines:
-            return
-        escaped = "<br />".join(
-            render_inline_markdown(line.strip()) for line in paragraph_lines if line.strip()
-        )
-        if escaped:
-            html_parts.append(f"<p>{escaped}</p>")
-        paragraph_lines.clear()
-
-    def flush_code() -> None:
-        if not code_lines:
-            return
-        escaped = html.escape("\n".join(code_lines))
-        html_parts.append(f"<pre><code>{escaped}</code></pre>")
-        code_lines.clear()
-
-    def flush_news_card() -> None:
-        """Append the accumulated news-card block as sanitized HTML and clear its buffer."""
-
-        if not news_card_lines:
-            return
-        html_parts.append(render_news_card(news_card_lines))
-        news_card_lines.clear()
-
-    for line in lines:
-        stripped = line.strip()
-        if in_news_card:
-            if stripped == NEWS_CARD_END:
-                flush_news_card()
-                in_news_card = False
-            else:
-                news_card_lines.append(line)
-            continue
-
-        if line.strip().startswith("```"):
-            if in_code:
-                flush_code()
-                in_code = False
-            else:
-                flush_paragraph()
-                in_code = True
-            continue
-
-        if in_code:
-            code_lines.append(line)
-            continue
-
-        if stripped == NEWS_CARD_START:
-            flush_paragraph()
-            in_news_card = True
-            news_card_lines.clear()
-            continue
-
-        if line.strip():
-            paragraph_lines.append(line)
-        else:
-            flush_paragraph()
-
-    if in_code:
-        flush_code()
-    if in_news_card:
-        flush_news_card()
-    flush_paragraph()
-
-    return "".join(html_parts) or "<p></p>"
-
-
-def _topic_list_excerpt(raw_md: str) -> str:
-    """Return the compact plain-text excerpt used by topic-list responses.
-
-    Key parameter `raw_md` is the first-post Markdown. Return value is a
-    user-facing summary string, with internal source-card directives and image
-    Markdown removed. The function has no side effects.
-    """
-
-    source = _extract_news_card_excerpt(raw_md) or _strip_news_card_blocks(raw_md)
-    cleaned = " ".join(_markdown_line_to_excerpt_text(source).split())
-    if len(cleaned) > 140:
-        return cleaned[:140].rstrip() + "..."
-    return cleaned
-
-
-def _extract_news_card_excerpt(raw_md: str) -> str:
-    """Return the best readable line from the first internal news-card block.
-
-    Key parameter `raw_md` may contain a controlled `:::news-card` block.
-    Return value prefers the card summary, then the linked title, then the
-    source line; an empty string means no complete card was found. The function
-    has no side effects.
-    """
-
-    card_match = re.search(r"(?ms)^:::news-card\s*\n(?P<body>.*?)\n:::\s*", raw_md.strip())
-    if not card_match:
-        return ""
-
-    source_line = ""
-    title_line = ""
-    summary_lines: list[str] = []
-    for raw_line in card_match.group("body").splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        link_match = INLINE_MARKDOWN_LINK_PATTERN.fullmatch(line)
-        if link_match:
-            marker, label, _url = link_match.groups()
-            if marker:
-                continue
-            if not title_line:
-                title_line = label.strip()
-            continue
-        if line.startswith("来源：") and not source_line:
-            source_line = line
-            continue
-        summary_lines.append(line)
-
-    summary = " ".join(_markdown_line_to_excerpt_text(line) for line in summary_lines).strip()
-    if summary:
-        return summary
-    return title_line or source_line
-
-
-def _strip_news_card_blocks(raw_md: str) -> str:
-    """Remove internal news-card blocks before plain-text excerpt extraction.
-
-    Key parameter `raw_md` is arbitrary Markdown. Return value preserves normal
-    Markdown outside `:::news-card` blocks, while dropping incomplete card blocks
-    too. The function has no side effects.
-    """
-
-    lines: list[str] = []
-    in_news_card = False
-    for raw_line in raw_md.splitlines():
-        stripped = raw_line.strip()
-        if stripped == NEWS_CARD_START:
-            in_news_card = True
-            continue
-        if in_news_card:
-            if stripped == NEWS_CARD_END:
-                in_news_card = False
-            continue
-        lines.append(raw_line)
-    return "\n".join(lines)
-
-
-def _markdown_line_to_excerpt_text(value: str) -> str:
-    """Convert a small Markdown line to safe plain text for list excerpts.
-
-    Key parameter `value` is one Markdown line or short fragment. Return value
-    keeps link labels, drops image-only links, and removes lightweight markup.
-    The function has no side effects.
-    """
-
-    def replace_inline_link(match: re.Match[str]) -> str:
-        """Return the visible label for links and no text for image embeds."""
-
-        marker, label, _url = match.groups()
-        return "" if marker else label
-
-    without_links = INLINE_MARKDOWN_LINK_PATTERN.sub(replace_inline_link, value)
-    without_code = re.sub(r"`{1,3}([^`]+)`{1,3}", r"\1", without_links)
-    without_markup = re.sub(r"[*_>#~\[\]()`]", " ", without_code)
-    without_list_marker = re.sub(r"^\s*(?:[-+*]|\d+[.)])\s+", "", without_markup)
-    return html.unescape(" ".join(without_list_marker.split()))
-
-
-def render_news_card(lines: list[str]) -> str:
-    """Render a safe source-card block with optional image, title link, and summary text."""
-
-    source = ""
-    image_src = ""
-    image_alt = ""
-    title_html = ""
-    summary_lines: list[str] = []
-
-    cleaned_lines = [line.strip() for line in lines if line.strip()]
-    for line in cleaned_lines:
-        link_match = INLINE_MARKDOWN_LINK_PATTERN.fullmatch(line)
-        if link_match:
-            marker, label, url = link_match.groups()
-            if not is_safe_markdown_url(url):
-                summary_lines.append(line)
-                continue
-            if marker and not image_src:
-                image_src = html.escape(url, quote=True)
-                image_alt = html.escape(label or "news image", quote=True)
-                continue
-            if not marker and not title_html:
-                title_html = render_inline_markdown(line)
-                continue
-        if not source:
-            source = line
-        else:
-            summary_lines.append(line)
-
-    source_html = (
-        f'<div class="markdown-news-card__source">{html.escape(source)}</div>' if source else ""
-    )
-    image_html = (
-        '<a class="markdown-news-card__thumb" '
-        f'href="{image_src}" target="_blank" rel="nofollow noopener noreferrer">'
-        f'<img src="{image_src}" alt="{image_alt}" loading="lazy" /></a>'
-        if image_src
-        else ""
-    )
-    title_block = (
-        f'<div class="markdown-news-card__title">{title_html}</div>' if title_html else ""
-    )
-    summary_html = " ".join(render_inline_markdown(line) for line in summary_lines)
-    summary_block = (
-        f'<p class="markdown-news-card__summary">{summary_html}</p>' if summary_html else ""
-    )
-    body_modifier = "" if image_html else " markdown-news-card__body--text-only"
-    return (
-        '<aside class="markdown-news-card">'
-        f"{source_html}"
-        f'<div class="markdown-news-card__body{body_modifier}">'
-        f"{image_html}"
-        '<div class="markdown-news-card__copy">'
-        f"{title_block}{summary_block}"
-        "</div></div></aside>"
-    )
-
-
-def render_inline_markdown(line: str) -> str:
-    """Render safe inline links/images while escaping all other Markdown text."""
-
-    rendered: list[str] = []
-    cursor = 0
-    for match in INLINE_MARKDOWN_LINK_PATTERN.finditer(line):
-        rendered.append(html.escape(line[cursor : match.start()]))
-        marker, label, url = match.groups()
-        if is_safe_markdown_url(url):
-            safe_url = html.escape(url, quote=True)
-            safe_label = html.escape(label or "upload", quote=True)
-            if marker:
-                rendered.append(f'<img src="{safe_url}" alt="{safe_label}" loading="lazy" />')
-            else:
-                rendered.append(
-                    f'<a href="{safe_url}" target="_blank" rel="nofollow noopener noreferrer">'
-                    f"{safe_label}</a>"
-                )
-        else:
-            rendered.append(html.escape(match.group(0)))
-        cursor = match.end()
-    rendered.append(html.escape(line[cursor:]))
-    return "".join(rendered)
-
-
-def is_safe_markdown_url(url: str) -> bool:
-    """Allow public HTTP(S) URLs and first-party upload content paths in Markdown links."""
-
-    if url.startswith(("http://", "https://")):
-        return True
-    return SAFE_UPLOAD_PATH_PATTERN.match(url) is not None
 
 
 def calculate_hot_score(*, reply_count: int, like_count: int, view_count: int) -> float:
