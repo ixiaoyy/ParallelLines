@@ -241,6 +241,61 @@ def chat_scope(root, revision, observed, module, actual, manifest_sha256, flavor
         'expected_source': actual, 'frontend_context': str(root / 'context'), 'frontend_manifest_sha256': manifest_sha256}}
 
 
+def enable_frontend_json_compose(utils):
+    """仅本次纯前端可更新独占 Chat 的 JSON 覆盖层；继续走原服务 CAS/备份/回退。"""
+    old_load, old_hash, old_patch = utils.load_yaml, utils.service_hash, utils.patch_service
+
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            check(key not in result, 'frontend_compose_duplicate_key')
+            result[key] = value
+        return result
+
+    def json_document(text):
+        if not text.lstrip().startswith('{'):
+            return None
+        try:
+            document = json.loads(text, object_pairs_hook=unique)
+        except json.JSONDecodeError:
+            raise OperationError('frontend_compose_json_invalid') from None
+        check(isinstance(document, dict), 'frontend_compose_json_invalid')
+        return document
+
+    def target_only(document, service):
+        check(service == SERVICE and set(document) == {'services'} and
+              isinstance(document['services'], dict) and set(document['services']) == {SERVICE},
+              'frontend_override_not_chat_only')
+        item = document['services'][SERVICE]
+        check(isinstance(item, dict) and set(item) in ({'image'}, {'image', 'build'}) and
+              isinstance(item['image'], str), 'frontend_override_has_unrelated_fields')
+        return item
+
+    def load(text):
+        document = json_document(text)
+        return old_load(text) if document is None else document
+
+    def active_hash(text, service):
+        document = json_document(text)
+        if document is None:
+            return old_hash(text, service)
+        target_only(document, service)
+        return utils.digest(text.encode('utf-8'))
+
+    def patch(text, service, update):
+        doc = json_document(text)
+        if doc is None:
+            return old_patch(text, service, update)
+        item = target_only(doc, service)
+        update(item)
+        target_only(doc, service)
+        return json.dumps(doc, indent=2, ensure_ascii=False) + '\n'
+
+    # 复用该次从公开包加载的 utils 模块；旧的个人连接操作从未启用此适配。
+    utils.load_yaml, utils.service_hash, utils.patch_service = load, active_hash, patch
+    return json_document
+
+
 def signup_guard_line(image):
     """既有注册 dispatcher 的 Chat 镜像匹配行；不修改其他子站。"""
     check(re.fullmatch(r'sha256:[a-f0-9]{64}', image or ''), 'signup_chat_image_invalid')
@@ -363,7 +418,12 @@ def managed_frontend(module, scope, guard_before, guard_aligned=None):
             if aligned != guard_before:
                 (self.run_dir / 'signup-dispatch-aligned').write_bytes(aligned)
                 replace_signup_guard(guard_before, aligned)
-            super().update(service, context)
+            if self.s.get('image_only_override'):
+                check(set(service) == {'image'} and service['image'] == self.s['expected_compose_image'],
+                      'frontend_image_only_override_changed')
+                service['image'] = self.s['new_image']
+            else:
+                super().update(service, context)
 
         def healthy(self):
             state = super().healthy()
@@ -409,6 +469,7 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
           'release_frontend_manifest_changed')
     source = root / 'source'
     deployer = load_deployer(source, frontend=True)
+    json_document = enable_frontend_json_compose(deployer.base.utils)
     adapter = SIGNUP_DISPATCH.with_name('provision-main-account.py')
     check(safe_path(adapter).read_bytes() == (source / 'deploy/provision-main-account.py').read_bytes(),
           'signup_chat_adapter_source_changed')
@@ -421,6 +482,11 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
     actual = source_hashes(observed['id'], protected)
     scope = chat_scope(root, revision, observed, deployer, actual, record['frontend_manifest_sha256'], 'home')
     scope['chat']['new_image'] += '-' + attempt
+    target_text = safe_path(scope['chat']['target_compose']).read_text(encoding='utf-8')
+    # 当前生产以专属 JSON 覆盖层替换 image。保留原 build 和其他覆盖层的定义。
+    deployer.base.utils.service_hash(target_text, SERVICE)
+    doc = json_document(target_text)
+    scope['chat']['image_only_override'] = doc is not None and set(doc['services'][SERVICE]) == {'image'}
     old_image = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', scope['chat']['expected_compose_image']])
     check(old_image == observed['image_id'], 'frontend_rollback_image_required')
     # 私有作用域供独立运维定位旧镜像和恢复记录，不写入仓库或输出环境。

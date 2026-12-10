@@ -121,6 +121,24 @@ class ChatOpsTests(unittest.TestCase):
             ops.deploy_frontend('b' * 40, 'c' * 64, {'image_id': old}, b'unrecognized guard')
         download.assert_not_called()
 
+    def test_frontend_json_override_keeps_original_cas_and_only_accepts_chat_fields(self):
+        fallback = mock.Mock(return_value={'legacy': True})
+        util = SimpleNamespace(load_yaml=fallback, service_hash=mock.Mock(), patch_service=mock.Mock(),
+                               digest=lambda data: ops.hashlib.sha256(data).hexdigest())
+        ops.enable_frontend_json_compose(util)
+        prior = '{"services":{"openwebui":{"image":"chat:old"}}}\n'
+        restored = util.patch_service(prior, 'openwebui', lambda service: service.update(image='chat:new'))
+        self.assertEqual(json.loads(restored), {'services': {'openwebui': {'image': 'chat:new'}}})
+        self.assertEqual(util.service_hash(prior, 'openwebui'), util.digest(prior.encode()))
+        self.assertIs(util.load_yaml('services:\n  openwebui: {}'), fallback.return_value)
+        for bad in (
+            '{"services":{"openwebui":{"image":"chat:old","env_file":[]}}}',
+            '{"services":{"openwebui":{"image":"chat:old"},"newapi":{"image":"api:old"}}}',
+            '{"services":{"openwebui":{"image":"chat:old","image":"chat:other"}}}',
+        ):
+            with self.assertRaises(ops.OperationError):
+                util.patch_service(bad, 'openwebui', lambda service: service.update(image='chat:new'))
+
     def test_preexisting_signup_guard_only_aligns_when_image_and_backend_are_proven(self):
         previous = ops.SIGNUP_PREVIOUS_CHAT
         current = 'sha256:' + 'b' * 64
