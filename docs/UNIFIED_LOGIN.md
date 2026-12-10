@@ -86,3 +86,12 @@ pnpm --dir apps/web exec playwright test --config playwright.unified.config.ts
 
 恢复应整组回到已记录的兼容前端、API/发行方与下游版本，保留数据库、账号及恢复入口。
 关闭新开关只恢复旧协议能力，不会自动恢复已撤销的旧浏览器会话；用户需要按恢复版本正常登录。
+
+## Tavern：Synapse 同机 HTTPS 路由
+
+平行线生产同机部署可在现有 `compose.edge.yaml` 使用 `SYNAPSE_ORIGIN_EDGE_CONFIGURATION`。仅将 Synapse 对主站和 New API 两个固定域名的解析指向 `host-gateway`，保留 HTTPS、发行方、回调和房间鉴权。旧配置仍是默认值；固定运维入口只接受两份已审内容，发布回执记录实际使用的配置，不覆盖已启用的映射。
+
+1. 另获生产授权后，核对实际 Compose 文件链、身份发现和 New API 的同机 HTTPS，以及现有续期、主站登录回退消费者的容器归属和回执。确认两个消费者能识别新实例后再切换；固定路径不能代替容器身份登记。
+2. 保留旧 edge 配置、原镜像、发布和登录回退回执，以及独立的 Matrix 健康探针。只重建 `synapse`，不改挂载、数据库和共享网关。切换会短暂中断聊天同步，客户端需重连。
+3. 核对两个域名的实际连接地址和证书、公开 Matrix 版本接口和现有登录方式；按归属守卫登记新的 Synapse 容器身份，不改 Element 和 PostgreSQL 身份。无凭据探针不能代替真实登录、收发和计费验收。
+4. 不通过即恢复原 edge 内容与原镜像，只重建 Synapse，并按同样的归属规则登记恢复实例。不还原聊天数据库、私有配置或加密状态；不为更新 edge 摘要重载网关。
