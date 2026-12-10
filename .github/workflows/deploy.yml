@@ -21,6 +21,8 @@ env:
 
 jobs:
   release:
+    outputs:
+      current: ${{ steps.target.outputs.ready }}
     name: Deploy the verified revision
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -450,3 +452,21 @@ jobs:
           (steps.plan.outputs.backend == 'true' || steps.plan.outputs.frontend == 'true' ||
            steps.plan.outputs.nginx == 'true' || steps.plan.outputs.compose == 'true')
         run: bash .github/scripts/measure_desk_home.sh after
+
+
+  desk:
+    name: Release changed Desk files
+    needs: release
+    if: >-
+      github.event_name == 'workflow_run' &&
+      needs.release.outputs.current == 'true'
+    uses: ./.github/workflows/desk-ops.yml
+    with:
+      automatic: true
+      operation: deploy-desk
+      source_revision: ${{ github.event.workflow_run.head_sha }}
+    secrets:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

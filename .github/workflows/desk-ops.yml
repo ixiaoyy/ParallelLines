@@ -1,6 +1,26 @@
 name: Desk operations
 
 on:
+  workflow_call:
+    secrets:
+      DEPLOY_HOST:
+        required: true
+      DEPLOY_USER:
+        required: true
+      DEPLOY_PORT:
+        required: false
+      DEPLOY_SSH_KEY:
+        required: true
+    inputs:
+      automatic:
+        required: true
+        type: boolean
+      operation:
+        required: true
+        type: string
+      source_revision:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       operation:
@@ -20,14 +40,21 @@ permissions:
 
 concurrency:
   # 只读健康检查不阻塞写通道；灰度上线与回滚复用生产部署互斥组。
-  group: ${{ inputs.operation == 'health' && 'desk-read-health' || 'deploy-production' }}
+  group: ${{ inputs.automatic && format('desk-in-release-{0}', github.run_id) || inputs.operation == 'health' && 'desk-read-health' || 'deploy-production' }}
   cancel-in-progress: false
 
 jobs:
   desk:
     if: >-
       github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch'
+      (github.event_name == 'workflow_dispatch' ||
+       (inputs.automatic && inputs.operation == 'deploy-desk' &&
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_sha == inputs.source_revision))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -50,14 +77,63 @@ jobs:
         if: inputs.operation == 'deploy-desk'
         with:
           ref: ${{ steps.resolve.outputs.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v3
+      - name: Read the active Desk revision without changing production
+        id: live
+        if: inputs.automatic
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          known_hosts="$(mktemp)"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          chmod 600 "$key"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          port="${DEPLOY_PORT:-22}"
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$known_hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$known_hosts" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
+          live="$(timeout 45 ssh -T -p "$port" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" 'sh -s' < .github/scripts/read_desk_release.sh)"
+          if [[ "$live" != disabled && ! "$live" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not verify the running Desk revision."
+            exit 1
+          fi
+          echo "revision=$live" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether Desk needs a deploy
+        id: scope
         if: inputs.operation == 'deploy-desk'
+        env:
+          TARGET_SHA: ${{ steps.resolve.outputs.sha }}
+          LIVE_SHA: ${{ steps.live.outputs.revision }}
+          AUTOMATIC: ${{ inputs.automatic == true }}
+        run: |
+          set -euo pipefail
+          if [ "$AUTOMATIC" = true ]; then
+            current="$(timeout 30 git ls-remote origin refs/heads/main | cut -f1)"
+            [[ "$current" =~ ^[0-9a-f]{40}$ ]]
+            if [ "$current" != "$TARGET_SHA" ]; then
+              echo "needed=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Skipping older Desk release; main has advanced."
+              exit 0
+            fi
+          fi
+          python3 .github/scripts/plan_desk_release.py "$TARGET_SHA" "$LIVE_SHA" "$AUTOMATIC" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.scope.outputs.needed == 'true'
 
       - name: Build Desk Web image (/desk/ grayscale base)
-        if: inputs.operation == 'deploy-desk'
+        if: steps.scope.outputs.needed == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -75,11 +151,11 @@ jobs:
           cache-to: type=gha,mode=max,scope=desk-web
 
       - name: Measure anonymous homepage before Desk deployment
-        if: inputs.operation == 'deploy-desk'
+        if: steps.scope.outputs.needed == 'true'
         run: bash .github/scripts/measure_desk_home.sh before
 
       - name: Export and upload Desk Web image archive
-        if: inputs.operation == 'deploy-desk'
+        if: steps.scope.outputs.needed == 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -107,7 +183,7 @@ jobs:
             "${ARCHIVE_PATH}" "${ARCHIVE_PATH}.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/"
 
       - name: Deploy /desk/ grayscale on production server
-        if: inputs.operation == 'deploy-desk'
+        if: steps.scope.outputs.needed == 'true'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -170,7 +246,7 @@ jobs:
             DESK_DEPLOY_LOCKED
 
       - name: Measure anonymous homepage after Desk deployment
-        if: inputs.operation == 'deploy-desk'
+        if: steps.scope.outputs.needed == 'true'
         run: bash .github/scripts/measure_desk_home.sh after
 
       - name: Rollback /desk/ grayscale on production server
