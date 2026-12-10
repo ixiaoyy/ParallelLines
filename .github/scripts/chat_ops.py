@@ -575,9 +575,16 @@ def frontend_preflight_status(observed):
     config = subprocess.run(command + ['config', '--quiet'], cwd=safe_path(observed['working_dir']),
                             capture_output=True, text=True, timeout=30)
     errors = config.stderr.lower()
+    # 只提取 Compose 报告的变量标识，不输出匹配行、变量值或最终 Compose。
+    missing = sorted(set(re.findall(r'required variable ([A-Z][A-Z0-9_]{1,63}) (?:is missing|is not set)',
+                                    config.stderr)))[:8]
     return {'data_mount': mount.returncode == 0 and mount.stdout.strip() == '/data',
             'compose_config_ok': config.returncode == 0,
+            'env_file_count': len(observed['env_files']),
+            'project_dotenv_present': (safe_path(observed['working_dir']) / '.env').is_file(),
+            'required_variables_missing': missing,
             'compose_config_hint': ('env_file' if 'env file' in errors or 'env_file' in errors else
+                                    'invalid_interpolation' if 'invalid interpolation' in errors else
                                     'interpolation' if 'variable' in errors else
                                     'missing_file' if 'no such file' in errors else
                                     'invalid_config' if config.returncode != 0 else None)}
