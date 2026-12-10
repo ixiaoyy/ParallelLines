@@ -126,13 +126,15 @@ class ChatOpsTests(unittest.TestCase):
         util = SimpleNamespace(load_yaml=fallback, service_hash=mock.Mock(), patch_service=mock.Mock(),
                                digest=lambda data: ops.hashlib.sha256(data).hexdigest())
         ops.enable_frontend_json_compose(util)
-        prior = '{"services":{"openwebui":{"image":"chat:old"}}}\n'
+        prior = '{"services":{"openwebui":{"image":"chat:old","env_file":["existing.env"],"environment":{"KEEP":"false"}}}}\n'
         restored = util.patch_service(prior, 'openwebui', lambda service: service.update(image='chat:new'))
-        self.assertEqual(json.loads(restored), {'services': {'openwebui': {'image': 'chat:new'}}})
+        self.assertEqual(json.loads(restored), {'services': {'openwebui': {
+            'image': 'chat:new', 'env_file': ['existing.env'], 'environment': {'KEEP': 'false'}}}})
+        with self.assertRaisesRegex(ops.OperationError, 'frontend_override_unrelated_fields_changed'):
+            util.patch_service(prior, 'openwebui', lambda service: service['environment'].update(KEEP='true'))
         self.assertEqual(util.service_hash(prior, 'openwebui'), util.digest(prior.encode()))
         self.assertIs(util.load_yaml('services:\n  openwebui: {}'), fallback.return_value)
         for bad in (
-            '{"services":{"openwebui":{"image":"chat:old","env_file":[]}}}',
             '{"services":{"openwebui":{"image":"chat:old"},"newapi":{"image":"api:old"}}}',
             '{"services":{"openwebui":{"image":"chat:old","image":"chat:other"}}}',
         ):

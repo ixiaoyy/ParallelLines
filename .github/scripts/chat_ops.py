@@ -1,4 +1,5 @@
 """固定 Chat 个人连接发布通道；无任意脚本、目标地址或凭据输入。"""
+import copy
 import hashlib
 import importlib.util
 import json
@@ -267,8 +268,7 @@ def enable_frontend_json_compose(utils):
               isinstance(document['services'], dict) and set(document['services']) == {SERVICE},
               'frontend_override_not_chat_only')
         item = document['services'][SERVICE]
-        check(isinstance(item, dict) and set(item) in ({'image'}, {'image', 'build'}) and
-              isinstance(item['image'], str), 'frontend_override_has_unrelated_fields')
+        check(isinstance(item, dict) and isinstance(item.get('image'), str), 'frontend_override_image_missing')
         return item
 
     def load(text):
@@ -287,9 +287,15 @@ def enable_frontend_json_compose(utils):
         if doc is None:
             return old_patch(text, service, update)
         item = target_only(doc, service)
+        fields = {'image', 'build'}
+        preserved = copy.deepcopy({name: value for name, value in item.items() if name not in fields})
         update(item)
         target_only(doc, service)
-        return json.dumps(doc, indent=2, ensure_ascii=False) + '\n'
+        check(preserved == {name: value for name, value in item.items() if name not in fields},
+              'frontend_override_unrelated_fields_changed')
+        rendered = json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
+        check(json.loads(rendered) == doc, 'frontend_override_roundtrip_changed')
+        return rendered
 
     # 复用该次从公开包加载的 utils 模块；旧的个人连接操作从未启用此适配。
     utils.load_yaml, utils.service_hash, utils.patch_service = load, active_hash, patch
@@ -419,7 +425,7 @@ def managed_frontend(module, scope, guard_before, guard_aligned=None):
                 (self.run_dir / 'signup-dispatch-aligned').write_bytes(aligned)
                 replace_signup_guard(guard_before, aligned)
             if self.s.get('image_only_override'):
-                check(set(service) == {'image'} and service['image'] == self.s['expected_compose_image'],
+                check('build' not in service and service['image'] == self.s['expected_compose_image'],
                       'frontend_image_only_override_changed')
                 service['image'] = self.s['new_image']
             else:
@@ -486,7 +492,7 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
     # 当前生产以专属 JSON 覆盖层替换 image。保留原 build 和其他覆盖层的定义。
     deployer.base.utils.service_hash(target_text, SERVICE)
     doc = json_document(target_text)
-    scope['chat']['image_only_override'] = doc is not None and set(doc['services'][SERVICE]) == {'image'}
+    scope['chat']['image_only_override'] = doc is not None and 'build' not in doc['services'][SERVICE]
     old_image = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', scope['chat']['expected_compose_image']])
     check(old_image == observed['image_id'], 'frontend_rollback_image_required')
     # 私有作用域供独立运维定位旧镜像和恢复记录，不写入仓库或输出环境。
