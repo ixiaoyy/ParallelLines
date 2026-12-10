@@ -517,6 +517,19 @@ def perform_deploy(tag, receipt_sha, expected, report, previous=None):
         if previous is None and before_container is not None and (current is None or current.get("source") != SOURCE_REPOSITORY or current.get("image_id") != before_container["image"]):
             raise DeployError("existing_tools_image_has_no_verified_restore_record")
         before_cron = cron_before(current)
+        _, before_fragment = split(source)
+        if (previous is None and current and before_container and before_container.get("running")
+                and current.get("applicationRevision") == application
+                and current.get("receipt_sha256") == receipt_sha and before_cron is not None
+                and before_fragment == fragment):
+            if verify_image("parallellines-tools:" + application, application) != before_container["image"]:
+                raise DeployError("live_release_image_drift")
+            after = health.run_health()
+            if after["healthy"]:
+                if gateway_guard(expected)[1] != gateway or tools_metadata() != before_container:
+                    raise DeployError("deployment_state_changed_during_noop_check")
+                report.update(complete=True, already_current=True, no_mutation=True, health=after)
+                return
         if previous is not None:
             recovery = stage_legacy_recovery(previous, before_container, current, report)
         else:
@@ -527,7 +540,6 @@ def perform_deploy(tag, receipt_sha, expected, report, previous=None):
         versioned = install_sources(bundle, attempt)
         backup = attempt / "gateway-default.conf.before"
         # Same-vhost releases keep only the existing managed fragment, not a full gateway copy.
-        _, before_fragment = split(source)
         if before_fragment != fragment:
             atomic_bytes(backup, source)
         saved_old = OPS / "managed-vhost.conf"

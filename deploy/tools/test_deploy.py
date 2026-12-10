@@ -354,6 +354,39 @@ class DeployTests(unittest.TestCase):
     def test_complete_transaction_and_independent_consumer(self):
         self.transaction()
 
+    def test_exact_healthy_release_skips_download_compose_and_gateway_reload(self):
+        revision, digest = "a" * 40, "b" * 64
+        image = "sha256:" + "c" * 64
+        fragment = b"# BEGIN parallellines-tools-managed\n# fixture\n# END parallellines-tools-managed\n"
+        instance = {"running": True, "image": image}
+        current = {"source": DEPLOY.SOURCE_REPOSITORY, "applicationRevision": revision,
+                   "receipt_sha256": digest, "image_id": image}
+        with contextlib.ExitStack() as stack:
+            for name, value in {
+                "source_bundle": {"vhost.conf": fragment.decode()},
+                "gateway_guard": (fragment, {"id": "gateway"}),
+                "directory": DEPLOY.OPS, "read_json": current, "tools_metadata": instance,
+                "cron_before": b"owned renewal", "verify_image": image,
+            }.items():
+                stack.enter_context(patch.object(DEPLOY, name, return_value=value))
+            with tempfile.TemporaryDirectory() as temp:
+                stack.enter_context(patch.object(DEPLOY, "PENDING", Path(temp) / "absent"))
+                for name, value in {
+                    "certificate_status": {"valid_more_than_30_days": True},
+                    "renewal_environment": {"cron_active": True, "cron_directory_available": True},
+                    "tls_lock": contextlib.nullcontext(),
+                }.items():
+                    stack.enter_context(patch.object(DEPLOY.tls, name, return_value=value))
+                stack.enter_context(patch.object(DEPLOY, "TIMEOUT", Path(__file__)))
+                stack.enter_context(patch.object(DEPLOY.health, "run_health", return_value={"healthy": True}))
+                prepare = stack.enter_context(patch.object(DEPLOY, "prepare_release_image"))
+                run = stack.enter_context(patch.object(DEPLOY, "run"))
+                report = {}
+                DEPLOY.perform_deploy("site-" + revision, digest, "f" * 64, report)
+                self.assertTrue(report["already_current"] and report["complete"] and report["no_mutation"])
+                prepare.assert_not_called()
+                run.assert_not_called()
+
     def test_failed_health_restores_only_the_new_service_and_owned_fragment(self):
         self.transaction(fail_health=True)
 
