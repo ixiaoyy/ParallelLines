@@ -17,6 +17,8 @@ ROOT = Path('/data/deployment/parallellines-chat-personal')
 FRONTEND_ROOT = Path('/data/deployment/parallellines-chat-frontend')
 SIGNUP_DISPATCH = Path('/data/deployment/parallellines-signup-9bf37916/dispatch')
 SIGNUP_LOCK = Path('/run/parallellines-account-projection.lock')
+# 2026-12-09 注册发布回执只绑定此旧 Chat 镜像；只允许证明其前端增量继承关系后对账。
+SIGNUP_PREVIOUS_CHAT = 'sha256:f83de3bfd312077971702bf4eff5119d26eb26a770ff931a43e63fde1b9a7512'
 PROJECT = 'pl-official-candidate-20261030'
 SERVICE = 'openwebui'
 CONTAINER = '/pl-official-candidate-20261030-openwebui-1'
@@ -276,8 +278,40 @@ def replace_signup_guard(before, after):
             Path(name).unlink()
 
 
-def managed_frontend(module, scope, guard_before):
+def proven_signup_guard(guard, current):
+    """已知旧约束漂移时，仅接受从原镜像继承且后端/启动合同完全相同的前端增量。"""
+    current_line = signup_guard_line(current)
+    if guard.count(current_line) == 1:
+        return guard
+    earlier_line = signup_guard_line(SIGNUP_PREVIOUS_CHAT)
+    check(guard.count(earlier_line) == 1, 'signup_guard_not_current')
+    fields = '{"id":{{json .Id}},"layers":{{json .RootFS.Layers}},"config":{{json .Config}}}'
+    older, newer = [json.loads(run(['docker', 'image', 'inspect', '--format', fields, image]))
+                    for image in (SIGNUP_PREVIOUS_CHAT, current)]
+    n = len(older['layers'])
+    check(older['id'] == SIGNUP_PREVIOUS_CHAT and newer['id'] == current and
+          n > 0 and newer['layers'][:n] == older['layers'] and len(newer['layers']) > n and
+          older['config'] == newer['config'], 'signup_chat_image_lineage_changed')
+    # 不执行应用、挂载或查询账号。镜像内只计算既有后端、启动入口及 Pyodide 文件摘要，不打印原文。
+    program = '''import hashlib,json,os
+from pathlib import Path
+root=Path("/app/backend")
+files=[p for p in root.rglob("*") if p.is_file() and "data" not in p.relative_to(root).parts and "__pycache__" not in p.parts]
+assert len(files)>100
+files.append(Path("/app/build/pyodide/pyodide-lock.json"))
+print(hashlib.sha256(json.dumps({str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in files},sort_keys=True).encode()).hexdigest())
+'''
+    checks = [run(['docker', 'run', '--rm', '--network=none', '--read-only', '--cap-drop=ALL',
+                   '--security-opt=no-new-privileges', '--entrypoint', 'python', image, '-B', '-I', '-c', program], timeout=60)
+              for image in (SIGNUP_PREVIOUS_CHAT, current)]
+    check(re.fullmatch(r'[a-f0-9]{64}', checks[0]) and checks[0] == checks[1], 'signup_chat_backend_lineage_changed')
+    return guard.replace(earlier_line, current_line, 1)
+
+
+def managed_frontend(module, scope, guard_before, guard_aligned=None):
     """仅在切换期间持有现有开户锁；保留旧镜像、服务和 dispatcher 联合恢复。"""
+    aligned = guard_before if guard_aligned is None else guard_aligned
+
     class ManagedFrontend(module.FrontendOnlyRelease):
         guard_lock = None
         guard_after = None
@@ -296,10 +330,13 @@ def managed_frontend(module, scope, guard_before):
                 raise OperationError('signup_runner_busy_try_later') from None
             check(signup_guard_contents() == guard_before, 'signup_dispatcher_changed_before_activation')
             prior = signup_guard_line(self.s['expected_image_id'])
-            check(guard_before.count(prior) == 1, 'signup_guard_not_current')
-            self.guard_after = guard_before.replace(prior, signup_guard_line(self.candidate_image_id), 1)
+            check(aligned.count(prior) == 1 and self.image_id() == self.s['expected_image_id'], 'signup_guard_not_current')
+            self.guard_after = aligned.replace(prior, signup_guard_line(self.candidate_image_id), 1)
             compile(self.guard_after, str(SIGNUP_DISPATCH), 'exec')
             (self.run_dir / 'signup-dispatch-before').write_bytes(guard_before)
+            if aligned != guard_before:
+                (self.run_dir / 'signup-dispatch-aligned').write_bytes(aligned)
+                replace_signup_guard(guard_before, aligned)
             super().update(service, context)
 
         def healthy(self):
@@ -308,10 +345,10 @@ def managed_frontend(module, scope, guard_before):
                 check(self.image_id() == self.candidate_image_id and
                       self.source_hashes(list(self.s['desired_source']), '/app', 'python') == self.s['desired_source'],
                       'frontend_runtime_changed')
-                replace_signup_guard(guard_before, self.guard_after)
+                replace_signup_guard(aligned, self.guard_after)
             elif self.stage == 'rollback' and self.guard_after and signup_guard_contents() == self.guard_after:
                 check(self.image_id() == self.s['expected_image_id'], 'signup_rollback_image_changed')
-                replace_signup_guard(self.guard_after, guard_before)
+                replace_signup_guard(self.guard_after, aligned)
             return state
 
         def deploy(self):
@@ -327,7 +364,7 @@ def managed_frontend(module, scope, guard_before):
 def deploy_frontend(revision, archive_sha, observed, guard_before):
     """固定只发布公开前端包，保留当前后端、Pyodide 与运行配置。"""
     check(re.fullmatch(r'[a-f0-9]{64}', archive_sha or ''), 'artifact_digest_required')
-    check(guard_before.count(signup_guard_line(observed['image_id'])) == 1, 'signup_guard_not_current')
+    aligned = proven_signup_guard(guard_before, observed['image_id'])
     parent = safe_path(FRONTEND_ROOT)
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     check(not parent.stat().st_mode & 0o077, 'unsafe_release_parent')
@@ -363,9 +400,10 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
     # 私有作用域供独立运维定位旧镜像和恢复记录，不写入仓库或输出环境。
     with (root / 'frontend-scope.json').open('x', encoding='utf-8') as stream:
         json.dump(scope, stream)
-    release = managed_frontend(deployer, scope, guard_before)
+    release = managed_frontend(deployer, scope, guard_before, aligned)
     release.deploy()
     return {'complete': True, 'deployed': True, 'frontend_only': True, 'signup_guard_updated': True,
+            'signup_guard_preexisting_drift_reconciled': aligned != guard_before,
             'image': scope['chat']['new_image'], 'model_requests': 0}
 
 

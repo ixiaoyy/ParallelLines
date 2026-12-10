@@ -121,6 +121,17 @@ class ChatOpsTests(unittest.TestCase):
             ops.deploy_frontend('b' * 40, 'c' * 64, {'image_id': old}, b'unrecognized guard')
         download.assert_not_called()
 
+    def test_preexisting_signup_guard_only_aligns_when_image_and_backend_are_proven(self):
+        previous = ops.SIGNUP_PREVIOUS_CHAT
+        current = 'sha256:' + 'b' * 64
+        old_info = json.dumps({'id': previous, 'layers': ['old'], 'config': {'Cmd': ['run']}})
+        new_info = json.dumps({'id': current, 'layers': ['old', 'frontend'], 'config': {'Cmd': ['run']}})
+        with mock.patch.object(ops, 'run', side_effect=[old_info, new_info, 'a' * 64, 'a' * 64]):
+            self.assertEqual(ops.proven_signup_guard(ops.signup_guard_line(previous), current), ops.signup_guard_line(current))
+        with mock.patch.object(ops, 'run', side_effect=[old_info, new_info, 'a' * 64, 'b' * 64]):
+            with self.assertRaisesRegex(ops.OperationError, 'signup_chat_backend_lineage_changed'):
+                ops.proven_signup_guard(ops.signup_guard_line(previous), current)
+
     def test_frontend_updates_signup_guard_only_after_readback_and_restores_on_rollback(self):
         old, new = ('sha256:' + value * 64 for value in 'ab')
         before = b"if True:\n" + ops.signup_guard_line(old)
@@ -156,8 +167,9 @@ class ChatOpsTests(unittest.TestCase):
             ):
                 try:
                     service = {'image': 'old'}
-                    context, release.image = release.build()
+                    context, image = release.build()
                     release.update(service, context)
+                    release.image = image
                     change.assert_not_called()
                     self.assertEqual((root / 'signup-dispatch-before').read_bytes(), before)
                     release.stage = 'health'
