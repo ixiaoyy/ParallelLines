@@ -1,43 +1,28 @@
-import { VueQueryPlugin } from "@tanstack/vue-query";
-import "ant-design-vue/dist/reset.css";
-import { createApp } from "vue";
+import { IS_SUBDOMAIN_SITE } from "@/shared/site/links";
+import { beginSubdomainLogin, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
+import { isChatSsoContinuation } from "@/shared/router/authReturn";
 
-import App from "@/app/App.vue";
-import { router } from "@/app/router";
-import { installSiteVisitTracker } from "@/features/analytics/siteVisitTracker";
-import { installTrafficCollector } from "@/features/analytics/trafficCollector";
-import { queryClient } from "@/shared/api/queryClient";
-import { injectBoardPalette } from "@/shared/theme/boardPalette";
-import { UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
-import { startUnifiedBrowserSession } from "@/features/auth/unified/session";
-import "@/shared/styles/base.scss";
+const directAuth = /^\/auth\/?$/.test(window.location.pathname);
 
-import "@/shared/styles/tokens.scss";
-import "@/shared/styles/button-surfaces.scss";
-import "@/shared/styles/tone-utilities.scss";
-
-// 首次私有查询发出前先隔离尚未核定的本地旧凭据；公开页面不会因此被导航到登录墙。
-if (UNIFIED_AUTH_ENABLED) startUnifiedBrowserSession();
-installSiteVisitTracker(router);
-installTrafficCollector();
-// 旧论坛版块复用统一色板，注入仅声明作用于版块类名的变量。
-injectBoardPalette();
-
-createApp(App)
-  .use(VueQueryPlugin, { queryClient })
-  .use(router)
-  .mount("#app");
-
-// 新站不再启用旧论坛离线页与推送；清理当前站点已注册的 Service Worker。
-if ("serviceWorker" in navigator) {
-  void navigator.serviceWorker
-    .getRegistrations()
-    .then((registrations) =>
-      Promise.all(
-        registrations
-          .filter((registration) => registration.scope.startsWith(window.location.origin))
-          .map((registration) => registration.unregister()),
-      ),
-    )
-    .catch((error) => console.warn("旧站离线服务清理失败", error));
+/** 直达授权页先办登录，保留原错误页；公开页面和回跳照常挂载 Vue。 */
+async function start(): Promise<void> {
+  if (directAuth && IS_SUBDOMAIN_SITE && UNIFIED_AUTH_ENABLED && window.top === window && !location.hash) {
+    const values = new URLSearchParams(location.search).getAll("redirect");
+    try {
+      await beginSubdomainLogin(values.length === 1 ? values[0] : undefined);
+      return;
+    } catch { /* 由原路由展示登录失败与重试。 */ }
+  }
+  if (directAuth && !IS_SUBDOMAIN_SITE) {
+    // 密码表单与应用入口并行加载，Vue Router 消费同一模块。
+    void import("@/pages/auth/AuthPage.vue").catch(() => { /* 路由仍处理加载失败。 */ });
+    const redirect = new URLSearchParams(location.search).get("redirect");
+    if (!(redirect === "/admin" || redirect?.startsWith("/admin/")) && !isChatSsoContinuation(redirect, location.origin)) {
+      // 普通账号页沿用站点导航；把外壳下载并行化，不让它成为表单的下一次往返。
+      void import("@/app/layouts/AppShell.vue").catch(() => { /* Vue 仍处理外壳加载失败。 */ });
+    }
+  }
+  await import("@/app/bootstrap");
 }
+
+void start().catch((error: unknown) => console.error(error));

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { uiText } from "@/shared/i18n/locale";
-import { computed, onBeforeUnmount, ref, watch, type Component } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch, type Component } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   AppleFilled,
@@ -39,8 +39,10 @@ import { retryPrimaryLogin, unifiedAvailability } from "@/features/auth/unified/
 import { cssUrl, staticAssetUrl } from "@/shared/assets/staticAssets";
 import UiButton from "@/shared/ui/Button.vue";
 import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
-import ChatSsoPage from "./ChatSsoPage.vue";
 import ChatEntryLoading from "./ChatEntryLoading.vue";
+
+// 只有接续 Chat 授权时才下载这个组件，普通密码表单不等待它。
+const ChatSsoPage = defineAsyncComponent(() => import("./ChatSsoPage.vue"));
 
 type AuthTab = "login" | "register" | "forgot";
 

@@ -136,6 +136,20 @@ export async function beginCircleTransaction(returnTo: unknown, origin: string, 
   return { transaction, challenge };
 }
 
+/** 圈子和游戏站复用授权入口，按构建送出各自的客户端和回调地址。 */
+export function subdomainAuthorizeUrl(state: string, challenge: string, silent: boolean): string {
+  const destination = new URL("/auth/unified", mainAuthOrigin());
+  destination.search = new URLSearchParams({ client_id: SUBDOMAIN_CLIENT_ID, redirect_uri: window.location.origin + CALLBACK_PATH,
+    state, code_challenge: challenge, code_challenge_method: "S256", ...(silent ? { silent: "1" } : {}) }).toString();
+  return destination.href;
+}
+
+/** 只有用户进入登录入口才作顶层导航，公开页面不因此变成登录墙。 */
+export async function beginSubdomainLogin(returnTo: unknown): Promise<void> {
+  const { transaction, challenge } = await beginCircleTransaction(returnTo, window.location.origin, sessionStorage);
+  window.location.assign(subdomainAuthorizeUrl(transaction.state, challenge, false));
+}
+
 /** 仅兑换本标签保存、未过期且 state 匹配的一次流程；不采信地址栏中的回跳地址。 */
 export function readCircleTransaction(state: unknown, storage: Storage, now = Date.now()): CircleTransaction {
   let value: unknown;

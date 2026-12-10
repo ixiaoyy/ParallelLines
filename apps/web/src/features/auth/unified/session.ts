@@ -9,8 +9,8 @@ import { IS_SUBDOMAIN_SITE } from "@/shared/site/links";
 import { resetQueryCacheForAuthChange } from "../sessionCache";
 import { accessResponse, bootstrapUnified, createUnifiedLogoutTicket, fetchUnifiedState, refreshLegacyMainAccess, UnifiedApiError } from "./api";
 import type { UnifiedAccess } from "./api";
-import { beginCircleTransaction, CALLBACK_PATH, SUBDOMAIN_CLIENT_ID, SUBDOMAIN_STATUS_CLIENT, isRecord, isUnifiedStatusMessage,
-  mainAuthOrigin, randomRequestId, STATUS_PATH, UNIFIED_AUTH_ENABLED,
+import { beginCircleTransaction, SUBDOMAIN_CLIENT_ID, SUBDOMAIN_STATUS_CLIENT, isRecord, isUnifiedStatusMessage,
+  mainAuthOrigin, randomRequestId, STATUS_PATH, subdomainAuthorizeUrl, UNIFIED_AUTH_ENABLED,
   UNIFIED_REFRESH_TYPE, UNIFIED_VERSION } from "./protocol";
 import type { UnifiedState } from "./protocol";
 
@@ -153,19 +153,7 @@ export async function retryPrimaryLogin(): Promise<UnifiedAccess | null> {
   return ensurePrimarySession();
 }
 
-/** 圈子与游戏站共用授权入口，但分别使用各自的客户端和回调来源。 */
-export function subdomainAuthorizeUrl(state: string, challenge: string, silent: boolean): string {
-  const destination = new URL("/auth/unified", mainAuthOrigin());
-  destination.search = new URLSearchParams({ client_id: SUBDOMAIN_CLIENT_ID, redirect_uri: window.location.origin + CALLBACK_PATH,
-    state, code_challenge: challenge, code_challenge_method: "S256", ...(silent ? { silent: "1" } : {}) }).toString();
-  return destination.href;
-}
-
-/** 明确受限操作才作顶层登录导航，公开匿名页面不因此变成登录墙。 */
-export async function beginSubdomainLogin(returnTo: unknown): Promise<void> {
-  const { transaction, challenge } = await beginCircleTransaction(returnTo, window.location.origin, sessionStorage);
-  window.location.assign(subdomainAuthorizeUrl(transaction.state, challenge, false));
-}
+export { beginSubdomainLogin, subdomainAuthorizeUrl } from "./protocol";
 
 /** 用隐藏授权帧续发子站凭据；只接收自己帧、当前子站来源和本次 state 的回信。 */
 async function silentSubdomainAccess(): Promise<UnifiedAccess> {
