@@ -95,7 +95,7 @@ class ChatOpsTests(unittest.TestCase):
 
     def test_workflow_is_chat_only_and_keeps_independent_read_channel(self):
         source = (Path(__file__).parents[1] / 'workflows/chat-ops.yml').read_text(encoding='utf-8')
-        self.assertIn('options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, deploy-frontend]', source)
+        self.assertIn('options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend]', source)
         self.assertIn("format('chat-read-{0}', inputs.operation)", source)
         self.assertIn("'deploy-production'", source)
         self.assertIn('fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws', source)
@@ -116,6 +116,19 @@ class ChatOpsTests(unittest.TestCase):
             self.assertTrue(result['read_only'])
             self.assertIs(result['signup_guard_current'], same)
             write.assert_not_called()
+
+    def test_frontend_health_reports_signals_without_forwarding_log_text(self):
+        state = {'name': ops.CONTAINER, 'image': 'chat:candidate', 'running': True}
+        logs = SimpleNamespace(stdout='Traceback\nprivate application text', stderr='')
+        probe = SimpleNamespace(stdout='ConnectionRefusedError\n')
+        with mock.patch.object(ops, 'run', side_effect=['a' * 64, json.dumps(state)]), mock.patch.object(
+            ops.subprocess, 'run', side_effect=[logs, probe]
+        ):
+            result = ops.main('frontend-health')
+        self.assertTrue(result['read_only'])
+        self.assertTrue(result['startup_signals']['traceback'])
+        self.assertEqual(result['loopback_health'], 'ConnectionRefusedError')
+        self.assertNotIn('private application text', json.dumps(result))
 
     def test_frontend_declines_unknown_signup_before_download(self):
         old = 'sha256:' + 'a' * 64

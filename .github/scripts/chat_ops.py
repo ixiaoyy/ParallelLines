@@ -620,6 +620,42 @@ def frontend_preflight_status(observed):
                                     'invalid_config' if config.returncode != 0 else None)}
 
 
+def frontend_health():
+    """独立观察正在切换的 Chat，只返回健康、镜像和已固定的启动信号。"""
+    ids = run(['docker', 'ps', '-aq', '--filter', 'label=com.docker.compose.project=' + PROJECT,
+               '--filter', 'label=com.docker.compose.service=' + SERVICE]).split()
+    check(len(ids) <= 1 and all(re.fullmatch(r'[a-f0-9]{12,64}', value) for value in ids),
+          'unique_chat_container_required')
+    if not ids:
+        return {'complete': True, 'read_only': True, 'chat_container_present': False}
+    name = ids[0]
+    template = ('{"name":{{json .Name}},"image":{{json .Config.Image}},"running":{{json .State.Running}},'
+                '"health":{{json .State.Health.Status}},"exit_code":{{json .State.ExitCode}},'
+                '"restart_count":{{json .RestartCount}},"oom":{{json .State.OOMKilled}}}')
+    state = json.loads(run(['docker', 'inspect', '--format', template, name]))
+    check(state['name'] == CONTAINER, 'chat_diagnostic_identity_changed')
+    logs = subprocess.run(['docker', 'logs', '--since', '10m', '--tail', '100', name],
+                          capture_output=True, text=True, timeout=10)
+    sample = (logs.stdout + logs.stderr)[-131072:]
+    signs = {'app_started': r'Application startup complete', 'alembic': r'alembic',
+             'traceback': r'Traceback', 'permission_denied': r'Permission denied',
+             'sqlite_locked': r'database is locked', 'network_failure': r'Connection timeout|ConnectTimeout|Network is unreachable',
+             'host_resolution_failure': r'Temporary failure in name resolution|Name or service not known',
+             'oidc_startup': r'openid-configuration|OAuth client|OIDC'}
+    state['startup_signals'] = {key: bool(re.search(pattern, sample, re.I)) for key, pattern in signs.items()}
+    if state['running']:
+        endpoint = ("import http.client\n"
+                    "c=http.client.HTTPConnection('127.0.0.1',8080,timeout=2)\n"
+                    "try:\n c.request('GET','/health'); print(c.getresponse().status)\n"
+                    "except Exception as error:\n print(type(error).__name__)\n"
+                    "finally:\n c.close()")
+        probe = subprocess.run(['docker', 'exec', name, 'python', '-B', '-c', endpoint],
+                               capture_output=True, text=True, timeout=8)
+        result = probe.stdout.strip()
+        state['loopback_health'] = result if re.fullmatch('[A-Za-z0-9_]{1,48}', result) else 'probe_unavailable'
+    return {'complete': True, 'read_only': True, **state}
+
+
 def write_record(path, value):
     """事务记录仅位于本次私有发布目录，保留源和备份，不覆盖其他发布。"""
     check(path.is_relative_to(ROOT) and not path.exists(), 'private_record_collision')
@@ -681,7 +717,10 @@ def enable_personal(root, revision, observed, scope):
 
 def main(operation, revision='', artifact_sha256=''):
     """固定发布/单字段启用操作；写操作依赖已确认的 revision 和公开资产完整哈希。"""
-    check(operation in ('inventory', 'preflight', 'prepare', 'deploy', 'enable-personal', 'frontend-status', 'deploy-frontend'), 'unsupported_operation')
+    check(operation in ('inventory', 'preflight', 'prepare', 'deploy', 'enable-personal', 'frontend-status',
+                        'frontend-health', 'deploy-frontend'), 'unsupported_operation')
+    if operation == 'frontend-health':
+        return frontend_health()
     observed = target()
     summary = {'container': observed['name'], 'project': PROJECT, 'service': SERVICE, 'image': observed['image'], 'health': observed['health']}
     if operation == 'inventory':

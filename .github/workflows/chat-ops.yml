@@ -8,9 +8,9 @@ on:
         type: choice
         required: true
         default: inventory
-        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, deploy-frontend]
+        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend]
       chat_revision:
-        description: Reviewed full Chat commit SHA; required except inventory and frontend-status
+        description: Reviewed full Chat commit SHA; required except inventory, frontend-status, and frontend-health
         type: string
         required: false
         default: ''
@@ -25,12 +25,12 @@ permissions:
 
 concurrency:
   # 独立健康通道不等待发布锁；写操作沿现有生产发布互斥组串行。
-  group: ${{ (inputs.operation == 'inventory' || inputs.operation == 'preflight' || inputs.operation == 'frontend-status') && format('chat-read-{0}', inputs.operation) || 'deploy-production' }}
+  group: ${{ (inputs.operation == 'inventory' || inputs.operation == 'preflight' || inputs.operation == 'frontend-status' || inputs.operation == 'frontend-health') && format('chat-read-{0}', inputs.operation) || 'deploy-production' }}
   cancel-in-progress: false
 
 jobs:
   chat:
-    if: github.repository == 'ixiaoyy/ParallelLines' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/ops/chat-frontend-20261210' && (inputs.operation == 'frontend-status' || inputs.operation == 'deploy-frontend')))
+    if: github.repository == 'ixiaoyy/ParallelLines' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/ops/chat-frontend-20261210' && (inputs.operation == 'frontend-status' || inputs.operation == 'frontend-health' || inputs.operation == 'deploy-frontend')))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -50,7 +50,7 @@ jobs:
           operation=os.environ['OPERATION']
           revision=os.environ.get('CHAT_REVISION','')
           digest=os.environ.get('ARTIFACT_SHA256','')
-          revisionless = ('inventory','frontend-status')
+          revisionless = ('inventory','frontend-status','frontend-health')
           packaged = ('prepare','deploy','enable-personal','deploy-frontend')
           if operation not in (*revisionless,'preflight',*packaged): raise SystemExit('Unsupported Chat operation')
           if operation not in revisionless and not re.fullmatch('[a-f0-9]{40}',revision): raise SystemExit('Reviewed Chat revision required')
