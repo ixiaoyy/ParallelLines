@@ -125,10 +125,12 @@ class ChatOpsTests(unittest.TestCase):
         previous = ops.SIGNUP_PREVIOUS_CHAT
         current = 'sha256:' + 'b' * 64
         old_info = json.dumps({'id': previous, 'layers': ['old'], 'config': {'Cmd': ['run']}})
-        new_info = json.dumps({'id': current, 'layers': ['old', 'frontend'], 'config': {'Cmd': ['run']}})
-        with mock.patch.object(ops, 'run', side_effect=[old_info, new_info, 'a' * 64, 'a' * 64]):
+        new_info = json.dumps({'id': current, 'layers': ['repacked', 'frontend'], 'config': {'Cmd': ['run']}})
+        proof = {'backend': 'a' * 64, 'pyodide': 'a' * 64, 'python': 'a' * 64}
+        different = json.dumps({**proof, 'backend': 'b' * 64})
+        with mock.patch.object(ops, 'run', side_effect=[old_info, new_info, json.dumps(proof), json.dumps(proof)]):
             self.assertEqual(ops.proven_signup_guard(ops.signup_guard_line(previous), current), ops.signup_guard_line(current))
-        with mock.patch.object(ops, 'run', side_effect=[old_info, new_info, 'a' * 64, 'b' * 64]):
+        with mock.patch.object(ops, 'run', side_effect=[old_info, new_info, json.dumps(proof), different]):
             with self.assertRaisesRegex(ops.OperationError, 'signup_chat_backend_lineage_changed'):
                 ops.proven_signup_guard(ops.signup_guard_line(previous), current)
 

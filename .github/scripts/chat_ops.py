@@ -279,7 +279,7 @@ def replace_signup_guard(before, after):
 
 
 def proven_signup_guard(guard, current):
-    """已知旧约束漂移时，仅接受从原镜像继承且后端/启动合同完全相同的前端增量。"""
+    """只对账已知旧约束，要求当前后端与账户运行合同精确相同。"""
     current_line = signup_guard_line(current)
     if guard.count(current_line) == 1:
         return guard
@@ -288,23 +288,49 @@ def proven_signup_guard(guard, current):
     fields = '{"id":{{json .Id}},"layers":{{json .RootFS.Layers}},"config":{{json .Config}}}'
     older, newer = [json.loads(run(['docker', 'image', 'inspect', '--format', fields, image]))
                     for image in (SIGNUP_PREVIOUS_CHAT, current)]
-    n = len(older['layers'])
-    check(older['id'] == SIGNUP_PREVIOUS_CHAT and newer['id'] == current and
-          n > 0 and newer['layers'][:n] == older['layers'] and len(newer['layers']) > n and
-          older['config'] == newer['config'], 'signup_chat_image_lineage_changed')
-    # 不执行应用、挂载或查询账号。镜像内只计算既有后端、启动入口及 Pyodide 文件摘要，不打印原文。
-    program = '''import hashlib,json,os
+    check(older['id'] == SIGNUP_PREVIOUS_CHAT and newer['id'] == current, 'signup_chat_image_identity_changed')
+    startup = ('Entrypoint', 'Cmd', 'User', 'WorkingDir', 'Env', 'Healthcheck')
+    config_changed = [key for key in startup if older['config'].get(key) != newer['config'].get(key)]
+    size = len(older['layers'])
+    shares_layers = size > 0 and newer['layers'][:size] == older['layers']
+    print(json.dumps({'stage': 'signup-baseline', 'base_layers_inherited': shares_layers,
+                      'changed_startup_fields': config_changed}), flush=True)
+    check(not config_changed, 'signup_chat_startup_contract_changed')
+    # 不执行应用、挂载或查询账号。比对整个后端、启动入口、Python/SQLite 和开户所用的哈希库；
+    # 镜像因打包方式不同而层标识漂移时，也必须通过这组精确内容约束。
+    program = '''import hashlib,importlib.util,json,sqlite3,sys
 from pathlib import Path
 root=Path("/app/backend")
-files=[p for p in root.rglob("*") if p.is_file() and "data" not in p.relative_to(root).parts and "__pycache__" not in p.parts]
-assert len(files)>100
-files.append(Path("/app/build/pyodide/pyodide-lock.json"))
-print(hashlib.sha256(json.dumps({str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in files},sort_keys=True).encode()).hexdigest())
+def regular(p):
+    return p.is_file() and "__pycache__" not in p.parts
+backend=[p for p in root.rglob("*") if regular(p) and "data" not in p.relative_to(root).parts]
+assert len(backend)>100
+def digests(files):
+    return {str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
+runtime=[Path(sys.executable).resolve()]
+for name in ("bcrypt","argon2","_argon2_cffi_bindings","_sqlite3"):
+    spec=importlib.util.find_spec(name)
+    if not spec:
+        continue
+    if spec.submodule_search_locations:
+        runtime.extend(p for location in spec.submodule_search_locations for p in Path(location).rglob("*") if regular(p))
+    elif spec.origin:
+        runtime.append(Path(spec.origin))
+print(json.dumps({"backend":fingerprint(digests(backend)),
+                  "pyodide":fingerprint(digests([Path("/app/build/pyodide/pyodide-lock.json")])),
+                  "python":fingerprint({"version":sys.version,"sqlite":sqlite3.sqlite_version,"files":digests(runtime)})}))
 '''
-    checks = [run(['docker', 'run', '--rm', '--network=none', '--read-only', '--cap-drop=ALL',
-                   '--security-opt=no-new-privileges', '--entrypoint', 'python', image, '-B', '-I', '-c', program], timeout=60)
+    checks = [json.loads(run(['docker', 'run', '--rm', '--network=none', '--read-only', '--cap-drop=ALL',
+                             '--security-opt=no-new-privileges', '--entrypoint', 'python', image, '-B', '-I', '-c', program], timeout=60))
               for image in (SIGNUP_PREVIOUS_CHAT, current)]
-    check(re.fullmatch(r'[a-f0-9]{64}', checks[0]) and checks[0] == checks[1], 'signup_chat_backend_lineage_changed')
+    fields = ('backend', 'pyodide', 'python')
+    check(all(set(result) == set(fields) and all(re.fullmatch(r'[a-f0-9]{64}', result[key])
+              for key in fields) for result in checks), 'signup_chat_snapshot_invalid')
+    different = [key for key in fields if checks[0][key] != checks[1][key]]
+    print(json.dumps({'stage': 'signup-runtime', 'changed_fingerprints': different}), flush=True)
+    check(not different, 'signup_chat_backend_lineage_changed')
     return guard.replace(earlier_line, current_line, 1)
 
 
