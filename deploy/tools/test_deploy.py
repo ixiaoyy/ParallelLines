@@ -247,7 +247,7 @@ class DeployTests(unittest.TestCase):
         finally:
             os.chdir(previous)
 
-    def transaction(self, fail_health=False):
+    def transaction(self, fail_health=False, tools_only=False):
         """整条事务用替身推进，实际文件仅位于测试临时目录。"""
         with tempfile.TemporaryDirectory() as temporary, contextlib.ExitStack() as stack:
             base = Path(temporary)
@@ -256,6 +256,9 @@ class DeployTests(unittest.TestCase):
             before = b"# main whitespace preserved  \nserver { listen 80; }\n"
             config.write_bytes(before)
             fragment = b"# BEGIN parallellines-tools-managed\nserver { listen 443; }\n# END parallellines-tools-managed\n"
+            if tools_only:
+                before += fragment
+                config.write_bytes(before)
             image = "sha256:" + "b" * 64
             tag, application = "site-" + "a" * 40, "a" * 40
             record = {"schema": 1, "applicationRevision": application, "expectedTitle": "平行线工具箱",
@@ -264,6 +267,17 @@ class DeployTests(unittest.TestCase):
                       "bundle": {"file": "toolbox-dist.tar.gz", "sha256": "d" * 64, "bytes": 1,
                                  "url": DEPLOY.SOURCE_REPOSITORY + "/releases/download/" + tag + "/toolbox-dist.tar.gz"}}
             container = [None]
+            if tools_only:
+                old_image = "sha256:"+"3"*64
+                old_cron = b"owned existing renewal"
+                ops.mkdir(parents=True, exist_ok=True)
+                cron.write_bytes(old_cron)
+                (ops / "current.json").write_text(json.dumps({
+                    "source": DEPLOY.SOURCE_REPOSITORY, "applicationRevision": "9"*40,
+                    "image_id": old_image, "cron_sha256": hashlib.sha256(old_cron).hexdigest(),
+                    "renewal_verified_at": "2026-12-10T00:00:00+00:00",
+                }))
+                container[0] = {"image": old_image, "running": True}
             lock_depth = [0]
             commands = []
 
@@ -333,6 +347,7 @@ class DeployTests(unittest.TestCase):
             stack.enter_context(patch.object(DEPLOY.tls, "request_certificate"))
             stack.enter_context(patch.object(DEPLOY.tls, "confirm_loaded_certificate", return_value=True))
             stack.enter_context(patch.object(DEPLOY.tls, "tls_lock", side_effect=fake_lock))
+            stack.enter_context(patch.object(DEPLOY.time, "sleep"))
             stack.enter_context(patch.object(DEPLOY.health, "run_health", return_value={"healthy": not fail_health}))
             report = {"complete": False}
             if fail_health:
@@ -343,16 +358,26 @@ class DeployTests(unittest.TestCase):
                 self.assertTrue(report["recovery"]["complete"])
                 self.assertFalse((ops / "pending.json").exists())
             else:
-                DEPLOY.perform_deploy(tag, "e" * 64, "f" * 64, report)
-                self.assertEqual(config.read_bytes(), before + fragment)
+                DEPLOY.perform_deploy(tag, "e" * 64, "f" * 64, report, tools_only=tools_only)
+                self.assertEqual(config.read_bytes(), before if tools_only else before + fragment)
                 self.assertTrue(report["complete"])
                 self.assertTrue((ops / "current.json").exists())
                 self.assertFalse((ops / "pending.json").exists())
-                self.assertLess(commands.index("nginx_test"), commands.index("nginx_reload"))
-                self.assertIn("installed_renewal_consumer_check", commands)
+                if tools_only:
+                    self.assertTrue(report["gateway_unchanged"])
+                    self.assertEqual(cron.read_bytes(), old_cron)
+                    self.assertIn("tools_compose_up", commands)
+                    for command in ("nginx_reload", "nginx_test", "installed_renewal_consumer_check"):
+                        self.assertNotIn(command, commands)
+                else:
+                    self.assertLess(commands.index("nginx_test"), commands.index("nginx_reload"))
+                    self.assertIn("installed_renewal_consumer_check", commands)
 
     def test_complete_transaction_and_independent_consumer(self):
         self.transaction()
+
+    def test_tools_only_switch_keeps_gateway_and_renewal_untouched(self):
+        self.transaction(tools_only=True)
 
     def test_exact_healthy_release_skips_download_compose_and_gateway_reload(self):
         revision, digest = "a" * 40, "b" * 64

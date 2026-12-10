@@ -34,6 +34,10 @@ on:
         type: string
         required: false
         default: ''
+      tools_only:
+        description: Keep the existing gateway and renewal configuration unchanged; switch only Tools
+        type: boolean
+        default: false
       previous_release_tag:
         description: Optional with previous_receipt_sha256; proven live legacy tools release only
         type: string
@@ -80,6 +84,7 @@ jobs:
       EXPECTED_CONFIG_SHA256: ${{ inputs.expected_config_sha256 }}
       RELEASE_TAG: ${{ inputs.release_tag }}
       RECEIPT_SHA256: ${{ inputs.receipt_sha256 }}
+      TOOLS_ONLY: ${{ inputs.tools_only }}
       PREVIOUS_RELEASE_TAG: ${{ inputs.previous_release_tag }}
       PREVIOUS_RECEIPT_SHA256: ${{ inputs.previous_receipt_sha256 }}
       MAIN_WEB_RUN_ID: ${{ inputs.main_web_run_id }}
@@ -123,6 +128,9 @@ jobs:
               raise SystemExit("Backend receipt inputs are only allowed for backend receipt operations")
           prior_tag = os.environ.get("PREVIOUS_RELEASE_TAG", "")
           prior_receipt = os.environ.get("PREVIOUS_RECEIPT_SHA256", "")
+          tools_only = os.environ.get("TOOLS_ONLY") == "true"
+          if tools_only and (operation != "deploy" or prior_tag or prior_receipt):
+              raise SystemExit("Tools-only requires the existing verified Tools deployment")
           if operation != "deploy" and (prior_tag or prior_receipt):
               raise SystemExit("Previous tools release inputs are only allowed for deploy")
           if operation in ("prepare-tls", "reconcile-vhost-record", "restore-reviewed-vhost", "cleanup-reviewed-vhost", "deploy", "deploy-main-web"):
@@ -147,6 +155,8 @@ jobs:
                           or not re.fullmatch(r"[0-9a-f]{64}", prior_receipt)):
                       raise SystemExit("Provide both a different previous tools release tag and its trusted receipt digest")
                   arguments += " " + prior_tag + " " + prior_receipt
+              if tools_only:
+                  arguments += " --tools-only"
           elif operation == "rollback":
               arguments += " " + tag[5:]
           elif operation in ("deploy-main-web", "rollback-main-web"):

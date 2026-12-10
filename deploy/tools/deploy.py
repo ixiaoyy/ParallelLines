@@ -490,7 +490,7 @@ def stage_legacy_recovery(previous, running, current, report):
             "receipt_sha256": receipt_sha, "adopted_legacy_baseline": True}
 
 
-def perform_deploy(tag, receipt_sha, expected, report, previous=None):
+def perform_deploy(tag, receipt_sha, expected, report, previous=None, tools_only=False):
     """验证发行物、完整备份和独立恢复路线后，只部署本工具并应用唯一 vhost 段。"""
     if not re.fullmatch(r"site-[0-9a-f]{40}", tag) or not re.fullmatch(r"[0-9a-f]{64}", receipt_sha):
         raise DeployError("invalid_release_inputs")
@@ -518,6 +518,9 @@ def perform_deploy(tag, receipt_sha, expected, report, previous=None):
             raise DeployError("existing_tools_image_has_no_verified_restore_record")
         before_cron = cron_before(current)
         _, before_fragment = split(source)
+        if tools_only and (before_fragment != fragment or previous is not None or before_cron is None
+                           or not current or not current.get("renewal_verified_at")):
+            raise DeployError("tools_only_requires_existing_unchanged_route_and_renewal")
         if (previous is None and current and before_container and before_container.get("running")
                 and current.get("applicationRevision") == application
                 and current.get("receipt_sha256") == receipt_sha and before_cron is not None
@@ -554,6 +557,7 @@ def perform_deploy(tag, receipt_sha, expected, report, previous=None):
                  "before_cron_present": before_cron is not None, "gateway_id": gateway["id"],
                  "config_identity": gateway["config_identity"],
                  "new_fragment": fragment.decode("utf-8"), "status": "prepared"}
+        state["tools_only"] = tools_only
         if previous is not None:
             # 运行镜像和原 current 可能不匹配，只允许这两个确证前像和本次新镜像参与恢复。
             state["legacy_recorded_current"] = current
@@ -572,12 +576,16 @@ def perform_deploy(tag, receipt_sha, expected, report, previous=None):
             if prior_fragment is not None and prior_fragment != fragment and old_saved != prior_fragment:
                 raise DeployError("existing_vhost_not_proven_owned")
             target = replace_fragment(source, prior_fragment, fragment)
-            inplace_configuration(source, target)
-            atomic_bytes(saved_old, fragment)
-            gateway_binding(state["gateway_id"], state["config_identity"])
-            run("nginx_test", ["docker", "exec", GATEWAY, "nginx", "-t"])
-            gateway_binding(state["gateway_id"], state["config_identity"])
-            run("nginx_reload", ["docker", "exec", GATEWAY, "nginx", "-s", "reload"])
+            if not tools_only:
+                inplace_configuration(source, target)
+                atomic_bytes(saved_old, fragment)
+                gateway_binding(state["gateway_id"], state["config_identity"])
+                run("nginx_test", ["docker", "exec", GATEWAY, "nginx", "-t"])
+                gateway_binding(state["gateway_id"], state["config_identity"])
+                run("nginx_reload", ["docker", "exec", GATEWAY, "nginx", "-s", "reload"])
+            else:
+                # Existing vhost resolves the independent container using Docker DNS (10s TTL).
+                time.sleep(11)
             after = health.run_health()
             report["health"] = after
             if not after["healthy"]:
@@ -585,13 +593,25 @@ def perform_deploy(tag, receipt_sha, expected, report, previous=None):
             tls.confirm_loaded_certificate()
             gateway_binding(state["gateway_id"], state["config_identity"])
             # 新的 cron 是本任务独有入口；只复制自有源，不改变任何旧 cron/cert/hooks。
-            atomic_bytes(OPS / "renew.cron", CRON_TEXT.encode(), mode=0o600)
-            atomic_bytes(CRON, CRON_TEXT.encode(), mode=0o644)
-            tls.request_certificate("renew", dry_run=True)
+            if not tools_only:
+                atomic_bytes(OPS / "renew.cron", CRON_TEXT.encode(), mode=0o600)
+                atomic_bytes(CRON, CRON_TEXT.encode(), mode=0o644)
+                tls.request_certificate("renew", dry_run=True)
             committed = {"schema": 1, "source": SOURCE_REPOSITORY, "applicationRevision": application,
                          "image_id": image, "image_tag": image_tag, "compose": str(compose_file),
                          "attempt": str(attempt), "cron_sha256": hashlib.sha256(CRON_TEXT.encode()).hexdigest(),
                          "receipt_sha256": receipt_sha, "renewal_verified_at": datetime.now(timezone.utc).isoformat()}
+            if tools_only:
+                committed["cron_sha256"] = current["cron_sha256"]
+                committed["renewal_verified_at"] = current["renewal_verified_at"]
+                gateway_guard(expected)
+                save_json(CURRENT, committed)
+                state["status"] = "committed"
+                save_json(attempt / "transaction.json", state)
+                PENDING.unlink()
+                report.update(complete=True, applicationRevision=application, tools_only=True,
+                              gateway_unchanged=True, image_identity_verified=True)
+                return
             save_json(CURRENT, committed)
             state["status"] = "awaiting_independent_consumer_check"
             save_json(attempt / "transaction.json", state)
@@ -691,6 +711,8 @@ def restore_state(state, report):
         if current_fragment not in (before_fragment, new_fragment) or not known_configuration(current_source, current_fragment):
             raise DeployError("rollback_gateway_changed_outside_owned_delta")
         restored = replace_fragment(current_source, current_fragment, before_fragment)
+    if state.get("tools_only") and restored != current_source:
+        raise DeployError("tools_only_rollback_requires_unchanged_route")
     before = state.get("before_container")
     old_record = state.get("before_current")
     legacy = "legacy_recorded_current" in state
@@ -721,17 +743,18 @@ def restore_state(state, report):
     if restored != current_source:
         inplace_configuration(current_source, restored)
     saved = state.get("before_saved_fragment")
-    atomic_bytes(OPS / "managed-vhost.conf", saved.encode("utf-8") if saved is not None else b"")
     gateway_binding(identifier, identity)
-    run("rollback_nginx_test", ["docker", "exec", GATEWAY, "nginx", "-t"])
-    gateway_binding(identifier, identity)
-    run("rollback_nginx_reload", ["docker", "exec", GATEWAY, "nginx", "-s", "reload"])
-    if CRON.exists():
+    if not state.get("tools_only"):
+        atomic_bytes(OPS / "managed-vhost.conf", saved.encode("utf-8") if saved is not None else b"")
+        run("rollback_nginx_test", ["docker", "exec", GATEWAY, "nginx", "-t"])
+        gateway_binding(identifier, identity)
+        run("rollback_nginx_reload", ["docker", "exec", GATEWAY, "nginx", "-s", "reload"])
+    if not state.get("tools_only") and CRON.exists():
         if CRON.is_symlink() or CRON.read_bytes() not in (CRON_TEXT.encode(), (attempt / "cron.before").read_bytes() if state["before_cron_present"] else b""):
             raise DeployError("rollback_cron_changed_outside_owned_entry")
         if not state["before_cron_present"]:
             CRON.unlink()
-    if state["before_cron_present"]:
+    if not state.get("tools_only") and state["before_cron_present"]:
         atomic_bytes(CRON, (attempt / "cron.before").read_bytes(), mode=0o644)
     gateway_binding(identifier, identity)
     assert_attempt_owner(state)
@@ -904,6 +927,12 @@ def cleanup_reviewed_vhost(tag, expected, report):
 def main(arguments):
     """接受已验证发布和配置前像；只有显式给出旧发布和回执时才准备历史回退。"""
     operation = arguments[0] if arguments else ""
+    tools_only = operation == "deploy" and arguments[-1] == "--tools-only"
+    if tools_only:
+        arguments = arguments[:-1]
+        if len(arguments) != 4:
+            print(json.dumps({"operation": "rejected", "complete": False, "errors": ["invalid_tools_only_arguments"]}))
+            return 2
     if not ((operation == "deploy" and len(arguments) in (4, 6)) or
             (operation in ("reconcile-vhost-record", "restore-reviewed-vhost") and len(arguments) == 2) or
             (operation == "cleanup-reviewed-vhost" and len(arguments) == 3)):
@@ -920,7 +949,7 @@ def main(arguments):
         elif len(arguments) == 6:
             perform_deploy(arguments[1], arguments[2], arguments[3], report, previous=tuple(arguments[4:]))
         else:
-            perform_deploy(arguments[1], arguments[2], arguments[3], report)
+            perform_deploy(arguments[1], arguments[2], arguments[3], report, tools_only=tools_only)
     except (DeployError, ContractError, ManagedConfigError, tls.OperationError) as error:
         report["errors"].append(str(error))
     except (OSError, ValueError, KeyError, TypeError) as error:
