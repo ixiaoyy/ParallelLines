@@ -8,7 +8,19 @@ on:
         type: choice
         required: true
         default: inventory
-        options: [inventory, prepare, deploy, bootstrap, prepare-tls, publish, retract, install-renewal, renew, renewal-status, health, stop, enable-main-login, restore-main-login, main-login-status, tavern-release-status, publish-tavern-bridge, rollback-tavern-bridge, publish-tavern-frontend, rollback-tavern-frontend]
+        options: [inventory, prepare, deploy, bootstrap, prepare-tls, publish, retract, install-renewal, renew, renewal-status, health, stop, enable-main-login, restore-main-login, main-login-status, tavern-release-status, publish-tavern-bridge, rollback-tavern-bridge, publish-tavern-frontend, rollback-tavern-frontend, publish-element-static, rollback-element-static]
+      element_revision:
+        description: Reviewed entertainment commit for the Element static release
+        type: string
+        default: ''
+      element_archive_sha256:
+        description: Reviewed release archive digest for the Element static release
+        type: string
+        default: ''
+      element_before_sha256:
+        description: Reviewed currently live Element index digest before the release
+        type: string
+        default: ''
       chat_revision:
         description: Reviewed full Chat main SHA (Tavern release actions only)
         type: string
@@ -40,7 +52,9 @@ concurrency:
 
 jobs:
   entertainment:
-    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' &&
+      inputs.operation != 'publish-element-static' && inputs.operation != 'rollback-element-static'
     runs-on: ubuntu-latest
     timeout-minutes: 26
     steps:
@@ -124,3 +138,77 @@ jobs:
           command_timeout: ${{ (inputs.operation == 'publish-tavern-bridge' || inputs.operation == 'publish-tavern-frontend') && '22m' || inputs.operation == 'prepare' && '15m' || (inputs.operation == 'deploy' || inputs.operation == 'prepare-tls' || inputs.operation == 'publish' || inputs.operation == 'renew' || inputs.operation == 'enable-main-login' || inputs.operation == 'restore-main-login' || inputs.operation == 'rollback-tavern-bridge' || inputs.operation == 'rollback-tavern-frontend') && '8m' || '5m' }}
           script_stop: false
           script: ${{ steps.payload.outputs.script }}
+
+  element-static:
+    name: Switch only the Element static entrance
+    if: >-
+      github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/ops/seo-element-deploy' &&
+      (inputs.operation == 'publish-element-static' || inputs.operation == 'rollback-element-static')
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the release scope and preimage
+        env:
+          ELEMENT_REVISION: ${{ inputs.element_revision }}
+          ELEMENT_ARCHIVE: ${{ inputs.element_archive_sha256 }}
+          ELEMENT_BEFORE: ${{ inputs.element_before_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$ELEMENT_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ELEMENT_ARCHIVE" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$ELEMENT_BEFORE" =~ ^[0-9a-f]{64}$ ]]
+      - uses: actions/checkout@v4
+        with:
+          repository: ixiaoyy/parallellines-entertainment
+          ref: ${{ inputs.element_revision }}
+          path: reviewed-element
+          persist-credentials: false
+          sparse-checkout: deploy
+      - name: Prepare the immutable Element-only operation
+        id: element
+        env:
+          ELEMENT_OPERATION: ${{ inputs.operation }}
+          ELEMENT_REVISION: ${{ inputs.element_revision }}
+          ELEMENT_ARCHIVE: ${{ inputs.element_archive_sha256 }}
+          ELEMENT_BEFORE: ${{ inputs.element_before_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git -C reviewed-element rev-parse HEAD)" = "$ELEMENT_REVISION"
+          python3 - <<'PY'
+          import base64, hashlib, os, pathlib, re, zlib
+          operation, revision, archive, before = [os.environ[key] for key in (
+              'ELEMENT_OPERATION', 'ELEMENT_REVISION', 'ELEMENT_ARCHIVE', 'ELEMENT_BEFORE')]
+          assert operation in ('publish-element-static', 'rollback-element-static')
+          assert re.fullmatch(r'[0-9a-f]{40}', revision)
+          assert all(re.fullmatch(r'[0-9a-f]{64}', value) for value in (archive, before))
+          operator = pathlib.Path('.github/scripts/element_static_release.py').read_text(encoding='utf-8')
+          publisher = {name: pathlib.Path('reviewed-element/deploy', name).read_text(encoding='utf-8')
+                       for name in ('tavern-invite-web.py', 'element-appearance.py')}
+          arguments = repr((operation, revision, archive, before, publisher))
+          source = (operator + '\nimport json\nos.umask(0o077)\n'
+                    + 'print(json.dumps(release(*' + arguments + '), sort_keys=True))\n').encode()
+          transfer = base64.b64encode(zlib.compress(source, 9)).decode()
+          digest = hashlib.sha256(source).hexdigest()
+          payload = ('set -eu\nsudo -n python3 -B - <<\'ELEMENT_STATIC\'\n'
+                     'import base64,hashlib,zlib\n'
+                     f'source=zlib.decompress(base64.b64decode({transfer!r}))\n'
+                     f'assert hashlib.sha256(source).hexdigest()=={digest!r}\n'
+                     "exec(compile(source,'<reviewed-element-release>','exec'))\nELEMENT_STATIC\n")
+          if len(payload.encode()) > 48000:
+              raise SystemExit('Element release transport exceeds the guarded bound')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write('script<<ELEMENT_OUTPUT\n' + payload + 'ELEMENT_OUTPUT\n')
+          PY
+      - uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
+          command_timeout: 10m
+          script_stop: false
+          script: ${{ steps.element.outputs.script }}

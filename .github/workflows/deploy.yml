@@ -2,6 +2,15 @@ name: Deploy
 
 on:
   workflow_dispatch:
+    inputs:
+      gateway_refresh:
+        description: Refresh only the shared gateway already deployed at target_revision
+        type: boolean
+        default: false
+      target_revision:
+        description: Reviewed production checkout SHA for gateway_refresh
+        type: string
+        default: ''
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -26,7 +35,7 @@ jobs:
     timeout-minutes: 120
     # workflow_run 可能获得 secrets；只接受本仓 main push 的成功 CI，拒绝两类 PR。
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && !inputs.gateway_refresh && github.ref != 'refs/heads/ops/seo-element-deploy') ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main' &&
@@ -450,3 +459,98 @@ jobs:
           (steps.plan.outputs.backend == 'true' || steps.plan.outputs.frontend == 'true' ||
            steps.plan.outputs.nginx == 'true' || steps.plan.outputs.compose == 'true')
         run: bash .github/scripts/measure_desk_home.sh after
+
+  refresh-gateway:
+    name: Refresh the deployed gateway only
+    if: >-
+      github.repository == 'ixiaoyy/ParallelLines' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/ops/seo-element-deploy' && inputs.gateway_refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Validate the approved revision
+        env:
+          TARGET: ${{ inputs.target_revision }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]
+      - uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
+          command_timeout: 8m
+          script: |
+            set -eu
+            cd /opt/parallellines
+            TARGET='${{ inputs.target_revision }}'
+            test "$(git rev-parse HEAD)" = "$TARGET"
+            runner="$(git show "$TARGET:deploy/nginx/run-deploy-with-tls-lock.py")"
+            sudo -n python3 -B -c "$runner" "$TARGET" <<'REFRESH_GATEWAY'
+            set -eu
+            die() { printf 'gateway_refresh_%s\n' "$1" >&2; exit 1; }
+            test "$(git rev-parse HEAD)" = "$1" || die checkout_changed
+            git diff --quiet "$1" -- deploy/nginx 'docker-compose*.yml' .github/scripts/deploy_artifacts.py .github/scripts/select_compose_files.sh ||
+              die tracked_config_changed
+            sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --repo "$PWD" >/dev/null
+            COMPOSE="sudo docker compose"
+            . .github/scripts/select_compose_files.sh
+            test "$FORUM_ENABLED" = true || die forum_not_enabled
+            # 检查持久挂载和生产配置；只沿用当前运行镜像，不拉取或重新构建服务。
+            name=parallellines-nginx-1
+            sudo docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$name" | grep -qx /etc/nginx/sites.d ||
+              die persistent_sites_not_mounted
+            image="$(sudo docker inspect -f '{{.Image}}' "$name")"
+            ref="$(sudo docker inspect -f '{{.Config.Image}}' "$name")"
+            test "$(sudo docker image inspect -f '{{.Id}}' "$ref")" = "$image" || die image_alias_changed
+            active="$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$name")"
+            expected="$($COMPOSE $COMPOSE_FILES config --hash nginx | awk '{print $NF}')"
+            test -n "$active" && test "$active" = "$expected" || die compose_identity_changed
+
+            # 若原容器仍绑定旧 inode，则在独立容器预检当前配置，之后只替换 nginx。
+            mounted=true
+            check_mount() {
+              inside="$(sudo docker exec "$name" sha256sum "$1")"
+              outside="$(sha256sum "$2")"
+              test "${inside%% *}" = "${outside%% *}"
+            }
+            check_mount /etc/nginx/conf.d/forum.conf deploy/nginx/forum.conf || mounted=false
+            check_mount /etc/nginx/forum-main/redirects.conf deploy/nginx/forum-main-redirects.conf || mounted=false
+            if [ "$mounted" = true ]; then
+              sudo docker exec "$name" nginx -t
+              sudo docker exec "$name" nginx -s reload
+            else
+              $COMPOSE $COMPOSE_FILES run --rm -T --no-deps --no-build --pull never --entrypoint /bin/sh nginx -ec '
+                mkdir -p /etc/nginx/ssl/live
+                for part in fullchain.pem privkey.pem; do
+                  test -s "/etc/letsencrypt/live/pingxingxian.space/$part"
+                  ln -s "/etc/letsencrypt/live/pingxingxian.space/$part" "/etc/nginx/ssl/live/$part"
+                done
+                nginx -t
+              '
+              # 留下当前运行镜像、容器定义和两个实际挂载文件的私有恢复前像。
+              backup="$(sudo mktemp -d "$PWD/.deployment/gateway-refresh-before.XXXXXXXX")"
+              sudo chmod 700 "$backup"
+              printf '%s\n' "$image" | sudo tee "$backup/image.id" >/dev/null
+              sudo docker exec "$name" cat /etc/nginx/conf.d/forum.conf | sudo tee "$backup/forum.conf" >/dev/null
+              sudo docker exec "$name" cat /etc/nginx/forum-main/redirects.conf | sudo tee "$backup/redirects.conf" >/dev/null
+              sudo test -s "$backup/forum.conf"
+              sudo test -s "$backup/redirects.conf"
+              echo "Gateway recovery snapshot: ${backup##*/}"
+              sudo -n python3 -B .github/scripts/deploy_artifacts.py record-release --repo "$PWD" nginx
+              $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --pull never --force-recreate --wait --wait-timeout 90 nginx
+              test "$(sudo docker inspect -f '{{.Image}}' "$name")" = "$image"
+            fi
+            check_mount /etc/nginx/conf.d/forum.conf deploy/nginx/forum.conf
+            check_mount /etc/nginx/forum-main/redirects.conf deploy/nginx/forum-main-redirects.conf
+            target="$(curl -fsS --connect-timeout 4 --max-time 12 -o /dev/null -w '%{redirect_url}' \
+              --resolve pingxingxian.space:443:127.0.0.1 https://pingxingxian.space/forum)"
+            test "$target" = https://forum.pingxingxian.space/forum
+            status="$(curl -fsS --connect-timeout 4 --max-time 12 -o /dev/null -w '%{http_code}' \
+              --resolve forum.pingxingxian.space:443:127.0.0.1 https://forum.pingxingxian.space/forum)"
+            test "$status" = 200
+            sudo -n python3 -B .github/scripts/deploy_artifacts.py record-release --repo "$PWD" --revision "$1" nginx
+            echo 'Gateway and both forum routes verified.'
+            REFRESH_GATEWAY
