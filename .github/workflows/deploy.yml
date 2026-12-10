@@ -15,6 +15,10 @@ on:
         description: Approved forward-only rebuild of nginx without the old image
         type: boolean
         default: false
+      gateway_existing_candidate:
+        description: Resume a completed fresh build using its reviewed immutable image digest
+        type: string
+        default: ''
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -475,9 +479,12 @@ jobs:
       - name: Validate the approved revision
         env:
           TARGET: ${{ inputs.target_revision }}
+          CANDIDATE: ${{ inputs.gateway_existing_candidate }}
+          FRESH: ${{ inputs.gateway_build_fresh }}
         run: |
           set -euo pipefail
           [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]
+          [[ -z "$CANDIDATE" || ( "$FRESH" = true && "$CANDIDATE" =~ ^sha256:[0-9a-f]{64}$ ) ]]
       - uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -496,6 +503,7 @@ jobs:
             set -eu
             die() { printf 'gateway_refresh_%s\n' "$1" >&2; exit 1; }
             fresh='${{ inputs.gateway_build_fresh }}'
+            candidate='${{ inputs.gateway_existing_candidate }}'
             case "$fresh" in true|false) ;; *) die invalid_build_mode;; esac
             test "$(git rev-parse HEAD)" = "$1" || die checkout_changed
             git diff --quiet "$1" -- deploy/nginx 'docker-compose*.yml' .github/scripts/deploy_artifacts.py .github/scripts/select_compose_files.sh ||
@@ -557,11 +565,27 @@ jobs:
                 fi
               else
                 # 已明确批准缺旧镜像时向前发布：从当前已核对源码构建完整 nginx 镜像，不碰其它服务。
-                $COMPOSE $COMPOSE_FILES build --no-cache nginx
+                if [ -z "$candidate" ]; then
+                  $COMPOSE $COMPOSE_FILES build --no-cache nginx
+                fi
                 expected_image="$(sudo docker image inspect -f '{{.Id}}' "$ref")"
               fi
               expected_manifest="$(sudo docker image inspect -f '{{with .Descriptor}}{{.Digest}}{{end}}' "$ref" 2>/dev/null || true)"
-              $COMPOSE $COMPOSE_FILES run --rm -T --no-deps --no-build --pull never --entrypoint /bin/sh nginx -ec '
+              if [ -n "$candidate" ] && [ "$candidate" != "$expected_image" ] && [ "$candidate" != "$expected_manifest" ]; then
+                die completed_build_digest_differs
+              fi
+              probe_dir="$(mktemp -d)"
+              probe="parallellines-gateway-check-${probe_dir##*.}"
+              ! sudo docker container inspect "$probe" >/dev/null 2>&1 || die preflight_name_conflict
+              cleanup_gateway_probe() {
+                if sudo docker container inspect "$probe" >/dev/null 2>&1; then
+                  sudo docker rm "$probe" >/dev/null
+                fi
+                rmdir "$probe_dir"
+              }
+              trap cleanup_gateway_probe EXIT
+              # compose run 不支持 --no-build；本地镜像已经按摘要固定，禁止拉取。
+              $COMPOSE $COMPOSE_FILES run --name "$probe" -T --no-deps --pull never --entrypoint /bin/sh nginx -ec '
                 mkdir -p /etc/nginx/ssl/live
                 for part in fullchain.pem privkey.pem; do
                   test -s "/etc/letsencrypt/live/pingxingxian.space/$part"
@@ -569,6 +593,10 @@ jobs:
                 done
                 nginx -t
               '
+              # 从实际通过预检的一次性容器取运行镜像身份，避免把 OCI index 与平台 config ID 混比。
+              expected_runtime="$(sudo docker inspect -f '{{.Image}}' "$probe")"
+              cleanup_gateway_probe
+              trap - EXIT
               if [ -n "$backup" ]; then
                 # 普通回退路径仍保留运行容器的实际挂载前像。
                 sudo docker exec "$name" cat /etc/nginx/conf.d/forum.conf | sudo tee "$backup/forum.conf" >/dev/null
@@ -580,13 +608,8 @@ jobs:
               test "$(sudo docker image inspect -f '{{.Id}}' "$ref")" = "$expected_image" || die validated_image_changed
               sudo -n python3 -B .github/scripts/deploy_artifacts.py record-release --repo "$PWD" nginx
               $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --pull never --force-recreate --wait --wait-timeout 90 nginx
-              if [ "$(sudo docker inspect -f '{{.Image}}' "$name")" != "$expected_image" ]; then
-                running_manifest="$(sudo docker inspect -f '{{with .ImageManifestDescriptor}}{{.Digest}}{{end}}' "$name")"
-                test -n "$running_manifest" || die running_image_identity_unknown
-                if [ "$running_manifest" != "$expected_image" ] && [ "$running_manifest" != "$expected_manifest" ]; then
-                  die running_image_differs_from_validated
-                fi
-              fi
+              test "$(sudo docker inspect -f '{{.Image}}' "$name")" = "$expected_runtime" ||
+                die running_image_differs_from_validated
             fi
             check_mount /etc/nginx/conf.d/forum.conf deploy/nginx/forum.conf
             check_mount /etc/nginx/forum-main/redirects.conf deploy/nginx/forum-main-redirects.conf
