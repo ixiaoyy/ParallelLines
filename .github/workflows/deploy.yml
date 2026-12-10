@@ -585,13 +585,9 @@ jobs:
                 rmdir "$probe_dir"
               }
               trap cleanup_gateway_probe EXIT
-              if [ -f .deployment/workspace-ai-enabled ]; then
-                # 预检加入同一私网验证 DNS，但不能抢占正式网关的固定 IP 或内网别名。
-                printf '%s\n' 'services:' '  nginx:' '    networks:' '      workspace_ai:' \
-                  '        ipv4_address: !reset null' '        aliases: !reset []' > "$probe_dir/compose.yaml"
-              else
-                printf '%s\n' 'services: {}' > "$probe_dir/compose.yaml"
-              fi
+              # 预检复用当前网关的网络命名空间验证固定地址。只执行 nginx -t，不启动监听服务。
+              printf '%s\n' 'services:' '  nginx:' '    ports: !reset []' '    networks: !reset []' \
+                "    network_mode: container:$name" > "$probe_dir/compose.yaml"
               # compose run 不支持 --no-build；本地镜像已经按摘要固定，禁止拉取。
               $COMPOSE $COMPOSE_FILES -f "$probe_dir/compose.yaml" run --name "$probe" -T --no-deps --pull never --entrypoint /bin/sh nginx -ec '
                 mkdir -p /etc/nginx/ssl/live
