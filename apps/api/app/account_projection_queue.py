@@ -22,9 +22,36 @@ LEASE = timedelta(minutes=15)
 RETRY = timedelta(minutes=5)
 ID = re.compile(r"[1-9][0-9]{0,18}")
 OWNER = re.compile(r"account-projection-[a-f0-9]{32}")
+SIGNUP_TARGETS = {"chat", "new_api", "tavern"}
+RECEIPT_STATES = {"confirmed", "conflict", "retry"}
 
 
-async def operate(action: str, owner: str, job_id: str | None, outcome: str | None) -> dict:
+def validate_signup_receipt(receipt: object, outcome: str | None) -> dict[str, str]:
+    if (
+        not isinstance(receipt, dict)
+        or set(receipt) != SIGNUP_TARGETS
+        or any(type(value) is not str or value not in RECEIPT_STATES for value in receipt.values())
+    ):
+        raise ValueError("invalid signup receipt")
+    states = receipt.values()
+    calculated = "retry" if "retry" in states else "conflict" if "conflict" in states else "success"
+    if calculated != outcome:
+        raise ValueError("invalid signup receipt")
+    return {target: receipt[target] for target in sorted(SIGNUP_TARGETS)}
+
+
+async def operate(
+    action: str,
+    owner: str,
+    job_id: str | None,
+    outcome: str | None,
+    signup_receipt: dict[str, str] | None = None,
+) -> dict:
+    receipt = (
+        validate_signup_receipt(signup_receipt, outcome) if signup_receipt is not None else None
+    )
+    if receipt is not None and action != "finish":
+        raise ValueError("invalid signup receipt")
     if not get_settings().account_projection_enabled:
         raise SystemExit("account projection is disabled")
     now = utcnow().replace(microsecond=0)
@@ -74,6 +101,8 @@ async def operate(action: str, owner: str, job_id: str | None, outcome: str | No
         )
         if job is None:
             raise SystemExit("account projection lease not owned")
+        if receipt is not None and (job.payload or {}).get("signup_v1") is not True:
+            raise SystemExit("signup receipt requires a signup job")
         if outcome == "retry" and job.attempts < job.max_attempts:
             job.status = "queued"
             job.run_at = now + RETRY
@@ -82,7 +111,7 @@ async def operate(action: str, owner: str, job_id: str | None, outcome: str | No
             job.status = "succeeded" if outcome == "success" else "dead"
             job.finished_at = now
             job.last_error = None if outcome == "success" else f"account_projection_{outcome}"
-        job.result = {"status": outcome}
+        job.result = {"status": outcome, **({"targets": receipt} if receipt is not None else {})}
         job.locked_by = None
         job.locked_at = None
         await session.commit()
@@ -119,12 +148,29 @@ async def retry_signup(job_id: str, subject: str) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("claim", "finish", "retry"))
+    parser.add_argument("action", choices=("claim", "finish", "retry", "capabilities"))
     parser.add_argument("--owner")
     parser.add_argument("--subject")
     parser.add_argument("--job")
     parser.add_argument("--outcome", choices=("success", "retry", "conflict"))
+    parser.add_argument("--signup-receipt")
     args = parser.parse_args()
+    if args.action == "capabilities":
+        if any(
+            value is not None
+            for value in (args.owner, args.subject, args.job, args.outcome, args.signup_receipt)
+        ):
+            parser.error("invalid capabilities options")
+        print(json.dumps({"signup_receipts_v1": True}))
+        return
+    receipt = None
+    if args.signup_receipt is not None:
+        if args.action != "finish" or len(args.signup_receipt) > 128:
+            parser.error("invalid signup receipt")
+        try:
+            receipt = validate_signup_receipt(json.loads(args.signup_receipt), args.outcome)
+        except ValueError:
+            parser.error("invalid signup receipt")
     if args.action == "retry":
         if (
             not ID.fullmatch(args.job or "")
@@ -141,7 +187,8 @@ def main() -> None:
         args.action == "finish" and (not args.job or not ID.fullmatch(args.job) or not args.outcome)
     ) or (args.action == "claim" and (args.job is not None or args.outcome is not None)):
         parser.error("invalid account projection action options")
-    print(json.dumps(asyncio.run(operate(args.action, args.owner, args.job, args.outcome))))
+    result = asyncio.run(operate(args.action, args.owner, args.job, args.outcome, receipt))
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":

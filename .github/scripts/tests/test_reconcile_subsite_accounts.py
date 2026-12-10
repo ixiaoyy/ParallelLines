@@ -157,6 +157,57 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(writes, ["chat","new","new","matrix"])
         self.assertEqual(set(state.values()), {"present"})
 
+    def test_signup_drain_records_partial_receipt_and_supports_legacy_queue(self):
+        for capable in (True, False):
+            with self.subTest(capable=capable):
+                finishes = []
+                effects = {"chat": 0, "new_api": 0, "tavern": 0}
+
+                def invoke(argv, record=None):
+                    if argv[:2] == ["queue", "capabilities"]:
+                        if not capable:
+                            raise module.ProtocolError("operator_command_failed")
+                        return '{"signup_receipts_v1":true}'
+                    if argv[:2] == ["queue", "claim"]:
+                        return '{"job":"98","subject":"19","signup_v1":true}'
+                    if argv[:2] == ["queue", "finish"]:
+                        finishes.append(argv)
+                        return '{"finished":true}'
+                    if argv[0] == "main":
+                        profile = {"eligible": True}
+                        if "--profile" in argv:
+                            profile.update(subject="19", username="private", email=None)
+                            if "--include-name" in argv:
+                                profile["display_name"] = "Private profile"
+                        return json.dumps(profile)
+                    target = argv[0]
+                    if target == "tavern" and not finishes:
+                        raise module.ProtocolError("private details must not enter the receipt")
+                    if "--apply" in argv and effects[target] == 0:
+                        effects[target] += 1
+                        return '{"status":"created"}'
+                    return json.dumps({"status": "present" if effects[target] else "missing"})
+
+                adapters = {name: [name] for name in ("chat", "new_api", "tavern")}
+                for outcome in ("retry", "success"):
+                    self.assertEqual(
+                        module.drain(["queue"], ["main"], adapters, invoke=invoke, max_jobs=1)["jobs"],
+                        {outcome: 1},
+                    )
+                self.assertEqual(effects, {"chat": 1, "new_api": 1, "tavern": 1})
+                if capable:
+                    self.assertEqual(
+                        [json.loads(call[-1]) for call in finishes],
+                        [
+                            {"chat": "confirmed", "new_api": "confirmed", "tavern": "retry"},
+                            {"chat": "confirmed", "new_api": "confirmed", "tavern": "confirmed"},
+                        ],
+                    )
+                else:
+                    self.assertEqual([call[-2:] for call in finishes], [
+                        ["--outcome", "retry"], ["--outcome", "success"],
+                    ])
+
     def test_noncanonical_or_duplicate_subjects_are_rejected(self):
         for text in ('{"subject":"02"}', '{"subject":"2"}\n{"subject":"2"}', '{"subject":2}'):
             with self.subTest(text=text), self.assertRaises(module.ProtocolError):

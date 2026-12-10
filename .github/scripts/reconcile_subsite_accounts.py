@@ -11,6 +11,7 @@ import uuid
 
 SUBJECT = re.compile(r"[1-9][0-9]{0,18}")
 STATUSES = {"present", "missing", "created", "conflict"}
+SIGNUP_TARGETS = {"chat", "new_api", "tavern"}
 MAX_SUBJECTS = 10000
 
 
@@ -128,11 +129,11 @@ def reconcile(source, adapters, *, apply=False, only_subject=None, invoke=run, c
     return {"mode": "apply" if apply else "preview", "eligible": len(subjects), "targets": results}
 
 
-def signup_outcome(source, adapters, subject, invoke):
+def signup_receipt(source, adapters, subject, invoke):
     """只消费注册队列；普通补号没有赠额参数。各站独立失败并只重试未确认的写入。"""
-    if set(adapters) != {"chat", "new_api", "tavern"}:
+    if set(adapters) != SIGNUP_TARGETS:
         raise ProtocolError("signup_adapters_incomplete")
-    outcomes = set()
+    receipt = {}
     for name, argv in adapters.items():
         if name == "new_api":
             argv = [*argv, "--signup-credit"]
@@ -142,17 +143,38 @@ def signup_outcome(source, adapters, subject, invoke):
                                confirm_present=name == "new_api")
             states = report["targets"][name]
             if report["eligible"] != 1 or states["skipped_ineligible"] or states["conflict"]:
-                outcomes.add("conflict")
+                receipt[name] = "conflict"
             elif states["write_unconfirmed"]:
-                outcomes.add("retry")
+                receipt[name] = "retry"
+            else:
+                receipt[name] = "confirmed"
         except (ProtocolError, ValueError, KeyError):
-            outcomes.add("retry")
+            receipt[name] = "retry"
+    return receipt
+
+
+def receipt_outcome(receipt):
+    outcomes = receipt.values()
     return "retry" if "retry" in outcomes else "conflict" if "conflict" in outcomes else "success"
+
+
+def signup_outcome(source, adapters, subject, invoke):
+    return receipt_outcome(signup_receipt(source, adapters, subject, invoke))
+
+
+def supports_signup_receipts(queue, invoke):
+    """An older queue rejects the read-only command; keep its original finish protocol."""
+    try:
+        capability = json.loads(invoke([*queue, "capabilities"]))
+    except (ProtocolError, ValueError):
+        return False
+    return isinstance(capability, dict) and capability.get("signup_receipts_v1") is True
 
 
 def drain(queue, source, adapters, *, invoke=run, max_jobs=20):
     owner = "account-projection-" + uuid.uuid4().hex
     totals = Counter()
+    accepts_receipts = None
     for _ in range(max_jobs):
         job = json.loads(invoke([*queue, "claim", "--owner", owner]))
         if job == {"job": None}:
@@ -162,9 +184,13 @@ def drain(queue, source, adapters, *, invoke=run, max_jobs=20):
         if (not isinstance(job, dict) or set(job) != expected
                 or any(not isinstance(job[k], str) or not SUBJECT.fullmatch(job[k]) for k in ("job", "subject"))):
             raise ProtocolError("unexpected_queue_response")
+        receipt = None
         try:
             if new_signup:
-                outcome = signup_outcome(source, adapters, job["subject"], invoke)
+                if accepts_receipts is None:
+                    accepts_receipts = supports_signup_receipts(queue, invoke)
+                receipt = signup_receipt(source, adapters, job["subject"], invoke)
+                outcome = receipt_outcome(receipt)
             else:
                 previous = {k: v for k, v in adapters.items() if k != "chat"}
                 results = reconcile(source, previous, apply=True, only_subject=job["subject"], invoke=invoke)
@@ -175,9 +201,12 @@ def drain(queue, source, adapters, *, invoke=run, max_jobs=20):
                 )
         except (ProtocolError, ValueError):
             outcome = "retry"
-        done = json.loads(invoke([
+        finish = [
             *queue, "finish", "--owner", owner, "--job", job["job"], "--outcome", outcome,
-        ]))
+        ]
+        if accepts_receipts and receipt is not None:
+            finish.extend(("--signup-receipt", json.dumps(receipt, sort_keys=True, separators=(",", ":"))))
+        done = json.loads(invoke(finish))
         if not isinstance(done, dict) or set(done) != {"finished"} or done["finished"] is not True:
             raise ProtocolError("queue_finish_unconfirmed")
         totals[outcome] += 1

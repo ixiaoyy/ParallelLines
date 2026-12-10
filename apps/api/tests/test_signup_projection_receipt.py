@@ -68,11 +68,37 @@ async def test_exact_signup_claim_completion_and_private_retry(monkeypatch):
         assert claim == {"job": "1", "subject": "19", "signup_v1": True}
         async with sessions() as db:
             assert await AuthService(db, config).signup_readiness("19") == "pending"
-        assert await queue.operate("finish", owner, "1", "success") == {"finished": True}
+        partial = {"chat": "confirmed", "new_api": "confirmed", "tavern": "retry"}
+        assert await queue.operate("finish", owner, "1", "retry", partial) == {"finished": True}
+        async with sessions() as db:
+            assert await AuthService(db, config).signup_readiness("19") == "failed"
+            assert (await db.get(BackgroundJob, "1")).result == {
+                "status": "retry",
+                "targets": partial,
+            }
+        assert await queue.retry_signup("1", "19") == {"requeued": True}
+        assert await queue.operate("claim", owner, None, None) == claim
+        complete = {name: "confirmed" for name in partial}
+        assert await queue.operate("finish", owner, "1", "success", complete) == {"finished": True}
         async with sessions() as db:
             assert await AuthService(db, config).signup_readiness("19") == "ready"
-            assert (await db.get(BackgroundJob, "1")).attempts == 4
+            final_job = await db.get(BackgroundJob, "1")
+            assert final_job.attempts == 5
+            assert final_job.result == {"status": "success", "targets": complete}
         with pytest.raises(SystemExit):
             await queue.retry_signup("1", "19")
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("receipt", "outcome"),
+    [
+        ({"chat": "confirmed", "tavern": "confirmed"}, "success"),
+        ({"chat": "user@example.invalid", "new_api": "confirmed", "tavern": "retry"}, "retry"),
+        ({"chat": "confirmed", "new_api": "confirmed", "tavern": "retry"}, "success"),
+    ],
+)
+def test_signup_receipt_rejects_unapproved_states_and_mismatched_outcomes(receipt, outcome):
+    with pytest.raises(ValueError, match="^invalid signup receipt$"):
+        queue.validate_signup_receipt(receipt, outcome)

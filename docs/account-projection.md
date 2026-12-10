@@ -25,6 +25,21 @@ Do not enable the flag until both adapters and the scheduled runner are verified
 - 需要观察的是专用队列的完成回执，不是主站 HTTP 200。恢复单个超限任务前先核对其原始 `signup_v1` 标记、主体及各端回执，再由授权运维在主站容器执行一次 `python -m app.account_projection_queue retry --job JOB_ID --subject SUBJECT`（仅给匹配的失败注册任务增加一次尝试，不重置历史次数）；不要用普通补号替代赠额重试，不给历史任务添加赠额标记。故障时可取消开始时间停止登记新的赠额，暂停原调度器停止已登记任务的执行。保留账号、赠券和已消费余额，不做反向扣款。
 - 隔离环境验收顺序：只在主站注册；不打开子站，确认三端已有同一个主体及一份赠额；分别用同一浏览器登录；重试及换号后验证余额与身份隔离。FableSpace 的外部本地账号尚不在本仓库的可验收范围，不能拿主站访问权代替对端开户回执。
 
+### Private signup diagnostics
+
+The private queue stores a latest-attempt receipt in the existing job result:
+`{"status":"retry","targets":{"chat":"confirmed","new_api":"confirmed","tavern":"retry"}}`.
+The only target states are confirmed, conflict and retry. They report confirmed
+provisioning, an eligibility/identity conflict, or an unconfirmed attempt.
+A retry replaces the receipt when its lease holder finishes. No profile data,
+provider output, or errors are stored. The browser still receives the aggregate
+readiness state; these target results are for operators only.
+
+Update the queue/container and then the host runner. An older runner still
+finishes jobs without target results; a new runner probes capabilities once per
+drain containing signup jobs and uses aggregate-only completion for older
+queues. Legacy jobs and receipts stay unchanged.
+
 ## Existing users
 
 Provide trusted host command argv for the source and both adapters:
