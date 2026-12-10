@@ -8,14 +8,14 @@ on:
         type: choice
         required: true
         default: inventory
-        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend]
+        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend, deploy-gemini]
       chat_revision:
         description: Reviewed full Chat commit SHA; required except inventory, frontend-status, and frontend-health
         type: string
         required: false
         default: ''
       artifact_sha256:
-        description: Trusted public release archive SHA256; required for prepare/deploy/enable-personal/deploy-frontend
+        description: Trusted public release archive SHA256; required for prepare/deploy/enable-personal/deploy-frontend/deploy-gemini
         type: string
         required: false
         default: ''
@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   chat:
-    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ixiaoyy/ParallelLines' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/ops/chat-frontend-20261210' && (inputs.operation == 'frontend-status' || inputs.operation == 'frontend-health' || inputs.operation == 'deploy-frontend')) || (github.ref == 'refs/heads/ops/chat-gemini-live-20261210' && (inputs.operation == 'deploy-gemini' || inputs.operation == 'frontend-health')))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -51,7 +51,7 @@ jobs:
           revision=os.environ.get('CHAT_REVISION','')
           digest=os.environ.get('ARTIFACT_SHA256','')
           revisionless = ('inventory','frontend-status','frontend-health')
-          packaged = ('prepare','deploy','enable-personal','deploy-frontend')
+          packaged = ('prepare','deploy','enable-personal','deploy-frontend','deploy-gemini')
           if operation not in (*revisionless,'preflight',*packaged): raise SystemExit('Unsupported Chat operation')
           if operation not in revisionless and not re.fullmatch('[a-f0-9]{40}',revision): raise SystemExit('Reviewed Chat revision required')
           if operation in packaged and not re.fullmatch('[a-f0-9]{64}',digest): raise SystemExit('Trusted artifact digest required')
@@ -73,6 +73,6 @@ jobs:
           port: ${{ secrets.DEPLOY_PORT }}
           fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
           timeout: 30s
-          command_timeout: ${{ inputs.operation == 'prepare' && '15m' || (inputs.operation == 'deploy' || inputs.operation == 'deploy-frontend') && '20m' || '4m' }}
+          command_timeout: ${{ inputs.operation == 'prepare' && '15m' || (inputs.operation == 'deploy' || inputs.operation == 'deploy-frontend' || inputs.operation == 'deploy-gemini') && '20m' || '4m' }}
           script_stop: false
           script: ${{ steps.payload.outputs.script }}
