@@ -83,3 +83,22 @@ test('curated common searches suggest only configured destinations, with exact a
   assert.ok(translation.every(item => !item.direct))
   assert.deepEqual(searchDeskEntries('成人网站', {}, popularSearchShortcuts), [])
 })
+
+test('short ASCII greetings and arbitrary numbers do not match mid-word substrings or metadata digits', () => {
+  const catalog = [
+    game('入画 · WITHIN', 'https://games.test/within', 'High score puzzle'),
+    game('Sneaky Thief', 'https://games.test/thief', 'Hide in shadows'),
+    game('Neural Sight', 'https://games.test/neural', '111 levels', 'neural-sight author111'),
+    game('2048', 'https://games.test/2048', '经典数字合成'),
+    ...toolShortcuts,
+    ...popularSearchShortcuts,
+  ]
+  const state = { list: [widget(bookmark('Everything', 'https://voidtools.test/'), bookmark('铁路12306', 'https://12306.test/'))] }
+  assert.deepEqual(searchDeskEntries('hi', state, catalog), [])
+  assert.deepEqual(searchDeskEntries('111', state, catalog), [])
+  assert.equal(searchDeskEntries('2048', state, catalog)[0]?.title, '2048')
+  assert.equal(searchDeskEntries('12306', state, catalog)[0]?.title, '铁路12306')
+  assert.equal(searchDeskEntries('qr', state, catalog)[0]?.title, '二维码生成')
+  assert.equal(searchDeskEntries('pdf', state, catalog)[0]?.title, '合并 PDF')
+  assert.equal(searchDeskEntries('gpt', state, catalog)[0]?.title, 'ChatGPT')
+})

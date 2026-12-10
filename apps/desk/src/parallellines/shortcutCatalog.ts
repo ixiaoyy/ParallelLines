@@ -23,7 +23,7 @@ export const pendulumShortcut: ShortcutEntry = {
 
 // 只推荐已核对到工具箱实际路由的单项；旧主站工具仍保留原链接和搜索入口。
 // 生产接线通过后再启用；工作台直达导入，不跳转到工具箱首页。
-const resumeShortcuts: ShortcutEntry[] = import.meta.env.VITE_RESUME_ENTRY_ENABLED === 'true' ? [
+const resumeShortcuts: ShortcutEntry[] = import.meta.env?.VITE_RESUME_ENTRY_ENABLED === 'true' ? [
   { title: '简历优化', desc: '导入 Word 或文字 PDF，在副本中润色并导出', url: mainSite + '/resume/dashboard/documents/import', icon: '简', color: '#047857', category: 'tools', keywords: '求职 简历美化 Word PDF Resume CV' },
 ] : []
 
@@ -54,7 +54,7 @@ export const popularSearchShortcuts: ShortcutEntry[] = [
   { title: 'YouTube', desc: '打开 YouTube 官网', url: 'https://www.youtube.com/', icon: '▶', color: '#b91c1c', category: 'sites', aliases: ['油管'] },
   { title: '百度翻译', desc: '中外文翻译', url: 'https://fanyi.baidu.com/', icon: '译', color: '#1d4ed8', category: 'sites' },
   { title: 'Google 翻译', desc: '翻译文字与网页', url: 'https://translate.google.com/', icon: '译', color: '#166534', category: 'sites', aliases: ['谷歌翻译', 'Google Translate'] },
-  { title: 'ChatGPT', desc: '打开 ChatGPT 官网', url: 'https://chatgpt.com/', icon: 'AI', color: '#334155', category: 'sites' },
+  { title: 'ChatGPT', desc: '打开 ChatGPT 官网', url: 'https://chatgpt.com/', icon: 'AI', color: '#334155', category: 'sites', keywords: 'GPT' },
   { title: 'Gmail', desc: '打开 Google 邮箱', url: 'https://mail.google.com/', icon: '邮', color: '#b91c1c', category: 'sites', aliases: ['谷歌邮箱', 'Google 邮箱'] },
   { title: 'Google 文档', desc: '打开 Google Docs', url: 'https://docs.google.com/document/', icon: '文', color: '#1d4ed8', category: 'sites', aliases: ['谷歌文档', 'Google Docs'] },
   { title: 'Speedtest', desc: '测试网络速度', url: 'https://www.speedtest.net/', icon: '速', color: '#4338ca', category: 'sites', aliases: ['网速测试', '网络测速', '测速'] },

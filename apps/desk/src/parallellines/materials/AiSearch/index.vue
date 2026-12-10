@@ -23,6 +23,7 @@
         </button>
       </div>
 
+      <div class="search-composer-anchor" :data-floating-open="floatingPanelOpen ? 'true' : undefined">
       <!-- 附件和听写是草稿，不随粘贴触发识别或请求。 -->
       <div class="search-composer">
         <section v-if="screenshotFile" class="attachment-draft" aria-label="图片草稿">
@@ -74,6 +75,8 @@
               : `在 ${currentEngine.label} 中搜索…`
           "
           @paste="onPasteImage"
+          @focus="handleInputFocus"
+          @keydown.esc.stop="onSearchEscape"
           @keydown.enter.stop="onSearchEnter"
           @keydown.alt.right.prevent.stop="cycleEngine"
           @keydown.stop
@@ -136,64 +139,66 @@
         </div>
       </div>
 
+      <div v-if="floatingPanelOpen" class="search-floating-layer">
+        <section v-if="quickVisible && quickAnswer" class="direct-search-result" aria-label="本机计算结果">
+          <div role="status">
+            <span class="direct-detail">{{ quickAnswer.detail }}</span>
+            <strong>{{ quickAnswer.value }}</strong>
+          </div>
+          <button type="button" class="mini-btn" @click="copyQuickAnswer">{{ quickCopyLabel }}</button>
+        </section>
+        <SearchWeatherResult v-else-if="weatherRequest" :request="weatherRequest" />
+
+        <!-- 目录和本人书签只在页面内匹配，链接须由用户主动打开。 -->
+        <div v-else-if="showEntryDropdown" class="shortcut-search-region">
+          <ul ref="entryList" class="tool-search-results" aria-label="入口搜索结果">
+            <li v-for="entry in shortcutResults" :key="entry.url">
+              <a :href="entry.url" :title="entry.title" target="_blank" rel="noopener noreferrer" @click.stop>
+                <span class="shortcut-result-title">{{ entry.title }}</span>
+                <span class="shortcut-result-meta">
+                  <span v-if="entry.source === 'bookmark'" class="entry-source">我的书签</span>
+                  <span aria-hidden="true">↗</span>
+                </span>
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <!-- AI 回答输出面板 -->
+        <transition name="ai-fade">
+          <div v-if="aiResponseVisible" class="ai-result-card">
+            <div class="ai-result-header">
+              <div class="ai-result-title">
+                <span class="ai-spark">✦</span>
+                <span>AI 回答</span>
+              </div>
+              <div class="ai-result-actions">
+                <button v-if="aiPending" type="button" class="mini-btn" @click="stopAi">停止</button>
+                <button v-if="aiAnswer && !aiPending" type="button" class="mini-btn" @click="copyAiResult">复制</button>
+                <button v-if="aiComplete" type="button" class="mini-btn" @click="startFollowUp">追问</button>
+                <a
+                  class="mini-btn primary"
+                  :href="chatDeepLink"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  打开 Chat ↗
+                </a>
+                <button v-if="!aiPending" type="button" class="mini-btn" @click="aiResponseVisible = false">收起</button>
+              </div>
+            </div>
+            <div v-if="aiAnswer" class="ai-result-body" tabindex="0">{{ aiAnswer }}</div>
+            <div v-if="aiStatus" class="ai-result-prompt" role="status">{{ aiStatus }}</div>
+          </div>
+        </transition>
+      </div>
+      </div>
+
       <ScreenshotTableDialog v-if="screenshotTable && screenshotFile" :file="screenshotFile"
         :result="screenshotTable" :open="tableOpen" @close="tableOpen = false" />
 
-      <section v-if="quickVisible && quickAnswer" class="direct-search-result" aria-label="本机计算结果">
-        <div role="status">
-          <span class="direct-detail">{{ quickAnswer.detail }}</span>
-          <strong>{{ quickAnswer.value }}</strong>
-        </div>
-        <button type="button" class="mini-btn" @click="copyQuickAnswer">{{ quickCopyLabel }}</button>
-      </section>
-      <SearchWeatherResult v-if="weatherRequest" :request="weatherRequest" />
-
-      <!-- 目录和本人书签只在页面内匹配，链接须由用户主动打开。 -->
-      <div v-if="!quickVisible && !weatherRequest && (shortcutResults.length || catalogFailed || catalogLoading)" class="shortcut-search-region">
-        <ul v-if="shortcutResults.length" ref="entryList" class="tool-search-results" aria-label="入口搜索结果">
-          <li v-for="entry in shortcutResults" :key="entry.url">
-            <a :href="entry.url" :title="entry.title" target="_blank" rel="noopener noreferrer" @click.stop>
-              <span class="shortcut-result-title">{{ entry.title }}</span>
-              <span v-if="entry.source === 'bookmark'" class="entry-source">我的书签</span><span aria-hidden="true">↗</span>
-            </a>
-          </li>
-        </ul>
-        <span v-else-if="catalogLoading && !catalogFailed" class="catalog-search-note" role="status">正在读取目录…</span>
-        <button v-if="catalogFailed" type="button" class="catalog-search-note catalog-search-retry" @click.stop="retryCatalog">
-          部分目录暂不可用，重试
-        </button>
-      </div>
-
-      <!-- AI 回答输出面板 -->
-      <transition name="ai-fade">
-        <div v-if="aiResponseVisible" class="ai-result-card">
-          <div class="ai-result-header">
-            <div class="ai-result-title">
-              <span class="ai-spark">✦</span>
-              <span>AI 回答</span>
-            </div>
-            <div class="ai-result-actions">
-              <button v-if="aiPending" type="button" class="mini-btn" @click="stopAi">停止</button>
-              <button v-if="aiAnswer && !aiPending" type="button" class="mini-btn" @click="copyAiResult">复制</button>
-              <button v-if="aiComplete" type="button" class="mini-btn" @click="startFollowUp">追问</button>
-              <a
-                class="mini-btn primary"
-                :href="chatDeepLink"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                打开 Chat ↗
-              </a>
-              <button v-if="!aiPending" type="button" class="mini-btn" @click="aiResponseVisible = false">收起</button>
-            </div>
-          </div>
-          <div v-if="aiAnswer" class="ai-result-body" tabindex="0">{{ aiAnswer }}</div>
-          <div v-if="aiStatus" class="ai-result-prompt" role="status">{{ aiStatus }}</div>
-        </div>
-      </transition>
-
-      <!-- 下方可拖拽、可删除、可设置的快捷图标栏 -->
-      <div ref="shortcutBar" v-show="!aiResponseVisible && !quickVisible && !weatherRequest && !screenshotFile && voiceDraft === null && !showVoiceHelp && !preparingImage" class="shortcut-bar">
+      <!-- 下方可拖拽、可删除、可设置的快捷图标栏（弹层打开时保持占位隐藏，避免整页布局跳动） -->
+      <div ref="shortcutBar" v-show="!screenshotFile && voiceDraft === null && !showVoiceHelp && !preparingImage" class="shortcut-bar" :class="{ 'is-floating-covered': floatingPanelOpen }">
         <draggable
           v-model="shortcuts"
           item-key="id"

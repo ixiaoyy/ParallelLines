@@ -266,3 +266,52 @@ async def test_workspace_image_is_opt_in_canonical_and_never_loads_remote_urls(
     jpeg = base64.b64decode(parts[1]["image_url"]["url"].split(",", 1)[1])
     assert b"ignored-private-metadata" not in jpeg
     assert Image.open(BytesIO(jpeg)).size == (40, 30)
+
+
+@pytest.mark.asyncio
+async def test_workspace_ai_accepts_openai_native_stream_delta_fields():
+    """真实 OpenAI 流式块携带 refusal:null、annotations:[] 等字段时应正常提取正文。"""
+    first_delta = {
+        "role": "assistant", "content": "", "refusal": None, "tool_calls": None,
+    }
+    usage_frame = {
+        "id": "c1",
+        "choices": None,
+        "usage": {"prompt_tokens": 4, "completion_tokens": 8, "total_tokens": 12},
+    }
+    first_frame = json.dumps({"choices": [{"index": 0, "delta": first_delta}]})
+    chunks = [
+        f"event: message\ndata: {first_frame}\n\n",
+        'data: {"choices":[{"index":0,"delta":{"reasoning":"internal"},"finish_reason":null}]}\n\n',
+        'data: {"choices":[{"index":0,"delta":{"content":"你好，我是平行线 AI。"}}]}\n\n',
+        'data: {"choices":[{"index":0,"delta":{"annotations":[]},"finish_reason":"stop"}]}\n\n',
+        f"data: {json.dumps(usage_frame)}\n\n",
+        "data: [DONE]\n\n",
+    ]
+    response = httpx.Response(
+        200, headers={"Content-Type": "text/event-stream"}, content="".join(chunks),
+    )
+    output = "".join([part async for part in workspace_ai_service.reviewed_reply(response)])
+    assert output == "你好，我是平行线 AI。"
+
+    refusal_frame = {"choices": [{"index": 0, "delta": {"refusal": "Cannot assist"}}]}
+    refusal_resp = httpx.Response(
+        200,
+        headers={"Content-Type": "text/event-stream"},
+        content=f"data: {json.dumps(refusal_frame)}\n\ndata: [DONE]\n\n",
+    )
+    with pytest.raises(AppError) as refusal_err:
+        _ = [part async for part in workspace_ai_service.reviewed_reply(refusal_resp)]
+    assert refusal_err.value.code == "ai_content_blocked"
+
+    tool_resp = httpx.Response(
+        200,
+        headers={"Content-Type": "text/event-stream"},
+        content=(
+            'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1"}]}}]}\n\n'
+            "data: [DONE]\n\n"
+        ),
+    )
+    with pytest.raises(AppError) as tool_err:
+        _ = [part async for part in workspace_ai_service.reviewed_reply(tool_resp)]
+    assert tool_err.value.code == "workspace_ai_invalid_reply"

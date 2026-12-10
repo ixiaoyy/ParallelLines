@@ -14,6 +14,57 @@ const normalize = (value: string) => value.normalize('NFKC').trim().toLowerCase(
 const object = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
 
+const DIGIT_TERM_RE = /^\d+$/
+const ASCII_ALNUM_RE = /^[a-z0-9]+$/
+
+function hasAsciiToken(haystack: string, needle: string, wholeWord: boolean): boolean {
+  let idx = haystack.indexOf(needle)
+  while (idx !== -1) {
+    const beforeOk = idx === 0 || !/[a-z0-9]/.test(haystack[idx - 1])
+    const afterIdx = idx + needle.length
+    const afterOk = !wholeWord || afterIdx >= haystack.length || !/[a-z0-9]/.test(haystack[afterIdx])
+    if (beforeOk && afterOk) return true
+    idx = haystack.indexOf(needle, idx + 1)
+  }
+  return false
+}
+
+function matchEntryTerm(
+  term: string,
+  name: string,
+  aliasesText: string,
+  keywords: string,
+  description: string,
+): { matched: boolean; inTitle: boolean } {
+  if (DIGIT_TERM_RE.test(term)) {
+    const whole = term.length <= 2
+    const inTitle = hasAsciiToken(name, term, whole)
+    const inAlias = aliasesText ? hasAsciiToken(aliasesText, term, whole) : false
+    return { matched: inTitle || inAlias, inTitle }
+  }
+  if (ASCII_ALNUM_RE.test(term)) {
+    if (term.length <= 2) {
+      const inTitle = hasAsciiToken(name, term, true)
+      const inKeywords = keywords ? hasAsciiToken(keywords, term, true) : false
+      return { matched: inTitle || inKeywords, inTitle }
+    }
+    if (term.length === 3) {
+      const inTitle = hasAsciiToken(name, term, false)
+      const inKeywords = keywords ? hasAsciiToken(keywords, term, false) : false
+      return { matched: inTitle || inKeywords, inTitle }
+    }
+    const inTitle = name.includes(term)
+    const inKeywords = keywords ? hasAsciiToken(keywords, term, false) : false
+    const inDesc = term.length >= 5 && description ? hasAsciiToken(description, term, false) : false
+    return { matched: inTitle || inKeywords || inDesc, inTitle }
+  }
+  const inTitle = name.includes(term)
+  return {
+    matched: inTitle || keywords.includes(term) || description.includes(term),
+    inTitle,
+  }
+}
+
 function entryUrl(value: unknown): string | null {
   if (typeof value !== 'string' || !value || /[\\\x00-\x20\x7f]/.test(value) || value.startsWith('//')) return null
   try {
@@ -69,7 +120,7 @@ export function searchDeskEntries(
   } as const
   for (const { title, url } of localBookmarks(store)) {
     const name = normalize(title)
-    if (!name || !terms.every(term => name.includes(term))) continue
+    if (!name || !terms.every(term => matchEntryTerm(term, name, '', '', '').matched)) continue
     const safeUrl = entryUrl(typeof url === 'string' ? url.trim() : url)
     if (!safeUrl) continue
     const exact = name === phrase
@@ -82,9 +133,11 @@ export function searchDeskEntries(
   for (const entry of catalog) {
     const name = normalize(entry.title)
     const alias = entry.aliases?.some(item => normalize(item) === phrase) ?? false
-    const keywords = normalize((entry.keywords || '') + ' ' + (entry.aliases?.join(' ') || ''))
+    const aliasesText = normalize(entry.aliases?.join(' ') || '')
+    const keywords = normalize((entry.keywords || '') + ' ' + aliasesText)
     const description = normalize(entry.desc)
-    if (!terms.every(term => name.includes(term) || keywords.includes(term) || description.includes(term))) continue
+    const termMatches = terms.map(term => matchEntryTerm(term, name, aliasesText, keywords, description))
+    if (!termMatches.every(m => m.matched)) continue
     const url = entryUrl(entry.url)
     if (!url) continue
     const exact = name === phrase
@@ -93,8 +146,8 @@ export function searchDeskEntries(
       rank: exact ? 5
         : (alias || keywords.split(' ').includes(phrase)) ? 4
           : name.startsWith(phrase) ? 3
-            : terms.every(term => name.includes(term)) ? 2
-              : terms.some(term => name.includes(term)) ? 1 : 0,
+            : termMatches.every(m => m.inTitle) ? 2
+              : termMatches.some(m => m.inTitle) ? 1 : 0,
     })
   }
 

@@ -171,6 +171,7 @@ async def _upstream_frames(response: httpx.Response) -> AsyncIterator[str]:
     """从有界 UTF-8 SSE 帧提取正文；不向浏览器透传上游 JSON、日志或推理字段。"""
     pending = bytearray()
     size = 0
+    has_text = False
     async for chunk in response.aiter_bytes(chunk_size=1024):
         pending.extend(chunk)
         while b"\n" in pending:
@@ -179,28 +180,58 @@ async def _upstream_frames(response: httpx.Response) -> AsyncIterator[str]:
             del pending[:index + 1]
             if not line or line.startswith(b":"):
                 continue
+            if line.startswith((b"id:", b"retry:")):
+                continue
+            if line.startswith(b"event:"):
+                if line[6:].strip() not in {b"", b"message", b"chat.completion.chunk"}:
+                    raise _review_error()
+                continue
             if not line.startswith(b"data:"):
                 raise _review_error()
             data = line[5:].strip()
             if data == b"[DONE]":
+                if not has_text:
+                    raise _review_error()
                 return
             try:
-                choices = json.loads(data)["choices"]
-                if choices == []:
+                payload = json.loads(data)
+                if not isinstance(payload, dict):
+                    raise ValueError
+                choices = payload["choices"]
+                if choices == [] or (choices is None and isinstance(payload.get("usage"), dict)):
                     continue  # 原生 usage 账务帧不回传。
                 choice, = choices
+                if not isinstance(choice, dict) or choice.get("index") != 0:
+                    raise ValueError
+                finish_reason = choice.get("finish_reason")
+                if finish_reason == "content_filter":
+                    raise AppError("ai_content_blocked", "内容未通过审核。", status_code=422)
+                if finish_reason not in {None, "stop", "length"}:
+                    raise ValueError
                 delta = choice["delta"]
-                allowed_delta_fields = {"content", "role", "reasoning_content"}
-                if choice.get("index") != 0 or set(delta) - allowed_delta_fields:
+                if not isinstance(delta, dict):
                     raise ValueError
-                if choice.get("finish_reason") not in {None, "stop", "length"}:
+                refusal = delta.get("refusal")
+                if refusal is not None:
+                    if not isinstance(refusal, str):
+                        raise ValueError
+                    if refusal.strip():
+                        raise AppError("ai_content_blocked", "内容未通过审核。", status_code=422)
+                if delta.get("role") not in {None, "", "assistant"}:
                     raise ValueError
+                for non_text_field in ("tool_calls", "function_call", "audio"):
+                    if delta.get(non_text_field):
+                        raise ValueError
                 text = delta.get("content")
-                if text is None:
+                if text is None or text == "":
                     continue
                 if not isinstance(text, str):
                     raise ValueError
+                if text.strip():
+                    has_text = True
                 size += len(text.encode())
+            except AppError:
+                raise
             except (ValueError, TypeError, KeyError, AttributeError):
                 raise _review_error() from None
             if size > MAX_REPLY_BYTES:

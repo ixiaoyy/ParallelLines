@@ -87,15 +87,6 @@ export default defineComponent({
     const store = useStore()
     const searchContent = ref<HTMLElement>()
     const shortcutBar = ref<HTMLElement>()
-    // 只上报默认快捷区的实际高度；回答、附件等临时面板不重新排版桌面。
-    if (props.element?.i === 'pl-ai-search') {
-      useResizeObserver(searchContent, () => {
-        const content = searchContent.value
-        const bar = shortcutBar.value
-        if (!content || !bar || !bar.offsetHeight) return
-        emit('shortcut-footprint', content.offsetHeight + 2 * (props.componentSetting.padding ?? 8))
-      })
-    }
     const inputRef = ref<HTMLInputElement>()
     const entryList = ref<HTMLUListElement>()
     const queryText = ref('')
@@ -179,6 +170,16 @@ export default defineComponent({
     const mediaStatus = ref('')
     const showVoiceHelp = ref(false)
     const listening = ref(false)
+    // 只上报默认静态快捷区的基线高度；输入下拉、AI 回答、附件草稿等临时状态绝不触发布局重算。
+    if (props.element?.i === 'pl-ai-search') {
+      useResizeObserver(searchContent, () => {
+        const content = searchContent.value
+        const bar = shortcutBar.value
+        if (!content || !bar || !bar.offsetHeight) return
+        if (screenshotFile.value || voiceDraft.value !== null || showVoiceHelp.value || mediaStatus.value || preparingImage.value) return
+        emit('shortcut-footprint', content.offsetHeight + 2 * (props.componentSetting.padding ?? 8))
+      })
+    }
     let hasSpeechDraft = false
     let ocrRequest: AbortController | null = null
     let ocrOwner: string | null | undefined
@@ -390,12 +391,14 @@ export default defineComponent({
     }
 
     const selectEngine = (id: string) => {
+      if (id !== 'ai' && !aiPending.value) aiResponseVisible.value = false
       activeMode.value = id
       showEngineMenu.value = false
       inputRef.value?.focus()
     }
 
     const handleEngineTabClick = (id: string) => {
+      if (id !== 'ai' && !aiPending.value) aiResponseVisible.value = false
       const hadText = queryText.value.trim().length > 0
       const changed = activeMode.value !== id
       activeMode.value = id
@@ -453,14 +456,39 @@ export default defineComponent({
     const quickVisible = ref(false)
     const weatherRequest = ref<ReturnType<typeof parseSearchWeather>>(null)
     const quickCopyLabel = ref('复制结果')
+    const suggestionsDismissed = ref(false)
+    const showEntryDropdown = computed(() =>
+      !aiResponseVisible.value &&
+      !quickVisible.value &&
+      !weatherRequest.value &&
+      !suggestionsDismissed.value &&
+      shortcutResults.value.length > 0
+    )
+    const floatingPanelOpen = computed(() =>
+      Boolean((quickVisible.value && quickAnswer.value) || weatherRequest.value || showEntryDropdown.value || aiResponseVisible.value)
+    )
     const clearDirectResult = () => {
       quickVisible.value = false
       weatherRequest.value = null
       quickCopyLabel.value = '复制结果'
     }
+    const dismissFloatingPanels = () => {
+      const hadOpen = floatingPanelOpen.value
+      suggestionsDismissed.value = true
+      clearDirectResult()
+      if (!aiPending.value) aiResponseVisible.value = false
+      return hadOpen
+    }
+    const handleInputFocus = () => {
+      suggestionsDismissed.value = false
+    }
     watch(queryText, text => {
       clearDirectResult()
-      if (!text) hasSpeechDraft = false
+      suggestionsDismissed.value = false
+      if (!text) {
+        hasSpeechDraft = false
+        if (!followUp.value && !aiPending.value) aiResponseVisible.value = false
+      }
     }, { flush: 'sync' })
     watch(canUseDirectResult, allowed => { if (!allowed) clearDirectResult() })
 
@@ -522,15 +550,19 @@ export default defineComponent({
       clearDirectResult()
       if (overridePrompt === undefined && !explicitEngine) {
         if (quickAnswer.value) {
+          if (!aiPending.value) aiResponseVisible.value = false
           quickVisible.value = true
           return
         }
         if (weatherIntent.value) {
+          if (!aiPending.value) aiResponseVisible.value = false
           weatherRequest.value = { ...weatherIntent.value }
           return
         }
         if (exactEntry.value) {
-          entryList.value?.querySelector('a')?.focus()
+          if (!aiPending.value) aiResponseVisible.value = false
+          suggestionsDismissed.value = false
+          void nextTick(() => entryList.value?.querySelector('a')?.focus())
           return
         }
       }
@@ -577,6 +609,10 @@ export default defineComponent({
       // 打开登录弹窗时焦点会移到按钮，拦截同一次回车的默认点击。
       event.preventDefault()
       handleSubmit()
+    }
+    const onSearchEscape = () => {
+      if (dismissFloatingPanels()) return
+      inputRef.value?.blur()
     }
 
     const triggerShortcut = (item: AiShortcutItem) => {
@@ -682,8 +718,27 @@ export default defineComponent({
     const closeDropdown = () => {
       showEngineMenu.value = false
     }
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || aiLoginVisible.value) return
+      const root = searchContent.value
+      if (!root || !(event.target instanceof Node) || root.contains(event.target)) return
+      dismissFloatingPanels()
+    }
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return
+      if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || aiLoginVisible.value) return
+        if (document.querySelector('dialog[open], .easy-dialog-wrapper, .widget-studio-backdrop')) return
+        if (floatingPanelOpen.value && (!aiPending.value || !aiResponseVisible.value)) {
+          event.preventDefault()
+          dismissFloatingPanels()
+        }
+      }
+    }
     onMounted(() => {
       void refreshImagePolicy()
+      window.addEventListener('pointerdown', handleOutsidePointerDown)
+      window.addEventListener('keydown', handleGlobalKeyDown)
       window.addEventListener('click', closeDropdown)
       window.addEventListener('storage', resetAiSession)
       window.addEventListener('pageshow', resetAiSession)
@@ -704,6 +759,8 @@ export default defineComponent({
       clearOcr()
       cancelVoice()
       disposeAiSession()
+      window.removeEventListener('pointerdown', handleOutsidePointerDown)
+      window.removeEventListener('keydown', handleGlobalKeyDown)
       window.removeEventListener('click', closeDropdown)
       window.removeEventListener('storage', resetAiSession)
       window.removeEventListener('pageshow', resetAiSession)
@@ -741,6 +798,10 @@ export default defineComponent({
       queryText,
       entryList,
       shortcutResults,
+      showEntryDropdown,
+      floatingPanelOpen,
+      handleInputFocus,
+      onSearchEscape,
       exactEntry,
       quickAnswer,
       quickVisible,

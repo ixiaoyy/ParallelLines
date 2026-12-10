@@ -196,6 +196,19 @@ body {
   }
 }
 
+.grid-item-AiSearch .item-content {
+  overflow: visible !important;
+}
+
+.compact-flow-wrapper .grid-item-AiSearch {
+  position: relative;
+}
+
+.grid-wrapper .grid-item-AiSearch:has([data-floating-open]),
+.compact-flow-wrapper .grid-item-AiSearch:has([data-floating-open]) {
+  z-index: 420 !important;
+}
+
 .grid-item-Editor .material-editor {
   .milkdown,
   .ProseMirror {
