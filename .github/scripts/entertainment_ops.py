@@ -520,14 +520,24 @@ def source_files():
     return files
 
 
+def read_edge_configuration(edge):
+    """返回已登记路径的旧版或 Synapse 同机版；未发布返回 None，拒绝其它可执行内容。"""
+    path = owned(edge)
+    if not path.exists():
+        return None
+    approved = (EDGE_CONFIGURATION, SYNAPSE_ORIGIN_EDGE_CONFIGURATION)
+    check(path.is_file() and path.stat().st_size in {len(value) for value in approved},
+          'owned_edge_overlay_changed')
+    content = path.read_bytes()
+    check(content in approved, 'owned_edge_overlay_changed')
+    return content
+
+
 def compose(runner, label, arguments, *, timeout=60):
     """只使用固定本项目 Compose 来源；公开阶段的 edge overlay 亦须在同目录。"""
     paths = [owned(ROOT / 'compose.yaml')]
-    edge = owned(ROOT / 'compose.edge.yaml')
-    if edge.exists():
-        # 这是可执行 Compose 输入，存在不代表获准；每次使用都绑定固定本模块字节。
-        check(edge.is_file() and edge.stat().st_size == len(EDGE_CONFIGURATION) and
-              edge.read_bytes() == EDGE_CONFIGURATION, 'owned_edge_overlay_changed')
+    edge = ROOT / 'compose.edge.yaml'
+    if read_edge_configuration(edge) is not None:
         paths.append(edge)
     args = ['docker', 'compose', '--project-name', PROJECT, '--project-directory', str(ROOT)]
     for path in paths:
@@ -1372,6 +1382,16 @@ networks:
 '''
 
 
+# 同机生产显式启用；只给 Synapse 的身份桥和模型网关加解析映射，沿用原 Compose 路径及 HTTPS。
+SYNAPSE_ORIGIN_EDGE_CONFIGURATION = EDGE_CONFIGURATION.replace(
+    b'  synapse:\n',
+    b'  synapse:\n    extra_hosts:\n'
+    b'      - "pingxingxian.space:host-gateway"\n'
+    b'      - "api.pingxingxian.space:host-gateway"\n',
+    1,
+)
+
+
 def write_gateway_artifact(path, content):
     """将已审核的公开代理/edge 材料保留在本项目私有目录，不写旧配置。"""
     path = owned(path)
@@ -1615,10 +1635,10 @@ def publish(runner):
         next_source = owned(directory / 'candidate.conf')
         write_gateway_artifact(next_source, content)
         edge = owned(ROOT / 'compose.edge.yaml')
-        if edge.exists():
-            check(edge.is_file() and edge.read_bytes() == EDGE_CONFIGURATION, 'owned_edge_overlay_changed')
-        else:
-            write_gateway_artifact(edge, EDGE_CONFIGURATION)
+        edge_content = read_edge_configuration(edge)
+        if edge_content is None:
+            edge_content = EDGE_CONFIGURATION
+            write_gateway_artifact(edge, edge_content)
         # STATE 可能尚未跟上已经 HUP 的 publishing 回执，不能把旧入口误判为未激活。
         prior_uncertain = bool(previous and (previous.get('status') == 'publishing' or
                                             previous.get('loaded_state_uncertain') is True))
@@ -1629,7 +1649,7 @@ def publish(runner):
                    'status': 'publishing', 'gateway_id': gateway['id'],
                    'gateway_image_id': gateway['image_id'], 'default_identity': baseline,
                    'conf_sha256': before_conf, 'pending_conf_sha256': next_conf,
-                   'edge_sha256': digest(EDGE_CONFIGURATION),
+                   'edge_sha256': digest(edge_content),
                    'temporary_conf_layer': not persistent_mounted,
                    'persistent_gateway_sites_mounted': persistent_mounted,
                    'persistent_conf_path': str(GATEWAY_PERSISTENT_CONF),
