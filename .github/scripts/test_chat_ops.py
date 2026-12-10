@@ -104,7 +104,7 @@ class ChatOpsTests(unittest.TestCase):
 
     def test_frontend_status_is_read_only_and_reports_existing_guard_drift(self):
         observed = {'name': ops.CONTAINER, 'image': 'chat:live', 'image_id': 'sha256:' + 'a' * 64,
-                    'health': 'healthy'}
+                    'health': 'healthy', 'config_files': []}
         for same in (True, False):
             digest = observed['image_id'] if same else 'sha256:' + 'b' * 64
             with mock.patch.object(ops, 'target', return_value=observed), mock.patch.object(

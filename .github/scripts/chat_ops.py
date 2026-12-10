@@ -433,6 +433,44 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
             'image': scope['chat']['new_image'], 'model_requests': 0}
 
 
+def frontend_compose_status(observed):
+    """只报告 YAML 形状，不输出路径、标量或 Compose 插值结果。"""
+    import yaml
+    result = []
+    for filename in observed['config_files']:
+        text = safe_path(filename).read_text(encoding='utf-8')
+        forms = set()
+        for token in yaml.scan(text):
+            if isinstance(token, yaml.tokens.AnchorToken):
+                forms.add('anchor')
+            if isinstance(token, yaml.tokens.AliasToken):
+                forms.add('alias')
+            if isinstance(token, yaml.tokens.TagToken) and list(token.value) not in (['!', 'reset'], ['!', 'override']):
+                forms.add('unknown_tag')
+        visited = set()
+        def inspect_node(node):
+            if id(node) in visited:
+                return
+            visited.add(id(node))
+            if isinstance(node, yaml.MappingNode):
+                seen = set()
+                for key, value in node.value:
+                    if not isinstance(key, yaml.ScalarNode) or key.tag != 'tag:yaml.org,2002:str':
+                        forms.add('non_string_key')
+                    elif key.value in seen:
+                        forms.add('duplicate_key')
+                    if isinstance(key, yaml.ScalarNode):
+                        seen.add(key.value)
+                    inspect_node(value)
+            elif isinstance(node, yaml.SequenceNode):
+                for value in node.value:
+                    inspect_node(value)
+        parsed = yaml.compose(text)
+        inspect_node(parsed)
+        result.append(sorted(forms))
+    return result
+
+
 def write_record(path, value):
     """事务记录仅位于本次私有发布目录，保留源和备份，不覆盖其他发布。"""
     check(path.is_relative_to(ROOT) and not path.exists(), 'private_record_collision')
@@ -502,6 +540,7 @@ def main(operation, revision='', artifact_sha256=''):
     if operation == 'frontend-status':
         guard = signup_guard_contents()
         return {'complete': True, 'read_only': True,
+                'compose_shapes': frontend_compose_status(observed),
                 'signup_guard_current': guard.count(signup_guard_line(observed['image_id'])) == 1, **summary}
     check(re.fullmatch('[a-f0-9]{40}', revision or ''), 'chat_revision_required')
     if operation == 'deploy-frontend':
