@@ -109,7 +109,9 @@ class ChatOpsTests(unittest.TestCase):
             digest = observed['image_id'] if same else 'sha256:' + 'b' * 64
             with mock.patch.object(ops, 'target', return_value=observed), mock.patch.object(
                 ops, 'signup_guard_contents', return_value=ops.signup_guard_line(digest)
-            ), mock.patch.object(ops, 'replace_signup_guard') as write:
+            ), mock.patch.object(ops, 'frontend_preflight_status', return_value={}), mock.patch.object(
+                ops, 'replace_signup_guard'
+            ) as write:
                 result = ops.main('frontend-status')
             self.assertTrue(result['read_only'])
             self.assertIs(result['signup_guard_current'], same)

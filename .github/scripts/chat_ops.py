@@ -564,6 +564,25 @@ def frontend_compose_status(observed):
     return result
 
 
+def frontend_preflight_status(observed):
+    """使用实际 Compose 命令做只读预检；只返回错误分类，不展开变量或密钥。"""
+    mount = subprocess.run(['findmnt', '-n', '-o', 'TARGET', '/data'], capture_output=True, text=True, timeout=15)
+    command = ['docker', 'compose', '--project-name', PROJECT, '--project-directory', observed['working_dir']]
+    for env in observed['env_files']:
+        command += ['--env-file', env]
+    for path in observed['config_files']:
+        command += ['-f', path]
+    config = subprocess.run(command + ['config', '--quiet'], cwd=safe_path(observed['working_dir']),
+                            capture_output=True, text=True, timeout=30)
+    errors = config.stderr.lower()
+    return {'data_mount': mount.returncode == 0 and mount.stdout.strip() == '/data',
+            'compose_config_ok': config.returncode == 0,
+            'compose_config_hint': ('env_file' if 'env file' in errors or 'env_file' in errors else
+                                    'interpolation' if 'variable' in errors else
+                                    'missing_file' if 'no such file' in errors else
+                                    'invalid_config' if config.returncode != 0 else None)}
+
+
 def write_record(path, value):
     """事务记录仅位于本次私有发布目录，保留源和备份，不覆盖其他发布。"""
     check(path.is_relative_to(ROOT) and not path.exists(), 'private_record_collision')
@@ -634,6 +653,7 @@ def main(operation, revision='', artifact_sha256=''):
         guard = signup_guard_contents()
         return {'complete': True, 'read_only': True,
                 'compose_shapes': frontend_compose_status(observed),
+                'preflight': frontend_preflight_status(observed),
                 'signup_guard_current': guard.count(signup_guard_line(observed['image_id'])) == 1, **summary}
     check(re.fullmatch('[a-f0-9]{40}', revision or ''), 'chat_revision_required')
     if operation == 'deploy-frontend':
@@ -681,6 +701,12 @@ if __name__ == '__main__':
         check(2 <= len(sys.argv) <= 4, 'invalid_arguments')
         print(json.dumps(main(*sys.argv[1:]), sort_keys=True))
     except Exception as error:
-        code = str(error) if isinstance(error, OperationError) and re.fullmatch(r'[a-z0-9_]{1,120}', str(error)) else type(error).__name__
+        safe_frontend_errors = {'data_mount_missing', 'runtime_image_changed', 'runtime_source_changed',
+                                'readiness_failed', 'compose_image_changed', 'subprocess_failed',
+                                'frontend_release_chain_changed', 'frontend_release_manifests_changed',
+                                'frontend_traffic_loader_changed', 'public_frontend_context_only',
+                                'frontend_artifact_changed'}
+        code = str(error) if (isinstance(error, OperationError) and re.fullmatch(r'[a-z0-9_]{1,120}', str(error))
+                              or str(error) in safe_frontend_errors) else type(error).__name__
         print(json.dumps({'complete': False, 'error': code}))
         raise SystemExit(1) from None
