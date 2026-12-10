@@ -99,6 +99,8 @@ class ChatOpsTests(unittest.TestCase):
         self.assertIn("format('chat-read-{0}', inputs.operation)", source)
         self.assertIn("'deploy-production'", source)
         self.assertIn('fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws', source)
+        self.assertIn("github.ref == 'refs/heads/main'", source)
+        self.assertNotIn('refs/heads/ops/', source)
         self.assertNotIn('push:', source)
         self.assertNotIn('script_b64', source)
 
@@ -169,19 +171,6 @@ class ChatOpsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ops.OperationError, 'frontend_traffic_overlay_changed'):
                     ops.frontend_traffic_input({'config_files': [str(overlay)]})
 
-    def test_preexisting_signup_guard_only_aligns_when_image_and_backend_are_proven(self):
-        previous = ops.SIGNUP_PREVIOUS_CHAT
-        current = 'sha256:' + 'b' * 64
-        old_info = json.dumps({'id': previous, 'layers': ['old'], 'config': {'Cmd': ['run']}})
-        new_info = json.dumps({'id': current, 'layers': ['repacked', 'frontend'], 'config': {'Cmd': ['run']}})
-        proof = {'backend': 'a' * 64, 'pyodide': 'a' * 64, 'python': 'a' * 64}
-        different = json.dumps({**proof, 'backend': 'b' * 64})
-        with mock.patch.object(ops, 'run', side_effect=[old_info, new_info, json.dumps(proof), json.dumps(proof)]):
-            self.assertEqual(ops.proven_signup_guard(ops.signup_guard_line(previous), current), ops.signup_guard_line(current))
-        with mock.patch.object(ops, 'run', side_effect=[old_info, new_info, json.dumps(proof), different]):
-            with self.assertRaisesRegex(ops.OperationError, 'signup_chat_backend_lineage_changed'):
-                ops.proven_signup_guard(ops.signup_guard_line(previous), current)
-
     def test_frontend_updates_signup_guard_only_after_readback_and_restores_on_rollback(self):
         old, new = ('sha256:' + value * 64 for value in 'ab')
         before = b"if True:\n" + ops.signup_guard_line(old)
@@ -208,13 +197,16 @@ class ChatOpsTests(unittest.TestCase):
                 self.assertEqual(current[0], prior)
                 current[0] = next_value
             module = SimpleNamespace(FrontendOnlyRelease=Release)
-            release = ops.managed_frontend(module, {'expected_image_id': old, 'desired_source': {'build/index.html': 'ok'}}, before)
+            entry_files = {'index.html': 'public index'}
+            release = ops.managed_frontend(
+                module, {'expected_image_id': old, 'desired_source': {'build/index.html': 'ok'}}, before, entry_files
+            )
             release.run_dir = root
             with mock.patch.object(ops, 'SIGNUP_LOCK', root / 'lock'), mock.patch.object(
                 ops, 'signup_guard_contents', side_effect=lambda: current[0]
             ), mock.patch.object(ops, 'replace_signup_guard', side_effect=replace) as change, mock.patch.dict(
                 sys.modules, {'fcntl': SimpleNamespace(LOCK_EX=2, LOCK_NB=4, flock=mock.Mock())}
-            ):
+            ), mock.patch.object(ops, 'verify_frontend_public') as verify_public:
                 try:
                     service = {'image': 'old'}
                     context, image = release.build()
@@ -223,13 +215,48 @@ class ChatOpsTests(unittest.TestCase):
                     change.assert_not_called()
                     self.assertEqual((root / 'signup-dispatch-before').read_bytes(), before)
                     release.stage = 'health'
+                    verify_public.side_effect = ops.OperationError('frontend_public_readiness_failed')
+                    with self.assertRaisesRegex(ops.OperationError, 'frontend_public_readiness_failed'):
+                        release.healthy()
+                    self.assertEqual(current[0], before)
+                    change.assert_not_called()
+                    verify_public.side_effect = None
                     release.healthy()
                     self.assertEqual(current[0], intermediate)
                     release.stage, release.image = 'rollback', old
                     release.healthy()
                     self.assertEqual(current[0], before)
+                    self.assertEqual(verify_public.call_args_list, [mock.call(entry_files), mock.call(entry_files), mock.call()])
                 finally:
                     release.guard_lock.close()
+
+    def test_public_release_checks_entry_references_and_bytes_not_edge_html_hash(self):
+        entries = ('_app/immutable/entry/start.test1.js', '_app/immutable/entry/app.test2.js')
+        files = {name: ops.hashlib.sha256(name.encode()).hexdigest() for name in (*entries, 'static/loader.js')}
+        allowed = {'/health': b'ok', '/': ('<script src="./' + entries[0] + '"></script>'
+                                          '<script type="module">import("/' + entries[1] + '");</script>'
+                                          '<!-- CDN adds this -->').encode(),
+                   **{'/' + name: name.encode() for name in files}}
+        with mock.patch.object(ops, 'public_chat_read', side_effect=lambda _, path, limit, deadline: allowed[path]) as read:
+            ops.verify_frontend_public(files)
+        self.assertEqual({call.args[1] for call in read.call_args_list}, set(allowed))
+        allowed['/' + entries[0]] = b'wrong bytes'
+        with (
+            mock.patch.object(ops, 'public_chat_read', side_effect=lambda _, path, limit, deadline: allowed[path]) as read,
+            mock.patch.object(ops.time, 'sleep') as sleep,
+        ):
+            with self.assertRaisesRegex(ops.OperationError, 'frontend_public_asset_changed'):
+                ops.verify_frontend_public(files)
+        sleep.assert_not_called()
+        self.assertEqual(len([call for call in read.call_args_list if call.args[1] == '/health']), 1)
+        allowed['/'] = b'<script src="/_app/immutable/entry/start.old.js"></script>'
+        with (
+            mock.patch.object(ops, 'public_chat_read', side_effect=lambda _, path, limit, deadline: allowed[path]) as read,
+            mock.patch.object(ops.time, 'sleep'),
+        ):
+            with self.assertRaisesRegex(ops.OperationError, 'frontend_public_readiness_failed'):
+                ops.verify_frontend_public(files)
+        self.assertEqual(len(read.call_args_list), 6)
 
     def enable_fixture(self, root):
         receipts = root / 'receipts/chat-fixed'; receipts.mkdir(parents=True)

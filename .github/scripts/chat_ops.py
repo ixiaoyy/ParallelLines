@@ -12,14 +12,13 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 ROOT = Path('/data/deployment/parallellines-chat-personal')
 FRONTEND_ROOT = Path('/data/deployment/parallellines-chat-frontend')
 SIGNUP_DISPATCH = Path('/data/deployment/parallellines-signup-9bf37916/dispatch')
 SIGNUP_LOCK = Path('/run/parallellines-account-projection.lock')
-# 2026-12-09 注册发布回执只绑定此旧 Chat 镜像；只允许证明其前端增量继承关系后对账。
-SIGNUP_PREVIOUS_CHAT = 'sha256:f83de3bfd312077971702bf4eff5119d26eb26a770ff931a43e63fde1b9a7512'
 TRAFFIC_OVERLAY = Path('/data/deployment/chat-traffic-45567458328.RxX2MBqv/traffic-analytics-chat.overlay.yaml')
 TRAFFIC_IMAGE = 'parallellines-chat:traffic-45567458328-5d07658'
 TRAFFIC_IMAGE_ID = 'sha256:23d4a5e0ba3523ed04d8920862b37e024e7f83301aed2a670160905a40133ca4'
@@ -30,6 +29,10 @@ MAX_ARCHIVE = 256 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
 MAX_FILES = 12000
 ALLOWED_DOWNLOAD_HOSTS = {'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}
+CHAT_PUBLIC_ORIGIN = 'https://chat.pingxingxian.space'
+CHAT_ENTRY = re.compile(rb'(?<![A-Za-z0-9_./-])(?:/|\./)?(_app/immutable/entry/(?:app|start)\.[A-Za-z0-9_-]+\.js)(?![A-Za-z0-9_./-])')
+# 现行纯前端路线只接受已验后端前置；后端版本变更需由独立发布流程登记。
+CHAT_FRONTEND_BACKEND_CONTRACT = '19127c78f17d3c468f3167950bcb311db608cb1b8559e04098b3e4bac5cf429a'
 
 # 只导入原生配置模型，不导入 main/config 的启动迁移、默认值播种或修复入口。
 ENABLE_PERSONAL_PROGRAM = r'''
@@ -365,66 +368,64 @@ def replace_signup_guard(before, after):
             Path(name).unlink()
 
 
-def proven_signup_guard(guard, current):
-    """只对账已知旧约束，要求当前后端与账户运行合同精确相同。"""
-    current_line = signup_guard_line(current)
-    if guard.count(current_line) == 1:
-        return guard
-    earlier_line = signup_guard_line(SIGNUP_PREVIOUS_CHAT)
-    check(guard.count(earlier_line) == 1, 'signup_guard_not_current')
-    fields = '{"id":{{json .Id}},"layers":{{json .RootFS.Layers}},"config":{{json .Config}}}'
-    older, newer = [json.loads(run(['docker', 'image', 'inspect', '--format', fields, image]))
-                    for image in (SIGNUP_PREVIOUS_CHAT, current)]
-    check(older['id'] == SIGNUP_PREVIOUS_CHAT and newer['id'] == current, 'signup_chat_image_identity_changed')
-    startup = ('Entrypoint', 'Cmd', 'User', 'WorkingDir', 'Env', 'Healthcheck')
-    config_changed = [key for key in startup if older['config'].get(key) != newer['config'].get(key)]
-    size = len(older['layers'])
-    shares_layers = size > 0 and newer['layers'][:size] == older['layers']
-    print(json.dumps({'stage': 'signup-baseline', 'base_layers_inherited': shares_layers,
-                      'changed_startup_fields': config_changed}), flush=True)
-    check(not config_changed, 'signup_chat_startup_contract_changed')
-    # 不执行应用、挂载或查询账号。比对整个后端、启动入口、Python/SQLite 和开户所用的哈希库；
-    # 镜像因打包方式不同而层标识漂移时，也必须通过这组精确内容约束。
-    program = '''import hashlib,importlib.util,json,sqlite3,sys
-from pathlib import Path
-root=Path("/app/backend")
-def regular(p):
-    return p.is_file() and "__pycache__" not in p.parts
-backend=[p for p in root.rglob("*") if regular(p) and "data" not in p.relative_to(root).parts]
-assert len(backend)>100
-def digests(files):
-    return {str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-def fingerprint(value):
-    return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
-runtime=[Path(sys.executable).resolve()]
-for name in ("bcrypt","argon2","_argon2_cffi_bindings","_sqlite3"):
-    spec=importlib.util.find_spec(name)
-    if not spec:
-        continue
-    if spec.submodule_search_locations:
-        runtime.extend(p for location in spec.submodule_search_locations for p in Path(location).rglob("*") if regular(p))
-    elif spec.origin:
-        runtime.append(Path(spec.origin))
-print(json.dumps({"backend":fingerprint(digests(backend)),
-                  "pyodide":fingerprint(digests([Path("/app/build/pyodide/pyodide-lock.json")])),
-                  "python":fingerprint({"version":sys.version,"sqlite":sqlite3.sqlite_version,"files":digests(runtime)})}))
-'''
-    checks = [json.loads(run(['docker', 'run', '--rm', '--network=none', '--read-only', '--cap-drop=ALL',
-                             '--security-opt=no-new-privileges', '--entrypoint', 'python', image, '-B', '-I', '-c', program], timeout=60))
-              for image in (SIGNUP_PREVIOUS_CHAT, current)]
-    fields = ('backend', 'pyodide', 'python')
-    check(all(set(result) == set(fields) and all(re.fullmatch(r'[a-f0-9]{64}', result[key])
-              for key in fields) for result in checks), 'signup_chat_snapshot_invalid')
-    different = [key for key in fields if checks[0][key] != checks[1][key]]
-    print(json.dumps({'stage': 'signup-runtime', 'changed_fingerprints': different}), flush=True)
-    check(not different, 'signup_chat_backend_lineage_changed')
-    return guard.replace(earlier_line, current_line, 1)
+class NoPublicRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise OperationError('frontend_public_redirect_unexpected')
 
 
-def managed_frontend(module, scope, guard_before, guard_aligned=None):
+def public_chat_read(opener, path, maximum, deadline):
+    """固定公开入口，只读，无凭据且不跟重定向；限制响应体和单请求时长。"""
+    request = urllib.request.Request(CHAT_PUBLIC_ORIGIN + path, headers={
+        'Accept-Encoding': 'identity', 'User-Agent': 'ParallelLines-Chat-Release-Health',
+    })
+    remaining = deadline - time.monotonic()
+    check(remaining > 0, 'frontend_public_deadline')
+    with opener.open(request, timeout=min(6, remaining)) as response:
+        check(response.status == 200, 'frontend_public_not_ready')
+        collected = bytearray()
+        while True:
+            check(time.monotonic() < deadline, 'frontend_public_deadline')
+            chunk = response.read1(min(65536, maximum + 1 - len(collected)))
+            if not chunk:
+                return bytes(collected)
+            collected.extend(chunk)
+            check(len(collected) <= maximum, 'frontend_public_response_too_large')
+
+
+def verify_frontend_public(files=None):
+    """核公网健康、HTML 实际引用及入口字节；回退只要求原站健康，无需重放账号请求。"""
+    opener = urllib.request.build_opener(NoPublicRedirect())
+    deadline = time.monotonic() + 35
+    for attempt in range(3):
+        try:
+            public_chat_read(opener, '/health', 32768, deadline)
+            if files is not None:
+                entries = {key for key in files if CHAT_ENTRY.fullmatch(key.encode())}
+                check(len(entries) == 2 and {key.split('/')[-1].split('.')[0] for key in entries} ==
+                      {'app', 'start'} and 'static/loader.js' in files, 'frontend_public_entry_inventory_invalid')
+                html = public_chat_read(opener, '/', 2 * 1024 * 1024, deadline)
+                actual = {match.decode() for match in CHAT_ENTRY.findall(html)}
+                # 边缘服务可以扩展 HTML；它引用的两个内容指纹入口必须精确对应制品。
+                check(actual == entries, 'frontend_public_entry_not_current')
+                for name in sorted(entries | {'static/loader.js'}):
+                    data = public_chat_read(opener, '/' + name, 2 * 1024 * 1024, deadline)
+                    check(hashlib.sha256(data).hexdigest() == files[name], 'frontend_public_asset_changed')
+            return
+        except urllib.error.HTTPError as error:
+            check(error.code in (502, 503, 504), 'frontend_public_http_failed')
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        except OperationError as error:
+            if str(error) not in ('frontend_public_entry_not_current', 'frontend_public_not_ready'):
+                raise
+        # 容器就绪后公网路由可能短暂仍指向旧入口；不重试摘要错误或非暂时 HTTP 失败。
+        if attempt < 2:
+            time.sleep(attempt + 1)
+    raise OperationError('frontend_public_readiness_failed')
+
+
+def managed_frontend(module, scope, guard_before, expected_public):
     """仅在切换期间持有现有开户锁；保留旧镜像、服务和 dispatcher 联合恢复。"""
-    aligned = guard_before if guard_aligned is None else guard_aligned
-
     class ManagedFrontend(module.FrontendOnlyRelease):
         guard_lock = None
         guard_after = None
@@ -448,13 +449,10 @@ def managed_frontend(module, scope, guard_before, guard_aligned=None):
                 raise OperationError('signup_runner_busy_try_later') from None
             check(signup_guard_contents() == guard_before, 'signup_dispatcher_changed_before_activation')
             prior = signup_guard_line(self.s['expected_image_id'])
-            check(aligned.count(prior) == 1 and self.image_id() == self.s['expected_image_id'], 'signup_guard_not_current')
-            self.guard_after = aligned.replace(prior, signup_guard_line(self.candidate_image_id), 1)
+            check(guard_before.count(prior) == 1 and self.image_id() == self.s['expected_image_id'], 'signup_guard_not_current')
+            self.guard_after = guard_before.replace(prior, signup_guard_line(self.candidate_image_id), 1)
             compile(self.guard_after, str(SIGNUP_DISPATCH), 'exec')
             (self.run_dir / 'signup-dispatch-before').write_bytes(guard_before)
-            if aligned != guard_before:
-                (self.run_dir / 'signup-dispatch-aligned').write_bytes(aligned)
-                replace_signup_guard(guard_before, aligned)
             if self.s.get('image_only_override'):
                 check('build' not in service and service['image'] == self.s['expected_compose_image'],
                       'frontend_image_only_override_changed')
@@ -463,15 +461,23 @@ def managed_frontend(module, scope, guard_before, guard_aligned=None):
                 super().update(service, context)
 
         def healthy(self):
+            if self.stage == 'rollback' and self.guard_after and signup_guard_contents() == self.guard_after:
+                check(self.image_id() == self.s['expected_image_id'], 'signup_rollback_image_changed')
+                replace_signup_guard(self.guard_after, guard_before)
             state = super().healthy()
             if self.stage == 'health':
                 check(self.image_id() == self.candidate_image_id and
                       self.source_hashes(list(self.s['desired_source']), '/app', 'python') == self.s['desired_source'],
                       'frontend_runtime_changed')
-                replace_signup_guard(aligned, self.guard_after)
-            elif self.stage == 'rollback' and self.guard_after and signup_guard_contents() == self.guard_after:
-                check(self.image_id() == self.s['expected_image_id'], 'signup_rollback_image_changed')
-                replace_signup_guard(self.guard_after, aligned)
+                # 公网不通过仍处在发布事务内，交给原 CAS 回退，而不是先记成功再补救。
+                try:
+                    verify_frontend_public(expected_public)
+                except OperationError as error:
+                    print(json.dumps({'stage': 'frontend-public', 'failure': str(error)}), flush=True)
+                    raise
+                replace_signup_guard(guard_before, self.guard_after)
+            elif self.stage == 'rollback':
+                verify_frontend_public()
             return state
 
         def deploy(self):
@@ -487,7 +493,8 @@ def managed_frontend(module, scope, guard_before, guard_aligned=None):
 def deploy_frontend(revision, archive_sha, observed, guard_before):
     """固定只发布公开前端包，保留当前后端、Pyodide 与运行配置。"""
     check(re.fullmatch(r'[a-f0-9]{64}', archive_sha or ''), 'artifact_digest_required')
-    aligned = proven_signup_guard(guard_before, observed['image_id'])
+    # 正式发布不再代做首次迁移时的一次性镜像对账；不匹配时保证不下载、更不切换。
+    check(guard_before.count(signup_guard_line(observed['image_id'])) == 1, 'signup_guard_not_current')
     traffic_image = frontend_traffic_input(observed)
     parent = safe_path(FRONTEND_ROOT)
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -506,6 +513,9 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
     check(hashlib.sha256(public.read_bytes()).hexdigest() == record['frontend_manifest_sha256'],
           'release_frontend_manifest_changed')
     source = root / 'source'
+    recipe = read_json(source / 'deploy/frontend-release-recipe.json')
+    check(recipe.get('backend_contract_sha256') == CHAT_FRONTEND_BACKEND_CONTRACT,
+          'frontend_backend_release_required')
     deployer = load_deployer(source, frontend=True)
     json_document = enable_frontend_json_compose(deployer.base.utils)
     adapter = SIGNUP_DISPATCH.with_name('provision-main-account.py')
@@ -528,13 +538,14 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
     scope['chat']['image_only_override'] = doc is not None and 'build' not in doc['services'][SERVICE]
     old_image = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', scope['chat']['expected_compose_image']])
     check(old_image == observed['image_id'], 'frontend_rollback_image_required')
+    verify_frontend_public()
     # 私有作用域供独立运维定位旧镜像和恢复记录，不写入仓库或输出环境。
     with (root / 'frontend-scope.json').open('x', encoding='utf-8') as stream:
         json.dump(scope, stream)
-    release = managed_frontend(deployer, scope, guard_before, aligned)
+    release = managed_frontend(deployer, scope, guard_before, read_json(public)['files'])
     release.deploy()
     return {'complete': True, 'deployed': True, 'frontend_only': True, 'signup_guard_updated': True,
-            'signup_guard_preexisting_drift_reconciled': aligned != guard_before,
+            'public_readback_verified': True,
             'image': scope['chat']['new_image'], 'model_requests': 0}
 
 

@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   chat:
-    if: github.repository == 'ixiaoyy/ParallelLines' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/ops/chat-frontend-20261210' && (inputs.operation == 'frontend-status' || inputs.operation == 'frontend-health' || inputs.operation == 'deploy-frontend')))
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
