@@ -11,6 +11,10 @@ on:
         description: Reviewed production checkout SHA for gateway_refresh
         type: string
         default: ''
+      gateway_build_fresh:
+        description: Approved forward-only rebuild of nginx without the old image
+        type: boolean
+        default: false
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -35,7 +39,7 @@ jobs:
     timeout-minutes: 120
     # workflow_run 可能获得 secrets；只接受本仓 main push 的成功 CI，拒绝两类 PR。
     if: >-
-      (github.event_name == 'workflow_dispatch' && !inputs.gateway_refresh && github.ref != 'refs/heads/ops/seo-element-deploy') ||
+      (github.event_name == 'workflow_dispatch' && !inputs.gateway_refresh && !inputs.gateway_build_fresh && github.ref != 'refs/heads/ops/seo-element-deploy') ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main' &&
@@ -491,6 +495,8 @@ jobs:
             sudo -n python3 -B -c "$runner" "$TARGET" <<'REFRESH_GATEWAY'
             set -eu
             die() { printf 'gateway_refresh_%s\n' "$1" >&2; exit 1; }
+            fresh='${{ inputs.gateway_build_fresh }}'
+            case "$fresh" in true|false) ;; *) die invalid_build_mode;; esac
             test "$(git rev-parse HEAD)" = "$1" || die checkout_changed
             git diff --quiet "$1" -- deploy/nginx 'docker-compose*.yml' .github/scripts/deploy_artifacts.py .github/scripts/select_compose_files.sh ||
               die tracked_config_changed
@@ -504,7 +510,6 @@ jobs:
               die persistent_sites_not_mounted
             image="$(sudo docker inspect -f '{{.Image}}' "$name")"
             ref="$(sudo docker inspect -f '{{.Config.Image}}' "$name")"
-            alias_image="$(sudo docker image inspect -f '{{.Id}}' "$ref")"
             active="$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$name")"
             expected="$($COMPOSE $COMPOSE_FILES config --hash nginx | awk '{print $NF}')"
             test -n "$active" && test "$active" = "$expected" || die compose_identity_changed
@@ -518,35 +523,44 @@ jobs:
             }
             check_mount /etc/nginx/conf.d/forum.conf deploy/nginx/forum.conf || mounted=false
             check_mount /etc/nginx/forum-main/redirects.conf deploy/nginx/forum-main-redirects.conf || mounted=false
-            if [ "$mounted" = true ]; then
+            if [ "$mounted" = true ] && [ "$fresh" = false ]; then
               sudo docker exec "$name" nginx -t
               sudo docker exec "$name" nginx -s reload
             else
-              # containerd 的运行容器可能只提供 config ID；回退镜像须能按该 ID 或原 OCI manifest 精确找回。
-              recovery_image="$image"
-              if ! sudo docker image inspect "$recovery_image" >/dev/null 2>&1; then
-                descriptor="$(sudo docker inspect -f '{{with .ImageManifestDescriptor}}{{.Digest}}{{end}}' "$name")" ||
-                  die recovery_manifest_unavailable
-                printf '%s\n' "$descriptor" | grep -Eq '^sha256:[0-9a-f]{64}$' || die recovery_manifest_unavailable
-                found="$(sudo docker image inspect -f '{{.Id}} {{with .Descriptor}}{{.Digest}}{{end}}' "$descriptor" 2>/dev/null)" ||
-                  die recovery_image_unavailable
-                case "$found" in
-                  "$descriptor "*|*" $descriptor") recovery_image="$descriptor" ;;
-                  *) die recovery_manifest_mismatch ;;
-                esac
-              fi
-              backup="$(sudo mktemp -d "$PWD/.deployment/gateway-refresh-before.XXXXXXXX")"
-              sudo chmod 700 "$backup"
-              printf '%s\n' "$recovery_image" | sudo tee "$backup/image.id" >/dev/null
-              printf '%s\n' "$alias_image" | sudo tee "$backup/alias-before.id" >/dev/null
-              recovery_tag="parallellines-nginx:${backup##*/}"
-              sudo docker tag "$recovery_image" "$recovery_tag"
+              backup=""
               expected_image="$image"
-              if [ "$alias_image" != "$image" ]; then
-                echo 'Shared gateway image alias differs; building only nginx from the reviewed checkout.'
-                $COMPOSE $COMPOSE_FILES build nginx
+              if [ "$fresh" = false ]; then
+                alias_image="$(sudo docker image inspect -f '{{.Id}}' "$ref")"
+                # containerd 的运行容器可能只提供 config ID；回退镜像须能按该 ID 或原 OCI manifest 精确找回。
+                recovery_image="$image"
+                if ! sudo docker image inspect "$recovery_image" >/dev/null 2>&1; then
+                  descriptor="$(sudo docker inspect -f '{{with .ImageManifestDescriptor}}{{.Digest}}{{end}}' "$name")" ||
+                    die recovery_manifest_unavailable
+                  printf '%s\n' "$descriptor" | grep -Eq '^sha256:[0-9a-f]{64}$' || die recovery_manifest_unavailable
+                  found="$(sudo docker image inspect -f '{{.Id}} {{with .Descriptor}}{{.Digest}}{{end}}' "$descriptor" 2>/dev/null)" ||
+                    die recovery_image_unavailable
+                  case "$found" in
+                    "$descriptor "*|*" $descriptor") recovery_image="$descriptor" ;;
+                    *) die recovery_manifest_mismatch ;;
+                  esac
+                fi
+                backup="$(sudo mktemp -d "$PWD/.deployment/gateway-refresh-before.XXXXXXXX")"
+                sudo chmod 700 "$backup"
+                printf '%s\n' "$recovery_image" | sudo tee "$backup/image.id" >/dev/null
+                printf '%s\n' "$alias_image" | sudo tee "$backup/alias-before.id" >/dev/null
+                recovery_tag="parallellines-nginx:${backup##*/}"
+                sudo docker tag "$recovery_image" "$recovery_tag"
+                if [ "$alias_image" != "$image" ]; then
+                  echo 'Shared gateway image alias differs; building only nginx from the reviewed checkout.'
+                  $COMPOSE $COMPOSE_FILES build nginx
+                  expected_image="$(sudo docker image inspect -f '{{.Id}}' "$ref")"
+                fi
+              else
+                # 已明确批准缺旧镜像时向前发布：从当前已核对源码构建完整 nginx 镜像，不碰其它服务。
+                $COMPOSE $COMPOSE_FILES build --no-cache nginx
                 expected_image="$(sudo docker image inspect -f '{{.Id}}' "$ref")"
               fi
+              expected_manifest="$(sudo docker image inspect -f '{{with .Descriptor}}{{.Digest}}{{end}}' "$ref" 2>/dev/null || true)"
               $COMPOSE $COMPOSE_FILES run --rm -T --no-deps --no-build --pull never --entrypoint /bin/sh nginx -ec '
                 mkdir -p /etc/nginx/ssl/live
                 for part in fullchain.pem privkey.pem; do
@@ -555,16 +569,24 @@ jobs:
                 done
                 nginx -t
               '
-              # 留下两个实际挂载文件的私有恢复前像。
-              sudo docker exec "$name" cat /etc/nginx/conf.d/forum.conf | sudo tee "$backup/forum.conf" >/dev/null
-              sudo docker exec "$name" cat /etc/nginx/forum-main/redirects.conf | sudo tee "$backup/redirects.conf" >/dev/null
-              sudo test -s "$backup/forum.conf"
-              sudo test -s "$backup/redirects.conf"
-              echo "Gateway recovery snapshot: ${backup##*/}"
+              if [ -n "$backup" ]; then
+                # 普通回退路径仍保留运行容器的实际挂载前像。
+                sudo docker exec "$name" cat /etc/nginx/conf.d/forum.conf | sudo tee "$backup/forum.conf" >/dev/null
+                sudo docker exec "$name" cat /etc/nginx/forum-main/redirects.conf | sudo tee "$backup/redirects.conf" >/dev/null
+                sudo test -s "$backup/forum.conf"
+                sudo test -s "$backup/redirects.conf"
+                echo "Gateway recovery snapshot: ${backup##*/}"
+              fi
               test "$(sudo docker image inspect -f '{{.Id}}' "$ref")" = "$expected_image" || die validated_image_changed
               sudo -n python3 -B .github/scripts/deploy_artifacts.py record-release --repo "$PWD" nginx
               $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --pull never --force-recreate --wait --wait-timeout 90 nginx
-              test "$(sudo docker inspect -f '{{.Image}}' "$name")" = "$expected_image"
+              if [ "$(sudo docker inspect -f '{{.Image}}' "$name")" != "$expected_image" ]; then
+                running_manifest="$(sudo docker inspect -f '{{with .ImageManifestDescriptor}}{{.Digest}}{{end}}' "$name")"
+                test -n "$running_manifest" || die running_image_identity_unknown
+                if [ "$running_manifest" != "$expected_image" ] && [ "$running_manifest" != "$expected_manifest" ]; then
+                  die running_image_differs_from_validated
+                fi
+              fi
             fi
             check_mount /etc/nginx/conf.d/forum.conf deploy/nginx/forum.conf
             check_mount /etc/nginx/forum-main/redirects.conf deploy/nginx/forum-main-redirects.conf
