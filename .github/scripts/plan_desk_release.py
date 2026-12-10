@@ -20,10 +20,17 @@ def needs_deploy(target, live, automatic):
         return True
     if live == "disabled":
         return False
+    pending = live.startswith("pending:")
+    if pending:
+        _, live, running = live.split(":")
+        if running != "none":
+            if not REVISION.fullmatch(running):
+                raise ValueError("invalid interrupted Desk revision")
+            git("merge-base", "--is-ancestor", running, target)
     if not REVISION.fullmatch(live):
         raise ValueError("invalid live Desk revision")
     git("merge-base", "--is-ancestor", live, target)
-    return bool(git("diff", "--name-only", live, target, "--", *DESK_INPUTS))
+    return pending or bool(git("diff", "--name-only", live, target, "--", *DESK_INPUTS))
 
 
 if __name__ == "__main__":

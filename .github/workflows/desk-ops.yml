@@ -103,7 +103,7 @@ jobs:
           live="$(timeout 45 ssh -T -p "$port" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
             "$DEPLOY_USER@$DEPLOY_HOST" 'sh -s' < .github/scripts/read_desk_release.sh)"
-          if [[ "$live" != disabled && ! "$live" =~ ^[0-9a-f]{40}$ ]]; then
+          if [[ "$live" != disabled && ! "$live" =~ ^([0-9a-f]{40}|pending:[0-9a-f]{40}:([0-9a-f]{40}|none))$ ]]; then
             echo "::error::Could not verify the running Desk revision."
             exit 1
           fi
@@ -144,8 +144,7 @@ jobs:
             VITE_RESUME_ENTRY_ENABLED=${{ vars.VITE_RESUME_ENTRY_ENABLED || 'false' }}
             SOURCE_REVISION=${{ steps.resolve.outputs.sha }}
           tags: |
-            parallellines-desk-web:${{ steps.resolve.outputs.sha }}
-            parallellines-desk-web:local
+            parallellines-desk-web:candidate-${{ steps.resolve.outputs.sha }}
           load: true
           cache-from: type=gha,scope=desk-web
           cache-to: type=gha,mode=max,scope=desk-web
@@ -166,7 +165,7 @@ jobs:
           set -euo pipefail
           ARCHIVE_NAME="parallellines-desk-web-${TARGET_SHA}.tar.gz"
           ARCHIVE_PATH="${RUNNER_TEMP}/${ARCHIVE_NAME}"
-          docker save "parallellines-desk-web:${TARGET_SHA}" | gzip -1 > "${ARCHIVE_PATH}"
+          docker save "parallellines-desk-web:candidate-${TARGET_SHA}" | gzip -1 > "${ARCHIVE_PATH}"
           (cd "${RUNNER_TEMP}" && sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256")
           ls -lh "${ARCHIVE_PATH}"
 
@@ -208,11 +207,9 @@ jobs:
             test -f "$ARCHIVE" && test -f "${ARCHIVE}.sha256"
             (cd /tmp && sha256sum -c "${ARCHIVE}.sha256")
             sudo docker load -i "$ARCHIVE"
-            sudo docker tag "parallellines-desk-web:${TARGET_SHA}" "parallellines-desk-web:local"
-            rm -f "$ARCHIVE" "${ARCHIVE}.sha256"
-
-            mkdir -p -- .deployment
-            printf '%s\n' "$TARGET_SHA" > .deployment/desk-enabled
+            IMAGE="parallellines-desk-web:candidate-$TARGET_SHA"
+            IMAGE_ID="$(sudo docker image inspect --format '{{.Id}}' "$IMAGE")"
+            test "$(sudo docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE")" = "$TARGET_SHA"
 
             if sudo docker compose version >/dev/null 2>&1; then
               COMPOSE="sudo docker compose"
@@ -220,9 +217,32 @@ jobs:
               COMPOSE="sudo docker-compose"
             fi
             . .github/scripts/select_compose_files.sh
-            test "$DESK_ENABLED" = true
+            mkdir -p -- .deployment
+            MARKER=.deployment/desk-enabled
+            PENDING=.deployment/desk-release-pending
+            test ! -L "$MARKER" && test ! -L "$PENDING"
+            test ! -e "$PENDING" || test -f "$PENDING"
+            PREVIOUS=disabled
+            if [ "$DESK_ENABLED" = true ]; then
+              PREVIOUS="$(cat "$MARKER")"
+              case "$PREVIOUS" in ''|*[!a-f0-9]*) exit 1 ;; esac
+              test "${#PREVIOUS}" -eq 40
+            else
+              COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.desk.yml"
+            fi
+            # The candidate override is local to this command and survives sudo's
+            # environment reset. Keep the normal Compose tag on the last good release.
+            override=
+            state=
+            trap 'if [ -n "$override" ]; then rm -f -- "$override"; fi; if [ -n "$state" ]; then rm -f -- "$state"; fi' EXIT
+            override="$(mktemp /tmp/parallellines-desk-compose.XXXXXX)"
+            printf 'services:\n  desk-web:\n    image: %s\n' "$IMAGE" > "$override"
+            state="$(mktemp .deployment/.desk-state.XXXXXX)"
+            printf '%s:%s\n' "$PREVIOUS" "$TARGET_SHA" > "$state"
+            mv -f -- "$state" "$PENDING"
+            state=
 
-            $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate desk-web
+            $COMPOSE $COMPOSE_FILES -f "$override" up -d --no-deps --no-build --force-recreate desk-web
             i=0
             while [ "$i" -lt 30 ]; do
               STATUS="$(sudo docker inspect --format='{{.State.Health.Status}}' "$($COMPOSE $COMPOSE_FILES ps -q desk-web)" 2>/dev/null || echo starting)"
@@ -233,6 +253,7 @@ jobs:
               sleep 2
             done
             test "$STATUS" = healthy
+            test "$(sudo docker inspect --format '{{.Image}}' "$($COMPOSE $COMPOSE_FILES ps -q desk-web)")" = "$IMAGE_ID"
 
             $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build nginx
             $COMPOSE $COMPOSE_FILES exec -T nginx nginx -t
@@ -240,9 +261,17 @@ jobs:
 
             DESK_CODE="$(curl -sk -o /dev/null -w '%{http_code}' -H 'Host: pingxingxian.space' --resolve pingxingxian.space:443:127.0.0.1 https://pingxingxian.space/desk/)"
             ROOT_CODE="$(curl -sk -o /dev/null -w '%{http_code}' -H 'Host: pingxingxian.space' --resolve pingxingxian.space:443:127.0.0.1 https://pingxingxian.space/)"
-            echo "[desk-ops] deployed revision=$TARGET_SHA /desk/=$DESK_CODE /=$ROOT_CODE"
             test "$DESK_CODE" = 200
             test "$ROOT_CODE" = 200
+            sudo docker tag "$IMAGE" "parallellines-desk-web:$TARGET_SHA"
+            sudo docker tag "$IMAGE" parallellines-desk-web:local
+            state="$(mktemp .deployment/.desk-state.XXXXXX)"
+            printf '%s\n' "$TARGET_SHA" > "$state"
+            mv -f -- "$state" "$MARKER"
+            state=
+            rm -f -- "$PENDING" "$ARCHIVE" "${ARCHIVE}.sha256"
+            sudo docker image rm "$IMAGE" >/dev/null || true
+            echo "[desk-ops] deployed revision=$TARGET_SHA /desk/=$DESK_CODE /=$ROOT_CODE"
             DESK_DEPLOY_LOCKED
 
       - name: Measure anonymous homepage after Desk deployment
@@ -265,9 +294,9 @@ jobs:
             cd /opt/parallellines
             test -s deploy/nginx/run-deploy-with-tls-lock.py
             TLS_DEPLOY_RUNNER="$(cat deploy/nginx/run-deploy-with-tls-lock.py)"
-            sudo -n python3 -B -c "$TLS_DEPLOY_RUNNER" "rollback-desk" <<'DESK_ROLLBACK_LOCKED'
+            sudo -n python3 -B -c "$TLS_DEPLOY_RUNNER" "$(git rev-parse HEAD)" <<'DESK_ROLLBACK_LOCKED'
             set -eu
-            rm -f .deployment/desk-root-enabled .deployment/desk-enabled
+            rm -f .deployment/desk-root-enabled .deployment/desk-enabled .deployment/desk-release-pending
             if sudo docker compose version >/dev/null 2>&1; then
               COMPOSE="sudo docker compose"
             else

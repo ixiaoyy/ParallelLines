@@ -22,6 +22,7 @@
         "test_community_ops.py",
         "test_deploy_artifacts.py",
         "test_deploy_runtime.py",
+        "test_desk_release_recovery.py",
         "test_forum_deploy.py",
         "test_plan_desk_release.py",
         "test_static_cache_contract.py",

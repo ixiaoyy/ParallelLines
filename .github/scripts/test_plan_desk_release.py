@@ -55,6 +55,10 @@ class DeskReleasePlanTests(unittest.TestCase):
         self.assertTrue(plan.needs_deploy(self.backend, "", False))
         self.assertTrue(plan.needs_deploy(self.live, "", False))
 
+    def test_interrupted_release_is_retried_even_if_target_has_no_net_desk_changes(self):
+        self.assertTrue(plan.needs_deploy(self.backend, f"pending:{self.live}:{self.backend}", True))
+        self.assertTrue(plan.needs_deploy(self.backend, f"pending:{self.live}:none", True))
+
     def test_off_main_target_and_non_ancestor_baseline_stop(self):
         self.git("switch", "-c", "unreleased", self.live)
         other = self.commit("apps/desk/index.txt", "not main")
@@ -62,8 +66,10 @@ class DeskReleasePlanTests(unittest.TestCase):
             plan.needs_deploy(other, self.live, False)
         with self.assertRaises(subprocess.CalledProcessError):
             plan.needs_deploy(self.backend, other, True)
+        with self.assertRaises(subprocess.CalledProcessError):
+            plan.needs_deploy(self.backend, f"pending:{self.live}:{other}", True)
 
     def test_never_accept_unverified_marker(self):
-        for value in ("", "latest", "123\n456", "--help"):
+        for value in ("", "latest", "123\n456", "--help", "pending:a:none", f"pending:{self.live}:latest"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 plan.needs_deploy(self.backend, value, True)
