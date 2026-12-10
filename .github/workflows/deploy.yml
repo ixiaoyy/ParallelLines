@@ -522,13 +522,25 @@ jobs:
               sudo docker exec "$name" nginx -t
               sudo docker exec "$name" nginx -s reload
             else
-              # 同名镜像若已指向别的构建，不直接采用它：只从已核对的当前 checkout 构建 nginx。
+              # containerd 的运行容器可能只提供 config ID；回退镜像须能按该 ID 或原 OCI manifest 精确找回。
+              recovery_image="$image"
+              if ! sudo docker image inspect "$recovery_image" >/dev/null 2>&1; then
+                descriptor="$(sudo docker inspect -f '{{with .ImageManifestDescriptor}}{{.Digest}}{{end}}' "$name")" ||
+                  die recovery_manifest_unavailable
+                printf '%s\n' "$descriptor" | grep -Eq '^sha256:[0-9a-f]{64}$' || die recovery_manifest_unavailable
+                found="$(sudo docker image inspect -f '{{.Id}} {{with .Descriptor}}{{.Digest}}{{end}}' "$descriptor" 2>/dev/null)" ||
+                  die recovery_image_unavailable
+                case "$found" in
+                  "$descriptor "*|*" $descriptor") recovery_image="$descriptor" ;;
+                  *) die recovery_manifest_mismatch ;;
+                esac
+              fi
               backup="$(sudo mktemp -d "$PWD/.deployment/gateway-refresh-before.XXXXXXXX")"
               sudo chmod 700 "$backup"
-              printf '%s\n' "$image" | sudo tee "$backup/image.id" >/dev/null
+              printf '%s\n' "$recovery_image" | sudo tee "$backup/image.id" >/dev/null
               printf '%s\n' "$alias_image" | sudo tee "$backup/alias-before.id" >/dev/null
               recovery_tag="parallellines-nginx:${backup##*/}"
-              sudo docker tag "$image" "$recovery_tag"
+              sudo docker tag "$recovery_image" "$recovery_tag"
               expected_image="$image"
               if [ "$alias_image" != "$image" ]; then
                 echo 'Shared gateway image alias differs; building only nginx from the reviewed checkout.'
