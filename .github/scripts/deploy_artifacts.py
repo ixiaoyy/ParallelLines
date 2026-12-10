@@ -33,6 +33,9 @@ RELEASE_SERVICES = {
 RELEASE_HEALTHCHECKS = {"api", "web", "forum-web", "nginx", "db", "redis"}
 RELEASE_STATE = Path(".deployment/ci-release-state.json")
 RELEASE_STATE_LIMIT = 16 * 1024
+HOST_RUNNER_SOURCE = ".github/scripts/reconcile_subsite_accounts.py"
+HOST_RUNNER_TARGET = Path("/usr/local/libexec/parallellines/reconcile_subsite_accounts.py")
+HOST_RUNNER_LIMIT = 64 * 1024
 RELEASE_READY_SECONDS = 300
 MANIFEST_TYPES = {"application/vnd.oci.image.manifest.v1+json",
                   "application/vnd.docker.distribution.manifest.v2+json"}
@@ -178,6 +181,13 @@ def read_release_state(repo: Path) -> dict:
                     )):
                 raise ValueError("deploy_release_state_invalid")
             revision(entry["revision"])
+    backend = entries["backend"]
+    if backend is not None and "runtime_v1" in backend:
+        runtime = backend["runtime_v1"]
+        if (not isinstance(runtime, dict) or set(runtime) != set(RELEASE_SERVICES["backend"])
+                or any(not isinstance(item, str) or re.fullmatch(r"[0-9a-f]{64}", item) is None
+                       for item in runtime.values())):
+            raise ValueError("deploy_release_state_invalid")
     return entries
 
 
@@ -209,6 +219,58 @@ def running_release_containers() -> dict:
     return containers
 
 
+def backend_runtime(containers: dict) -> dict:
+    # Never print inspect output: effective configuration includes private env values.
+    ordered = RELEASE_SERVICES["backend"]
+    if not all(containers.get(service) for service in ordered):
+        raise ValueError("deploy_baseline_drift:backend")
+    try:
+        raw = subprocess.check_output(
+            ["docker", "inspect", "--type", "container", *(containers[service] for service in ordered)],
+            encoding="utf-8", stderr=subprocess.DEVNULL, timeout=10,
+        )
+        rows = json.loads(raw)
+        if not isinstance(rows, list) or len(rows) != len(ordered):
+            raise ValueError
+        result = {}
+        for service, row in zip(ordered, rows):
+            if row["Id"] != containers[service]:
+                raise ValueError
+            state = row["State"]
+            health = (state.get("Health") or {}).get("Status", "none")
+            if state["Status"] != "running" or health not in (
+                {"healthy"} if service == "api" else {"healthy", "none"}
+            ):
+                raise ValueError
+            config = row["Config"].copy()
+            if config.get("Hostname") == row["Id"][:12]:
+                config.pop("Hostname")  # Docker's default hostname follows the instance ID.
+            networks = {
+                name: {key: endpoint.get(key) for key in ("NetworkID", "IPAMConfig", "Links", "DriverOpts")}
+                | {"Aliases": sorted(endpoint.get("Aliases") or [])}
+                for name, endpoint in row["NetworkSettings"]["Networks"].items()
+            }
+            # Only data mounts can be compared by attachment identity. Other mounts
+            # can shadow immutable image code and must keep the exact-instance check.
+            mounts = row["Mounts"]
+            if not isinstance(mounts, list) or any(
+                mount.get("Destination") not in {
+                    "/var/lib/parallellines/uploads", "/var/lib/parallellines/backups",
+                } for mount in mounts
+            ):
+                return {}
+            payload = {
+                "image": content_digest(row["Image"]), "path": row["Path"], "argv": row["Args"],
+                "name": row["Name"], "config": config, "host": row["HostConfig"],
+                "mounts": sorted(mounts, key=lambda mount: mount["Destination"]), "networks": networks,
+            }
+            encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            result[service] = hashlib.sha256(encoded).hexdigest()
+        return result
+    except (KeyError, TypeError, AttributeError, ValueError, OSError, subprocess.SubprocessError):
+        raise ValueError("deploy_baseline_drift:backend") from None
+
+
 def services_for(component: str, forum_enabled: bool) -> tuple:
     """只在圈子已启用时纳入它；禁止把不存在的圈子容器记录为已发布。"""
     services = RELEASE_SERVICES[component]
@@ -227,9 +289,12 @@ def release_snapshot(repo: Path) -> dict:
             continue
         expected = {service: live.get(service) for service in services_for(component, forum)}
         if entry["containers"] != expected:
-            raise ValueError(f"deploy_baseline_drift:{component}")
+            if (component != "backend" or "runtime_v1" not in entry
+                    or backend_runtime(expected) != entry["runtime_v1"]):
+                raise ValueError(f"deploy_baseline_drift:{component}")
         revisions[component] = entry["revision"]
-    return {"schema": 1, "revisions": revisions, "forum_enabled": forum}
+    return {"schema": 1, "revisions": revisions, "forum_enabled": forum,
+            "host_runner": installed_host_runner(HOST_RUNNER_TARGET)}
 
 
 def record_release(repo: Path, components: list[str], target: str | None) -> None:
@@ -266,6 +331,10 @@ def record_release(repo: Path, components: list[str], target: str | None) -> Non
                 "revision": target,
                 "containers": {service: live[service] for service in services_for(component, forum)},
             }
+        if "backend" in components:
+            runtime = backend_runtime(entries["backend"]["containers"])
+            if runtime:
+                entries["backend"]["runtime_v1"] = runtime
 
     # 只持久化版本和容器身份；中断时读者看见完整的旧记录或新记录。
     path = repo / RELEASE_STATE
@@ -289,6 +358,60 @@ def prepare_context(dist: Path, nginx: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=False)
     shutil.copytree(dist, destination / "dist")
     shutil.copy2(nginx, destination / "nginx.conf")
+
+
+def installed_host_runner(target: Path) -> str | None:
+    # Existing root-owned file is the explicit opt-in. Never discover or edit timers.
+    try:
+        item = target.lstat()
+    except FileNotFoundError:
+        return None
+    for parent in target.parents:
+        directory = parent.lstat()
+        if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != 0 or directory.st_mode & 0o022:
+            raise ValueError("host_runner_path_untrusted")
+    if (not stat.S_ISREG(item.st_mode) or item.st_uid != 0 or item.st_mode & 0o022
+            or not 0 < item.st_size <= HOST_RUNNER_LIMIT):
+        raise ValueError("host_runner_path_untrusted")
+    return checksum(target)
+
+
+def sync_host_runner(target: Path, payload: bytes) -> str:
+    current = installed_host_runner(target)
+    if current is None:
+        return "not_managed"
+    if not 0 < len(payload) <= HOST_RUNNER_LIMIT or b"\0" in payload:
+        raise ValueError("host_runner_source_invalid")
+    try:
+        compile(payload, HOST_RUNNER_SOURCE, "exec")
+    except (ValueError, SyntaxError):
+        raise ValueError("host_runner_source_invalid") from None
+    wanted = hashlib.sha256(payload).hexdigest()
+    if current == wanted:
+        return "unchanged"
+    existing_mode = stat.S_IMODE(target.stat().st_mode) & 0o755
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(payload)
+            stream.flush()
+            temporary.chmod(existing_mode)
+            os.fsync(stream.fileno())
+            stream.close()
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    if installed_host_runner(target) != wanted:
+        raise ValueError("host_runner_verification_failed")
+    return "updated"
+
+
+def host_runner_pending(observed: str | None, source: Path) -> bool:
+    if observed is None:
+        return False
+    if not isinstance(observed, str) or re.fullmatch(r"[0-9a-f]{64}", observed) is None:
+        raise ValueError("host_runner_baseline_invalid")
+    return checksum(source) != observed
 
 
 def archive_name(sha: str) -> str:
@@ -578,6 +701,7 @@ def main() -> None:
     record.add_argument("--repo", type=Path, default=Path.cwd())
     record.add_argument("--revision")
     record.add_argument("components", nargs="+", choices=RELEASE_PATHS)
+    commands.add_parser("sync-host-runner")
     context = commands.add_parser("context")
     context.add_argument("--dist", type=Path, required=True)
     context.add_argument("--nginx", type=Path, required=True)
@@ -608,15 +732,17 @@ def main() -> None:
         scopes = validate_plan(value, os.environ["DEPLOY_SHA"], os.environ["GITHUB_REPOSITORY"],
                                os.environ["SOURCE_RUN_ID"], event)
         forum_enabled = False
+        host_runner = event == "workflow_dispatch"
         if event == "workflow_run":
             if args.release_state is None:
                 parser.error("automatic deploy requires --release-state")
             state = json.loads(args.release_state.read_text(encoding="utf-8"))
             scopes = reconcile_scopes(value, state, changed_since_release)
             forum_enabled = state["forum_enabled"]
+            host_runner = host_runner_pending(state.get("host_runner"), Path(HOST_RUNNER_SOURCE))
         outputs(args.github_output, {**scopes, "sha": value["revision"], "source_run_id": value["run_id"],
                                      "web_required": scopes["frontend"] or scopes["compose"],
-                                     "forum_enabled": forum_enabled})
+                                     "forum_enabled": forum_enabled, "host_runner": host_runner})
     elif args.command == "release-state":
         if args.validate_only:
             try:
@@ -628,6 +754,9 @@ def main() -> None:
             print(json.dumps(release_snapshot(args.repo)))
     elif args.command == "record-release":
         record_release(args.repo, args.components, args.revision)
+    elif args.command == "sync-host-runner":
+        import sys
+        print("host_runner=" + sync_host_runner(HOST_RUNNER_TARGET, sys.stdin.buffer.read(HOST_RUNNER_LIMIT + 1)))
     elif args.command == "context":
         prepare_context(args.dist, args.nginx, args.output)
     elif args.command == "export-web":

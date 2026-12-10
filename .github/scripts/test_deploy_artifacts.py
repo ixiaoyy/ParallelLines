@@ -203,7 +203,8 @@ class ReleaseReceiptTests(unittest.TestCase):
                    "running healthy\nrunning healthy\nrunning none\n"
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
-            with mock.patch.object(artifacts, "running_release_containers", return_value=containers):
+            with mock.patch.object(artifacts, "running_release_containers", return_value=containers), \
+                    mock.patch.object(artifacts, "backend_runtime", return_value={}):
                 self.assertIsNone(artifacts.release_snapshot(repo)["revisions"]["frontend"])
                 with mock.patch.object(artifacts.subprocess, "check_output", return_value=statuses):
                     artifacts.record_release(repo, list(artifacts.RELEASE_PATHS), BEFORE)

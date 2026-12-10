@@ -35,10 +35,21 @@ A retry replaces the receipt when its lease holder finishes. No profile data,
 provider output, or errors are stored. The browser still receives the aggregate
 readiness state; these target results are for operators only.
 
-Update the queue/container and then the host runner. An older runner still
-finishes jobs without target results; a new runner probes capabilities once per
-drain containing signup jobs and uses aggregate-only completion for older
-queues. Legacy jobs and receipts stay unchanged.
+Keep exactly one host scheduler. For a one-time handover, inspect the live task's
+actual entry point and compare its script with the known-good release. Install
+that same script as a root-owned, non-writable-by-group/others regular file at
+`/usr/local/libexec/parallellines/reconcile_subsite_accounts.py`, then point only
+the existing task at it. Keep its interpreter, arguments, environment, cadence,
+and lock unchanged. Verify the task references that file; do not run a signup
+job or create a second schedule just to test installation.
+
+Subsequent main deployments compare the installed script against the target
+commit. If it differs, the same deployment replaces it atomically after the
+service steps; a script-only revision does not rebuild or restart services.
+Without the managed file, Deploy leaves the existing scheduler alone. A main
+revert uses the same path. An older runner still finishes jobs without target
+results; a new runner probes capabilities once per drain containing signup jobs
+and uses aggregate-only completion for older queues.
 
 ## Existing users
 

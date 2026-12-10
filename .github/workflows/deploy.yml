@@ -208,10 +208,12 @@ jobs:
           script: |
             set -eu
             DEPLOY_REVISION="${{ steps.plan.outputs.sha }}"
-            sudo mountpoint -q /data
-            sudo test -d /data/uploads/parallellines
-            sudo test -d /data/backups/parallellines
-            sudo test -s /opt/parallellines/apps/api/.env
+            if [ "${{ env.MAIN_DEPLOY_MODE }}" != deploy-host-runner ]; then
+              sudo mountpoint -q /data
+              sudo test -d /data/uploads/parallellines
+              sudo test -d /data/backups/parallellines
+              sudo test -s /opt/parallellines/apps/api/.env
+            fi
             cd /opt/parallellines
             git remote set-url origin https://github.com/${{ github.repository }}.git
             git fetch --prune origin main
@@ -222,6 +224,19 @@ jobs:
             set -eu
             DEPLOY_REVISION="$1"
             DEPLOY_JOB="${{ env.MAIN_DEPLOY_MODE }}"
+            if [ "$DEPLOY_JOB" = deploy-host-runner ]; then
+              if [ "$(git rev-parse refs/remotes/origin/main)" != "$DEPLOY_REVISION" ]; then
+                echo "[deploy] host runner skipped: main advanced"
+                exit 0
+              fi
+              RELEASE_HELPER="$(git show "${DEPLOY_REVISION}:.github/scripts/deploy_artifacts.py")"
+              test -n "$RELEASE_HELPER"
+              payload="$(mktemp)"
+              trap 'rm -f -- "$payload"' EXIT
+              git show "${DEPLOY_REVISION}:.github/scripts/reconcile_subsite_accounts.py" > "$payload"
+              sudo -n python3 -B -c "$RELEASE_HELPER" sync-host-runner < "$payload"
+              exit 0
+            fi
             DEPLOY_STARTED_AT=$(date +%s)
             DIRECTORY_PHASE="storage directory check"
             case "$DEPLOY_JOB" in
@@ -452,6 +467,15 @@ jobs:
           (steps.plan.outputs.backend == 'true' || steps.plan.outputs.frontend == 'true' ||
            steps.plan.outputs.nginx == 'true' || steps.plan.outputs.compose == 'true')
         run: bash .github/scripts/measure_desk_home.sh after
+
+      - name: Update the managed account runner only when changed
+        if: >-
+          steps.target.outputs.ready == 'true' && steps.plan.outputs.host_runner == 'true' &&
+          (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          MAIN_DEPLOY_MODE: deploy-host-runner
+        with: *apply_main_release
 
 
   desk:

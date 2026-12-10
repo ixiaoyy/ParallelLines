@@ -117,6 +117,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+      - run: python3 -m unittest discover -s .github/scripts/tests -p 'test_reconcile_subsite_accounts.py' -v
 
   backend:
     name: Backend lint and tests
