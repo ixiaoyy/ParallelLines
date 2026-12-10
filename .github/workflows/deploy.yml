@@ -581,11 +581,19 @@ jobs:
                 if sudo docker container inspect "$probe" >/dev/null 2>&1; then
                   sudo docker rm "$probe" >/dev/null
                 fi
+                rm -f "$probe_dir/compose.yaml"
                 rmdir "$probe_dir"
               }
               trap cleanup_gateway_probe EXIT
+              if [ -f .deployment/workspace-ai-enabled ]; then
+                # 预检加入同一私网验证 DNS，但不能抢占正式网关的固定 IP 或内网别名。
+                printf '%s\n' 'services:' '  nginx:' '    networks:' '      workspace_ai:' \
+                  '        ipv4_address: !reset null' '        aliases: !reset []' > "$probe_dir/compose.yaml"
+              else
+                printf '%s\n' 'services: {}' > "$probe_dir/compose.yaml"
+              fi
               # compose run 不支持 --no-build；本地镜像已经按摘要固定，禁止拉取。
-              $COMPOSE $COMPOSE_FILES run --name "$probe" -T --no-deps --pull never --entrypoint /bin/sh nginx -ec '
+              $COMPOSE $COMPOSE_FILES -f "$probe_dir/compose.yaml" run --name "$probe" -T --no-deps --pull never --entrypoint /bin/sh nginx -ec '
                 mkdir -p /etc/nginx/ssl/live
                 for part in fullchain.pem privkey.pem; do
                   test -s "/etc/letsencrypt/live/pingxingxian.space/$part"
