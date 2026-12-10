@@ -20,6 +20,9 @@ SIGNUP_DISPATCH = Path('/data/deployment/parallellines-signup-9bf37916/dispatch'
 SIGNUP_LOCK = Path('/run/parallellines-account-projection.lock')
 # 2026-12-09 注册发布回执只绑定此旧 Chat 镜像；只允许证明其前端增量继承关系后对账。
 SIGNUP_PREVIOUS_CHAT = 'sha256:f83de3bfd312077971702bf4eff5119d26eb26a770ff931a43e63fde1b9a7512'
+TRAFFIC_OVERLAY = Path('/data/deployment/chat-traffic-45567458328.RxX2MBqv/traffic-analytics-chat.overlay.yaml')
+TRAFFIC_IMAGE = 'parallellines-chat:traffic-45567458328-5d07658'
+TRAFFIC_IMAGE_ID = 'sha256:23d4a5e0ba3523ed04d8920862b37e024e7f83301aed2a670160905a40133ca4'
 PROJECT = 'pl-official-candidate-20261030'
 SERVICE = 'openwebui'
 CONTAINER = '/pl-official-candidate-20261030-openwebui-1'
@@ -81,10 +84,11 @@ def check(value, code):
         raise OperationError(code)
 
 
-def run(args, timeout=30):
+def run(args, timeout=30, *, env=None, cwd=None):
     """固定 argv 有界执行；调用者只输出明确白名单字段。"""
     try:
-        result = subprocess.run([str(value) for value in args], capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run([str(value) for value in args], capture_output=True, text=True, timeout=timeout,
+                                env=env, cwd=cwd)
     except (OSError, subprocess.TimeoutExpired):
         raise OperationError('command_unavailable_or_timeout') from None
     check(result.returncode == 0, 'command_failed')
@@ -302,6 +306,28 @@ def enable_frontend_json_compose(utils):
     return json_document
 
 
+def frontend_traffic_input(observed):
+    """复用此前发布记录中唯一的流量镜像插值；不读取或恢复任何秘密。"""
+    import yaml
+    check(observed['config_files'].count(str(TRAFFIC_OVERLAY)) == 1, 'frontend_traffic_overlay_missing')
+    prior = yaml.safe_load(safe_path(TRAFFIC_OVERLAY).read_text(encoding='utf-8'))
+    check(prior == {'services': {SERVICE: {
+        'image': '${CHAT_TRAFFIC_IMAGE:?Set the reviewed current-base traffic-loader image}'}}},
+          'frontend_traffic_overlay_changed')
+    check(run(['docker', 'image', 'inspect', '--format', '{{.Id}}', TRAFFIC_IMAGE]) == TRAFFIC_IMAGE_ID,
+          'frontend_traffic_image_changed')
+    return TRAFFIC_IMAGE
+
+
+def frontend_compose_command(working_dir, env_files, config_files):
+    command = ['docker', 'compose', '--project-name', PROJECT, '--project-directory', safe_path(working_dir)]
+    for env in env_files:
+        command += ['--env-file', safe_path(env)]
+    for path in config_files:
+        command += ['-f', safe_path(path)]
+    return command
+
+
 def signup_guard_line(image):
     """既有注册 dispatcher 的 Chat 镜像匹配行；不修改其他子站。"""
     check(re.fullmatch(r'sha256:[a-f0-9]{64}', image or ''), 'signup_chat_image_invalid')
@@ -404,6 +430,11 @@ def managed_frontend(module, scope, guard_before, guard_aligned=None):
         guard_after = None
         candidate_image_id = None
 
+        def compose(self, *args):
+            command = frontend_compose_command(self.s['working_dir'], self.s['env_files'], self.s['compose_files'])
+            env = {**os.environ, 'CHAT_TRAFFIC_IMAGE': self.s['compose_traffic_image']}
+            return run(command + list(args), timeout=240, cwd=safe_path(self.s['working_dir']), env=env)
+
         def build(self):
             context, self.candidate_image_id = super().build()
             return context, self.candidate_image_id
@@ -457,6 +488,7 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
     """固定只发布公开前端包，保留当前后端、Pyodide 与运行配置。"""
     check(re.fullmatch(r'[a-f0-9]{64}', archive_sha or ''), 'artifact_digest_required')
     aligned = proven_signup_guard(guard_before, observed['image_id'])
+    traffic_image = frontend_traffic_input(observed)
     parent = safe_path(FRONTEND_ROOT)
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     check(not parent.stat().st_mode & 0o077, 'unsafe_release_parent')
@@ -488,6 +520,7 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
     actual = source_hashes(observed['id'], protected)
     scope = chat_scope(root, revision, observed, deployer, actual, record['frontend_manifest_sha256'], 'home')
     scope['chat']['new_image'] += '-' + attempt
+    scope['chat']['compose_traffic_image'] = traffic_image
     target_text = safe_path(scope['chat']['target_compose']).read_text(encoding='utf-8')
     # 当前生产以专属 JSON 覆盖层替换 image。保留原 build 和其他覆盖层的定义。
     deployer.base.utils.service_hash(target_text, SERVICE)
@@ -567,13 +600,10 @@ def frontend_compose_status(observed):
 def frontend_preflight_status(observed):
     """使用实际 Compose 命令做只读预检；只返回错误分类，不展开变量或密钥。"""
     mount = subprocess.run(['findmnt', '-n', '-o', 'TARGET', '/data'], capture_output=True, text=True, timeout=15)
-    command = ['docker', 'compose', '--project-name', PROJECT, '--project-directory', observed['working_dir']]
-    for env in observed['env_files']:
-        command += ['--env-file', env]
-    for path in observed['config_files']:
-        command += ['-f', path]
+    image = frontend_traffic_input(observed)
+    command = frontend_compose_command(observed['working_dir'], observed['env_files'], observed['config_files'])
     config = subprocess.run(command + ['config', '--quiet'], cwd=safe_path(observed['working_dir']),
-                            capture_output=True, text=True, timeout=30)
+                            env={**os.environ, 'CHAT_TRAFFIC_IMAGE': image}, capture_output=True, text=True, timeout=30)
     errors = config.stderr.lower()
     # 只提取 Compose 报告的变量标识，不输出匹配行、变量值或最终 Compose。
     missing = sorted(set(re.findall(r'required variable ([A-Z][A-Z0-9_]{1,63}) (?:is missing|is not set)',

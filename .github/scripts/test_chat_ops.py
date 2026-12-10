@@ -143,6 +143,19 @@ class ChatOpsTests(unittest.TestCase):
             with self.assertRaises(ops.OperationError):
                 util.patch_service(bad, 'openwebui', lambda service: service.update(image='chat:new'))
 
+    def test_frontend_traffic_interpolation_is_pinned_to_existing_overlay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            overlay = Path(directory) / 'traffic-analytics-chat.overlay.yaml'
+            overlay.write_text('services:\n  openwebui:\n    image: ${CHAT_TRAFFIC_IMAGE:?Set the reviewed current-base traffic-loader image}\n')
+            with mock.patch.object(ops, 'TRAFFIC_OVERLAY', overlay), mock.patch.object(
+                ops, 'run', return_value=ops.TRAFFIC_IMAGE_ID
+            ) as run:
+                self.assertEqual(ops.frontend_traffic_input({'config_files': [str(overlay)]}), ops.TRAFFIC_IMAGE)
+                run.assert_called_once_with(['docker', 'image', 'inspect', '--format', '{{.Id}}', ops.TRAFFIC_IMAGE])
+                overlay.write_text('services:\n  openwebui:\n    image: ${OTHER_IMAGE}\n')
+                with self.assertRaisesRegex(ops.OperationError, 'frontend_traffic_overlay_changed'):
+                    ops.frontend_traffic_input({'config_files': [str(overlay)]})
+
     def test_preexisting_signup_guard_only_aligns_when_image_and_backend_are_proven(self):
         previous = ops.SIGNUP_PREVIOUS_CHAT
         current = 'sha256:' + 'b' * 64
