@@ -13,7 +13,17 @@ on:
         type: choice
         required: true
         default: inventory
-        options: [inventory, health, main-web-inventory, catalog-release-inventory, catalog-record-backend, prepare-tls, reconcile-vhost-record, restore-reviewed-vhost, cleanup-reviewed-vhost, deploy, rollback, deploy-main-web, rollback-main-web]
+        options: [inventory, health, main-web-inventory, catalog-release-inventory, catalog-record-backend, backend-receipt-verify, backend-receipt-sync, prepare-tls, reconcile-vhost-record, restore-reviewed-vhost, cleanup-reviewed-vhost, deploy, rollback, deploy-main-web, rollback-main-web]
+      backend_revision:
+        description: Existing backend receipt SHA for a same-source independent rebuild; no deploy or restart
+        type: string
+        required: false
+        default: ''
+      rebuilt_backend_service:
+        description: Expected single existing service replaced outside the ordinary Deploy (api or worker)
+        type: string
+        required: false
+        default: ''
       release_tag:
         description: Required for deploy/rollback; site-<40 hex> or main-web-<40 hex> for main Web
         type: string
@@ -62,7 +72,7 @@ jobs:
       github.ref == 'refs/heads/ops/tools-deploy-20261109' &&
       (github.event_name == 'push' ||
        (github.event_name == 'workflow_dispatch' &&
-        (inputs.operation == 'inventory' || inputs.operation == 'health' || inputs.operation == 'main-web-inventory' || inputs.operation == 'catalog-release-inventory' || inputs.operation == 'catalog-record-backend' || inputs.operation == 'prepare-tls' || inputs.operation == 'reconcile-vhost-record' || inputs.operation == 'restore-reviewed-vhost' || inputs.operation == 'cleanup-reviewed-vhost' || inputs.operation == 'deploy' || inputs.operation == 'rollback' || inputs.operation == 'deploy-main-web' || inputs.operation == 'rollback-main-web')))
+        (inputs.operation == 'inventory' || inputs.operation == 'health' || inputs.operation == 'main-web-inventory' || inputs.operation == 'catalog-release-inventory' || inputs.operation == 'catalog-record-backend' || inputs.operation == 'backend-receipt-verify' || inputs.operation == 'backend-receipt-sync' || inputs.operation == 'prepare-tls' || inputs.operation == 'reconcile-vhost-record' || inputs.operation == 'restore-reviewed-vhost' || inputs.operation == 'cleanup-reviewed-vhost' || inputs.operation == 'deploy' || inputs.operation == 'rollback' || inputs.operation == 'deploy-main-web' || inputs.operation == 'rollback-main-web')))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -73,6 +83,8 @@ jobs:
       PREVIOUS_RELEASE_TAG: ${{ inputs.previous_release_tag }}
       PREVIOUS_RECEIPT_SHA256: ${{ inputs.previous_receipt_sha256 }}
       MAIN_WEB_RUN_ID: ${{ inputs.main_web_run_id }}
+      BACKEND_REVISION: ${{ inputs.backend_revision }}
+      REBUILT_BACKEND_SERVICE: ${{ inputs.rebuilt_backend_service }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,9 +107,20 @@ jobs:
 
           operation = os.environ["OPERATION"]
           scripts = {"inventory": "inventory.py", "health": "health.py", "main-web-inventory": "main_web.py", "catalog-release-inventory": "catalog_release_inventory.py", "catalog-record-backend": "catalog_release_inventory.py", "prepare-tls": "tls.py", "reconcile-vhost-record": "deploy.py", "restore-reviewed-vhost": "deploy.py", "cleanup-reviewed-vhost": "deploy.py", "deploy": "deploy.py", "rollback": "rollback.py", "deploy-main-web": "main_web.py", "rollback-main-web": "main_web.py"}
+          backend_ops = ("backend-receipt-verify", "backend-receipt-sync")
+          scripts.update({name: "catalog_release_inventory.py" for name in backend_ops})
           if operation not in scripts:
               raise SystemExit("Unsupported tools operation")
           arguments = operation
+          backend_revision = os.environ.get("BACKEND_REVISION", "")
+          rebuilt = os.environ.get("REBUILT_BACKEND_SERVICE", "")
+          if operation in backend_ops:
+              if not re.fullmatch(r"[0-9a-f]{40}", backend_revision) or rebuilt not in ("api", "worker"):
+                  raise SystemExit("An existing backend receipt SHA and exactly one rebuilt service are required")
+              # 两个值完整验证后才传给固定对账入口；没有任意命令、路径或目标参数。
+              arguments += " " + backend_revision + " " + rebuilt
+          elif backend_revision or rebuilt:
+              raise SystemExit("Backend receipt inputs are only allowed for backend receipt operations")
           prior_tag = os.environ.get("PREVIOUS_RELEASE_TAG", "")
           prior_receipt = os.environ.get("PREVIOUS_RECEIPT_SHA256", "")
           if operation != "deploy" and (prior_tag or prior_receipt):

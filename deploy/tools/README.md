@@ -13,6 +13,14 @@
 
 `ci.yml` 目前仅 push main 或 PR 执行；`deploy.yml` 自动接收的是 main 的成功 CI。因此本运维 feature 分支的普通 push 不会触发旧主站发布。不要为了启动 inventory 手动点击旧 Deploy workflow。
 
+## 独立重建后的后端回执
+
+普通 Deploy 已在原发布事务内记录回执。若另有经批准的独立操作，仅重建同源码版本的 `api` 或 `worker`，必须持用现有发布锁，并在结束时执行后台对账。不允许将不明版本或两个同时替换的服务当作同版本修复；这种情况继续走普通后端发布。
+
+在本运维分支用 `backend-receipt-verify` 检查现有回执的完整后端提交 `backend_revision` 和本次替换的服务 `rebuilt_backend_service`。核对通过后，以相同输入显式派发 `backend-receipt-sync`。两步复用生产发布锁；写入前会重新核对两个服务的源文件、启动命令和健康，验证回执前像并私有备份。只同步被核准服务的容器 ID，不更新版本、其它服务回执或生产数据库。报告中若仍有其它组件漂移，不得放行后续 Deploy。
+
+已持同一个发布锁的独立重建脚本，在重建成功后调用 `sync_backend_receipt_locked` 完成对账；不要持锁时再派发 CI 操作，否则第二个流程获不到锁。直接执行 Docker 命令不会自动更新记录。
+
 现场已经证明本分支的显式 `gh workflow run --ref` 可用，不再需要为了注册 dispatcher 复制一份 workflow 到 main。
 
 ## 已确认现场与未知项

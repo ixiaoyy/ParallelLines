@@ -16,6 +16,8 @@ REPO = Path("/opt/parallellines")
 STATE = Path("/opt/parallellines/.deployment/ci-release-state.json")
 APP_PATHS = ("app", "alembic", "alembic.ini", "pyproject.toml", "uv.lock")
 EXPECTED_RELEASE = "25fb43e0c6a7015acdcc063e5fc5ec5f20ed7e35"
+# 只加载已审核的回执 schema 与发布锁；操作输入只能用于读取后端构建源码。
+RECEIPT_HELPERS = "9bf37916238e84faf7730c82e769c2d988c44a0c"
 EXPECTED_API = "77be24efc3f9770820b49763020b5cfe3919749ab798d90bf6b8038673288d85"
 MYSQL_IMAGE = "mysql:8.4@sha256:563602a18ffd5be220968e8508d84c9dcd80fbffe69e28af51572db29e3285b2"
 MYSQL_DATA = "/opt/parallellines/var/mysql"
@@ -79,11 +81,11 @@ def backend_receipt():
     return revision, ids
 
 
-def canonical_source():
+def canonical_source(revision=EXPECTED_RELEASE):
     """只读取已批准 Git 版本中 Dockerfile 复制的公开应用文件，不读工作树。"""
     result = subprocess.run(
         ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO),
-         "archive", "--format=tar", EXPECTED_RELEASE, *(f"apps/api/{name}" for name in APP_PATHS)],
+         "archive", "--format=tar", revision, *(f"apps/api/{name}" for name in APP_PATHS)],
         capture_output=True, timeout=25,
     )
     if result.returncode != 0 or len(result.stdout) > 32 * 1024 * 1024:
@@ -182,11 +184,11 @@ def inventory(report):
     report["complete"] = True
 
 
-def trusted_helper(path, alias):
+def trusted_helper(path, alias, revision=EXPECTED_RELEASE):
     """从固定提交加载现有发布锁和登记逻辑，不执行可变工作树中的版本。"""
     source = query("trusted_release_helper", [
         "git", "-c", f"safe.directory={REPO}", "-C", str(REPO),
-        "show", f"{EXPECTED_RELEASE}:{path}",
+        "show", f"{revision}:{path}",
     ], max_output=65536)
     namespace = {"__name__": alias}
     exec(compile(source, path, "exec"), namespace)
@@ -316,14 +318,115 @@ def repair(report):
         report.update({"complete": True, "repaired_components": changes, "release_revision": EXPECTED_RELEASE})
 
 
+def compare_backend_runtime(live, revision, report):
+    """只读核对两个现有容器的运行命令、健康与后端源码，不读取数据库。"""
+    source = canonical_source(revision)
+    result = {}
+    for service, container in live.items():
+        meta = json.loads(query("backend_runtime", [
+            "docker", "inspect", "--format",
+            '{"command":{{json .Config.Cmd}},"state":{{json .State.Status}},'
+            '"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}}}',
+            container,
+        ]))
+        command = meta["command"]
+        if service == "api":
+            command_matches = (len(command) == 3 and command[:2] == ["sh", "-c"]
+                               and " ".join(command[2].split()) == API_COMMAND)
+            healthy = meta["state"] == "running" and meta["health"] == "healthy"
+        else:
+            command_matches = command == ["python", "-m", "app.workers.background_jobs"]
+            healthy = meta["state"] == "running" and meta["health"] in (None, "healthy")
+        result[service] = {"command_matches": command_matches, "healthy": healthy,
+                           **runtime_source(container, source)}
+    report["source_verification"] = result
+    if not all(item["matches"] and item["command_matches"] and item["healthy"] for item in result.values()):
+        raise ValueError("backend_runtime_not_verified")
+
+
+def sync_backend_receipt(report, revision, replaced, *, write):
+    """供独立重建后的 CI 回执步骤复用；只接纳一个同版本服务的容器替换。"""
+    if not REVISION.fullmatch(revision) or replaced not in SERVICES:
+        raise ValueError("invalid_backend_receipt_target")
+    native = trusted_helper(".github/scripts/deploy_artifacts.py", "backend_receipt_native", RECEIPT_HELPERS)
+    tls = trusted_helper("deploy/nginx/run-deploy-with-tls-lock.py", "backend_receipt_lock", RECEIPT_HELPERS)
+    with tls["existing_tls_lock"](tls["LOCK_FILE"]):
+        sync_backend_receipt_locked(native, report, revision, replaced, write=write)
+
+
+def sync_backend_receipt_locked(native, report, revision, replaced, *, write):
+    """独立重建的后置步骤；调用方已经持有同一个生产发布锁。"""
+    if not REVISION.fullmatch(revision) or replaced not in SERVICES:
+        raise ValueError("invalid_backend_receipt_target")
+    # 先走原有 schema 和路径校验，严禁对缺失或不同版本的前像补录。
+    entries = native["read_release_state"](REPO)
+    recorded_revision, recorded = backend_receipt()
+    before = STATE.read_bytes()
+    document = json.loads(before)
+    if (recorded_revision != revision or entries != document["components"]
+            or entries["backend"] != {"revision": revision, "containers": recorded}):
+        raise ValueError("backend_receipt_preimage_changed")
+    live = running_backend()
+    changed = sorted(name for name in SERVICES if recorded[name] != live[name])
+    report.update({"backend_revision": revision, "changed": changed})
+    if changed and changed != [replaced]:
+        raise ValueError("unexpected_backend_service_drift")
+    compare_backend_runtime(live, revision, report)
+
+    # 报告其他组件是否会继续阻止发布；只同步后台这一项，不收编其他差异。
+    all_live = native["running_release_containers"]()
+    forum = (REPO / ".deployment/forum-enabled").exists()
+    report["other_drift"] = sorted(component for component, entry in entries.items()
+        if component != "backend" and (entry is None or entry["containers"] !=
+            {name: all_live.get(name) for name in native["services_for"](component, forum)}))
+    if (STATE.read_bytes() != before or running_backend() != live
+            or any(all_live.get(name) != live[name] for name in SERVICES)):
+        raise ValueError("backend_receipt_preimage_changed")
+    if not write or not changed:
+        report.update({"complete": True, "receipt_updated": False})
+        return
+    with tempfile.NamedTemporaryFile("wb", dir=STATE.parent, prefix="ci-release-state.backend-before-",
+                                     suffix=".json", delete=False) as backup:
+        backup.write(before)
+        backup.flush()
+        os.fsync(backup.fileno())
+        report["receipt_backup"] = Path(backup.name).name
+    document["components"]["backend"]["containers"][replaced] = live[replaced]
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=STATE.parent,
+                                     prefix="ci-release-state.backend-new-", delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            json.dump(document, output)
+            output.flush()
+            os.fsync(output.fileno())
+            output.close()
+            if STATE.read_bytes() != before or running_backend() != live:
+                raise ValueError("backend_receipt_preimage_changed")
+            # 写入验证过的 ID；不让通用登记函数再次采样未经核对的新容器。
+            temporary.replace(STATE)
+            report["receipt_updated"] = True
+        finally:
+            temporary.unlink(missing_ok=True)
+    if native["read_release_state"](REPO) != document["components"] or running_backend() != live:
+        raise ValueError("backend_receipt_readback_failed")
+    if not report["other_drift"]:
+        native["release_snapshot"](REPO)
+    report.update({"complete": True, "receipt_updated": True})
+
+
 def main(arguments):
     """入口只允许固定操作，错误不回显现场配置或命令输出。"""
     operations = {"catalog-release-inventory": describe, "catalog-record-backend": repair}
-    operation = arguments[0] if len(arguments) == 1 else ""
-    report = {"operation": operation, "read_only": operation != "catalog-record-backend", "complete": False}
-    if operation in operations:
+    new_operations = {"backend-receipt-verify", "backend-receipt-sync"}
+    operation = arguments[0] if arguments else ""
+    report = {"operation": operation, "read_only": operation not in {"catalog-record-backend", "backend-receipt-sync"},
+              "complete": False}
+    if (operation in operations and len(arguments) == 1) or (operation in new_operations and len(arguments) == 3):
         try:
-            operations[operation](report)
+            if operation in new_operations:
+                sync_backend_receipt(report, arguments[1], arguments[2], write=operation == "backend-receipt-sync")
+            else:
+                operations[operation](report)
         except Exception as error:
             code = str(error) if type(error) is ValueError else ""
             report["error"] = code if re.fullmatch(r"[a-z_]+", code) else type(error).__name__
