@@ -498,13 +498,13 @@ jobs:
             COMPOSE="sudo docker compose"
             . .github/scripts/select_compose_files.sh
             test "$FORUM_ENABLED" = true || die forum_not_enabled
-            # 检查持久挂载和生产配置；只沿用当前运行镜像，不拉取或重新构建服务。
+            # 检查持久挂载和生产配置；不会凭浮动镜像名替换当前服务。
             name=parallellines-nginx-1
             sudo docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$name" | grep -qx /etc/nginx/sites.d ||
               die persistent_sites_not_mounted
             image="$(sudo docker inspect -f '{{.Image}}' "$name")"
             ref="$(sudo docker inspect -f '{{.Config.Image}}' "$name")"
-            test "$(sudo docker image inspect -f '{{.Id}}' "$ref")" = "$image" || die image_alias_changed
+            alias_image="$(sudo docker image inspect -f '{{.Id}}' "$ref")"
             active="$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$name")"
             expected="$($COMPOSE $COMPOSE_FILES config --hash nginx | awk '{print $NF}')"
             test -n "$active" && test "$active" = "$expected" || die compose_identity_changed
@@ -522,6 +522,19 @@ jobs:
               sudo docker exec "$name" nginx -t
               sudo docker exec "$name" nginx -s reload
             else
+              # 同名镜像若已指向别的构建，不直接采用它：只从已核对的当前 checkout 构建 nginx。
+              backup="$(sudo mktemp -d "$PWD/.deployment/gateway-refresh-before.XXXXXXXX")"
+              sudo chmod 700 "$backup"
+              printf '%s\n' "$image" | sudo tee "$backup/image.id" >/dev/null
+              printf '%s\n' "$alias_image" | sudo tee "$backup/alias-before.id" >/dev/null
+              recovery_tag="parallellines-nginx:${backup##*/}"
+              sudo docker tag "$image" "$recovery_tag"
+              expected_image="$image"
+              if [ "$alias_image" != "$image" ]; then
+                echo 'Shared gateway image alias differs; building only nginx from the reviewed checkout.'
+                $COMPOSE $COMPOSE_FILES build nginx
+                expected_image="$(sudo docker image inspect -f '{{.Id}}' "$ref")"
+              fi
               $COMPOSE $COMPOSE_FILES run --rm -T --no-deps --no-build --pull never --entrypoint /bin/sh nginx -ec '
                 mkdir -p /etc/nginx/ssl/live
                 for part in fullchain.pem privkey.pem; do
@@ -530,18 +543,16 @@ jobs:
                 done
                 nginx -t
               '
-              # 留下当前运行镜像、容器定义和两个实际挂载文件的私有恢复前像。
-              backup="$(sudo mktemp -d "$PWD/.deployment/gateway-refresh-before.XXXXXXXX")"
-              sudo chmod 700 "$backup"
-              printf '%s\n' "$image" | sudo tee "$backup/image.id" >/dev/null
+              # 留下两个实际挂载文件的私有恢复前像。
               sudo docker exec "$name" cat /etc/nginx/conf.d/forum.conf | sudo tee "$backup/forum.conf" >/dev/null
               sudo docker exec "$name" cat /etc/nginx/forum-main/redirects.conf | sudo tee "$backup/redirects.conf" >/dev/null
               sudo test -s "$backup/forum.conf"
               sudo test -s "$backup/redirects.conf"
               echo "Gateway recovery snapshot: ${backup##*/}"
+              test "$(sudo docker image inspect -f '{{.Id}}' "$ref")" = "$expected_image" || die validated_image_changed
               sudo -n python3 -B .github/scripts/deploy_artifacts.py record-release --repo "$PWD" nginx
               $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --pull never --force-recreate --wait --wait-timeout 90 nginx
-              test "$(sudo docker inspect -f '{{.Image}}' "$name")" = "$image"
+              test "$(sudo docker inspect -f '{{.Image}}' "$name")" = "$expected_image"
             fi
             check_mount /etc/nginx/conf.d/forum.conf deploy/nginx/forum.conf
             check_mount /etc/nginx/forum-main/redirects.conf deploy/nginx/forum-main-redirects.conf
