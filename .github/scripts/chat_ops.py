@@ -467,6 +467,27 @@ def frontend_compose_status(observed):
                     inspect_node(value)
         parsed = yaml.compose(text)
         inspect_node(parsed)
+        if not isinstance(parsed, yaml.MappingNode) or parsed.flow_style:
+            forms.add('non_block_root')
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            data = None
+        if isinstance(data, dict):
+            forms.add('json')
+        if isinstance(parsed, yaml.MappingNode):
+            services = next((v for k, v in parsed.value if k.value == 'services'), None)
+            if isinstance(services, yaml.MappingNode):
+                service = next((v for k, v in services.value if k.value == SERVICE), None)
+                if isinstance(service, yaml.MappingNode):
+                    forms.add('chat_service')
+                    for k, v in service.value:
+                        if k.value in ('image', 'build'):
+                            forms.add('chat_' + k.value)
+                            if k.value == 'image' and isinstance(v, yaml.ScalarNode) and v.value == observed['image']:
+                                forms.add('live_chat_image')
+                    if isinstance(data, dict) and set(data) == {'services'} and len(services.value) == 1:
+                        forms.add('json_only_chat')
         result.append(sorted(forms))
     return result
 
