@@ -95,12 +95,79 @@ class ChatOpsTests(unittest.TestCase):
 
     def test_workflow_is_chat_only_and_keeps_independent_read_channel(self):
         source = (Path(__file__).parents[1] / 'workflows/chat-ops.yml').read_text(encoding='utf-8')
-        self.assertIn('options: [inventory, preflight, prepare, deploy, enable-personal]', source)
+        self.assertIn('options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, deploy-frontend]', source)
         self.assertIn("format('chat-read-{0}', inputs.operation)", source)
         self.assertIn("'deploy-production'", source)
         self.assertIn('fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws', source)
         self.assertNotIn('push:', source)
         self.assertNotIn('script_b64', source)
+
+    def test_frontend_status_is_read_only_and_reports_existing_guard_drift(self):
+        observed = {'name': ops.CONTAINER, 'image': 'chat:live', 'image_id': 'sha256:' + 'a' * 64,
+                    'health': 'healthy'}
+        for same in (True, False):
+            digest = observed['image_id'] if same else 'sha256:' + 'b' * 64
+            with mock.patch.object(ops, 'target', return_value=observed), mock.patch.object(
+                ops, 'signup_guard_contents', return_value=ops.signup_guard_line(digest)
+            ), mock.patch.object(ops, 'replace_signup_guard') as write:
+                result = ops.main('frontend-status')
+            self.assertTrue(result['read_only'])
+            self.assertIs(result['signup_guard_current'], same)
+            write.assert_not_called()
+
+    def test_frontend_declines_unknown_signup_before_download(self):
+        old = 'sha256:' + 'a' * 64
+        with mock.patch.object(ops, 'download') as download, self.assertRaisesRegex(ops.OperationError, 'signup_guard_not_current'):
+            ops.deploy_frontend('b' * 40, 'c' * 64, {'image_id': old}, b'unrecognized guard')
+        download.assert_not_called()
+
+    def test_frontend_updates_signup_guard_only_after_readback_and_restores_on_rollback(self):
+        old, new = ('sha256:' + value * 64 for value in 'ab')
+        before = b"if True:\n" + ops.signup_guard_line(old)
+        intermediate = b"if True:\n" + ops.signup_guard_line(new)
+        class Release:
+            def __init__(self, scope, phase):
+                self.s = scope
+                self.stage = 'preflight'
+                self.image = old
+            def build(self):
+                return Path('context'), new
+            def healthy(self):
+                return {'healthy': True}
+            def image_id(self):
+                return self.image
+            def source_hashes(self, *_):
+                return self.s['desired_source']
+            def update(self, service, context):
+                service['image'] = 'candidate'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            current = [before]
+            def replace(prior, next_value):
+                self.assertEqual(current[0], prior)
+                current[0] = next_value
+            module = SimpleNamespace(FrontendOnlyRelease=Release)
+            release = ops.managed_frontend(module, {'expected_image_id': old, 'desired_source': {'build/index.html': 'ok'}}, before)
+            release.run_dir = root
+            with mock.patch.object(ops, 'SIGNUP_LOCK', root / 'lock'), mock.patch.object(
+                ops, 'signup_guard_contents', side_effect=lambda: current[0]
+            ), mock.patch.object(ops, 'replace_signup_guard', side_effect=replace) as change, mock.patch.dict(
+                sys.modules, {'fcntl': SimpleNamespace(LOCK_EX=2, LOCK_NB=4, flock=mock.Mock())}
+            ):
+                try:
+                    service = {'image': 'old'}
+                    context, release.image = release.build()
+                    release.update(service, context)
+                    change.assert_not_called()
+                    self.assertEqual((root / 'signup-dispatch-before').read_bytes(), before)
+                    release.stage = 'health'
+                    release.healthy()
+                    self.assertEqual(current[0], intermediate)
+                    release.stage, release.image = 'rollback', old
+                    release.healthy()
+                    self.assertEqual(current[0], before)
+                finally:
+                    release.guard_lock.close()
 
     def enable_fixture(self, root):
         receipts = root / 'receipts/chat-fixed'; receipts.mkdir(parents=True)

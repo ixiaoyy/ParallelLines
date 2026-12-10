@@ -5,13 +5,18 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
 
 ROOT = Path('/data/deployment/parallellines-chat-personal')
+FRONTEND_ROOT = Path('/data/deployment/parallellines-chat-frontend')
+SIGNUP_DISPATCH = Path('/data/deployment/parallellines-signup-9bf37916/dispatch')
+SIGNUP_LOCK = Path('/run/parallellines-account-projection.lock')
 PROJECT = 'pl-official-candidate-20261030'
 SERVICE = 'openwebui'
 CONTAINER = '/pl-official-candidate-20261030-openwebui-1'
@@ -117,9 +122,9 @@ def read_json(path, limit=2 * 1024 * 1024):
     return json.loads(path.read_text(encoding='utf-8'))
 
 
-def load_deployer(source):
+def load_deployer(source, *, frontend=False):
     """只加载已校验发布包内的既有 Chat 发布能力。"""
-    path = source / 'deploy/deploy-personal-connections.py'
+    path = source / 'deploy' / ('deploy-frontend-performance.py' if frontend else 'deploy-personal-connections.py')
     check(path.is_file() and not path.is_symlink(), 'chat_deployer_missing')
     spec = importlib.util.spec_from_file_location('chat_personal_deployer', path)
     module = importlib.util.module_from_spec(spec)
@@ -143,10 +148,11 @@ class RestrictedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(request, fp, code, message, headers, new_url)
 
 
-def download(revision, expected, destination):
+def download(revision, expected, destination, *, frontend=False):
     """下载固定仓库/名称的公开资产，校验输入哈希和体积；失败不执行任何包内代码。"""
-    tag = 'personal-connections-' + revision
-    name = 'parallellines-chat-personal-connections-' + revision + '.tar.gz'
+    flavor = 'chat-frontend' if frontend else 'personal-connections'
+    tag = flavor + '-' + revision
+    name = ('parallellines-' if frontend else 'parallellines-chat-') + flavor + '-' + revision + '.tar.gz'
     url = 'https://github.com/ixiaoyy/parallellines-chat/releases/download/' + tag + '/' + name
     check(not destination.exists(), 'artifact_destination_exists')
     opener = urllib.request.build_opener(RestrictedRedirect())
@@ -214,19 +220,153 @@ def make_scope(root, revision, observed):
     names = list(dict.fromkeys([*expected, *protected]))
     actual = source_hashes(observed['name'].lstrip('/'), names)
     check(all(actual.get(p) == value for p, value in expected.items()), 'live_backend_before_changed')
-    module = load_deployer(source)
+    return chat_scope(root, revision, observed, load_deployer(source), actual, record['frontend_manifest_sha256'], 'personal')
+
+
+def chat_scope(root, revision, observed, module, actual, manifest_sha256, flavor):
+    """从当前 Compose 链锁定单服务前像，不输出环境值。"""
     selected = None
     for filename in observed['config_files']:
         service = module.base.utils.load_yaml(safe_path(filename).read_text(encoding='utf-8')).get('services', {}).get(SERVICE, {})
         if 'image' in service:
             selected = filename, service['image']
     check(selected is not None, 'chat_compose_image_definition_missing')
-    return {'source': str(source), 'receipts': str(root / 'receipts'), 'chat': {
+    return {'source': str(root / 'source'), 'receipts': str(root / 'receipts'), 'chat': {
         'container': observed['name'].lstrip('/'), 'project': PROJECT, 'service': SERVICE,
-        'new_image': 'parallellines-chat:personal-' + revision[:12], 'expected_image_id': observed['image_id'],
+        'new_image': 'parallellines-chat:' + flavor + '-' + revision[:12], 'expected_image_id': observed['image_id'],
         'expected_compose_image': selected[1], 'target_compose': selected[0], 'working_dir': observed['working_dir'],
         'env_files': observed['env_files'], 'compose_files': observed['config_files'], 'source_root': '/app', 'interpreter': 'python',
-        'expected_source': actual, 'frontend_context': str(context), 'frontend_manifest_sha256': record['frontend_manifest_sha256']}}
+        'expected_source': actual, 'frontend_context': str(root / 'context'), 'frontend_manifest_sha256': manifest_sha256}}
+
+
+def signup_guard_line(image):
+    """既有注册 dispatcher 的 Chat 镜像匹配行；不修改其他子站。"""
+    check(re.fullmatch(r'sha256:[a-f0-9]{64}', image or ''), 'signup_chat_image_invalid')
+    return ("  assert docker('inspect','-f','{{.Image}}',name)=='" + image + "'\n").encode()
+
+
+def signup_guard_contents():
+    path = safe_path(SIGNUP_DISPATCH)
+    info = path.stat()
+    check(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
+          and 0 < info.st_size <= 65536, 'signup_dispatcher_invalid')
+    unit = run(['systemctl', 'show', '-p', 'ExecStart', '--value', 'parallellines-account-projection.service'])
+    check(str(SIGNUP_DISPATCH) + ' chat' in unit and str(SIGNUP_LOCK) in unit, 'signup_chat_dispatcher_changed')
+    return path.read_bytes()
+
+
+def replace_signup_guard(before, after):
+    """账户 runner 锁内原子写回原权限；遇不同前像不覆盖。"""
+    path = safe_path(SIGNUP_DISPATCH)
+    check(path.read_bytes() == before, 'signup_dispatcher_cas_changed')
+    info = path.stat()
+    fd, name = tempfile.mkstemp(prefix='.chat-frontend-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            os.fchown(stream.fileno(), info.st_uid, info.st_gid)
+            os.fchmod(stream.fileno(), stat.S_IMODE(info.st_mode))
+            stream.write(after)
+            stream.flush()
+            os.fsync(stream.fileno())
+        check(path.read_bytes() == before, 'signup_dispatcher_cas_changed')
+        os.replace(name, path)
+        check(path.read_bytes() == after, 'signup_dispatcher_write_failed')
+    finally:
+        if Path(name).exists():
+            Path(name).unlink()
+
+
+def managed_frontend(module, scope, guard_before):
+    """仅在切换期间持有现有开户锁；保留旧镜像、服务和 dispatcher 联合恢复。"""
+    class ManagedFrontend(module.FrontendOnlyRelease):
+        guard_lock = None
+        guard_after = None
+        candidate_image_id = None
+
+        def build(self):
+            context, self.candidate_image_id = super().build()
+            return context, self.candidate_image_id
+
+        def update(self, service, context):
+            import fcntl
+            self.guard_lock = safe_path(SIGNUP_LOCK).open('a+b')
+            try:
+                fcntl.flock(self.guard_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise OperationError('signup_runner_busy_try_later') from None
+            check(signup_guard_contents() == guard_before, 'signup_dispatcher_changed_before_activation')
+            prior = signup_guard_line(self.s['expected_image_id'])
+            check(guard_before.count(prior) == 1, 'signup_guard_not_current')
+            self.guard_after = guard_before.replace(prior, signup_guard_line(self.candidate_image_id), 1)
+            compile(self.guard_after, str(SIGNUP_DISPATCH), 'exec')
+            (self.run_dir / 'signup-dispatch-before').write_bytes(guard_before)
+            super().update(service, context)
+
+        def healthy(self):
+            state = super().healthy()
+            if self.stage == 'health':
+                check(self.image_id() == self.candidate_image_id and
+                      self.source_hashes(list(self.s['desired_source']), '/app', 'python') == self.s['desired_source'],
+                      'frontend_runtime_changed')
+                replace_signup_guard(guard_before, self.guard_after)
+            elif self.stage == 'rollback' and self.guard_after and signup_guard_contents() == self.guard_after:
+                check(self.image_id() == self.s['expected_image_id'], 'signup_rollback_image_changed')
+                replace_signup_guard(self.guard_after, guard_before)
+            return state
+
+        def deploy(self):
+            try:
+                super().deploy()
+            finally:
+                if self.guard_lock is not None:
+                    self.guard_lock.close()
+
+    return ManagedFrontend(scope, 'chat')
+
+
+def deploy_frontend(revision, archive_sha, observed, guard_before):
+    """固定只发布公开前端包，保留当前后端、Pyodide 与运行配置。"""
+    check(re.fullmatch(r'[a-f0-9]{64}', archive_sha or ''), 'artifact_digest_required')
+    check(guard_before.count(signup_guard_line(observed['image_id'])) == 1, 'signup_guard_not_current')
+    parent = safe_path(FRONTEND_ROOT)
+    parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    check(not parent.stat().st_mode & 0o077, 'unsafe_release_parent')
+    # 重试保留前次私有输入和回执，并为候选镜像分配独立名称。
+    attempt = str(time.time_ns())
+    root = parent / (revision + '-' + attempt)
+    root.mkdir(mode=0o700)
+    archive = root / 'payload.tar.gz'
+    download(revision, archive_sha, archive, frontend=True)
+    extract(archive, root)
+    record = read_json(root / 'release-input-manifest.json')
+    check(set(record) == {'schema', 'chat_revision', 'frontend_manifest_sha256'} and record['schema'] == 1 and
+          record['chat_revision'] == revision, 'frontend_release_identity_changed')
+    public = root / 'context/frontend-build-manifest.json'
+    check(hashlib.sha256(public.read_bytes()).hexdigest() == record['frontend_manifest_sha256'],
+          'release_frontend_manifest_changed')
+    source = root / 'source'
+    deployer = load_deployer(source, frontend=True)
+    adapter = SIGNUP_DISPATCH.with_name('provision-main-account.py')
+    check(safe_path(adapter).read_bytes() == (source / 'deploy/provision-main-account.py').read_bytes(),
+          'signup_chat_adapter_source_changed')
+    protected = ['backend/open_webui/main.py', 'backend/open_webui/utils/auth.py',
+                 'backend/open_webui/utils/oauth.py', 'backend/open_webui/routers/auths.py',
+                 'backend/open_webui/utils/main_unified_login.py',
+                 'backend/open_webui/utils/main_model_silent_recovery.py',
+                 'backend/open_webui/utils/main_personal_connections.py',
+                 'build/index.html', 'build/static/loader.js', 'build/pyodide/pyodide-lock.json']
+    actual = source_hashes(observed['id'], protected)
+    scope = chat_scope(root, revision, observed, deployer, actual, record['frontend_manifest_sha256'], 'home')
+    scope['chat']['new_image'] += '-' + attempt
+    old_image = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', scope['chat']['expected_compose_image']])
+    check(old_image == observed['image_id'], 'frontend_rollback_image_required')
+    # 私有作用域供独立运维定位旧镜像和恢复记录，不写入仓库或输出环境。
+    with (root / 'frontend-scope.json').open('x', encoding='utf-8') as stream:
+        json.dump(scope, stream)
+    release = managed_frontend(deployer, scope, guard_before)
+    release.deploy()
+    return {'complete': True, 'deployed': True, 'frontend_only': True, 'signup_guard_updated': True,
+            'image': scope['chat']['new_image'], 'model_requests': 0}
 
 
 def write_record(path, value):
@@ -290,12 +430,18 @@ def enable_personal(root, revision, observed, scope):
 
 def main(operation, revision='', artifact_sha256=''):
     """固定发布/单字段启用操作；写操作依赖已确认的 revision 和公开资产完整哈希。"""
-    check(operation in ('inventory', 'preflight', 'prepare', 'deploy', 'enable-personal'), 'unsupported_operation')
+    check(operation in ('inventory', 'preflight', 'prepare', 'deploy', 'enable-personal', 'frontend-status', 'deploy-frontend'), 'unsupported_operation')
     observed = target()
     summary = {'container': observed['name'], 'project': PROJECT, 'service': SERVICE, 'image': observed['image'], 'health': observed['health']}
     if operation == 'inventory':
         return {'complete': True, 'read_only': True, **summary}
+    if operation == 'frontend-status':
+        guard = signup_guard_contents()
+        return {'complete': True, 'read_only': True,
+                'signup_guard_current': guard.count(signup_guard_line(observed['image_id'])) == 1, **summary}
     check(re.fullmatch('[a-f0-9]{40}', revision or ''), 'chat_revision_required')
+    if operation == 'deploy-frontend':
+        return deploy_frontend(revision, artifact_sha256, observed, signup_guard_contents())
     root = safe_path(ROOT / revision)
     if operation == 'preflight' and not (root / 'scope.json').is_file():
         return {'complete': True, 'read_only': True, 'payload_prepared': False, **summary}
