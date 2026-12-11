@@ -1,0 +1,429 @@
+def containers(runner):
+    """仅读取白名单容器元数据，明确不读取 Config.Env、Cmd 或日志。"""
+    ids = runner.run('container_ids', ['docker', 'ps', '-aq']).stdout.split()
+    check(len(ids) <= 256 and all(re.fullmatch('[0-9a-f]{12,64}', x) for x in ids),
+          'container_inventory_bound')
+    if not ids:
+        return []
+    template = ('{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},'
+                '"image_id":{{json .Image}},"running":{{json .State.Running}},'
+                # 原生非健康检查/非 Compose 容器可缺少这些字段，不能令整机盘点失败。
+                '"health":{{with (index .State "Health")}}{{json (index . "Status")}}{{else}}null{{end}},'
+                '"project":{{with .Config.Labels}}{{json (index . "com.docker.compose.project")}}{{else}}null{{end}},'
+                '"service":{{with .Config.Labels}}{{json (index . "com.docker.compose.service")}}{{else}}null{{end}},'
+                '"working_dir":{{with .Config.Labels}}{{json (index . "com.docker.compose.project.working_dir")}}{{else}}null{{end}},'
+                '"compose_files":{{with .Config.Labels}}{{json (index . "com.docker.compose.project.config_files")}}{{else}}null{{end}},'
+                '"mounts":{{json .Mounts}},"networks":{{json .NetworkSettings.Networks}},'
+                '"ports":{{json .HostConfig.PortBindings}}}')
+    result = runner.run('container_metadata', ['docker', 'inspect', '--format', template, *ids],
+                        accepted=(0, 1))
+    if result.returncode:
+        # 仅暴露固定模板缺失字段，不将未知 stderr 或 inspect 内容带进公共日志。
+        match = re.search(r'map has no entry for key "([A-Za-z_]{1,32})"', result.stderr)
+        suffix = ':missing_' + match.group(1) if match else ':template_or_inspect_failed'
+        raise OperationError('container_metadata' + suffix)
+    raw = result.stdout
+    values = [json.loads(line) for line in raw.splitlines() if line.strip()]
+    check(len(values) == len(ids), 'container_inventory_incomplete')
+    return values
+
+
+def select(values, project, service, optional=False):
+    matches = [item for item in values if item['project'] == project and item['service'] == service]
+    check(len(matches) <= 1 and (optional or len(matches) == 1), 'unique_' + service + '_required')
+    return matches[0] if matches else None
+
+
+def public_container(item):
+    """对外只返回服务身份和状态，不返回完整 inspect 或挂载内容。"""
+    return {key: item[key] for key in ('name', 'project', 'service', 'image', 'running', 'health')}
+
+
+def consumer_metadata():
+    """限定现有公开续期脚本，报告守卫证据；不打印 cron 或程序正文。"""
+    entries = []
+    paths = [Path('/opt/parallellines-tools/ops/renew-tools.py')]
+    community = Path('/opt/parallellines/.deployment/community')
+    if community.is_dir() and not community.is_symlink():
+        children = list(community.iterdir())
+        check(len(children) <= 128, 'renewal_directory_bound')
+        paths.extend(child / 'renew-community.py' for child in children
+                     if re.fullmatch('[0-9a-f]{40}', child.name) and not child.is_symlink())
+    for path in paths:
+        value = {'path': str(path), 'present': path.is_file(), 'symlink': path.is_symlink()}
+        if path.is_file() and not path.is_symlink():
+            check(path.stat().st_size <= 128 * 1024, 'renewal_source_bound')
+            text = path.read_text(encoding='utf-8')
+            # 仅识别已知整配置摘要比较语句；未识别不等于没有其他所有权检查。
+            lines = text.splitlines()
+            evidence = [number for number, line in enumerate(lines, 1)
+                        if re.search(r'sha\(CONFIG\.read_bytes\(\)\)\s*!=\s*CONFIG_SHA', line)]
+            value.update(full_default_conf_digest_guard=bool(evidence), evidence_lines=evidence,
+                         conf_d_listing_guard_detected=bool(re.search(r'conf\.d.*(?:glob|listdir)|(?:glob|listdir).*conf\.d', text)))
+        entries.append(value)
+    for name in ('parallellines-community-renew', 'parallellines-tools-renew',
+                 'parallellines-entertainment-renew'):
+        path = Path('/etc/cron.d') / name
+        entries.append({'path': str(path), 'present': path.is_file(), 'symlink': path.is_symlink()})
+    return entries
+
+
+def gateway_metadata(runner, values):
+    """读取实际持久挂载和白名单 Nginx 指令，不读取私钥或真实环境。"""
+    gateway = select(values, 'parallellines', 'nginx')
+    check(gateway['running'], 'gateway_not_running')
+    mounts = [{'type': m.get('Type'), 'source': m.get('Source'),
+               'destination': m.get('Destination'), 'writable': m.get('RW')}
+              for m in gateway['mounts']
+              if m.get('Destination', '').startswith(('/etc/nginx', '/etc/letsencrypt', '/var/www/certbot'))]
+    raw = runner.run('nginx_configuration_read', ['docker', 'exec', gateway['id'], 'nginx', '-T']).stdout
+    directives = []
+    for line in raw.splitlines():
+        match = re.match(r'^\s*(server_name|listen|include|ssl_certificate)\s+([^;\r\n]+);', line)
+        if match:
+            directives.append({'directive': match.group(1), 'value': match.group(2)})
+    check(len(directives) <= 512, 'nginx_directive_bound')
+    directory_mounts = [m for m in mounts if m['destination'].rstrip('/') in ('/etc/nginx', '/etc/nginx/conf.d')]
+    config = {'present': MAIN_CONFIG.is_file(), 'symlink': MAIN_CONFIG.is_symlink()}
+    if MAIN_CONFIG.is_file() and not MAIN_CONFIG.is_symlink():
+        st = MAIN_CONFIG.stat()
+        observed = runner.run('gateway_bound_inode', ['docker', 'exec', gateway['id'], 'stat', '-c',
+                              '%d:%i', '/etc/nginx/conf.d/default.conf']).stdout.strip()
+        config['host_inode_matches_bound_file'] = observed == str(st.st_dev) + ':' + str(st.st_ino)
+    chat = select(values, 'pl-official-candidate-20261030', 'openwebui', optional=True)
+    shared = sorted(set(gateway['networks']) & set(chat['networks'])) if chat else []
+    return {'service': public_container(gateway), 'mounts': mounts,
+            'persistent_conf_d_directory_mounts': directory_mounts,
+            'configuration': config, 'directives': directives,
+            'gateway_networks': sorted(gateway['networks']),
+            'chat_shared_networks': shared, 'renewal_consumers': consumer_metadata()}
+
+
+def resources(runner):
+    """读取本机容量和两个固定端口，不执行任何业务数据库命令。"""
+    memory = {}
+    for line in Path('/proc/meminfo').read_text(encoding='ascii').splitlines():
+        key, _, value = line.partition(':')
+        if key in ('MemTotal', 'MemAvailable', 'SwapTotal', 'SwapFree'):
+            memory[key] = int(value.split()[0]) * 1024
+    disks = []
+    for path in (Path('/'), Path('/data')):
+        if path.is_dir():
+            usage = shutil.disk_usage(path)
+            disks.append({'path': str(path), 'total': usage.total, 'free': usage.free})
+    ports = {}
+    for port in PORTS:
+        with socket.socket() as connection:
+            connection.settimeout(1)
+            ports[str(port)] = {'tcp_listening': connection.connect_ex(('127.0.0.1', port)) == 0}
+    return {'architecture': platform.machine(), 'cpu_count': os.cpu_count(),
+            'load_average': os.getloadavg(), 'memory': memory, 'disks': disks, 'ports': ports,
+            'docker_version': runner.run('docker_server_version', ['docker', 'version', '--format', '{{.Server.Version}}']).stdout.strip(),
+            'compose_version': runner.run('compose_version', ['docker', 'compose', 'version', '--short']).stdout.strip()}
+
+
+def inventory(runner):
+    """首次部署前也可独立执行；只读结果不依赖源码下载或项目目录创建。"""
+    values = containers(runner)
+    own = [item for item in values if item['project'] == PROJECT]
+    return {'complete': True, 'read_only': True, 'stack': 'Matrix + Element',
+            'domains': list(DOMAINS), 'module_directory_present': ROOT.exists(),
+            'module_containers': [public_container(item) for item in own],
+            'resources': resources(runner), 'gateway': gateway_metadata(runner, values)}
+
+
+def protected_snapshot(values):
+    """只记录其它服务的身份、运行状态、挂载和网络，供写前后比对，不读取环境。"""
+    keys = ('id', 'name', 'image_id', 'running', 'health', 'mounts', 'networks', 'ports')
+    return {item['id']: {key: item[key] for key in keys}
+            for item in values if item['project'] != PROJECT}
+
+
+def assert_protected(runner, expected):
+    """其它容器自然变化也停止接管；本模块不重建、恢复或修复这些服务。"""
+    check(protected_snapshot(containers(runner)) == expected, 'other_services_changed_outside_module')
+
+
+def source_files():
+    """仅下载固定公开提交的四个小文件；无任意 URL、重定向或外部脚本输入。"""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, response, code, message, headers, new_url):
+            return None
+    opener = urllib.request.build_opener(NoRedirect())
+    files = {}
+    for name in SOURCE_FILES:
+        try:
+            request = urllib.request.Request(SOURCE_BASE + name,
+                                            headers={'User-Agent': 'ParallelLines-Matrix-Deploy'})
+            with opener.open(request, timeout=20) as response:
+                check(response.status == 200, 'source_http_status')
+                value = response.read(128 * 1024 + 1)
+        except (OSError, urllib.error.URLError) as error:
+            raise OperationError('fixed_source_download:' + type(error).__name__) from None
+        check(0 < len(value) <= 128 * 1024, 'source_file_size_bound')
+        files[name] = value
+    lock = json.loads(files['upstream.lock.json'])
+    check(lock.get('schema') == 2 and lock.get('stack') == 'matrix-element', 'matrix_source_lock_required')
+    check(lock.get('deployment', {}).get('server_name') == DOMAINS[1], 'immutable_server_name_changed')
+    check({name: item['image'] for name, item in lock['components'].items()} == IMAGES,
+          'locked_images_changed')
+    compose_images = re.findall(r'^\s+image:\s*(\S+)\s*$', files['compose.yaml'].decode(), re.M)
+    check(sorted(compose_images) == sorted(IMAGES.values()), 'compose_images_not_locked')
+    element = json.loads(files['config/element.json'])
+    check(element == {'default_server_config': {'m.homeserver': {
+        'base_url': 'https://' + DOMAINS[1], 'server_name': DOMAINS[1]}}},
+        'element_non_native_override_rejected')
+    return files
+
+
+def read_edge_configuration(edge):
+    """返回已登记路径的旧版或 Synapse 同机版；未发布返回 None，拒绝其它可执行内容。"""
+    path = owned(edge)
+    if not path.exists():
+        return None
+    approved = (EDGE_CONFIGURATION, SYNAPSE_ORIGIN_EDGE_CONFIGURATION)
+    check(path.is_file() and path.stat().st_size in {len(value) for value in approved},
+          'owned_edge_overlay_changed')
+    content = path.read_bytes()
+    check(content in approved, 'owned_edge_overlay_changed')
+    return content
+
+
+def compose(runner, label, arguments, *, timeout=60):
+    """只使用固定本项目 Compose 来源；公开阶段的 edge overlay 亦须在同目录。"""
+    paths = [owned(ROOT / 'compose.yaml')]
+    edge = ROOT / 'compose.edge.yaml'
+    if read_edge_configuration(edge) is not None:
+        paths.append(edge)
+    args = ['docker', 'compose', '--project-name', PROJECT, '--project-directory', str(ROOT)]
+    for path in paths:
+        check(path.is_file(), 'module_compose_file_missing')
+        args.extend(['--file', str(path)])
+    return runner.run(label, args + arguments, timeout=timeout)
+
+
+def native_private_integrity():
+    """仅在服务器私有回执绑定配置、数据库口令和唯一原生签名文件，不输出内容或摘要。"""
+    keys = list(owned(ROOT / 'data/synapse').glob('*.signing.key'))
+    check(len(keys) == 1, 'unique_native_signing_key_required')
+    paths = [ROOT / 'runtime/postgres-password', ROOT / 'data/synapse/homeserver.yaml', keys[0]]
+    values = {}
+    for item in paths:
+        path = owned(item)
+        check(path.is_file() and 0 < path.stat().st_size <= 128 * 1024,
+              'native_private_file_missing_or_out_of_bound')
+        values[str(path.relative_to(ROOT))] = digest(path.read_bytes())
+    return values
+
+
+def preparation_record():
+    """读取固定来源的准备回执并确认公开材料未漂移，不向外暴露摘要或秘密。"""
+    prepared = read_record(PREPARED)
+    check(prepared.get('project') == PROJECT and prepared.get('stack') == 'matrix',
+          'prepared_project_identity_changed')
+    check(prepared.get('source_revision') == SOURCE_REVISION, 'prepared_source_changed')
+    check(prepared.get('status') == 'prepared', 'module_not_prepared')
+    for name in SOURCE_FILES:
+        path = owned(ROOT / name)
+        check(path.is_file() and digest(path.read_bytes()) == prepared['files'].get(name),
+              'prepared_source_file_changed')
+    for name in ('runtime/postgres-password', 'data/synapse/homeserver.yaml'):
+        path = owned(ROOT / name)
+        check(path.is_file() and path.stat().st_mode & 0o077 == 0, 'private_runtime_file_missing_or_public')
+    check(prepared.get('private_files') == native_private_integrity(), 'native_private_configuration_changed')
+    return prepared
+
+
+def prepare(runner):
+    """生产端拉取官方镜像并原生生成全新私有配置；重试不替换已生成密钥。"""
+    if PREPARED.exists():
+        preparation_record()
+        return {'complete': True, 'prepared': True, 'already_prepared': True,
+                'private_keys_preserved': True, 'source_revision': SOURCE_REVISION}
+    values = containers(runner)
+    check(not any(item['project'] == PROJECT for item in values), 'module_already_present_before_prepare')
+    capacity = resources(runner)
+    check(capacity['architecture'] in ('x86_64', 'amd64'), 'linux_amd64_host_required')
+    # 三容器上限合计 2.125 GiB；此门槛为旧服务留余量，不代表用户容量保证。
+    check(capacity['memory'].get('MemAvailable', 0) >= 3 * 1024 ** 3, 'insufficient_available_memory')
+    check(all(not item['tcp_listening'] for item in capacity['ports'].values()), 'module_port_already_listening')
+    disk = {item['path']: item['free'] for item in capacity['disks']}
+    check(disk.get('/', 0) >= 4 * 1024 ** 3 and disk.get('/data', 0) >= 2 * 1024 ** 3,
+          'insufficient_disk_space')
+    before = protected_snapshot(values)
+    files = source_files()
+    owner = owned(ROOT / 'owner.json')
+    if ROOT.exists():
+        actual = read_record(owner)
+        check(actual == {'project': PROJECT, 'stack': 'matrix', 'source_revision': SOURCE_REVISION},
+              'existing_module_directory_not_owned')
+    else:
+        owned(ROOT).mkdir(parents=True, mode=0o700)
+        private_record(owner, {'project': PROJECT, 'stack': 'matrix', 'source_revision': SOURCE_REVISION})
+    for directory in ('config', 'runtime', 'data', 'data/synapse', 'data/postgres'):
+        path = owned(ROOT / directory)
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        check(path.is_dir(), 'module_directory_not_regular')
+    for name, content in files.items():
+        path = owned(ROOT / name)
+        if path.exists():
+            check(path.is_file() and path.read_bytes() == content, 'partial_source_changed')
+        else:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(content)
+    # Element 的公开配置由非 root 的原生 nginx 用户读取；host 父目录仍保持私有。
+    os.chmod(owned(ROOT / 'config/element.json'), 0o644)
+    password = owned(ROOT / 'runtime/postgres-password')
+    if password.exists():
+        check(password.is_file() and password.stat().st_mode & 0o077 == 0, 'private_password_permissions_changed')
+    else:
+        fd = os.open(password, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w') as stream:
+            stream.write(secrets.token_urlsafe(48) + '\n')
+    for name in SERVICES:
+        runner.run('pull_locked_' + name, ['docker', 'pull', '--platform', 'linux/amd64', IMAGES[name]], timeout=220)
+    synapse_data = owned(ROOT / 'data/synapse')
+    os.chown(synapse_data, 991, 991)
+    os.chmod(synapse_data, 0o700)
+    native_config = owned(synapse_data / 'homeserver.yaml')
+    if not native_config.exists():
+        check(not any(synapse_data.iterdir()), 'partial_native_generation_requires_review')
+        runner.run('native_synapse_generate', [
+            'docker', 'run', '--rm', '--network', 'none',
+            '--mount', 'type=bind,src=' + str(synapse_data) + ',dst=/data',
+            '--env', 'SYNAPSE_SERVER_NAME=' + DOMAINS[1], '--env', 'SYNAPSE_REPORT_STATS=no',
+            IMAGES['synapse'], 'generate'], timeout=90)
+    check(native_config.is_file(), 'native_config_generation_missing')
+    # 使用官方镜像自带 YAML 解析器，只合并已审核的非秘密字段与本模块新密码。
+    result = runner.run('merge_native_configuration', [
+        'docker', 'run', '--rm', '--network', 'none', '--user', '0:0', '--entrypoint', 'python',
+        '--mount', 'type=bind,src=' + str(synapse_data) + ',dst=/data',
+        '--mount', 'type=bind,src=' + str(ROOT / 'config') + ',dst=/release-config,readonly',
+        '--mount', 'type=bind,src=' + str(ROOT / 'runtime') + ',dst=/release-private,readonly',
+        IMAGES['synapse'], '-c', MERGE_CONFIG_PROGRAM], timeout=45)
+    check(json.loads(result.stdout).get('complete') is True, 'native_config_merge_incomplete')
+    compose(runner, 'native_compose_configuration', ['config', '--quiet'])
+    assert_protected(runner, before)
+    private_record(PREPARED, {'schema': 1, 'project': PROJECT, 'stack': 'matrix',
+                             'status': 'prepared', 'source_revision': SOURCE_REVISION,
+                             'files': {name: digest(content) for name, content in files.items()},
+                             'private_files': native_private_integrity()})
+    return {'complete': True, 'prepared': True, 'source_revision': SOURCE_REVISION,
+            'native_signing_keys_generated': True, 'private_database_password_generated': True,
+            'other_services_changed': False, 'public_entry': False}
+
+
+def deployment_state(runner, *, status):
+    """保存本模块容器的不可变身份，供独立停止操作核验；不保存用户凭据。"""
+    values = module_containers(runner)
+    value = {'schema': 1, 'project': PROJECT, 'stack': 'matrix', 'source_revision': SOURCE_REVISION,
+             'status': status, 'public_entry': False,
+             'container_ids': {item['service']: item['id'] for item in values}}
+    private_record(STATE, value)
+    return value
+
+
+def deploy(runner):
+    """只启动三份官方新服务；失败仅停止本项目，保留数据库和原生稳定密钥。"""
+    preparation_record()
+    current = module_containers(runner)
+    if current:
+        saved = read_record(STATE)
+        check(saved.get('source_revision') == SOURCE_REVISION and saved.get('stack') == 'matrix',
+              'existing_module_release_changed')
+        check(all(saved.get('container_ids', {}).get(item['service']) == item['id'] for item in current),
+              'existing_module_container_changed')
+        if len(current) == 3 and all(item['running'] for item in current):
+            result = health(runner)
+            return {**result, 'deployed': True, 'already_running': True,
+                    'public_entry': saved.get('public_entry') is True}
+    if not any(item['running'] for item in current):
+        # 拉取/生成与激活可能间隔较久；首次启动或全停后恢复都重新核资源和端口。
+        capacity = resources(runner)
+        check(capacity['memory'].get('MemAvailable', 0) >= 3 * 1024 ** 3,
+              'insufficient_available_memory_before_start')
+        check(all(not item['tcp_listening'] for item in capacity['ports'].values()),
+              'module_port_listening_before_start')
+    before = protected_snapshot(containers(runner))
+    failure = None
+    try:
+        compose(runner, 'start_only_matrix_module', ['up', '-d', '--no-build', '--pull', 'never'], timeout=90)
+        deployment_state(runner, status='starting')
+        deadline = min(runner.end - 30, time.monotonic() + 220)
+        result = None
+        while time.monotonic() < deadline:
+            try:
+                result = health(runner)
+                break
+            except OperationError as error:
+                # 仅等待原生启动中的连接/健康状态，身份或接线错误立即退出。
+                transient = str(error) in ('module_not_fully_running', 'module_container_unhealthy')
+                check(transient or str(error).startswith('health_transport:'), str(error))
+                time.sleep(4)
+        check(result is not None, 'native_startup_health_deadline')
+        assert_protected(runner, before)
+    except OperationError as error:
+        failure = str(error)
+    if failure:
+        # 先登记此次实际容器，再按独立 stop 的身份守卫回收，绝不删数据。
+        deployment_state(runner, status='startup_failed')
+        recovery_error = None
+        try:
+            stop(runner)
+        except OperationError as error:
+            recovery_error = str(error)
+        raise OperationError('matrix_deploy:' + failure +
+                             (':stop_failed:' + recovery_error if recovery_error else ':owned_services_stopped'))
+    deployment_state(runner, status='running')
+    return {**result, 'read_only': False, 'deployed': True, 'source_revision': SOURCE_REVISION,
+            'other_services_changed': False, 'public_entry': False,
+            'native_admin_and_registration_invite_created': False}
+
+
+def request_status(url, expected_json=False):
+    """只读固定回环健康入口；不登录、不发送聊天或模型请求。"""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *arguments):
+            return None
+    request = urllib.request.Request(url, headers={'User-Agent': 'ParallelLines-Entertainment-Health'})
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=5) as response:
+            body = response.read(65537)
+            check(len(body) <= 65536, 'health_response_bound')
+            check(response.status == 200, 'health_http_status')
+            if expected_json:
+                value = json.loads(body)
+                check(isinstance(value, dict), 'health_json_object_required')
+                return value
+            return True
+    except (OSError, ValueError, urllib.error.URLError) as error:
+        raise OperationError('health_transport:' + type(error).__name__) from None
+
+
+def module_containers(runner):
+    """写操作只接受本项目的三个固定服务，不接管同标签的未知实例。"""
+    values = [item for item in containers(runner) if item['project'] == PROJECT]
+    check(len(values) <= 3 and all(item['service'] in SERVICES for item in values), 'unknown_module_service')
+    check(len({item['service'] for item in values}) == len(values), 'duplicate_module_service')
+    for item in values:
+        check(item['working_dir'] == str(ROOT), 'module_working_directory_changed')
+        sources = (item['compose_files'] or '').split(',')
+        check(sources and all(path in (str(ROOT / 'compose.yaml'), str(ROOT / 'compose.edge.yaml'))
+                              for path in sources), 'module_compose_origin_changed')
+    return values
+
+
+def native_health(runner):
+    """同时检查原生服务连接和首页；不代表注册、同步、加密或会话验收。"""
+    values = module_containers(runner)
+    check(len(values) == 3 and all(item['running'] for item in values), 'module_not_fully_running')
+    check(all(item['health'] in (None, 'healthy') for item in values), 'module_container_unhealthy')
+    element = request_status('http://127.0.0.1:13101/')
+    synapse = request_status('http://127.0.0.1:13102/health')
+    versions = request_status('http://127.0.0.1:13102/_matrix/client/versions', expected_json=True)
+    check(isinstance(versions.get('versions'), list) and versions['versions'], 'matrix_versions_missing')
+    return {'complete': True, 'read_only': True, 'healthy': True,
+            'element_homepage': element, 'synapse_health': synapse,
+            'matrix_client_versions': True,
+            'native_account_and_message_flow_verified': False}

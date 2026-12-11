@@ -61,7 +61,7 @@ jobs:
           TAVERN_LOGIN_WAIVED: ${{ inputs.tavern_login_waived }}
         run: |
           python3 - <<'PY'
-          import base64,hashlib,os,re,uuid,zlib
+          import base64,hashlib,os,re,runpy,uuid,zlib
           from pathlib import Path
           operation=os.environ['OPERATION']
           sso_operations=('enable-main-login','restore-main-login','main-login-status')
@@ -70,7 +70,6 @@ jobs:
           revision=os.environ['OPERATION_REVISION']
           if not re.fullmatch('[a-f0-9]{40}',revision): raise SystemExit('Reviewed operation identity required')
           args=[operation]
-          native_path='.github/scripts/entertainment_ops.py'
           waived=os.environ['TAVERN_LOGIN_WAIVED']=='true'
           if waived and operation!='publish-tavern-frontend': raise SystemExit('Acceptance waiver is for the Chat frontend only')
           if operation in tavern_release:
@@ -91,7 +90,7 @@ jobs:
               # 回退入口保留已审操作器原文；所有远程 argv 仍是固定枚举、布尔或校验后的摘要。
               source='OPERATOR_SOURCE='+repr(operator)+'\n'+operator
           else:
-              source=Path(native_path).read_text(encoding='utf-8')
+              source=runpy.run_path('.github/scripts/entertainment_native/bundle.py')['native_source']()
           if operation in sso_operations:
               extension=Path('.github/scripts/entertainment_sso.py').read_text(encoding='utf-8')
               # 原续期 source 原字节导入；新入口不改旧消费者及其来源守卫。

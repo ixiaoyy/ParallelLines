@@ -29,5 +29,5 @@ test('entertainment-ops.yml uses current reviewed runtime source without legacy 
 	const workflow = fs.readFileSync(path.join(GITHUB_DIR, 'workflows', 'entertainment-ops.yml'), 'utf8');
 	assert.doesNotMatch(workflow, /REGISTERED_RUNTIME_OPERATIONS/);
 	assert.doesNotMatch(workflow, /1abefac5b9b20af63f9821d010cfe7efb1b88752/);
-	assert.match(workflow, /native_path='\.github\/scripts\/entertainment_ops\.py'/);
+	assert.match(workflow, /source=runpy\.run_path\('\.github\/scripts\/entertainment_native\/bundle\.py'\)\['native_source'\]\(\)/);
 });
