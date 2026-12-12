@@ -40,6 +40,21 @@ CATALOG_ASTRA_ILLUSTRATION_KEYS = tuple(
 )
 
 CATALOG_ASSET_KEYS = (
+    # 0123 使用两个封面版本，发布目录前须核对 v2 的十张和 v1 的四张。
+    "catalog/2026-12-12-v2/covers/sunhop.webp",
+    "catalog/2026-12-12-v2/covers/portal-maze.webp",
+    "catalog/2026-12-12-v2/covers/endless-tower.webp",
+    "catalog/2026-12-12-v2/covers/disk-defragmenter-demo.webp",
+    "catalog/2026-12-12-v2/covers/one-more-cast.webp",
+    "catalog/2026-12-12-v2/covers/reconnecting.webp",
+    "catalog/2026-12-12-v2/covers/windbell-island.jpg",
+    "catalog/2026-12-12-v2/covers/dirt-groove.jpg",
+    "catalog/2026-12-12-v2/covers/fallen-sirius.webp",
+    "catalog/2026-12-12-v2/covers/pang-treat-match.webp",
+    "catalog/2026-12-12-v1/covers/handle.webp",
+    "catalog/2026-12-12-v1/covers/meowkan.webp",
+    "catalog/2026-12-12-v1/covers/xiangqi.webp",
+    "catalog/2026-12-12-v1/covers/match-and-ruin.webp",
     "catalog/2026-12-04-v1/covers/open-late.webp",
     "catalog/2026-12-04-v1/covers/speeddating.webp",
     "catalog/2026-09-24-v1/chibi-cat-explorer.webp",
