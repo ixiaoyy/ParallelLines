@@ -1,3 +1,4 @@
+import { circleWriteSignal } from "@/features/auth/circleSession";
 import { apiGet, apiPost, apiPut } from "@/shared/api/client";
 
 import type {
@@ -57,7 +58,7 @@ export function fetchTopic(topicId: string): Promise<TopicResponse> {
 }
 
 export function createTopic(boardSlug: string, payload: CreateTopicRequest): Promise<TopicResponse> {
-  return apiPost<TopicResponse, CreateTopicRequest>(`/boards/${boardSlug}/topics`, payload);
+  return apiPost<TopicResponse, CreateTopicRequest>(`/boards/${boardSlug}/topics`, payload, { signal: circleWriteSignal() });
 }
 
 export function updateTopicLifecycle(

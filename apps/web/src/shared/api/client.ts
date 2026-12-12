@@ -41,6 +41,9 @@ let refreshAccessTokenPromise: Promise<string | null> | null = null;
 let sessionAccessRefresher: (() => Promise<string | null>) | null = null;
 let transientAccessToken: string | null | undefined;
 let apiIdentityContext: string | null | undefined;
+// 只暴露会话是否更换，不向临时 UI 状态提供令牌或身份值。同会话短令牌续期不递增。
+const sessionRevision = ref(0);
+export const apiSessionRevision = readonly(sessionRevision);
 const activeApiRequestCount = ref(0);
 const VISITOR_ID_STORAGE_KEY = "parallellines.visitor_id";
 
@@ -142,6 +145,7 @@ export function hasAccessToken(): boolean {
 }
 
 export function setAuthTokens(accessToken: string, refreshToken: string): void {
+  sessionRevision.value++;
   try {
     window.localStorage.setItem("parallellines.access_token", accessToken);
     window.localStorage.setItem("parallellines.refresh_token", refreshToken);
@@ -161,6 +165,7 @@ function setAccessToken(accessToken: string): void {
 }
 
 export function clearAuthTokens(): void {
+  sessionRevision.value++;
   transientAccessToken = apiIdentityContext === undefined ? undefined : null;
   try {
     window.localStorage.removeItem("parallellines.access_token");
@@ -198,6 +203,7 @@ export function registerSessionAccessRefresher(refresher: () => Promise<string |
 
 /** 身份切换后迟到的私有响应不得交给新账号消费；同身份的短 token 更新不改变上下文。 */
 export function setApiIdentityContext(identity: string | null): void {
+  if (apiIdentityContext !== identity) sessionRevision.value++;
   apiIdentityContext = identity;
 }
 

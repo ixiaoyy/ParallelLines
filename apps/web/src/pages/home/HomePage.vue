@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { uiText } from "@/shared/i18n/locale";
-import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { LocationQueryRaw } from "vue-router";
 
@@ -12,7 +11,6 @@ import { useTags } from "@/features/tags/queries";
 import type { TopicSort } from "@/features/topics/model";
 import { useTopicFeed } from "@/features/topics/queries";
 import { useAdminTopicDelete } from "@/features/topics/useAdminTopicDelete";
-import HomeHero from "@/pages/home/components/HomeHero.vue";
 import HomeTopicFeed from "@/pages/home/components/HomeTopicFeed.vue";
 import { discoveryTabs, type DiscoveryTab } from "@/pages/home/discovery";
 import {
@@ -31,7 +29,6 @@ import { useMediaQuery } from "@/shared/lib/useMediaQuery";
 const ForumLeftRail = defineAsyncComponent(() => import("@/features/navigation/components/ForumLeftRail.vue"));
 
 const activeTab = ref<DiscoveryTab["key"]>("latest");
-const heroSearch = ref("");
 const router = useRouter();
 const route = useRoute();
 const isDesktopRailVisible = useMediaQuery("(min-width: 981px)", true);
@@ -150,14 +147,6 @@ watch(
 );
 
 watch(
-  () => titleFilter.value,
-  (value) => {
-    heroSearch.value = value;
-  },
-  { immediate: true },
-);
-
-watch(
   () => boardsQuery.data.value,
   (boards) => {
     if (boards) {
@@ -219,27 +208,12 @@ function clearTopicFilters() {
   });
 }
 
-// Keeps the hero filter icon, feed panel, and lazy taxonomy loading in one shared state.
-// Key parameters: `open` is the requested panel visibility. Side effect: records that filter data should load once opened.
+// 筛选面板首次展开后继续复用版块与标签，手机首屏不提前加载。
 function setFiltersOpen(open: boolean) {
   filtersOpen.value = open;
   if (open) {
     filtersDataRequested.value = true;
   }
-}
-
-// Applies the hero search to the real home feed title filter and scrolls to the filtered results.
-// Key parameters: none; it reads `heroSearch`. Side effect: updates URL query state and moves the viewport to the feed.
-function submitHeroSearch() {
-  const q = heroSearch.value.trim();
-  if (!q) {
-    return;
-  }
-
-  titleFilter.value = q;
-  void nextTick(() => {
-    document.getElementById("topic-feed")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
 }
 
 function updateFilterQuery(key: "title" | "board" | "tag", value: string) {
@@ -296,19 +270,9 @@ function omitEmptyQuery(query: Record<string, unknown>): LocationQueryRaw {
         :tags-error="tagsQuery.isError.value"
       />
 
-      <main class="main-column" :aria-label="uiText('平行线首页内容')">
-        <HomeHero
-          v-model:search="heroSearch"
-          class="home-hero-slot"
-          :filters-open="filtersOpen"
-          :has-active-filters="hasActiveTopicFilters"
-          @submit-search="submitHeroSearch"
-          @toggle-filters="setFiltersOpen(!filtersOpen)"
-        />
-
+      <div class="main-column">
         <HomeTopicFeed
           id="topic-feed"
-          class="feed-slot"
           :tabs="discoveryTabs"
           :active-tab="activeTab"
           :topics="visibleTopics"
@@ -328,12 +292,11 @@ function omitEmptyQuery(query: Record<string, unknown>): LocationQueryRaw {
           @update-board-filter="setBoardFilter"
           @update-tag-filter="setTagFilter"
           @update-filters-open="setFiltersOpen"
-          @filters-visibility-change="filtersDataRequested = filtersDataRequested || $event"
+          @retry="topicsQuery.refetch()"
           @clear-filters="clearTopicFilters"
           @delete-topic="requestDeleteTopic"
         />
-      </main>
-
+      </div>
     </div>
   </div>
 </template>

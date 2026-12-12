@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { currentLocale, uiText } from "@/shared/i18n/locale";
+import { uiText } from "@/shared/i18n/locale";
 import { computed } from "vue";
 
 import type { TopicCardVM } from "@/entities/topic/model";
@@ -42,13 +42,7 @@ const orderedTopics = computed(() =>
     :class="`topic-list-shell--${appearance}`"
     aria-labelledby="topic-list-heading"
   >
-    <header class="topic-list-header">
-      <h2 id="topic-list-heading">{{ uiText("主题") }}</h2>
-      <span>{{ uiText("状态") }}</span>
-      <span>{{ uiText("回复") }}</span>
-      <span>{{ uiText("互动") }}</span>
-      <span>{{ currentLocale === "en-US" ? uiText("主题活动") : uiText("活动") }}</span>
-    </header>
+    <h2 id="topic-list-heading" class="topic-list-header">{{ uiText("话题") }}</h2>
 
     <div v-if="orderedTopics.length" class="topic-list">
       <TopicCard
@@ -68,7 +62,7 @@ const orderedTopics = computed(() =>
     </div>
 
     <footer v-if="orderedTopics.length" class="topic-list-footer">
-      <span>{{ uiText("已经到底啦 🎉") }}</span>
+      <span>{{ uiText("已显示本批话题") }}</span>
     </footer>
   </section>
 </template>

@@ -17,6 +17,8 @@ import type { PostResponse } from "@/features/posts/model";
 import type { MigrationUserRecord } from "@/features/migrations/model";
 import type { UserRelationshipUser } from "@/features/social/model";
 import type {
+  SpaceComment,
+  SpaceCommentPage,
   SpaceJournalCreatePayload,
   SpaceJournalUpdatePayload,
   SpaceSetting,
@@ -84,6 +86,13 @@ export type ApiContractChecks = {
   >;
   userRelationshipUser: AssertApiCompatible<
     IsApiCompatible<UserRelationshipUser, components["schemas"]["UserRelationshipUserResponse"]>
+  >;
+  // 评论与原记录分开验证，保留作者身份和删除权限。
+  spaceComment: AssertApiCompatible<
+    IsApiCompatible<SpaceComment, components["schemas"]["SpaceJournalCommentResponse"]>
+  >;
+  spaceCommentPage: AssertApiCompatible<
+    IsApiCompatible<SpaceCommentPage, components["schemas"]["SpaceJournalCommentPage"]>
   >;
   // 保证手账未记录状态与预算设置仍符合后端请求合同。
   spaceJournalCreateRequest: AssertApiCompatible<

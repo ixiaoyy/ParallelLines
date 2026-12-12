@@ -8,6 +8,10 @@ import type { UploadKind, UploadResponse } from "./model";
 
 export function useUploadFile() {
   return useMutation<UploadResponse, Error, { file: File; kind?: UploadKind }>({
+    // 圈子写入不能在离线队列里等待换号或重连后自动补发。
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
     mutationFn: ({ file, kind }) => {
       if (!hasAccessToken()) {
         throw new Error("authentication_required");

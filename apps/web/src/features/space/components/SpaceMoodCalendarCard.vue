@@ -144,7 +144,7 @@ const monthlyMoodBreakdown = computed(() => {
   <UiCard class="space-side-card space-calendar-card">
     <header class="calendar-header">
       <button type="button" :aria-label="uiText('上个月')" @click="emit('shiftMonth', -1)">‹</button>
-      <strong>🗓️ {{ selectedMonth }} {{ uiText('心情日历') }}</strong>
+      <strong>{{ selectedMonth }} · {{ uiText('心情日历') }}</strong>
       <button type="button" :aria-label="uiText('下个月')" @click="emit('shiftMonth', 1)">›</button>
     </header>
 
@@ -159,6 +159,8 @@ const monthlyMoodBreakdown = computed(() => {
         type="button"
         class="calendar-cell"
         :disabled="!cell.dayNumber"
+        :aria-label="cell.dateStr || undefined"
+        :aria-current="cell.isToday ? 'date' : undefined"
         :class="{
           'is-empty': !cell.dayNumber,
           'is-today': cell.isToday,
@@ -205,6 +207,8 @@ const monthlyMoodBreakdown = computed(() => {
           :key="m.key"
           type="button"
           :class="{ active: filterMood === m.key }"
+          :aria-pressed="filterMood === m.key"
+          :aria-label="uiText(m.label)"
           :title="uiText(m.label)"
           @click="emit('selectMood', m.key)"
         >
@@ -217,16 +221,10 @@ const monthlyMoodBreakdown = computed(() => {
 
 <style scoped lang="scss">
 .space-side-card {
-  display: grid;
-  gap: 0.75rem;
-  padding: 1rem;
-  border-radius: 1.25rem;
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(14px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 10px 28px rgba(15, 23, 42, 0.05);
+  border: 0;
+  box-shadow: none;
+  :deep(.ui-card__body) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.45rem; }
+  button:focus-visible { outline: 2px solid var(--primary-active); outline-offset: 1px; }
 }
 
 .calendar-header {
@@ -234,20 +232,20 @@ const monthlyMoodBreakdown = computed(() => {
   align-items: center;
   justify-content: space-between;
 
-  strong { font-size: 0.88rem; font-weight: 800; color: var(--title); }
+  strong { font-size: 0.92rem; font-weight: 650; color: var(--title); text-align: center; }
 
   button {
-    width: 1.9rem;
-    height: 1.9rem;
-    border: 1px solid var(--border);
-    border-radius: 50%;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 8px;
     background: var(--bg-surface);
     color: var(--text);
-    font-size: 1.05rem;
+    font-size: 1.3rem;
     line-height: 1;
     cursor: pointer;
 
-    &:hover { color: var(--primary); border-color: var(--primary); }
+    &:hover { background: var(--bg-hover); }
   }
 }
 
@@ -255,33 +253,31 @@ const monthlyMoodBreakdown = computed(() => {
 .calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 0.28rem;
+  gap: 0.16rem;
 }
 
 .calendar-weekdays span {
   text-align: center;
-  font-size: 0.68rem;
-  font-weight: 800;
-  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text);
 }
 
 .calendar-cell {
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 1;
+  min-height: 2.5rem;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 0.6rem;
-  background: var(--cell-bg, var(--bg-subtle));
+  border-radius: 50%;
+  background: var(--cell-bg, var(--bg-surface));
   cursor: pointer;
-  transition: transform 120ms ease, border-color 120ms ease;
-
-  &:hover:not(:disabled) { transform: scale(1.08); }
+  &:hover:not(:disabled) { background: var(--bg-hover); }
 
   &.is-empty { background: transparent; cursor: default; }
 
-  &.is-today { border-color: var(--primary); }
+  &.is-today { border-color: var(--primary); background: var(--theme-soft-bg); }
 
   &.is-selected {
     border-color: var(--primary);
@@ -289,8 +285,8 @@ const monthlyMoodBreakdown = computed(() => {
   }
 
   .cell-num {
-    font-size: 0.7rem;
-    font-weight: 800;
+    font-size: 0.84rem;
+    font-weight: 500;
     color: var(--text);
   }
 
@@ -305,8 +301,8 @@ const monthlyMoodBreakdown = computed(() => {
     position: absolute;
     top: 1px;
     left: 3px;
-    font-size: 0.52rem;
-    color: var(--muted);
+    font-size: 0.58rem;
+    color: var(--text);
   }
 
   .cell-ledger-dot {
@@ -323,9 +319,9 @@ const monthlyMoodBreakdown = computed(() => {
 .calendar-mood-filter {
   display: grid;
   gap: 0.35rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text);
 }
 
 .calendar-insights {
@@ -369,20 +365,19 @@ const monthlyMoodBreakdown = computed(() => {
 }
 
 .mood-mini-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
 
   button {
-    width: 1.9rem;
-    height: 1.9rem;
+    padding: 0;
+    min-height: 44px;
     border: 1px solid transparent;
     border-radius: 0.6rem;
-    background: var(--bg-subtle);
-    font-size: 0.95rem;
+    background: var(--bg-surface);
+    font-size: 1.1rem;
     cursor: pointer;
 
-    &.active {
+    &:hover, &.active {
       border-color: var(--primary);
       background: var(--theme-soft-bg, rgba(64, 158, 255, 0.12));
     }

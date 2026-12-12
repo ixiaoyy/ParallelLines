@@ -90,9 +90,16 @@ export const queryKeys = {
   dailyReportHistory: (limit: number) => ["daily-reports", "history", limit] as const,
   dailyReportSession: (sessionId: string) => ["daily-reports", "session", sessionId] as const,
   topicNotificationLevel: (topicId: string) => ["topics", "notification-level", topicId] as const,
+  spaceEntryComments: (entryId: string) => ["space", "comments", entryId] as const,
+  spaceComments: (entryId: string, viewer: string) => ["space", "comments", entryId, viewer] as const,
   spaceRoot: ["space"] as const,
+  spaceWorkspaceRoot: ["space", "me"] as const,
+  spaceProfilesRoot: ["space", "user"] as const,
   spaceWorkspace: (month: string) => ["space", "me", month] as const,
-  spacePublicFeed: (limit = 30) => ["space", "feed", limit] as const,
+  spaceFeedRoot: ["space", "feed"] as const,
+  // 每个访问者、动态来源和标签独立续读；游标由 Vue Query 的 pageParams 保存。
+  spacePublicFeed: (viewer: string, scope: "all" | "following", tag: string, limit: number) =>
+    ["space", "feed", viewer, scope, tag, limit] as const,
   spaceUserPublic: (identifier: string) => ["space", "user", identifier] as const,
   wishTreeMine: (userId: string) => ["wish-tree", "mine", userId] as const,
   wishTreeShared: (shareId: string, userId: string) =>

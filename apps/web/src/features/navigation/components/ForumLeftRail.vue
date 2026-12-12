@@ -3,13 +3,10 @@ import { uiText } from "@/shared/i18n/locale";
 import {
   BulbOutlined,
   CoffeeOutlined,
-  EditOutlined,
-  FileTextOutlined,
   FireOutlined,
   FlagOutlined,
   FolderOpenOutlined,
   HeartOutlined,
-  LikeOutlined,
   NotificationOutlined,
   QuestionCircleOutlined,
   ReadOutlined,
@@ -65,80 +62,6 @@ const boardIcons: Record<string, Component> = {
   lounge: CoffeeOutlined,
 };
 
-const featuredTagNames = [
-  "公告",
-  "集中帖",
-  "精华神帖",
-  "快问快答",
-  "AI 科技",
-  "社会热点",
-  "原创",
-  "资源分享",
-  "福利羊毛",
-  "教程",
-  "作品集",
-  "读书",
-  "健康",
-  "闲聊",
-  "站务反馈",
-  "活动",
-  "发帖模板",
-];
-
-const tagIcons: Record<string, Component> = {
-  公告: NotificationOutlined,
-  集中帖: TeamOutlined,
-  精华神帖: LikeOutlined,
-  快问快答: QuestionCircleOutlined,
-  "AI 科技": BulbOutlined,
-  社会热点: FireOutlined,
-  原创: EditOutlined,
-  资源分享: FolderOpenOutlined,
-  福利羊毛: FireOutlined,
-  教程: FileTextOutlined,
-  作品集: TrophyOutlined,
-  读书: ReadOutlined,
-  健康: HeartOutlined,
-  闲聊: CoffeeOutlined,
-  站务反馈: FlagOutlined,
-  活动: FireOutlined,
-  发帖模板: TagsOutlined,
-};
-
-const tagAccentColors: Record<string, string> = {
-  公告: "#0ea5e9",
-  集中帖: "#06b6d4",
-  精华神帖: "#2563eb",
-  快问快答: "#65a30d",
-  "AI 科技": "#8b5cf6",
-  社会热点: "#ef4444",
-  原创: "#0ea5e9",
-  资源分享: "#ea580c",
-  福利羊毛: "#f59e0b",
-  教程: "#6366f1",
-  作品集: "#db2777",
-  读书: "#be185d",
-  健康: "#10b981",
-  闲聊: "#64748b",
-  站务反馈: "#475569",
-  活动: "#f59e0b",
-  发帖模板: "#14b8a6",
-};
-
-const featuredTags = computed(() => {
-  const byName = new Map(props.tags.map((tag) => [tag.name, tag]));
-  return featuredTagNames.flatMap((name) => {
-    const tag = byName.get(name);
-    return tag ? [tag] : [];
-  });
-});
-
-// Picks the decorative icon used by one featured tag.
-// Key parameter: `tagName` is the display name from the taxonomy API. Return value: a Vue icon component; side effect: none.
-function tagIcon(tagName: string): Component {
-  return tagIcons[tagName] ?? TagsOutlined;
-}
-
 // Picks the decorative icon used by one visible board shortcut.
 // Key parameter: `board` provides the board slug. Return value: a Vue icon component; side effect: none.
 function boardIcon(board: BoardSummary): Component {
@@ -154,28 +77,23 @@ function boardAccessibleLabel(board: BoardSummary): string {
     : uiText("{name}，{count} 个主题", params);
 }
 
-// Exposes a tag accent CSS variable for the rail tag pill.
-// Key parameter: `tagName` is the display name from the taxonomy API. Return value: inline CSS variables; side effect: none.
-function tagAccentStyle(tagName: string): Record<string, string> {
-  return { "--tag-accent": tagAccentColors[tagName] ?? "var(--primary)" };
-}
-
 </script>
 
 <template>
   <div class="forum-left-rail" :class="`forum-left-rail--${variant}`">
-    <aside class="forum-left-rail__panel" :aria-label="uiText('论坛导航')">
-      <RouterLink class="rail-action" :to="{ name: 'new-topic' }" @click="emit('navigate')">{{ uiText("新建主题") }}</RouterLink>
-      <RouterLink class="rail-space-link" :to="{ name: 'personal-space' }" @click="emit('navigate')">
-        <span class="rail-space-link__icon" aria-hidden="true">📖</span>
-        <span class="rail-space-link__copy">
-          <strong>{{ uiText("私密圈") }}</strong>
-          <em>{{ uiText("手账 · 记账 · 圈友") }}</em>
-        </span>
-      </RouterLink>
+    <aside class="forum-left-rail__panel" :aria-label="uiText('话题目录')">
+      <RouterLink v-if="variant === 'mobile'" class="rail-action" :to="{ name: 'new-topic' }" @click="emit('navigate')">{{ uiText("写话题") }}</RouterLink>
+      <nav class="rail-links">
+        <RouterLink :to="{ name: 'board-directory' }" @click="emit('navigate')">
+          <UnorderedListOutlined aria-hidden="true" />{{ uiText("话题目录") }}
+        </RouterLink>
+        <RouterLink :to="{ name: 'user-directory' }" @click="emit('navigate')">
+          <TeamOutlined aria-hidden="true" />{{ uiText("社区成员") }}
+        </RouterLink>
+      </nav>
 
       <section class="rail-section" aria-labelledby="rail-boards-title">
-        <h2 id="rail-boards-title">{{ uiText("公共版块") }}</h2>
+        <h2 id="rail-boards-title">{{ uiText("话题分类") }}</h2>
         <div v-if="boardsLoading" class="rail-skeleton" role="status" :aria-label="uiText('正在加载版块')">
           <span v-for="item in 5" :key="item" class="rail-skeleton-line" aria-hidden="true"></span>
         </div>
@@ -209,15 +127,13 @@ function tagAccentStyle(tagName: string): Record<string, string> {
         <template v-else>
           <div class="rail-tag-list">
             <RouterLink
-              v-for="tag in featuredTags"
+              v-for="tag in tags"
               :key="tag.id"
               class="rail-tag"
-              :style="tagAccentStyle(tag.name)"
               :to="{ name: 'search', query: { q: tag.name, tag: tag.name } }"
               @click="emit('navigate')"
             >
-              <component :is="tagIcon(tag.name)" aria-hidden="true" />
-              <span>{{ tag.name }}</span>
+              <span># {{ tag.name }}</span>
             </RouterLink>
             <RouterLink class="rail-tag rail-tag--all" :to="{ name: 'search' }" @click="emit('navigate')">
               <UnorderedListOutlined aria-hidden="true" />

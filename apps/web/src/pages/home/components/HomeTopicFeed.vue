@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { currentLocale, uiText } from "@/shared/i18n/locale";
+import { uiText } from "@/shared/i18n/locale";
+import { SearchOutlined, SlidersOutlined } from "@ant-design/icons-vue";
 import { computed, onUnmounted, ref, watch } from "vue";
 
 import type { BoardSummary } from "@/entities/board/model";
@@ -7,7 +8,7 @@ import { sortBoardsWithFeedbackLast } from "@/entities/board/order";
 import type { TopicCardVM } from "@/entities/topic/model";
 import OperatorIdentityBadge from "@/features/users/components/OperatorIdentityBadge.vue";
 import type { TagItemVM } from "@/features/tags/model";
-import HomeTopicRow from "@/pages/home/components/HomeTopicRow.vue";
+import TopicCard from "@/features/topics/components/TopicCard.vue";
 import type { DiscoveryTab } from "@/pages/home/discovery";
 import { relativeTime } from "@/shared/lib/format";
 import { topicDetailRoute } from "@/shared/router/topicRoutes";
@@ -35,10 +36,14 @@ const emit = defineEmits<{
   updateBoardFilter: [value: string];
   updateTagFilter: [value: string];
   updateFiltersOpen: [open: boolean];
-  filtersVisibilityChange: [open: boolean];
+  retry: [];
   clearFilters: [];
   deleteTopic: [topic: TopicCardVM];
 }>();
+
+// 只筛当前批次；保留旧书签的 title 参数，不把标题筛选当成全站查询。
+const titleInput = ref(props.titleFilter);
+watch(() => props.titleFilter, (value) => { titleInput.value = value; });
 
 const displayLimit = ref(5);
 const infiniteScrollActive = ref(false);
@@ -51,8 +56,8 @@ const hasActiveFilters = computed(() =>
 const emptyTitle = computed(() => (hasActiveFilters.value ? "没有符合筛选的主题" : "还没有公开主题"));
 const emptyDescription = computed(() =>
   hasActiveFilters.value
-    ? "换一个标题、版块或标签条件，通常能更快找到相关线索。"
-    : "从第一个真实问题开始，标题写清现象、环境和期望结果。",
+    ? "当前列表没有匹配的话题，试试站内搜索。"
+    : "分享你的经验，或者向圈友提一个问题。",
 );
 const boardOptions = computed(() =>
   sortBoardsWithFeedbackLast(props.boards, (left, right) => left.name.localeCompare(right.name, "zh-Hans-CN")),
@@ -95,12 +100,6 @@ function setupObserver() {
   observer.observe(scrollTriggerRef.value);
 }
 
-// Requests the parent-owned filter panel visibility so the hero icon and feed panel stay synchronized.
-// Key parameters: `open` is the desired panel state. Side effect: emits the requested state to HomePage.
-function requestFiltersOpen(open: boolean) {
-  emit("updateFiltersOpen", open);
-}
-
 // Detects AI-operated daily program topics from durable tags and local activity date.
 // Key parameter: mapped topic card. Return value: true when the row should be promoted in today's home feed.
 function isTodayProgram(topic: TopicCardVM) {
@@ -127,20 +126,11 @@ watch(
   },
 );
 
+// 从带版块或标签的链接进入时直接显示对应条件；标题输入独立常显。
 watch(
-  hasActiveFilters,
-  (active) => {
-    if (active && !props.filtersOpen) {
-      requestFiltersOpen(true);
-    }
-  },
-  { immediate: true },
-);
-
-watch(
-  () => props.filtersOpen,
-  (open) => {
-    emit("filtersVisibilityChange", open);
+  () => [props.boardFilter, props.tagFilter],
+  ([board, tag]) => {
+    if ((board || tag) && !props.filtersOpen) emit("updateFiltersOpen", true);
   },
   { immediate: true },
 );
@@ -150,20 +140,47 @@ onUnmounted(() => observer?.disconnect());
 
 <template>
   <section class="home-topic-feed" :aria-label="uiText('主题发现流')">
+    <header class="stream-head">
+      <h1>{{ uiText('话题') }}</h1>
+      <RouterLink class="directory-link" :to="{ name: 'board-directory' }">{{ uiText("话题目录") }}</RouterLink>
+      <RouterLink class="write-link" :to="{ name: 'new-topic' }">{{ uiText("写话题") }}</RouterLink>
+    </header>
+
     <div class="tabs">
-      <div class="tab-list" role="tablist" :aria-label="uiText('主题筛选')">
+      <div class="tab-list" role="group" :aria-label="uiText('主题筛选')">
         <button
           v-for="tab in tabs"
           :key="tab.key"
           type="button"
-          role="tab"
-          :aria-selected="activeTab === tab.key"
+          :aria-pressed="activeTab === tab.key"
           :class="['tab', { active: activeTab === tab.key }]"
           @click="emit('selectTab', tab.key)"
         >
           {{ uiText(tab.label) }}
         </button>
       </div>
+      <form class="title-filter" role="search" :aria-label="uiText('搜索首页主题')" @submit.prevent="emit('updateTitleFilter', titleInput)">
+        <label>
+          <SearchOutlined aria-hidden="true" />
+          <input
+            v-model="titleInput"
+            type="search"
+            :aria-label="uiText('在当前列表中筛选')"
+            :placeholder="uiText('筛选标题')"
+            @input="!($event.target as HTMLInputElement).value && emit('updateTitleFilter', '')"
+          />
+        </label>
+        <button
+          type="button"
+          :class="{ active: filtersOpen || hasActiveFilters }"
+          :aria-expanded="filtersOpen"
+          aria-controls="topic-feed-filters"
+          :aria-label="filtersOpen ? uiText('收起筛选') : uiText('展开筛选')"
+          @click="emit('updateFiltersOpen', !filtersOpen)"
+        >
+          <SlidersOutlined aria-hidden="true" />
+        </button>
+      </form>
     </div>
 
     <section
@@ -195,17 +212,6 @@ onUnmounted(() => observer?.disconnect());
     </section>
 
     <div v-if="filtersOpen" id="topic-feed-filters" class="topic-filter-panel" :aria-label="uiText('主题过滤')">
-      <label class="topic-filter-field topic-filter-field--title">
-        <span>{{ uiText("标题关键词") }}</span>
-        <input
-          :value="titleFilter"
-          type="search"
-          :placeholder="uiText('只匹配标题')"
-          autocomplete="off"
-          @input="emit('updateTitleFilter', ($event.target as HTMLInputElement).value)"
-        />
-      </label>
-
       <label class="topic-filter-field">
         <span>{{ uiText("版块") }}</span>
         <select :value="boardFilter" @change="emit('updateBoardFilter', ($event.target as HTMLSelectElement).value)">
@@ -235,14 +241,6 @@ onUnmounted(() => observer?.disconnect());
       </datalist>
     </div>
 
-    <div class="feed-header" :class="{ 'feed-header--with-admin-actions': canDeleteTopics }" aria-hidden="true">
-      <span>{{ uiText("主题") }}</span>
-      <span>{{ uiText("回复") }}</span>
-      <span>{{ uiText("浏览") }}</span>
-      <span>{{ currentLocale === "en-US" ? uiText("主题活动") : uiText("活动") }}</span>
-      <span v-if="canDeleteTopics">{{ uiText("管理") }}</span>
-    </div>
-
     <div v-if="loading" class="feed-skeleton" role="status" :aria-label="uiText('正在加载主题')">
       <div v-for="item in 4" :key="item" class="skeleton-row" aria-hidden="true">
         <span class="skeleton-avatar"></span>
@@ -250,23 +248,26 @@ onUnmounted(() => observer?.disconnect());
           <i></i>
           <b></b>
         </span>
-        <span class="skeleton-metric"></span>
-        <span class="skeleton-metric"></span>
-        <span class="skeleton-activity"></span>
       </div>
     </div>
-    <p v-else-if="error" class="panel-state panel-state--error" role="alert">{{ uiText("暂时无法加载主题，请稍后刷新。") }}</p>
+    <p v-else-if="error" class="panel-state panel-state--error" role="alert">
+      {{ uiText("暂时无法加载主题，请稍后刷新。") }}
+      <button type="button" @click="emit('retry')">{{ uiText("重试") }}</button>
+    </p>
     <div v-else-if="!topics.length" class="feed-empty">
       <strong>{{ uiText(emptyTitle) }}</strong>
       <p>{{ uiText(emptyDescription) }}</p>
       <div class="feed-empty__actions">
         <button v-if="hasActiveFilters" type="button" @click="emit('clearFilters')">{{ uiText("清空筛选") }}</button>
+        <RouterLink v-if="titleFilter" :to="{ name: 'search', query: { q: titleFilter } }">{{ uiText("搜索全站") }}</RouterLink>
         <RouterLink v-if="canPublishTopic" :to="{ name: 'new-topic' }">{{ uiText("发布主题") }}</RouterLink>
         <RouterLink :to="{ name: 'board-directory' }">{{ uiText("浏览版块") }}</RouterLink>
       </div>
     </div>
     <template v-else>
-      <HomeTopicRow
+      <TopicCard
+        appearance="discovery"
+        class="home-topic-row"
         v-for="topic in slicedTopics"
         :key="topic.id"
         :topic="topic"
@@ -275,9 +276,9 @@ onUnmounted(() => observer?.disconnect());
         @delete-topic="emit('deleteTopic', $event)"
       />
 
-      <div class="feed-load-container">
+      <div v-if="topics.length > displayLimit || infiniteScrollActive" class="feed-load-container">
         <div v-if="topics.length > displayLimit" class="load-more-action">
-          <button class="btn-load-more" @click="handleLoadMore">{{ uiText("显示全部主题") }} <span class="arrow">→</span></button>
+          <button class="btn-load-more" @click="handleLoadMore">{{ uiText("查看更多话题") }} <span class="arrow">→</span></button>
         </div>
         <div v-if="infiniteScrollActive" ref="scrollTriggerRef" class="scroll-trigger">
           <div v-if="displayLimit < topics.length" class="loading-spinner">
@@ -286,7 +287,7 @@ onUnmounted(() => observer?.disconnect());
             <span class="dot"></span>
             {{ uiText("正在加载更多...") }}
           </div>
-          <div v-else class="all-loaded">{{ uiText("已显示全部主题") }}</div>
+          <div v-else class="all-loaded">{{ uiText("已显示本批话题") }}</div>
         </div>
       </div>
     </template>

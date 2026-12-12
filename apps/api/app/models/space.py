@@ -179,6 +179,23 @@ class SpaceJournalEntry(IntegerPrimaryKeyMixin, TimestampMixin, Base):
     user: Mapped[User] = relationship("User", lazy="selectin")
 
 
+class SpaceJournalComment(IntegerPrimaryKeyMixin, TimestampMixin, Base):
+    """动态下的独立纯文本评论；可见范围随原动态变化，不复制权限或作者资料。"""
+
+    __tablename__ = "space_journal_comments"
+    __table_args__ = (
+        Index("ix_space_journal_comments_entry_id_id", "entry_id", "id"),
+    )
+
+    entry_id: Mapped[str] = mapped_column(
+        ForeignKey("space_journal_entries.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    content: Mapped[str] = mapped_column(String(500), nullable=False)
+
+
 class SpaceLedgerEntry(IntegerPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "space_ledger_entries"
     __table_args__ = (

@@ -1,5 +1,6 @@
+import { circleWriteSignal } from "@/features/auth/circleSession";
 import { uiText } from "@/shared/i18n/locale";
-import { ApiError, apiRequest, getAccessToken, hasAccessToken } from "@/shared/api/client";
+import { ApiError, apiBlob, apiDelete, apiGet, apiGetEnvelope, apiPost, apiRequest, getAccessToken, hasAccessToken } from "@/shared/api/client";
 
 import {
   currentMonthString,
@@ -10,6 +11,10 @@ import {
   LEDGER_PAYMENT_METHODS,
   todayDateString,
   type SpaceJournalCreatePayload,
+  type SpaceComment,
+  type SpaceCommentPage,
+  type SpaceFeedPage,
+  type SpaceFeedScope,
   type SpaceJournalItem,
   type SpaceJournalUpdatePayload,
   type SpaceLedgerCategoryBreakdown,
@@ -298,7 +303,7 @@ async function requestSpaceSave<Result>(
   try {
     // 同时约束鉴权刷新的总等待时间；共享请求内部的刷新不一定接收此信号。
     return await Promise.race([deadline, apiRequest<Result>(path, {
-      method, body: JSON.stringify(payload), signal: controller.signal,
+      method, body: JSON.stringify(payload), signal: AbortSignal.any([controller.signal, circleWriteSignal()]),
     })]);
   } finally {
     clearTimeout(timeout!);
@@ -412,9 +417,14 @@ export async function syncLocalSpaceToCloud(): Promise<{
     const needsCloudReview = awaitingLocalCheckpoint || !(error instanceof ApiError)
       || error.status === 0 || error.status >= 500 || error.code === "identity_changed";
     const progress = uiText("已确认同步 {journals} 篇手账、{ledgers} 笔账单；本机仍有 {pendingJournals} 篇手账、{pendingLedgers} 笔账单待处理。", { journals: journalsSynced, ledgers: ledgersSynced, pendingJournals: savedPending.journalCount, pendingLedgers: savedPending.ledgerCount });
+    // 历史本机附件没有动态归属，明确引导重新上传，不能静默移除图片继续同步。
+    const imageRejected = error instanceof ApiError && ["space_image_invalid", "space_image_unavailable"].includes(error.code);
     const reason = needsCloudReview
       ? uiText("本次结果或本机同步进度未能确认，请先核对云端和本机记录，不要直接重试；刷新页面也不能消除重复风险。")
-      : uiText("同步已停止，未完成记录仍保留在本机。{reason}", { reason: error instanceof Error ? uiText(error.message) : uiText("请检查后重试") });
+      : uiText("同步已停止，未完成记录仍保留在本机。{reason}", {
+        reason: imageRejected ? uiText("旧配图无法直接同步，请在原记录中重新上传。")
+          : error instanceof Error ? uiText(error.message) : uiText("请检查后重试"),
+      });
     const failure = new SpaceLocalSyncError(
       progress + reason, journalsSynced, ledgersSynced,
       savedPending.journalCount, savedPending.ledgerCount, needsCloudReview,
@@ -431,7 +441,10 @@ export async function fetchMySpaceWorkspace(month = currentMonthString()): Promi
     return buildWorkspaceFromLocal(month);
   }
   const query = month ? `?month=${encodeURIComponent(month)}` : "";
-  return apiRequest<SpaceMyWorkspace>(`/space/me${query}`);
+  // 与成员空间相同的单次读取时限；失败交由原页面提示，不能替换成本机记录。
+  return apiRequest<SpaceMyWorkspace>(`/space/me${query}`, {
+    cache: "no-store", signal: AbortSignal.timeout(15_000),
+  });
 }
 
 export async function updateMySpaceSettings(
@@ -521,6 +534,7 @@ export async function deleteSpaceJournal(entryId: string): Promise<boolean> {
   if (hasAccessToken() && !entryId.startsWith("local-")) {
     return apiRequest<boolean>(`/space/journals/${encodeURIComponent(entryId)}`, {
       method: "DELETE",
+      signal: circleWriteSignal(),
     });
   }
 
@@ -536,6 +550,7 @@ export async function likeSpaceJournal(entryId: string): Promise<SpaceJournalIte
       `/space/journals/${encodeURIComponent(entryId)}/like`,
       {
         method: "POST",
+        signal: circleWriteSignal(),
       },
     );
   }
@@ -559,6 +574,7 @@ export async function reactSpaceJournal(
       `/space/journals/${encodeURIComponent(entryId)}/react`,
       {
         method: "POST",
+        signal: circleWriteSignal(),
         body: JSON.stringify({ kind }),
       },
     );
@@ -607,6 +623,7 @@ export async function deleteSpaceLedgerEntry(entryId: string): Promise<boolean> 
   if (hasAccessToken() && !entryId.startsWith("local-")) {
     return apiRequest<boolean>(`/space/ledger/${encodeURIComponent(entryId)}`, {
       method: "DELETE",
+      signal: circleWriteSignal(),
     });
   }
 
@@ -616,28 +633,67 @@ export async function deleteSpaceLedgerEntry(entryId: string): Promise<boolean> 
   return true;
 }
 
-export async function fetchPublicSpaceFeed(limit = 30): Promise<SpaceJournalItem[]> {
-  return apiRequest<SpaceJournalItem[]>(`/space/feed?limit=${limit}`);
+/** 根据服务端已授权的时间线续读。标签保留原文；游标只透传，不能据浏览器时间拼装。 */
+export async function fetchSpaceFeedPage(
+  scope: SpaceFeedScope, tag: string, cursor: string | null, limit: number, signal: AbortSignal,
+): Promise<SpaceFeedPage> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (scope === "following") params.set("scope", scope);
+  if (tag) params.set("tag", tag);
+  if (cursor) params.set("cursor", cursor);
+  const { data, meta } = await apiGetEnvelope<SpaceJournalItem[]>(`/space/feed?${params}`, {
+    cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+  });
+
+  // 旧版只能展示未筛选的第一页；不能把旧接口忽略筛选条件的全站结果当成关注流。
+  const next = meta?.next_cursor;
+  const ids = meta?.following_author_ids;
+  const followingAuthorIds = Array.isArray(ids) && ids.every(id => typeof id === "string") ? ids : null;
+  if (!Array.isArray(data) || ((scope === "following" || tag || cursor) && (next === undefined || !followingAuthorIds))) {
+    throw new Error("动态接口未返回有效分页信息");
+  }
+  if (next != null && (typeof next !== "string" || !next || next === cursor || !data.length)) {
+    throw new Error("动态游标未推进");
+  }
+  return { items: data, nextCursor: next ?? null, followingAuthorIds };
 }
 
-export async function fetchPublicUserSpace(identifier: string): Promise<SpacePublicProfile> {
-  try {
-    return await apiRequest<SpacePublicProfile>(
-      `/space/users/${encodeURIComponent(identifier)}`,
-    );
-  } catch {
-    // 接口不可用时只返回空空间，绝不把本机手账展示到他人主页。
-    return {
-      user_id: identifier,
-      username: identifier,
-      display_name: null,
-      avatar_url: null,
-      bio: null,
-      space_title: "",
-      space_subtitle: "",
-      cover_preset: "aurora",
-      public_journal_count: 0,
-      journals: [],
-    };
-  }
+/** 仅获取服务端允许当前访问者查看的空间；失败由面板显示，不能当成空空间。 */
+export function fetchPublicUserSpace(identifier: string): Promise<SpacePublicProfile> {
+  return apiGet<SpacePublicProfile>(`/space/users/${encodeURIComponent(identifier)}`, {
+    cache: "no-store", signal: AbortSignal.timeout(15_000),
+  });
+}
+
+/** 仅用已解析的上传编号构造站内请求；历史外链绝不能携带当前用户的鉴权头。 */
+export async function fetchSpacePhoto(id: string, thumbnail: boolean, signal: AbortSignal) {
+  const rendition = thumbnail ? "thumbnail" : "content";
+  const response = await apiBlob(`/uploads/${encodeURIComponent(id)}/${rendition}`, {
+    cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+  });
+  if (!response.blob.type.startsWith("image/")) throw new Error(uiText("图片暂不可用"));
+  return response.blob;
+}
+
+/** 按服务端游标向前读取评论，不并发抓取整条动态历史。 */
+export function fetchSpaceComments(id: string, before: string | null, signal: AbortSignal) {
+  const cursor = before ? `?before=${encodeURIComponent(before)}` : "";
+  return apiGet<SpaceCommentPage>(`/space/journals/${encodeURIComponent(id)}/comments${cursor}`, {
+    cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+  });
+}
+
+/** 发送纯文字评论，超时不自动重发，保留用户输入供核对。 */
+export function createSpaceComment(id: string, content: string) {
+  return apiPost<SpaceComment, { content: string }>(
+    `/space/journals/${encodeURIComponent(id)}/comments`, { content }, { signal: AbortSignal.any([circleWriteSignal(), AbortSignal.timeout(15_000)]) },
+  );
+}
+
+/** 仅请求删除当前动态中指定的评论，服务端重新校验归属。 */
+export function deleteSpaceComment(id: string, commentId: string) {
+  return apiDelete<boolean>(
+    `/space/journals/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`,
+    { signal: AbortSignal.any([circleWriteSignal(), AbortSignal.timeout(15_000)]) },
+  );
 }

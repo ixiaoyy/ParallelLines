@@ -1,4 +1,4 @@
-export type UploadKind = "post_attachment" | "avatar" | "catalog_icon";
+export type UploadKind = "post_attachment" | "space_image" | "avatar" | "catalog_icon";
 
 export interface UploadResponse {
   id: string;

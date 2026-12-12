@@ -137,7 +137,8 @@ class ForumTopicCommands:
             raise e
         title = filtered["title"].strip()
         raw_md = filtered["raw_md"].strip()
-        cooked_html = self._content._render_required_markdown(raw_md)
+        # 人工发帖使用章节排版，内部定时内容仍按原规则渲染。
+        cooked_html = self._content._render_required_markdown(raw_md, article=request is not None)
         topic_slug = await self._unique_topic_slug(board.id, title)
         tags = await self._resolve_tags(normalized_tags)
         now = utcnow()

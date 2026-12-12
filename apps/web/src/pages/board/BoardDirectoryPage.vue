@@ -267,8 +267,7 @@ function boardPurpose(board: BoardSummary) {
 <template>
   <div class="board-directory-page">
     <header class="discover-hero">
-      <h1>{{ uiText("发现内容") }}</h1>
-      <p>{{ uiText("按版块进入，按标签筛选。") }}</p>
+      <h1>{{ uiText("话题目录") }}</h1>
 
       <label class="discover-search" for="board-directory-search">
         <SearchOutlined aria-hidden="true" />
@@ -276,6 +275,7 @@ function boardPurpose(board: BoardSummary) {
           id="board-directory-search"
           v-model="searchQuery"
           type="search"
+          :aria-label="uiText('搜索版块或标签')"
           :placeholder="uiText('搜索版块或标签')"
           autocomplete="off"
         />
@@ -286,12 +286,12 @@ function boardPurpose(board: BoardSummary) {
       {{ uiText("部分入口暂时不可用，请稍后刷新。") }}
     </div>
 
-    <main class="discover-stack" :aria-label="uiText('内容发现入口')">
+    <div class="discover-stack" :aria-label="uiText('内容发现入口')">
       <section class="discover-section" aria-labelledby="recommended-boards-title">
         <div class="section-head">
           <h2 id="recommended-boards-title">
             <StarFilled aria-hidden="true" />
-            {{ uiText("推荐版块") }}
+            {{ uiText("推荐分类") }}
           </h2>
           <button
             v-if="hasExpandableRecommendedBoards"
@@ -334,7 +334,7 @@ function boardPurpose(board: BoardSummary) {
         <div class="section-head">
           <h2 id="all-boards-title">
             <AppstoreOutlined aria-hidden="true" />
-            {{ uiText("全部版块") }}
+            {{ uiText("所有分类") }}
           </h2>
           <button v-if="hasHiddenBoards" type="button" @click="setDirectorySectionExpanded('boards', true)">
             {{ uiText("查看全部") }}
@@ -404,7 +404,7 @@ function boardPurpose(board: BoardSummary) {
           <RightOutlined aria-hidden="true" />
         </em>
       </RouterLink>
-    </main>
+    </div>
 
     <div v-if="!boardsQuery.isLoading.value && !tagsQuery.isLoading.value && !hasVisibleResults" class="directory-state">
       {{ uiText("没有匹配的版块或标签。") }}

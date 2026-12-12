@@ -32,6 +32,11 @@ declare module "vue-router" {
 export const router = createRouter({
   history: createWebHistory(),
   scrollBehavior(to, from, savedPosition) {
+    // 圈子原图只加一层同页历史。旧链接的空格可能从 %20 规范化为 +，按路径判断，避免滚动底图。
+    if ((to.name === "personal-space" || to.name === "user-profile") &&
+        to.path === from.path && window.history.state?.circlePhoto) {
+      return false;
+    }
     if (savedPosition) {
       return savedPosition;
     }

@@ -633,6 +633,12 @@ export interface components {
     ApiResponse_SiteVisitRecordResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_SpaceJournalCommentPage_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_SpaceJournalCommentResponse_: {
+      [key: string]: unknown;
+    };
     ApiResponse_SpaceJournalItemResponse_: {
       [key: string]: unknown;
     };
@@ -950,7 +956,7 @@ export interface components {
     };
     Body_upload_file_api_v1_uploads_post: {
       file: string;
-      kind?: "post_attachment" | "avatar" | "catalog_icon";
+      kind?: "post_attachment" | "avatar" | "catalog_icon" | "space_image";
     };
     CatalogAiDimensionResponse: {
       key: string;
@@ -2253,6 +2259,31 @@ export interface components {
       level?: number;
       username: string;
     };
+    SpaceJournalCommentAuthor: {
+      avatar_url?: string | null;
+      current_status?: string;
+      display_name?: string | null;
+      id: string;
+      is_persona: boolean;
+      level?: number;
+      persona_kind: "editorial" | "automation" | "fictional" | null;
+      username: string;
+    };
+    SpaceJournalCommentCreateRequest: {
+      content: string;
+    };
+    SpaceJournalCommentPage: {
+      items: Array<components["schemas"]["SpaceJournalCommentResponse"]>;
+      next_before: string | null;
+    };
+    SpaceJournalCommentResponse: {
+      author: components["schemas"]["SpaceJournalCommentAuthor"];
+      can_delete: boolean;
+      content: string;
+      created_at: string;
+      entry_id: string;
+      id: string;
+    };
     SpaceJournalCreateRequest: {
       card_theme?: "paper" | "sky" | "mint" | "sunset" | "lavender" | "grid";
       checklist?: Array<components["schemas"]["SpaceChecklistItem"]>;
@@ -3526,6 +3557,13 @@ export interface paths {
     "/api/v1/space/journals/{entry_id}": {
       delete: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "delete_journal_entry_api_v1_space_journals__entry_id__delete" };
       patch: { response: components["schemas"]["ApiResponse_SpaceJournalItemResponse_"]; operationId: "update_journal_entry_api_v1_space_journals__entry_id__patch" };
+    };
+    "/api/v1/space/journals/{entry_id}/comments": {
+      get: { response: components["schemas"]["ApiResponse_SpaceJournalCommentPage_"]; operationId: "list_journal_comments_api_v1_space_journals__entry_id__comments_get" };
+      post: { response: components["schemas"]["ApiResponse_SpaceJournalCommentResponse_"]; operationId: "create_journal_comment_api_v1_space_journals__entry_id__comments_post" };
+    };
+    "/api/v1/space/journals/{entry_id}/comments/{comment_id}": {
+      delete: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "delete_journal_comment_api_v1_space_journals__entry_id__comments__comment_id__delete" };
     };
     "/api/v1/space/journals/{entry_id}/like": {
       post: { response: components["schemas"]["ApiResponse_SpaceJournalItemResponse_"]; operationId: "like_journal_entry_api_v1_space_journals__entry_id__like_post" };

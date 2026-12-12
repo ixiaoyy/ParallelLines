@@ -75,7 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--all-files",
         action="store_true",
-        help="Migrate every local upload row instead of only image uploads.",
+        help="Include non-image uploads. Private space images are never migrated.",
     )
     parser.add_argument(
         "--include-deleted",
@@ -155,7 +155,8 @@ def upload_filters(options: MigrationOptions) -> list[object]:
     Key parameter is the parsed migration options. Return value is a list of SQL
     expressions. Side effect: none.
     """
-    filters: list[object] = [Upload.storage_backend == "local"]
+    # 空间原图与缩略图均依赖动态的实时权限；即使 --all-files 也不得转到公开存储。
+    filters: list[object] = [Upload.storage_backend == "local", Upload.kind != "space_image"]
     if not options.all_files:
         filters.append(Upload.is_image.is_(True))
     if not options.include_deleted:

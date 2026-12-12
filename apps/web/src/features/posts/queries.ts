@@ -43,6 +43,10 @@ export function useCreatePost(topicId: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient();
 
   return useMutation<PostResponse, Error, CreatePostRequest>({
+    // 圈子写入不能在离线队列里等待换号或重连后自动补发。
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
     mutationFn: (payload) => {
       const id = toValue(topicId);
       if (!id || !hasAccessToken()) {
@@ -51,8 +55,9 @@ export function useCreatePost(topicId: MaybeRefOrGetter<string>) {
 
       return createPost(id, payload);
     },
-    onSuccess: () => {
-      const id = toValue(topicId);
+    onSuccess: (created) => {
+      // 请求期间可能已经转到其他话题，只刷新回执所属的原话题。
+      const id = created.topic_id;
       void queryClient.invalidateQueries({ queryKey: queryKeys.posts(id) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.topic(id) });
     },
@@ -64,6 +69,10 @@ export function useUpdatePost(topicId: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient();
 
   return useMutation<PostResponse, Error, { postId: string; payload: UpdatePostRequest }>({
+    // 圈子写入不能在离线队列里等待换号或重连后自动补发。
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
     mutationFn: ({ postId, payload }) => {
       if (!postId || !hasAccessToken()) {
         throw new Error("authentication_required");

@@ -35,6 +35,9 @@ async def upload_file(
     elif kind == "catalog_icon":
         # 图标先暂存，管理员绑定到分类或项目后才向访客开放读取。
         upload = await service.create_catalog_icon(file, current_user, request)
+    elif kind == "space_image":
+        # 上传阶段仅本人能预览，发布时由空间服务在同一事务内绑定图片。
+        upload = await service.create_space_image(file, current_user, request)
     else:
         upload = await service.create_post_upload(
             file,
@@ -91,6 +94,7 @@ async def get_upload_content(
     content = await service.read_upload_content(upload)
     headers = upload_file_headers(
         current_user,
+        space_image=upload.kind == "space_image",
         content_disposition=content_disposition(
             upload.original_filename,
             inline=inline,
@@ -125,6 +129,7 @@ async def get_upload_thumbnail(
 
     headers = upload_file_headers(
         current_user,
+        space_image=thumbnail.upload.kind == "space_image",
         content_disposition=content_disposition(
             f"{thumbnail.upload.id}-thumbnail.webp",
             inline=True,
@@ -137,17 +142,20 @@ async def get_upload_thumbnail(
     )
 
 
-def upload_file_headers(current_user: object | None, *, content_disposition: str) -> dict[str, str]:
-    """Build safe cache and disposition headers for upload file responses.
-
-    Key parameters are the optional current user and final Content-Disposition
-    value. Return value is a response header dict. Side effect: none.
-    """
+def upload_file_headers(
+    current_user: object | None, *, content_disposition: str, space_image: bool = False
+) -> dict[str, str]:
+    """按访问者和文件用途返回原图或缩略图响应头；空间图片始终禁用持久缓存。"""
     return {
-        "Cache-Control": scoped_cache_control(
-            current_user,
-            max_age=86_400,
-            stale_while_revalidate=604_800,
+        # 动态可从公开改为互关或私密，匿名读图也不能留下共享缓存。
+        "Cache-Control": (
+            "private, no-store"
+            if space_image
+            else scoped_cache_control(
+                current_user,
+                max_age=86_400,
+                stale_while_revalidate=604_800,
+            )
         ),
         "Content-Disposition": content_disposition,
         "X-Content-Type-Options": "nosniff",

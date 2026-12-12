@@ -1,0 +1,344 @@
+.moment-composer {
+  --moment-muted: color-mix(in srgb, var(--text) 76%, var(--muted));
+
+  padding: 0.75rem 1.25rem;
+  background: var(--bg-surface);
+  color: var(--title);
+  border-bottom: 1px solid var(--border);
+
+  button:not(.ui-button),
+  input,
+  textarea {
+    padding: 0;
+    border: none;
+    color: inherit;
+    background: transparent;
+  }
+
+  button:not(:disabled) { cursor: pointer; }
+
+  :disabled { cursor: not-allowed; }
+  button:disabled:not(.ui-button) { opacity: 0.58; }
+
+  :is(a, button, select, input, textarea):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  ::placeholder { color: var(--moment-muted); }
+}
+
+.moment-composer__guest,
+.moment-composer__line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.875rem;
+  align-items: start;
+}
+
+.moment-composer__guest {
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+  color: var(--moment-muted);
+  overflow-wrap: anywhere;
+
+  .anticon { font-size: 1.2rem; }
+
+  strong {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--title);
+  }
+
+  &:hover strong { text-decoration: underline; }
+}
+
+.moment-composer__loading {
+  min-height: 44px;
+  background: var(--bg-app);
+  border-radius: 8px;
+}
+
+.moment-composer__line {
+  .avatar { box-shadow: none; }
+
+  .moment-composer__resume {
+    min-height: 44px;
+    font: inherit;
+    text-align: start;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  textarea {
+    width: 100%;
+    min-height: 44px;
+    padding-block: 0.625rem;
+    resize: none;
+    font: inherit;
+    font-size: 1rem;
+    line-height: 1.5;
+    border-radius: 4px;
+
+    &[rows="1"] { overflow: hidden; }
+    // 短动态让出首屏给照片和圈友；不支持自适应高度的浏览器仍按四行编辑。
+    @supports (field-sizing: content) {
+      &:not([rows="1"]) {
+        field-sizing: content;
+        min-height: 4.25rem;
+        max-height: 13.25rem;
+      }
+    }
+  }
+
+  .moment-composer__photos {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+    gap: 0.35rem;
+    font-size: 0.875rem;
+    color: var(--text);
+
+    .anticon {
+      color: color-mix(in srgb, var(--accent-geek) 52%, var(--title));
+      font-size: 1.2rem;
+    }
+
+    &:hover:not(:disabled) { text-decoration: underline; }
+  }
+}
+
+.moment-composer__draft {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: center;
+  color: var(--moment-muted);
+  line-height: 1.5;
+  font-size: 0.8rem;
+
+  button {
+    flex: none;
+    min-height: 2.25rem;
+    text-decoration: underline;
+    text-underline-offset: 0.2rem;
+  }
+}
+
+.moment-composer__review {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  align-items: center;
+  color: var(--title);
+  line-height: 1.6;
+  font-size: 0.9rem;
+
+  button {
+    min-height: 44px;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.moment-composer__options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+
+  p {
+    margin: 0;
+    font-size: 0.875rem;
+    color: #b91c1c;
+  }
+}
+
+// 行内修改仍属于原动态，沿用作者信息和图文边距，不再嵌套一张发布卡片。
+.moment-composer--editing {
+  padding: 0.2rem 0;
+  border: 0;
+  background: transparent;
+
+  .moment-composer__line { grid-template-columns: minmax(0, 1fr) auto; }
+
+  .moment-composer__title {
+    width: 100%;
+    margin-bottom: 0.55rem;
+    padding: 0.5rem 0;
+    font-size: 1.05rem;
+    font-weight: 650;
+  }
+
+  .moment-composer__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.8rem;
+    button {
+      min-height: 2.15rem;
+      color: var(--entry-link);
+      font-size: 0.9rem;
+      overflow-wrap: anywhere;
+      .anticon { font-size: 0.75rem; }
+    }
+  }
+}
+
+.moment-composer__gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr));
+  padding: 0;
+  margin: 0.5rem 0 0;
+  list-style: none;
+  gap: 0.4rem;
+
+  li {
+    position: relative;
+    aspect-ratio: 1;
+    min-width: 0;
+    background: var(--bg-subtle);
+    border-radius: 0.5rem;
+  }
+
+  .moment-composer__preview {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
+
+  .moment-composer__preview > span {
+    display: grid;
+    height: 100%;
+    padding: 1.8rem 0.2rem 0.2rem;
+    place-items: center;
+    font-size: 0.8rem;
+    text-align: center;
+    color: var(--text);
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+  }
+
+  .moment-composer__remove {
+    position: absolute;
+    inset: 0 0 auto auto;
+    display: grid;
+    place-items: start end;
+    // 保留右上角的触控面积，裁去向内的角，点照片中心始终是预览而非移除。
+    width: 44px;
+    height: 44px;
+    border-bottom-left-radius: 100%;
+
+    .anticon {
+      display: grid;
+      place-items: center;
+      margin: 0.25rem;
+      width: 1.5rem;
+      height: 1.5rem;
+      font-size: 0.85rem;
+      color: white;
+      background: rgb(15 23 42 / 75%);
+      border-radius: 50%;
+    }
+  }
+}
+
+.moment-composer__extras {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.875rem;
+  padding-block: 0.35rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--moment-muted);
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  input {
+    min-height: 44px;
+    width: 100%;
+    min-width: 0;
+    font-size: 0.875rem;
+    color: var(--title);
+  }
+}
+
+.moment-composer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+
+  select {
+    max-width: 100%;
+    min-height: 44px;
+    margin-right: auto;
+    border: none;
+    background: var(--bg-surface);
+    color: var(--title);
+    font-size: 0.875rem;
+  }
+
+  .ui-button { min-height: 44px; }
+
+  .moment-composer__cancel {
+    min-width: 44px;
+    min-height: 44px;
+    color: var(--text);
+    font-size: 0.875rem;
+
+    &:hover:not(:disabled) { text-decoration: underline; }
+  }
+}
+
+.moment-composer__count {
+  color: var(--moment-muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .moment-composer:not(.moment-composer--editing) { padding: 0.65rem 0.875rem; }
+
+  .moment-composer__line,
+  .moment-composer__guest { gap: 0.55rem; }
+
+  .moment-composer__line .moment-composer__photos > span:not(.anticon) {
+    display: none;
+  }
+
+  .moment-composer__extras { gap: 0.25rem 0.5rem; }
+
+  .moment-composer__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: end;
+    column-gap: 0.5rem;
+
+    select,
+    .moment-composer__count { justify-self: start; }
+    .moment-composer__count { grid-area: 1 / 2; }
+  }
+}
+
+@media (max-width: 480px) {
+  .moment-composer__gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 380px) {
+  .moment-composer__extras { grid-template-columns: minmax(0, 1fr); }
+}

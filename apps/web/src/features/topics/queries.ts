@@ -120,6 +120,10 @@ export function useCreateTopic() {
   const queryClient = useQueryClient();
 
   return useMutation<TopicResponse, Error, { boardSlug: string; payload: CreateTopicRequest }>({
+    // 圈子写入不能在离线队列里等待换号或重连后自动补发。
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
     mutationFn: ({ boardSlug, payload }) => {
       if (!hasAccessToken()) {
         throw new Error("authentication_required");

@@ -1,3 +1,4 @@
+import { circleWriteSignal } from "@/features/auth/circleSession";
 import { apiDelete, apiGet, apiPost, apiRequest } from "@/shared/api/client";
 
 import type {
@@ -15,12 +16,13 @@ export function fetchPosts(topicId: string, sort: PostSort = "chronological"): P
 }
 
 export function createPost(topicId: string, payload: CreatePostRequest): Promise<PostResponse> {
-  return apiPost<PostResponse, CreatePostRequest>(`/topics/${topicId}/posts`, payload);
+  return apiPost<PostResponse, CreatePostRequest>(`/topics/${topicId}/posts`, payload, { signal: circleWriteSignal() });
 }
 
 export function updatePost(postId: string, payload: UpdatePostRequest): Promise<PostResponse> {
   return apiRequest<PostResponse>(`/posts/${postId}`, {
     method: "PATCH",
+    signal: circleWriteSignal(),
     body: JSON.stringify(payload),
   });
 }

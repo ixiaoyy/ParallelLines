@@ -1,3 +1,4 @@
+import { circleWriteSignal } from "@/features/auth/circleSession";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/shared/api/client";
 
 import type {
@@ -19,7 +20,8 @@ export function setUserRelationship(
   active: boolean,
 ): Promise<UserRelationshipState> {
   const path = `/users/${encodeURIComponent(username)}/${kind}`;
-  return active ? apiPut<UserRelationshipState, object>(path, {}) : apiDelete<UserRelationshipState>(path);
+  const init = { signal: circleWriteSignal() };
+  return active ? apiPut<UserRelationshipState, object>(path, {}, init) : apiDelete<UserRelationshipState>(path, init);
 }
 
 // fetchUserRelationshipUsers 用途：读取某个成员的关注/粉丝列表。

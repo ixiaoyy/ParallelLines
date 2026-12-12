@@ -1,9 +1,14 @@
+<script lang="ts">
+// 尺寸跟随本次查询返回的首帖对象回收；不记录图片地址、正文、身份或滚动位置。
+const articleImageSizes = new WeakMap<object, Array<{ width: number; height: number }>>();
+</script>
+
 <script setup lang="ts">
 import { uiText } from "@/shared/i18n/locale";
 import { ArrowLeftOutlined } from "@ant-design/icons-vue";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { message, Modal } from "ant-design-vue";
-import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, toRaw, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import type { PostItemVM } from "@/entities/post/model";
@@ -17,6 +22,7 @@ import type { PostSort } from "@/features/posts/api";
 import PostItem from "@/features/posts/components/PostItem.vue";
 import { useCreatePost, useTopicPosts } from "@/features/posts/queries";
 import { setUserRelationship } from "@/features/social/api";
+import { useSyncSpaceRelationship } from "@/features/social/queries";
 import TopicRepliesPanel from "@/features/topics/components/TopicRepliesPanel.vue";
 import TopicDetailHero from "@/features/topics/components/TopicDetailHero.vue";
 import TopicSwipeNavigator from "@/features/topics/components/TopicSwipeNavigator.vue";
@@ -31,6 +37,7 @@ import { hasAccessToken } from "@/shared/api/client";
 import { contentPolicyMessage, isApiErrorCode } from "@/shared/api/errors";
 import { queryKeys } from "@/shared/api/queryKeys";
 import { useMediaQuery } from "@/shared/lib/useMediaQuery";
+import { useOutsidePointerDown } from "@/shared/lib/useOutsidePointerDown";
 import { readRouteParam } from "@/shared/router/params";
 import { topicDetailRoute } from "@/shared/router/topicRoutes";
 import { useSeoMeta } from "@/shared/seo/meta";
@@ -50,6 +57,7 @@ const TOPIC_SWIPE_TOPIC_LIMIT = 24;
 const TOPIC_STRUCTURED_POST_LIMIT = 51;
 
 interface ReplyComposerExpose {
+  canSubmit: boolean;
   submitFromParent: () => void;
 }
 
@@ -122,6 +130,7 @@ const posts = computed(() => postsQuery.data.value ?? []);
 const replyStatus = ref("");
 const replyResetToken = ref(0);
 const replyComposerOpen = ref(false);
+const replyDialog = ref<HTMLDialogElement | null>(null);
 const replyComposerRef = ref<ReplyComposerExpose | null>(null);
 const replyTargetPost = ref<PostItemVM | null>(null);
 const replyInsertText = ref("");
@@ -139,6 +148,239 @@ const canManageSolution = computed(
 const displayedPosts = computed(() => posts.value);
 const firstPost = computed(() => displayedPosts.value.find((post) => post.floor === 1) ?? displayedPosts.value[0] ?? null);
 const replyPosts = computed(() => displayedPosts.value.filter((post) => post.id !== firstPost.value?.id));
+// 仅为实际可见的采纳回答生成锚点，不能根据隐藏或已删除楼层拼链接。
+const acceptedFloor = computed(() => replyPosts.value.find(
+  (post) => post.id === topic.value?.acceptedAnswerPostId && post.floor > 1 && !post.deleted,
+)?.floor);
+
+interface ArticleSection {
+  target: HTMLElement;
+  title: string;
+  nested: boolean;
+}
+
+const originalPost = ref<HTMLElement | null>(null);
+const articleOutline = ref<HTMLDetailsElement | null>(null);
+const articleSections = shallowRef<ArticleSection[]>([]);
+const currentSection = ref(-1);
+let sectionJump: { target: HTMLElement; scrollY: number } | null = null;
+
+// 在路由恢复滚动前，为首帖中未标尺寸的普通配图预留空间。仅同一版正文按图序复用，跳过图册和自定义尺寸。
+function prepareArticleImages(body: HTMLElement, post: PostItemVM, signal: AbortSignal) {
+  const images = body.querySelectorAll<HTMLImageElement>(
+    ":scope > .markdown-body > p > img, :scope > .markdown-body > :is(ul, ol) > li > img",
+  );
+  if (!images.length) return;
+  const key = toRaw(post);
+  const sizes = articleImageSizes.get(key) ?? [];
+  articleImageSizes.set(key, sizes);
+  images.forEach((image, index) => {
+    // 先取原图序号再排除特殊图片，失败状态所加的 class 不能导致后续配图错用尺寸。
+    if (image.matches("[width], [height], [style], [class]")) return;
+    if (image.complete) {
+      if (image.naturalWidth) sizes[index] = { width: image.naturalWidth, height: image.naturalHeight };
+      return;
+    }
+    const size = sizes[index];
+    if (size) {
+      image.width = size.width;
+      image.height = size.height;
+    }
+    image.addEventListener("load", () => {
+      sizes[index] = { width: image.naturalWidth, height: image.naturalHeight };
+      // 首次阅读没有已知尺寸。只有目录目标仍聚焦、用户没有滚走时，才校正上方慢图引起的偏移。
+      const jump = sectionJump;
+      if (!jump || document.activeElement !== jump.target || window.scrollY !== jump.scrollY) return;
+      if (image.compareDocumentPosition(jump.target) & Node.DOCUMENT_POSITION_FOLLOWING) {
+        jump.target.scrollIntoView({ block: "start" });
+        jump.scrollY = window.scrollY;
+      }
+    }, { once: true, signal });
+  });
+}
+
+// 只从首帖正文的直接子节点生成目录。纯文本小节仅在阅读时补充标题语义，保留原始文字与锚点。
+function readArticleSections(body: HTMLElement): ArticleSection[] {
+  const sections: ArticleSection[] = [];
+  for (const target of body.querySelectorAll<HTMLElement>(":scope > .markdown-body > :is(h2, h3, p)")) {
+    if (target.hidden) continue;
+    const text = target.textContent ?? "";
+    if (target.tagName === "P") {
+      // 排除多行段落的 br、行内代码和图片等，不能把普通段落或引用中的井号当成标题。
+      if (target.childElementCount && !target.classList.contains("article-heading")) continue;
+      const match = /^(#{2,3}) +([^\r\n]+)$/.exec(text);
+      if (match && match[2].trim()) {
+        const nested = match[1] === "###";
+        // 仅隐藏井号和分隔空格，正文始终是可选中的文本，绝不重新解析用户输入。
+        if (!target.childElementCount) {
+          const prefix = document.createElement("span");
+          prefix.hidden = true;
+          prefix.textContent = match[1] + " ";
+          target.replaceChildren(prefix, text.slice(prefix.textContent.length));
+          target.classList.add("article-heading");
+          target.setAttribute("role", "heading");
+          target.setAttribute("aria-level", nested ? "3" : "2");
+        }
+        sections.push({ target, title: match[2].trim(), nested });
+      }
+    } else if (text.trim()) {
+      sections.push({ target, title: text.trim(), nested: target.tagName === "H3" });
+    }
+  }
+  return sections;
+}
+
+// 切换话题、进入编辑或取消编辑时正文会被替换；仅监听当前首帖的正文容器，不扫描回复。
+watch([originalPost, firstPost, comicReader, topicId], ([root, post, comic, id], _, onCleanup) => {
+  articleSections.value = [];
+  if (!root || comic || post?.floor !== 1 || post.deleted || post.topicId !== id) return;
+  const body = root.querySelector<HTMLElement>(":scope > .post-item--article > .post-body");
+  if (!body) return;
+
+  const controller = new AbortController();
+  prepareArticleImages(body, post, controller.signal);
+  articleSections.value = readArticleSections(body);
+  const observer = new MutationObserver(() => {
+    articleSections.value = readArticleSections(body);
+  });
+  observer.observe(body, { childList: true });
+  onCleanup(() => {
+    controller.abort();
+    sectionJump = null;
+    observer.disconnect();
+    // 同一段正文可能被复用到漫画或其他话题，离开前只撤销本页的展示修饰。
+    for (const { target } of articleSections.value) {
+      if (!target.classList.contains("article-heading")) continue;
+      target.replaceChildren(target.textContent ?? "");
+      target.classList.remove("article-heading");
+      target.removeAttribute("role");
+      target.removeAttribute("aria-level");
+    }
+  });
+}, { flush: "post" });
+
+// 只在可见的首帖目录上跟踪阅读进度。按正文顺序二分定位，滚动每帧最多量一次，不逐段监听。
+watch([articleOutline, articleSections], ([outline, sections], _, cleanup) => {
+  currentSection.value = -1;
+  const article = originalPost.value;
+  if (!outline || !article || sections.length < 2) return;
+  let frame = 0;
+  let reading: { width: number; scrollY: number; fraction: number } | undefined;
+
+  /** 一帧内只校正一次横竖屏换行差。用户另行滚动、切页或离开正文后不恢复旧位置。 */
+  function measure() {
+    frame = 0;
+    if (!outline?.isConnected || !article?.isConnected) return;
+    const rect = article.getBoundingClientRect();
+    const bar = outline.getBoundingClientRect();
+    // 短文或末尾小节可能已经滚到底，标题无法再对齐目录下沿。停在本次跳转位置时以本人选择为准。
+    if (sectionJump && window.scrollY !== sectionJump.scrollY) sectionJump = null;
+    if (sectionJump && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1) {
+      const target = sectionJump.target;
+      const index = sections.findIndex(section => section.target === target);
+      if (index >= 0 && target.getBoundingClientRect().top >= bar.bottom) {
+        currentSection.value = index;
+        reading = undefined;
+        return;
+      }
+    }
+    // 未进正文时保持原有的简洁入口，不把屏幕下方第一节误报成正在阅读。
+    if (bar.top > parseFloat(getComputedStyle(outline).top) + 1 || rect.bottom <= bar.bottom) {
+      currentSection.value = -1;
+      reading = undefined;
+      return;
+    }
+    const line = bar.bottom + parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const current = currentSection.value;
+    if (reading && current >= 0 && rect.width !== reading.width && window.scrollY === reading.scrollY) {
+      const start = sections[current].target.getBoundingClientRect().top;
+      const end = sections[current + 1]?.target.getBoundingClientRect().top ?? rect.bottom;
+      const shift = start + reading.fraction * (end - start) - line;
+      if (Math.abs(shift) >= 1) window.scrollBy({ top: shift, behavior: "instant" });
+    }
+
+    // 目录跳转的上边距留有 1rem，舍入误差在 1px 以内仍然属于当前标题。
+    let start = 0;
+    let end = sections.length;
+    while (start < end) {
+      const middle = Math.floor((start + end) / 2);
+      if (sections[middle].target.getBoundingClientRect().top <= line + 1) start = middle + 1;
+      else end = middle;
+    }
+    currentSection.value = start - 1;
+    const bottom = article.getBoundingClientRect().bottom;
+    if (!start || line >= bottom || rect.top > 0) {
+      reading = undefined;
+      return;
+    }
+    const top = sections[start - 1].target.getBoundingClientRect().top;
+    const next = sections[start]?.target.getBoundingClientRect().top ?? bottom;
+    reading = { width: rect.width, scrollY: window.scrollY, fraction: Math.max(0, line - top) / Math.max(1, next - top) };
+  }
+
+  /** 布局与滚动事件共用一次测量，离开当前首帖即停止。 */
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(measure);
+  }
+  // 键盘焦点离开菜单时同步收起，避免遮挡 Tab 到达的正文链接。
+  function dismissOutside(event: Event) {
+    if (outline?.open && event.target instanceof Node && !outline.contains(event.target)) outline.open = false;
+  }
+  document.addEventListener("focusin", dismissOutside);
+  const resize = new ResizeObserver(schedule);
+  resize.observe(article);
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule);
+  schedule();
+  cleanup(() => {
+    resize.disconnect();
+    document.removeEventListener("focusin", dismissOutside);
+    window.removeEventListener("scroll", schedule);
+    window.removeEventListener("resize", schedule);
+    cancelAnimationFrame(frame);
+  });
+}, { flush: "post" });
+
+/** 只滚动已展开的目录，不用 scrollIntoView 带走正文；长目录把正在阅读的小节放在中间。 */
+function showCurrentSection() {
+  const outline = articleOutline.value;
+  if (!outline?.open) return;
+  const nav = outline.querySelector("nav");
+  const item = nav?.querySelector<HTMLElement>("[aria-current]");
+  if (nav) nav.scrollTop = item ? item.offsetTop - (nav.clientHeight - item.offsetHeight) / 2 : 0;
+}
+
+// 点正文收起浮层，保留链接、选择文字和滚动等原操作的焦点。
+useOutsidePointerDown(articleOutline, () => {
+  if (articleOutline.value) articleOutline.value.open = false;
+}, () => Boolean(articleOutline.value?.open));
+
+// 屏幕宽度变化时可能在展开后的下一帧才定位到当前小节。
+watch(currentSection, showCurrentSection, { flush: "post" });
+
+/** 键盘收起目录后返回展开按钮，不移动正文阅读位置。 */
+function closeOutline() {
+  const outline = articleOutline.value;
+  if (!outline?.open) return;
+  outline.open = false;
+  outline.querySelector("summary")?.focus({ preventScroll: true });
+}
+
+// 按实际节点跳转，标题重名或含标点也能定位。临时焦点不改变已有锚点和浏览历史。
+function focusSection(target: HTMLElement) {
+  if (!originalPost.value?.contains(target)) return;
+  if (articleOutline.value) articleOutline.value.open = false;
+  if (!target.hasAttribute("tabindex")) {
+    target.tabIndex = -1;
+    target.addEventListener("blur", () => target.removeAttribute("tabindex"), { once: true });
+  }
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "start" });
+  sectionJump = { target, scrollY: window.scrollY };
+  // 同一屏内跳转可能没有 scroll 事件，仍需立即更新小节提示。
+  currentSection.value = articleSections.value.findIndex(section => section.target === target);
+}
+
 const topicStructuredData = computed(() => {
   const current = topic.value;
   if (current && current.id !== topicId.value) {
@@ -196,6 +438,19 @@ const canReply = computed(() => Boolean(currentUserId.value));
 const shouldRenderReplyComposer = computed(() =>
   topic.value?.status === "open" && canReply.value && replyComposerOpen.value,
 );
+// 原生对话框限制键盘焦点，关闭时在组件卸载前归还焦点。
+watch(replyDialog, (dialog) => dialog?.showModal(), { flush: "post" });
+// 详情路由可复用组件。切换话题时不把上一话题的引用、回复目标和状态回填到下一页。
+watch(topicId, () => {
+  replyComposerOpen.value = false;
+  replyTargetPost.value = null;
+  replyStatus.value = "";
+  clearReplyInsertRequest();
+});
+watch(shouldRenderReplyComposer, (open) => {
+  if (!open) replyDialog.value?.close();
+});
+
 // Summarizes the floor being replied to for the full-screen composer context card.
 // Key parameters: none. Return value: display-ready floor metadata; side effect: none.
 const replyComposerTarget = computed(() => {
@@ -242,9 +497,14 @@ const {
 const deletingCurrentTopic = computed(() =>
   Boolean(topic.value && deletingTopicId.value === topic.value.id),
 );
+const syncSpaceRelationship = useSyncSpaceRelationship();
 const blockAuthorMutation = useMutation({
+  networkMode: "always",
+  retry: false,
   mutationFn: (username: string) => setUserRelationship(username, "block", true),
   onSuccess: (response) => {
+    // 在话题里屏蔽作者也会解除关注，返回圈子后不能继续沿用旧关系。
+    void syncSpaceRelationship(response);
     queryClient.setQueryData(queryKeys.userRelationship(response.target_username), response);
     void queryClient.invalidateQueries({ queryKey: queryKeys.posts(topicId.value) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.topic(topicId.value) });
@@ -298,16 +558,26 @@ function handleReply(rawMd: string) {
     return;
   }
 
+  if (!navigator.onLine) {
+    replyStatus.value = "当前离线，内容已保留。联网后请手动发送。";
+    return;
+  }
+  const composer = replyComposerRef.value;
+  const sourceId = topicId.value;
   createPost.mutate(
     { raw_md: rawMd },
     {
-      onSuccess: () => {
+      onSuccess: async () => {
+        if (topicId.value !== sourceId || composer !== replyComposerRef.value) return;
+        // 先让已挂载的编辑器收到清理信号，避免下次打开仍带着已发布的正文。
         replyResetToken.value += 1;
+        await nextTick();
         replyStatus.value = "回复已发布。";
         replyComposerOpen.value = false;
         replyTargetPost.value = null;
       },
       onError: (error) => {
+        if (topicId.value !== sourceId || composer !== replyComposerRef.value) return;
         replyStatus.value = contentPolicyMessage(
           error,
           "回复发布失败，请登录后重试；草稿已保留。",
@@ -498,11 +768,15 @@ function isTopicIndexableForSeo(value: {
 // Opens the full-page reply composer on demand so entering a topic does not download the editor bundle.
 // Key parameters: none. Return value is none. Side effect: flips the local composer-open state.
 function openReplyComposer() {
+  if (topic.value?.status !== "open") {
+    return;
+  }
   if (!canReply.value) {
     confirmLogin("登录后才能回复，回来后可以继续阅读这个主题。");
     return;
   }
 
+  replyStatus.value = "";
   replyComposerOpen.value = true;
 }
 
@@ -570,7 +844,11 @@ function setToolbarStatus(content: string) {
         />
 
         <div class="topic-content">
-          <TopicDetailHero :topic="topic" />
+          <TopicDetailHero
+            :topic="topic"
+            :created-at="firstPost?.floor === 1 ? firstPost.createdAt : undefined"
+            :accepted-floor="acceptedFloor"
+          />
 
           <main class="post-stream" :aria-label="uiText('主题正文与回复')">
             <UiCard v-if="postsQuery.isLoading.value" class="topic-state" role="status">
@@ -582,33 +860,57 @@ function setToolbarStatus(content: string) {
             </UiCard>
 
             <template v-else>
-              <div v-if="firstPost" :id="`post-${firstPost.floor}`" class="post-anchor topic-original">
-                <PostItem
-                  :post="firstPost"
-                  variant="article"
-                  :comic-reader="comicReader"
-                  hide-header
-                  :current-user-id="currentUserId"
-                  :current-user-role="currentUserRole"
-                  :can-manage-solution="canManageSolution"
-                  :can-delete-topic="canDeleteTopic"
-                  :topic-delete-pending="deletingCurrentTopic"
-                  :solution-pending="solutionMutation.isPending.value"
-                  @quote="quotePost"
-                  @reply="replyToPost"
-                  @require-login="requireLogin"
-                  @toggle-solution="togglePostSolution"
-                  @delete-topic="deleteCurrentTopic"
-                  @block-author="blockPostAuthor"
-                />
+              <div v-if="firstPost" class="article-reading">
+                <details
+                  v-if="articleSections.length >= 2"
+                  :key="topic.id"
+                  ref="articleOutline"
+                  class="article-outline"
+                  @toggle="showCurrentSection"
+                  @keydown.esc.prevent.stop="closeOutline"
+                >
+                  <summary>
+                    <span>{{ uiText("文章目录") }}</span>
+                    <template v-if="articleSections[currentSection]">
+                      <span class="reading-section">{{ articleSections[currentSection].title }}</span>
+                      <span class="reading-count">{{ currentSection + 1 }} / {{ articleSections.length }}</span>
+                    </template>
+                  </summary>
+                  <nav :aria-label="uiText('文章目录')">
+                    <button
+                      v-for="(section, index) in articleSections"
+                      :key="index"
+                      type="button"
+                      :class="{ 'is-nested': section.nested }"
+                      :aria-current="currentSection === index ? 'location' : undefined"
+                      @click="focusSection(section.target)"
+                    >
+                      {{ section.title }}
+                    </button>
+                  </nav>
+                </details>
+                <div ref="originalPost" :id="`post-${firstPost.floor}`" class="post-anchor topic-original">
+                  <PostItem
+                    :post="firstPost"
+                    variant="article"
+                    :replies-open="topic.status === 'open'"
+                    :comic-reader="comicReader"
+                    hide-header
+                    :current-user-id="currentUserId"
+                    :current-user-role="currentUserRole"
+                    :can-manage-solution="canManageSolution"
+                    :can-delete-topic="canDeleteTopic"
+                    :topic-delete-pending="deletingCurrentTopic"
+                    :solution-pending="solutionMutation.isPending.value"
+                    @quote="quotePost"
+                    @reply="replyToPost"
+                    @require-login="requireLogin"
+                    @toggle-solution="togglePostSolution"
+                    @delete-topic="deleteCurrentTopic"
+                    @block-author="blockPostAuthor"
+                  />
+                </div>
               </div>
-              <TopicSwipeNavigator
-                :previous-topic="previousSwipeTopic"
-                :next-topic="nextSwipeTopic"
-                :loading="boardSwipeTopicsQuery.isFetching.value"
-                @navigate="navigateSwipeTopic"
-              />
-
               <UiCard v-if="hiddenRelationshipPostCount > 0" class="topic-state topic-state--muted" role="status">
                 {{ uiText("已隐藏 {count} 条来自已屏蔽用户的楼层。", { count: hiddenRelationshipPostCount }) }}
               </UiCard>
@@ -622,6 +924,7 @@ function setToolbarStatus(content: string) {
 
               <TopicRepliesPanel
                 :replies="replyPosts"
+                :replies-open="topic.status === 'open'"
                 :current-user-id="currentUserId"
                 :current-user-role="currentUserRole"
                 :can-manage-solution="canManageSolution"
@@ -635,15 +938,13 @@ function setToolbarStatus(content: string) {
             </template>
 
             <Teleport v-if="topic.status === 'open'" to="body">
-              <div
+              <dialog
                 v-if="shouldRenderReplyComposer"
+                ref="replyDialog"
                 class="reply-composer-overlay"
-                role="dialog"
-                aria-modal="true"
                 aria-labelledby="reply-composer-title"
-                tabindex="-1"
                 @click.self="closeReplyComposer"
-                @keydown.esc="closeReplyComposer"
+                @cancel.prevent="closeReplyComposer"
               >
                 <section id="reply-composer" class="reply-composer-sheet">
                   <header class="reply-composer-sheet__header">
@@ -657,13 +958,13 @@ function setToolbarStatus(content: string) {
                       <ArrowLeftOutlined aria-hidden="true" />
                     </button>
                     <div class="reply-composer-sheet__title">
-                      <h2 id="reply-composer-title">{{ uiText("回复主题") }}</h2>
-                      <span>{{ topic.title }} ›</span>
+                      <h2 id="reply-composer-title">{{ uiText("回复话题") }}</h2>
+                      <span>{{ topic.title }}</span>
                     </div>
                     <button
                       class="reply-composer-sheet__publish"
                       type="button"
-                      :disabled="createPost.isPending.value"
+                      :disabled="createPost.isPending.value || !replyComposerRef?.canSubmit"
                       @click="publishReplyComposer"
                     >
                       {{ createPost.isPending.value ? uiText("发布中") : uiText("发布") }}
@@ -673,14 +974,13 @@ function setToolbarStatus(content: string) {
                   <div class="reply-composer-sheet__body">
                     <section v-if="replyComposerTarget" class="reply-composer-target" :aria-label="uiText('回复目标')">
                       <div class="reply-composer-target__meta">
-                        <span class="reply-composer-target__dot" aria-hidden="true"></span>
                         <strong>#{{ replyComposerTarget.floor }} {{ uiText("楼层") }}</strong>
                         <span>{{ uiText("回复给 {name}", { name: replyComposerTarget.authorName }) }}</span>
                       </div>
                       <p>{{ replyComposerTarget.excerpt }}</p>
-                      <span class="reply-composer-target__quote" aria-hidden="true">“</span>
                     </section>
                     <ComposerDrawer
+                      :key="topic.id"
                       ref="replyComposerRef"
                       class="reply-composer-sheet__composer"
                       mode="reply"
@@ -697,12 +997,17 @@ function setToolbarStatus(content: string) {
                     <p v-if="replyStatus" class="reply-composer-sheet__status" role="status">{{ uiText(replyStatus) }}</p>
                   </div>
                 </section>
-              </div>
+              </dialog>
             </Teleport>
-            <UiCard v-else class="topic-state" role="status">
-              {{ uiText("主题当前为已关闭状态，暂不接受新回复。") }}
-            </UiCard>
-            <p v-if="replyStatus" class="reply-status" role="status">{{ uiText(replyStatus) }}</p>
+            <p v-if="replyStatus && !shouldRenderReplyComposer" class="reply-status" role="status">{{ uiText(replyStatus) }}</p>
+            <TopicSwipeNavigator
+              v-if="!postsQuery.isLoading.value && !postsQuery.isError.value"
+              :previous-topic="previousSwipeTopic"
+              :next-topic="nextSwipeTopic"
+              :loading="boardSwipeTopicsQuery.isFetching.value"
+              @navigate="navigateSwipeTopic"
+            />
+
             <span id="topic-end" class="topic-end-anchor" aria-hidden="true" />
           </main>
         </div>

@@ -479,13 +479,14 @@ COLUMN_COMMENTS: dict[str, dict[str, str]] = {
         "board_id": "附件归属版块 ID；临时文件或头像为空。",
         "topic_id": "附件归属主题 ID；临时文件或头像为空。",
         "post_id": "附件归属帖子 ID；临时文件或头像为空。",
+        "space_journal_id": "归属的空间记录 ID。",
         "original_filename": "用户上传时的原始文件名，仅用于展示和下载名。",
         "storage_backend": "文件存储后端：local 或 s3。",
         "storage_key": "存储后端内的对象键，唯一且不含本地绝对路径。",
         "media_type": "服务端嗅探确认后的 MIME 类型。",
         "byte_size": "上传文件字节数。",
         "sha256": "文件内容 SHA-256 摘要，用于去重和审计。",
-        "kind": "上传用途：post_attachment 或 avatar。",
+        "kind": "上传用途：帖子附件、空间图片、头像或目录图片。",
         "status": "上传状态：temporary、attached、avatar 或 deleted。",
         "is_image": "是否为可内联展示的图片。",
         "expires_at": "临时上传过期时间；为空表示不自动过期。",
@@ -802,6 +803,7 @@ def iter_column_comments(table_name: str) -> Mapping[str, str]:
 def apply_schema_comments(metadata: MetaData) -> None:
     TABLE_COMMENTS.update(
         {
+            "space_journal_comments": "圈子动态下的文字评论，可见范围跟随所属动态。",
             "space_settings": "个人空间个性化设置，保存封面主题、签名与月度记账预算。",
             "space_journal_entries": (
                 "个人空间手账与日常闪念记录，保存心情、天气、配图、清单及公开/私密范围。"
@@ -813,6 +815,11 @@ def apply_schema_comments(metadata: MetaData) -> None:
     )
     COLUMN_COMMENTS.update(
         {
+            "space_journal_comments": {
+                "entry_id": "被评论的空间记录 ID。",
+                "user_id": "评论作者 ID。",
+                "content": "纯文本评论正文。",
+            },
             "space_settings": {
                 "user_id": "所属用户 ID。",
                 "space_title": "个人空间自定义标题；为空时前端使用昵称默认名称。",

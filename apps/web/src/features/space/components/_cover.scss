@@ -1,0 +1,12 @@
+/* 右侧树下的自行车是默认封面的视觉锚点，窄屏也保留在画面内。 */
+.space-hero--aurora { background: var(--cyan-soft) url("/space/river-cover.webp") 75% 60% / cover; }
+.space-hero--sunset { background: linear-gradient(135deg, #ffedd5, #fde68a 45%, #fecdd3); }
+.space-hero--meadow { background: linear-gradient(135deg, #dcfce7, #d9f99d 50%, #ecfccb); }
+.space-hero--paper {
+  background-color: #fffaf0;
+  background-image:
+    linear-gradient(to right, rgba(180, 140, 90, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(180, 140, 90, 0.08) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.space-hero--starlight { background: linear-gradient(135deg, #1e1b4b, #312e81 50%, #0f172a); }

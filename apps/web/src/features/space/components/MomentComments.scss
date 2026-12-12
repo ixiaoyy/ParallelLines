@@ -1,0 +1,134 @@
+.moment-comments {
+  --bar-top: 4rem;
+  --side: 1rem;
+  min-width: 0;
+  scroll-margin-top: calc(var(--bar-top) + var(--new-moments-height, 0px) + 0.75rem);
+  padding: 0.45rem var(--side) 0.8rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: color-mix(in srgb, var(--border) 38%, var(--bg-surface));
+  border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+
+  > p { margin: 0.7rem 0; line-height: 1.6; }
+  a { color: var(--entry-link, var(--title)); text-decoration: none; font-weight: 620; }
+  a:hover { text-decoration: underline; }
+  button:not(.ui-button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0.25rem;
+    color: var(--text);
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    font: inherit;
+    &:hover { color: var(--primary); }
+    &:disabled { opacity: 0.58; cursor: not-allowed; }
+  }
+}
+.comments-head, .comment-submit, .comment-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.comments-head {
+  justify-content: space-between;
+  // 只在从旧页续读时吸顶，保证不需要向上翻二十条才能切回最新页。
+  &--older {
+    position: sticky;
+    z-index: 2;
+    top: calc(var(--bar-top) + var(--new-moments-height, 0px));
+    margin-inline: calc(-1 * var(--side));
+    padding-inline: var(--side);
+    background: inherit;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0.65rem 0.65rem 0 0;
+  }
+
+  .latest-comments:not(.ui-button) {
+    margin-left: auto;
+    color: var(--entry-link);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+.comment-form {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--bg-surface);
+  &:focus-within {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px var(--theme-focus-ring);
+  }
+  textarea {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: none;
+    min-height: 1.6em;
+    max-height: 8em;
+    resize: none;
+    font: inherit;
+    line-height: 1.6;
+    background: transparent;
+    color: var(--title);
+    &::placeholder { color: var(--entry-secondary); }
+    &:focus { outline: none; }
+  }
+  // 首次阅读只占一行；输入后即使失焦或重新展开评论，也保留正文和操作区。
+  &:focus-within, &.has-draft {
+    textarea { min-height: 3.2em; resize: vertical; }
+    .comment-submit { display: flex; }
+  }
+}
+.comment-submit { display: none; justify-content: end; font-size: 0.78rem; }
+.comment-review {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.65rem;
+  margin-top: 0.65rem;
+  line-height: 1.6;
+  > span { flex-basis: 100%; }
+  > button:not(.ui-button) {
+    color: var(--entry-link);
+    padding-inline: 0;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+.comment-login { display: inline-block; padding: 0.7rem 0; }
+.comment-list {
+  // 等级头像自带层级，滚过吸顶操作时不能透出。
+  isolation: isolate;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.65rem;
+    padding: 0.85rem 0 0.55rem;
+  }
+  li + li { border-top: 1px solid var(--border); }
+}
+.comment-meta {
+  flex-wrap: wrap;
+  min-height: 1.9rem;
+  gap: 0.15rem 0.55rem;
+  a:focus { text-decoration: underline; text-underline-offset: 3px; }
+  time { font-size: 0.75rem; color: var(--muted); }
+  button { margin-left: auto; }
+}
+.comment-body { margin: 0; line-height: 1.7; white-space: pre-wrap; }
+.older-comments { width: 100%; }
+@media (max-width: 920px) {
+  .moment-comments { --bar-top: 5.9rem; }
+}
+@media (max-width: 620px) {
+  .moment-comments { --side: 0.7rem; }
+  .comment-form textarea { font-size: 1rem; }
+}

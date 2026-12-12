@@ -1,30 +1,24 @@
 <script setup lang="ts">
-import { currentLocale, uiText } from "@/shared/i18n/locale";
-import type { ExposeParam, ToolbarNames } from "md-editor-v3";
-import DOMPurify from "dompurify";
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from "vue";
+import { uiText } from "@/shared/i18n/locale";
+import { message } from "ant-design-vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import type { BoardSummary } from "@/entities/board/model";
 import { useBoards } from "@/features/boards/queries";
-import { lookupDraft } from "@/features/drafts/api";
+import { useWritingDraft } from "@/features/drafts/writingDraft";
 import type { DraftResponse } from "@/features/drafts/model";
-import { useDeleteDraft, useSaveDraft } from "@/features/drafts/queries";
+import { useSaveDraft } from "@/features/drafts/queries";
+import ArticleEditor from "@/features/posts/components/ArticleEditor.vue";
 import { useCreateTopic } from "@/features/topics/queries";
 import MarkdownUploadButton from "@/features/uploads/components/MarkdownUploadButton.vue";
 import { uploadErrorMessage } from "@/features/uploads/errors";
 import { useUploadFile } from "@/features/uploads/queries";
 import { contentPolicyMessage, isApiErrorCode } from "@/shared/api/errors";
-import { ApiError, hasAccessToken, resolveApiAssetUrl } from "@/shared/api/client";
-import { loadMarkdownEditor } from "@/shared/lib/loadMarkdownEditor";
+import { ApiError, resolveApiAssetUrl } from "@/shared/api/client";
 import { readRouteParam } from "@/shared/router/params";
 import { topicDetailRoute } from "@/shared/router/topicRoutes";
 import UiButton from "@/shared/ui/Button.vue";
-import UiCard from "@/shared/ui/Card.vue";
-
-// Loads the heavy markdown editor and its CSS as a separate chunk when the new-topic composer renders.
-// Key parameters: none. Return value is the async MdEditor component; side effect is downloading editor assets on demand.
-const MdEditor = defineAsyncComponent(loadMarkdownEditor);
 
 interface NewTopicDraft {
   boardSlug: string;
@@ -43,7 +37,8 @@ const router = useRouter();
 const boardsQuery = useBoards();
 const createTopic = useCreateTopic();
 const saveDraftMutation = useSaveDraft();
-const deleteDraftMutation = useDeleteDraft();
+const owner = useWritingDraft(DRAFT_STORAGE_KEY, "new_topic", "");
+const loadingDraft = ref(true);
 const uploadMutation = useUploadFile();
 
 const selectedBoardSlug = ref("");
@@ -51,11 +46,13 @@ const title = ref("");
 const body = ref("");
 const tags = ref("");
 const currentVersion = ref(1);
-const topicEditorRef = ref<ExposeParam | null>(null);
+const topicEditorRef = ref<InstanceType<typeof ArticleEditor> | null>(null);
 
 const publishError = ref("");
 const uploadStatusMessage = ref("");
-const showConflictBanner = ref(false);
+const draftNotice = ref("");
+const saveStatus = ref("");
+let editRevision = 0;
 const isSaving = ref(false);
 
 const boardOptions = computed(() => boardsQuery.data.value ?? []);
@@ -106,26 +103,10 @@ const tagIssue = computed(() => {
   return "";
 });
 const isBodyTooLong = computed(() => body.value.length > 20000);
-const editorToolbars: ToolbarNames[] = [
-  "bold",
-  "italic",
-  "strikeThrough",
-  "quote",
-  "unorderedList",
-  "orderedList",
-  "codeRow",
-  "code",
-  "link",
-  "image",
-  "table",
-  "revoke",
-  "next",
-  "preview",
-  "fullscreen",
-];
-const editorFooters: [] = [];
 let isRestoring = false;
 let saveTimeout: ReturnType<typeof setTimeout> | null = null;
+// 输入已同步保留在当前用户的本机键；离开页面后不再触发延时写入。
+onBeforeUnmount(() => { if (saveTimeout) clearTimeout(saveTimeout); });
 
 watch(
   selectedBoard,
@@ -159,11 +140,13 @@ watch(
 );
 
 watch([selectedBoardSlug, title, body, tags], () => {
-  if (isRestoring) {
+  if (isRestoring || loadingDraft.value || !owner.current()) {
     return;
   }
 
   publishError.value = "";
+  draftNotice.value = "";
+  editRevision++;
   triggerAutosave();
 });
 
@@ -172,14 +155,13 @@ onMounted(async () => {
   const localDraft = readSavedDraft();
   let serverDraft: DraftResponse | null = null;
 
-  if (hasAccessToken()) {
-    try {
-      serverDraft = await lookupDraft("new_topic", "");
-    } catch {
-      serverDraft = null;
-    }
+  try {
+    serverDraft = await owner.lookup();
+  } catch {
+    draftNotice.value = "无法读取云端草稿，请先核对当前内容";
   }
 
+  if (!owner.current()) return;
   if (localDraft && serverDraft) {
     const localVersion = localDraft.version ?? 1;
     if (localVersion >= serverDraft.version) {
@@ -193,7 +175,7 @@ onMounted(async () => {
     }
   } else if (localDraft) {
     loadDraftState(localVerDraft(localDraft));
-    if (hasAccessToken()) {
+    if (!draftNotice.value) {
       void performServerSave();
     }
   } else if (serverDraft) {
@@ -203,6 +185,7 @@ onMounted(async () => {
 
   nextTick(() => {
     isRestoring = false;
+    loadingDraft.value = false;
     if (selectedBoard.value) {
       ensureRequiredTags(selectedBoard.value);
     }
@@ -255,7 +238,9 @@ async function handleEditorImageUpload(files: File[], callback: UploadImageCallb
   try {
     const images: string[] = [];
     for (const file of uploadableFiles) {
+      if (!owner.current()) return;
       const upload = await uploadMutation.mutateAsync({ file, kind: "post_attachment" });
+      if (!owner.current()) return;
       images.push(resolveApiAssetUrl(upload.url) ?? upload.url);
     }
     callback(images);
@@ -266,18 +251,12 @@ async function handleEditorImageUpload(files: File[], callback: UploadImageCallb
   }
 }
 
-/**
- * Sanitizes md-editor-v3 preview HTML before it is rendered inside the editor preview pane.
- * `html` is generated from the current Markdown body; the returned string strips unsafe markup while keeping safe link attrs.
- * Side effect: none.
- */
-function sanitizeEditorHtml(html: string) {
-  return DOMPurify.sanitize(html, {
-    ADD_ATTR: ["target", "rel"],
-  });
-}
-
 async function handleSubmit() {
+  if (!owner.current() || loadingDraft.value || createTopic.isPending.value || isSaving.value) return;
+  if (!navigator.onLine) {
+    publishError.value = "当前离线，内容已保留。联网后请手动发送。";
+    return;
+  }
   const validation = validationMessage();
   if (validation) {
     publishError.value = validation;
@@ -301,14 +280,8 @@ async function handleSubmit() {
       },
     });
 
-    if (hasAccessToken()) {
-      try {
-        await deleteDraftMutation.mutateAsync({ targetType: "new_topic", targetId: "" });
-      } catch {
-        // Keep navigation fast; stale drafts are safe to overwrite on the next edit.
-      }
-    }
-    window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    if (!owner.current()) return;
+    clearPublishedDraft();
     await router.push(topicDetailRoute(topic));
   } catch (error) {
     publishError.value =
@@ -316,14 +289,19 @@ async function handleSubmit() {
   }
 }
 
-async function handleSaveDraft() {
-  saveLocalDraft();
-  if (hasAccessToken()) {
-    if (saveTimeout) {
-      clearTimeout(saveTimeout);
-    }
-    await performServerSave();
+// 话题已发布后，草稿清理失败不能把发布误报成失败并诱导重复提交。
+function clearPublishedDraft() {
+  try {
+    owner.clearPublished();
+  } catch {
+    message.warning(uiText("已发布，但草稿可能仍保留"));
   }
+}
+
+async function handleSaveDraft() {
+  if (!owner.current() || loadingDraft.value || createTopic.isPending.value) return;
+  if (saveTimeout) clearTimeout(saveTimeout);
+  await performServerSave();
 }
 
 function validationMessage(): string {
@@ -363,11 +341,8 @@ function validationMessage(): string {
 }
 
 function triggerAutosave() {
+  if (!owner.current() || createTopic.isPending.value) return;
   saveLocalDraft();
-
-  if (!hasAccessToken()) {
-    return;
-  }
 
   if (saveTimeout) {
     clearTimeout(saveTimeout);
@@ -379,15 +354,13 @@ function triggerAutosave() {
 }
 
 async function performServerSave() {
-  if (isSaving.value) {
-    if (saveTimeout) {
-      clearTimeout(saveTimeout);
-    }
-    saveTimeout = setTimeout(performServerSave, 500);
+  if (isSaving.value || !owner.current() || createTopic.isPending.value) return;
+  if (!navigator.onLine) {
+    if (saveLocalDraft()) saveStatus.value = "草稿仅保存在此设备，请重试同步";
     return;
   }
-
   isSaving.value = true;
+  const savingRevision = editRevision;
   const nextVersion = currentVersion.value + 1;
 
   try {
@@ -404,32 +377,43 @@ async function performServerSave() {
       version: nextVersion,
     });
 
+    if (!owner.current()) return;
     currentVersion.value = result.version;
-    saveLocalDraft();
+    // 同步过程中可能继续输入；旧版本的回执不能标记新内容已同步。
+    const saved = saveLocalDraft();
+    if (savingRevision === editRevision) {
+      draftNotice.value = "";
+      saveStatus.value = saved ? "草稿已同步" : "草稿已同步，但此设备无法保存副本";
+    }
   } catch (error: unknown) {
+    if (!owner.current()) return;
     if (isApiErrorCode(error, "draft_conflict")) {
-      await handleDraftConflict();
+      await handleDraftConflict(savingRevision);
+    } else if (saveLocalDraft()) {
+      saveStatus.value = "草稿仅保存在此设备，请重试同步";
     }
   } finally {
     isSaving.value = false;
+    if (savingRevision !== editRevision && !draftNotice.value) triggerAutosave();
   }
 }
 
-async function handleDraftConflict() {
-  showConflictBanner.value = true;
-  setTimeout(() => {
-    showConflictBanner.value = false;
-  }, 5000);
-
+// 冲突时只覆盖发起保存时的同一版输入；加载失败或继续编辑时保留当前文本。
+async function handleDraftConflict(savingRevision: number) {
+  if (saveTimeout) clearTimeout(saveTimeout);
   try {
-    const serverDraft = await lookupDraft("new_topic", "");
-    if (serverDraft) {
+    const serverDraft = await owner.lookup();
+    if (!owner.current()) return;
+    if (serverDraft && savingRevision === editRevision) {
       loadDraftState(serverDraftToLocal(serverDraft));
       saveLocalDraft();
+      draftNotice.value = "草稿已在其他设备更新，已加载最新版本。";
+      return;
     }
   } catch {
-    // If recovery fails, keep the local draft visible so the user can still publish or copy it.
+    // 加载异常与无可用草稿均保持当前输入，等用户再次保存。
   }
+  draftNotice.value = "草稿有冲突，未能加载新版本，当前内容已保留";
 }
 
 function boardPolicyMessage(error: unknown): string | null {
@@ -487,10 +471,9 @@ function loadDraftState(draft: NewTopicDraft) {
   });
 }
 
-function saveLocalDraft() {
-  if (typeof window === "undefined") {
-    return;
-  }
+// 保存本机副本并返回实际写入结果；浏览器禁止存储时不阻断云端同步。
+function saveLocalDraft(): boolean {
+  if (typeof window === "undefined") return false;
 
   const draft: NewTopicDraft = {
     boardSlug: selectedBoardSlug.value,
@@ -500,25 +483,28 @@ function saveLocalDraft() {
     version: currentVersion.value,
   };
 
-  window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+  try {
+    if (!owner.write(draft)) return false;
+    saveStatus.value = "草稿已保存在此设备";
+    return true;
+  } catch {
+    saveStatus.value = "草稿未保存，请复制内容后重试";
+    return false;
+  }
 }
 
 function readSavedDraft() {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  const rawDraft = window.localStorage.getItem(DRAFT_STORAGE_KEY);
-  if (!rawDraft) {
-    return null;
-  }
-
+  if (typeof window === "undefined") return null;
   try {
+    const rawDraft = owner.read();
+    if (!rawDraft) return null;
     const value: unknown = JSON.parse(rawDraft);
-    return isDraft(value) ? value : null;
+    if (isDraft(value)) return value;
   } catch {
-    return null;
+    // 读取受限或副本损坏时，仍允许恢复云端草稿。
   }
+  draftNotice.value = "无法读取此设备上的草稿";
+  return null;
 }
 
 function isDraft(value: unknown): value is NewTopicDraft {
@@ -542,16 +528,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 <template>
   <div class="new-topic-page">
-    <form class="topic-composer" :aria-label="uiText('创建新话题')" @submit.prevent="handleSubmit">
-      <UiCard class="composer-card">
+    <p v-if="loadingDraft" role="status">{{ uiText("正在读取草稿…") }}</p>
+    <form v-else class="topic-composer" :aria-label="uiText('创建新话题')" @submit.prevent="handleSubmit">
+      <div class="composer-card" :inert="createTopic.isPending.value">
         <header class="composer-heading">
-          <span class="composer-plus" aria-hidden="true">＋</span>
           <h1>{{ uiText("创建新话题") }}</h1>
+          <span class="draft-status" role="status">{{ isSaving ? uiText("保存中…") : uiText(saveStatus) }}</span>
         </header>
 
-        <div v-if="showConflictBanner" class="conflict-banner" role="alert">
-          {{ uiText("草稿已在其他设备更新，已加载最新版本。") }}
-        </div>
+        <div v-if="draftNotice" class="conflict-banner" role="alert">{{ uiText(draftNotice) }}</div>
 
         <label class="title-field">
           <span class="sr-only">{{ uiText("标题") }}</span>
@@ -582,7 +567,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
           <label class="tag-field">
             <span class="sr-only">{{ uiText("标签") }}</span>
-            <input v-model="tags" :placeholder="uiText('标签，可选')" />
+            <input
+              v-model="tags"
+              :placeholder="selectedBoard?.requiredTags.length ? uiText('标签，必填') : uiText('标签，可选')"
+              :aria-required="Boolean(selectedBoard?.requiredTags.length)"
+            />
           </label>
         </div>
 
@@ -609,46 +598,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
         </div>
 
         <div class="editor-box">
-          <MdEditor
+          <ArticleEditor
+            id="new-topic-editor"
             ref="topicEditorRef"
             v-model="body"
-            id="new-topic-editor"
             class="topic-md-editor"
-            :language="currentLocale"
-            theme="light"
-            preview-theme="github"
-            code-theme="atom"
-            :preview="false"
-            :footers="editorFooters"
-            :toolbars="editorToolbars"
-            :sanitize="sanitizeEditorHtml"
-            :transform-img-url="resolveApiAssetUrl"
+            article
             :disabled="createTopic.isPending.value"
-            :no-katex="true"
-            :no-mermaid="true"
-            :no-img-zoom-in="true"
-            :show-code-row-number="false"
-            :placeholder="uiText('正文')"
-            @onUploadImg="handleEditorImageUpload"
+            :upload="handleEditorImageUpload"
           />
-          <span class="body-count" :class="{ 'is-over-limit': isBodyTooLong }">{{ body.length }}/20000</span>
         </div>
 
         <div class="composer-upload-row">
-          <MarkdownUploadButton compact @insert="insertMarkdownUpload" />
+          <MarkdownUploadButton compact :label="uiText('上传附件')" @insert="insertMarkdownUpload" />
           <span v-if="uploadStatusMessage" class="editor-upload-status" role="status">{{ uiText(uploadStatusMessage) }}</span>
+          <span class="body-count" :class="{ 'is-over-limit': isBodyTooLong }">{{ body.length }} / 20000</span>
         </div>
 
         <p v-if="publishError" class="form-error" role="alert">{{ uiText(publishError) }}</p>
 
         <footer class="composer-footer">
-          <RouterLink class="discard-link" to="/boards">{{ uiText("舍弃") }}</RouterLink>
-          <UiButton type="button" tone="ghost" @click="handleSaveDraft">{{ uiText("保存草稿") }}</UiButton>
-          <UiButton type="submit" tone="primary" :disabled="createTopic.isPending.value || boardsQuery.isLoading.value || !publishableBoardOptions.length || isBodyTooLong">
+          <RouterLink class="board-link" to="/boards">{{ uiText("返回版块目录") }}</RouterLink>
+          <UiButton type="button" tone="ghost" :disabled="isSaving || createTopic.isPending.value" @click="handleSaveDraft">{{ uiText("保存草稿") }}</UiButton>
+          <UiButton type="submit" tone="primary" :disabled="isSaving || createTopic.isPending.value || boardsQuery.isLoading.value || !publishableBoardOptions.length || isBodyTooLong">
             {{ createTopic.isPending.value ? uiText("发布中…") : uiText("发布") }}
           </UiButton>
         </footer>
-      </UiCard>
+      </div>
     </form>
   </div>
 </template>

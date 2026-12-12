@@ -1,32 +1,26 @@
 <script setup lang="ts">
-import { currentLocale, uiText } from "@/shared/i18n/locale";
+import { uiText } from "@/shared/i18n/locale";
 import {
-  BoldOutlined,
   CheckCircleOutlined,
   CodeOutlined,
+  CopyOutlined,
   DeleteOutlined,
   EditOutlined,
   EllipsisOutlined,
   EnterOutlined,
-  EyeOutlined,
   FlagOutlined,
   HeartFilled,
   HeartOutlined,
   HistoryOutlined,
-  ItalicOutlined,
   LinkOutlined,
-  OrderedListOutlined,
   RocketOutlined,
   RollbackOutlined,
-  SaveOutlined,
-  UnorderedListOutlined,
   UserDeleteOutlined,
 } from "@ant-design/icons-vue";
-import type { ExposeParam, ToolbarNames } from "md-editor-v3";
-import DOMPurify from "dompurify";
 import { Modal } from "ant-design-vue";
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 
+import ArticleEditor from "./ArticleEditor.vue";
 import type { PostItemVM } from "@/entities/post/model";
 import OperatorIdentityBadge from "@/features/users/components/OperatorIdentityBadge.vue";
 import { setPostLike } from "@/features/interactions/api";
@@ -43,16 +37,10 @@ import { useUploadFile } from "@/features/uploads/queries";
 import { hasAccessToken, resolveApiAssetUrl, resolveApiThumbnailUrl } from "@/shared/api/client";
 import { contentPolicyMessage } from "@/shared/api/errors";
 import { relativeTime } from "@/shared/lib/format";
-import { loadMarkdownEditorWhenIdle } from "@/shared/lib/loadMarkdownEditor";
 import { runWhenBrowserIdle } from "@/shared/lib/loadWhenIdle";
 import { useOutsidePointerDown } from "@/shared/lib/useOutsidePointerDown";
 import UiAvatar from "@/shared/ui/Avatar.vue";
 import UiButton from "@/shared/ui/Button.vue";
-import UiCard from "@/shared/ui/Card.vue";
-
-// Loads the edit-mode markdown editor and styles only after a post enters edit mode.
-// Key parameters: none. Return value is the MdEditor component; side effect is deferred editor asset loading.
-const MdEditor = defineAsyncComponent(loadMarkdownEditorWhenIdle);
 
 // Loads the report dialog only when the post report flow is opened.
 // Key parameters: none. Return value is the ReportModal component; side effect is deferred dialog chunk loading.
@@ -67,6 +55,7 @@ interface ComicPage {
 
 const props = withDefaults(defineProps<{
   post: PostItemVM;
+  repliesOpen: boolean;
   currentUserId?: string | null;
   currentUserRole?: string | null;
   canManageSolution?: boolean;
@@ -95,10 +84,11 @@ const emit = defineEmits<{
 const statusMessage = ref("");
 const editing = ref(false);
 const editDraft = ref(props.post.rawMd);
-const editEditorRef = ref<ExposeParam | null>(null);
+const editEditorRef = ref<InstanceType<typeof ArticleEditor> | null>(null);
 const historyOpen = ref(false);
 const reportModalOpen = ref(false);
 const bodyRef = ref<HTMLElement | null>(null);
+const markdownRef = ref<HTMLElement | null>(null);
 const postMoreRef = ref<HTMLDetailsElement | null>(null);
 const activeComicPageIndex = ref(0);
 const activeComicImageUnavailable = ref(false);
@@ -108,8 +98,10 @@ const prefetchedComicThumbnailUrls = new Set<string>();
 let nextComicPreloadTimer: number | null = null;
 let comicThumbnailPreloadTimer: number | null = null;
 let comicThumbnailPreloadToken = 0;
-const firstCodeText = computed(() => extractFirstCodeText(props.post.cookedHtml));
-const hasCodeBlock = computed(() => firstCodeText.value.length > 0);
+// 实际挂载的每段代码各有一个复制入口。只存 DOM 引用，不把代码再写入属性或浏览器存储。
+const codeBlocks = shallowRef<HTMLPreElement[]>([]);
+const copyResult = shallowRef<{ block: HTMLPreElement; copied: boolean }>();
+let copyTimer: number | undefined;
 const isOwnPost = computed(() => Boolean(props.currentUserId && props.currentUserId === props.post.userId));
 const canModerateGlobally = computed(
   () => props.currentUserRole === "admin" || props.currentUserRole === "moderator",
@@ -149,26 +141,8 @@ const restoreRevisionMutation = useRestorePostRevision(() => props.post.topicId)
 const savingEdit = computed(() => updatePostMutation.isPending.value);
 const deletingPost = computed(() => deletePostMutation.isPending.value);
 const restoringRevision = computed(() => restoreRevisionMutation.isPending.value);
-const editEditorToolbars: ToolbarNames[] = [
-  "bold",
-  "italic",
-  "strikeThrough",
-  "quote",
-  "unorderedList",
-  "orderedList",
-  "codeRow",
-  "code",
-  "link",
-  "image",
-  "table",
-  "revoke",
-  "next",
-  "preview",
-  "fullscreen",
-];
-const editEditorFooters: [] = [];
-type EditMarkupKind = "bold" | "italic" | "quote" | "unorderedList" | "orderedList" | "code" | "link";
-const editPreviewVisible = ref(false);
+// 只有首帖使用章节格式。回复仍走原来的正文处理和工具集。
+const isArticle = computed(() => props.variant === "article" && props.post.floor === 1);
 const editCharacterCount = computed(() => editDraft.value.length);
 
 type UploadImageCallback = (images: string[]) => void;
@@ -229,6 +203,7 @@ watch(
 // Purpose: prevents delayed comic preloads from firing after this post item is destroyed.
 // Key parameters: none. Return value: none; side effect: clears any pending preload timer.
 onBeforeUnmount(() => {
+  window.clearTimeout(copyTimer);
   if (nextComicPreloadTimer !== null) {
     window.clearTimeout(nextComicPreloadTimer);
     nextComicPreloadTimer = null;
@@ -240,28 +215,33 @@ onBeforeUnmount(() => {
   comicThumbnailPreloadToken += 1;
 });
 
-watch(
-  () => [props.post.cookedHtml, props.comicReader] as const,
-  () => {
-    void nextTick(decorateRenderedContent);
-  },
-  { immediate: true },
-);
-
-onMounted(() => {
+// 取消编辑、保存刷新和切换正文都会替换 v-html，须重新关联标题、图片和对应的复制入口。
+watch([markdownRef, renderedPostHtml], ([content]) => {
+  copyResult.value = undefined;
+  if (!content) {
+    codeBlocks.value = [];
+    return;
+  }
   decorateRenderedContent();
-});
+  codeBlocks.value = Array.from(content.querySelectorAll<HTMLPreElement>(".post-code-group > pre"));
+}, { flush: "post" });
 
 useOutsidePointerDown(postMoreRef, closeMoreMenu, () => Boolean(postMoreRef.value?.open));
 
-async function copyCode() {
-  if (!firstCodeText.value) {
+/** 复制指定代码块。保留原始缩进和空行；菜单仍可复制当前楼层的首段。 */
+async function copyCode(block: HTMLPreElement, fromMenu = false) {
+  if (!block.isConnected || !bodyRef.value?.contains(block)) return;
+  closeMoreMenu();
+  const copied = await writeClipboard(block.textContent ?? "");
+  if (!codeBlocks.value.includes(block)) return;
+  if (fromMenu) {
+    setStatus(copied ? "已复制代码" : "无法访问剪贴板，已保留代码内容");
     return;
   }
-
-  closeMoreMenu();
-  const copied = await writeClipboard(firstCodeText.value);
-  setStatus(copied ? "已复制代码" : "无法访问剪贴板，已保留代码内容");
+  window.clearTimeout(copyTimer);
+  copyResult.value = { block, copied };
+  // 失败保留手动复制提示直到用户再次尝试；成功后恢复普通按钮。
+  if (copied) copyTimer = window.setTimeout(() => { copyResult.value = undefined; }, 2400);
 }
 
 // Opens a blank reply composer from the primary reply action.
@@ -296,12 +276,8 @@ function startEdit() {
   }
 
   editDraft.value = props.post.rawMd;
-  editPreviewVisible.value = false;
   editing.value = true;
   statusMessage.value = "";
-  void nextTick(() => {
-    editEditorRef.value?.focus("end");
-  });
 }
 
 /**
@@ -310,89 +286,8 @@ function startEdit() {
  */
 function cancelEdit() {
   editing.value = false;
+  statusMessage.value = "";
   editDraft.value = props.post.rawMd;
-  editPreviewVisible.value = false;
-}
-
-/**
- * Inserts a Markdown formatting snippet from the mobile full-screen toolbar.
- *
- * @param kind - Formatting action requested by the tapped toolbar button.
- * @returns Nothing. Side effect: mutates the current edit draft through md-editor-v3 when mounted.
- */
-function insertEditMarkup(kind: EditMarkupKind) {
-  const editor = editEditorRef.value;
-  if (!editor) {
-    appendEditDraftSnippet(buildEditMarkup(kind, ""));
-    return;
-  }
-
-  editor.insert((selectedText) => ({
-    targetValue: buildEditMarkup(kind, selectedText),
-  }));
-  editor.focus();
-}
-
-/**
- * Builds the Markdown text inserted by the mobile edit toolbar.
- *
- * @param kind - Formatting action to translate into Markdown.
- * @param selectedText - Current md-editor-v3 selection, if any.
- * @returns Markdown text that preserves the selection or inserts a short neutral placeholder.
- */
-function buildEditMarkup(kind: EditMarkupKind, selectedText: string) {
-  const selected = selectedText.trim();
-  if (kind === "bold") {
-    return `**${selected || "加粗文字"}**`;
-  }
-  if (kind === "italic") {
-    return `*${selected || "斜体文字"}*`;
-  }
-  if (kind === "quote") {
-    return selected
-      ? selected.split("\n").map((line) => `> ${line}`).join("\n")
-      : "> 引用内容";
-  }
-  if (kind === "unorderedList") {
-    return selected
-      ? selected.split("\n").map((line) => `- ${line || "列表项"}`).join("\n")
-      : "- 列表项";
-  }
-  if (kind === "orderedList") {
-    return selected
-      ? selected.split("\n").map((line, index) => `${index + 1}. ${line || "列表项"}`).join("\n")
-      : "1. 列表项";
-  }
-  if (kind === "code") {
-    return selected.includes("\n")
-      ? `\`\`\`\n${selected}\n\`\`\``
-      : `\`${selected || "代码"}\``;
-  }
-
-  return `[${selected || "链接文字"}](https://)`;
-}
-
-/**
- * Appends mobile toolbar text when the async editor has not mounted yet.
- *
- * @param markdown - Markdown snippet to append to the current edit draft.
- * @returns Nothing. Side effect: updates the local edit draft string.
- */
-function appendEditDraftSnippet(markdown: string) {
-  const before = editDraft.value.trimEnd();
-  editDraft.value = before ? `${before}\n\n${markdown}` : markdown;
-}
-
-/**
- * Toggles the edit preview from the mobile bottom bar.
- * Key parameters: none. Return value: none. Side effect: asks md-editor-v3 to show or hide preview.
- */
-function toggleEditPreview() {
-  editPreviewVisible.value = !editPreviewVisible.value;
-  editEditorRef.value?.togglePreview(editPreviewVisible.value);
-  if (!editPreviewVisible.value) {
-    editEditorRef.value?.focus();
-  }
 }
 
 /**
@@ -402,7 +297,6 @@ function toggleEditPreview() {
 function insertEditMarkdownUpload(markdown: string) {
   const before = editDraft.value.trimEnd();
   editDraft.value = before ? `${before}\n\n${markdown}` : markdown;
-  editPreviewVisible.value = true;
   editEditorRef.value?.togglePreview(true);
 }
 
@@ -421,26 +315,17 @@ async function handleEditImageUpload(files: File[], callback: UploadImageCallbac
   try {
     const images: string[] = [];
     for (const file of uploadableFiles) {
+      if (!editing.value || !editEditorRef.value) return;
       const upload = await uploadMutation.mutateAsync({ file, kind: "post_attachment" });
+      if (!editing.value || !editEditorRef.value) return;
       images.push(resolveApiAssetUrl(upload.url) ?? upload.url);
     }
     callback(images);
-    editPreviewVisible.value = true;
     editEditorRef.value?.togglePreview(true);
     setStatus("图片已上传");
   } catch (error) {
     setStatus(uploadErrorMessage(error));
   }
-}
-
-/**
- * Sanitizes the edit editor preview HTML before rendering.
- * `html` is md-editor-v3 preview output; return value strips unsafe markup without mutating the draft.
- */
-function sanitizeEditHtml(html: string) {
-  return DOMPurify.sanitize(html, {
-    ADD_ATTR: ["target", "rel"],
-  });
 }
 
 function saveEdit() {
@@ -449,6 +334,10 @@ function saveEdit() {
     return;
   }
 
+  if (!navigator.onLine) {
+    statusMessage.value = "当前离线，内容已保留。联网后请手动发送。";
+    return;
+  }
   updatePostMutation.mutate(
     {
       postId: props.post.id,
@@ -457,7 +346,6 @@ function saveEdit() {
     {
       onSuccess: () => {
         editing.value = false;
-        editPreviewVisible.value = false;
         setStatus("已保存编辑");
       },
       onError: (error) => {
@@ -587,16 +475,6 @@ function isEditedAfterPublish(createdAt: string, updatedAt: string) {
   return updated - created > 1000;
 }
 
-function extractFirstCodeText(html: string) {
-  if (!html.includes("<pre")) {
-    return "";
-  }
-
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  return template.content.querySelector("pre code, pre")?.textContent?.trim() ?? "";
-}
-
 async function writeClipboard(value: string) {
   try {
     await navigator.clipboard.writeText(value);
@@ -631,6 +509,15 @@ function closeMoreMenu() {
 function withResolvedImageHtml(html: string, prioritizeFirstImage: boolean) {
   const template = document.createElement("template");
   template.innerHTML = html;
+
+  // 只为非空代码块包一层容器。复制按钮由 Vue 放在 pre 外，不混进文字选区和代码。
+  template.content.querySelectorAll("pre").forEach(block => {
+    if (!block.textContent?.trim()) return;
+    const group = document.createElement("div");
+    group.className = "post-code-group";
+    block.before(group);
+    group.append(block);
+  });
 
   template.content.querySelectorAll<HTMLImageElement>("img").forEach((image, index) => {
     const originalSource = image.getAttribute("src")?.trim();
@@ -937,7 +824,7 @@ function clearRenderedImageUnavailable(image: HTMLImageElement) {
 </script>
 
 <template>
-  <UiCard
+  <div
     class="post-item"
     :class="{
       deleted: post.deleted,
@@ -991,7 +878,7 @@ function clearRenderedImageUnavailable(image: HTMLImageElement) {
           </button>
         </div>
       </header>
-      <div v-if="hideHeader && canEdit" class="post-inline-actions">
+      <div v-if="hideHeader && canEdit && !editing" class="post-inline-actions">
         <button
           class="post-header-edit icon-action"
           type="button"
@@ -1002,7 +889,7 @@ function clearRenderedImageUnavailable(image: HTMLImageElement) {
           <EditOutlined aria-hidden="true" />
         </button>
       </div>
-      <div v-if="post.acceptedAnswer" class="accepted-answer-badge">{{ uiText("✓ 已采纳解决方案") }}</div>
+      <div v-if="post.acceptedAnswer && !post.deleted" class="accepted-answer-badge">{{ uiText("✓ 已采纳解决方案") }}</div>
       <div v-if="post.deleted" class="deleted-copy">{{ uiText("该楼层已删除或隐藏。") }}</div>
       <template v-else-if="editing">
         <div class="edit-shell" :aria-label="uiText('编辑楼层')">
@@ -1011,8 +898,8 @@ function clearRenderedImageUnavailable(image: HTMLImageElement) {
               {{ uiText("取消") }}
             </button>
             <div class="edit-shell__title">
-              <strong>{{ uiText("编辑楼层") }}</strong>
-              <span>#{{ post.floor }} · {{ post.authorName }}</span>
+              <strong>{{ isArticle ? uiText("编辑正文") : uiText("编辑楼层") }}</strong>
+              <span>{{ post.authorName }} · {{ editedAfterPublish ? uiText("已编辑过") : uiText("首次编辑") }}</span>
             </div>
             <UiButton
               class="edit-shell__save"
@@ -1021,90 +908,33 @@ function clearRenderedImageUnavailable(image: HTMLImageElement) {
               :disabled="!editDraft.trim() || savingEdit"
               @click="saveEdit"
             >
-              <SaveOutlined aria-hidden="true" />
               {{ savingEdit ? uiText("保存中") : uiText("保存") }}
             </UiButton>
           </header>
 
-          <div class="edit-shell__context" role="status">
-            <span class="edit-shell__status-dot" aria-hidden="true"></span>
-            <span>#{{ post.floor }} {{ post.floor === 1 ? uiText("楼主") : uiText("楼层") }}</span>
-            <span>{{ editedAfterPublish ? uiText("已编辑过") : uiText("首次编辑") }}</span>
-          </div>
-
           <div class="edit-field">
-            <span class="edit-field__label">{{ uiText("编辑本楼层") }}</span>
+            <span class="edit-field__label">{{ isArticle ? uiText("编辑正文") : uiText("编辑本楼层") }}</span>
             <div class="edit-editor-box">
-              <MdEditor
+              <ArticleEditor
+                :id="`post-edit-editor-${post.id}`"
                 ref="editEditorRef"
                 v-model="editDraft"
-                :id="`post-edit-editor-${post.id}`"
                 class="edit-md-editor"
-                :language="currentLocale"
-                theme="light"
-                preview-theme="github"
-                code-theme="atom"
-                :preview="false"
-                :footers="editEditorFooters"
-                :toolbars="editEditorToolbars"
-                :sanitize="sanitizeEditHtml"
-                :transform-img-url="resolveApiAssetUrl"
+                editing
+                :article="isArticle"
                 :disabled="savingEdit"
-                :no-katex="true"
-                :no-mermaid="true"
-                :no-img-zoom-in="true"
-                :show-code-row-number="false"
-                :placeholder="uiText('编辑内容')"
-                @onUploadImg="handleEditImageUpload"
+                :upload="handleEditImageUpload"
               />
             </div>
           </div>
 
-          <div class="edit-mobile-tools" :aria-label="uiText('编辑工具')">
-            <button type="button" @click="insertEditMarkup('bold')">
-              <BoldOutlined aria-hidden="true" />
-              {{ uiText("加粗") }}
-            </button>
-            <button type="button" @click="insertEditMarkup('italic')">
-              <ItalicOutlined aria-hidden="true" />
-              {{ uiText("斜体") }}
-            </button>
-            <button type="button" @click="insertEditMarkup('quote')">
-              <EnterOutlined aria-hidden="true" />
-              {{ uiText("引用") }}
-            </button>
-            <button type="button" @click="insertEditMarkup('unorderedList')">
-              <UnorderedListOutlined aria-hidden="true" />
-              {{ uiText("列表") }}
-            </button>
-            <button type="button" @click="insertEditMarkup('orderedList')">
-              <OrderedListOutlined aria-hidden="true" />
-              {{ uiText("编号") }}
-            </button>
-            <button type="button" @click="insertEditMarkup('code')">
-              <CodeOutlined aria-hidden="true" />
-              {{ uiText("代码") }}
-            </button>
-            <button type="button" @click="insertEditMarkup('link')">
-              <LinkOutlined aria-hidden="true" />
-              {{ uiText("链接") }}
-            </button>
+          <div class="edit-upload-row">
+            <MarkdownUploadButton compact :label="uiText('上传附件')" :disabled="savingEdit" @insert="insertEditMarkdownUpload" />
+            <span class="edit-count">{{ editCharacterCount }} / 20000</span>
           </div>
+          <p v-if="statusMessage" class="edit-feedback" role="status">{{ uiText(statusMessage) }}</p>
 
-          <div class="edit-upload-row edit-upload-row--desktop">
-            <MarkdownUploadButton compact :disabled="savingEdit" @insert="insertEditMarkdownUpload" />
-          </div>
-
-          <div class="edit-mobile-bottom">
-            <MarkdownUploadButton compact :disabled="savingEdit" @insert="insertEditMarkdownUpload" />
-            <button type="button" class="edit-mobile-bottom__preview" @click="toggleEditPreview">
-              <EyeOutlined aria-hidden="true" />
-              {{ editPreviewVisible ? uiText("编辑") : uiText("预览") }}
-            </button>
-            <span class="edit-mobile-bottom__count">{{ editCharacterCount }} / 20000</span>
-          </div>
-
-          <div class="edit-actions edit-actions--desktop">
+          <div class="edit-actions">
             <UiButton tone="primary" :disabled="!editDraft.trim() || savingEdit" @click="saveEdit">
               {{ savingEdit ? uiText("保存中…") : uiText("保存编辑") }}
             </UiButton>
@@ -1212,9 +1042,26 @@ function clearRenderedImageUnavailable(image: HTMLImageElement) {
           </aside>
         </div>
       </section>
-      <div v-else class="markdown-body" v-html="renderedPostHtml" />
-      <p v-if="statusMessage" class="post-status" role="status">{{ uiText(statusMessage) }}</p>
-      <footer v-if="!post.deleted" class="post-action-bar">
+      <div v-else ref="markdownRef" class="markdown-body" v-html="renderedPostHtml" />
+      <Teleport v-for="(block, index) in codeBlocks" :key="index" :to="block.parentElement!">
+        <div class="code-actions">
+          <span role="status">
+            <template v-if="copyResult?.block === block">
+              {{ copyResult.copied ? uiText("已复制代码") : uiText("无法访问剪贴板，请手动复制") }}
+            </template>
+          </span>
+          <button
+            type="button"
+            :aria-label="uiText('复制第 {index} 段代码', { index: index + 1 })"
+            @click="copyCode(block)"
+          >
+            <CopyOutlined aria-hidden="true" />
+            {{ uiText("复制代码") }}
+          </button>
+        </div>
+      </Teleport>
+      <p v-if="statusMessage && !editing" class="post-status" role="status">{{ uiText(statusMessage) }}</p>
+      <footer v-if="!post.deleted && !editing" class="post-action-bar">
         <button
           class="icon-action"
           :class="{ 'is-active': liked }"
@@ -1251,11 +1098,11 @@ function clearRenderedImageUnavailable(image: HTMLImageElement) {
             <EllipsisOutlined aria-hidden="true" />
           </summary>
           <div class="post-more-menu">
-            <button v-if="hasCodeBlock" type="button" @click="copyCode">
+            <button v-if="codeBlocks.length" type="button" @click="copyCode(codeBlocks[0], true)">
               <CodeOutlined aria-hidden="true" />
-              {{ uiText("复制代码") }}
+              {{ codeBlocks.length > 1 ? uiText("复制第一段代码") : uiText("复制代码") }}
             </button>
-            <button type="button" @click="quotePost">
+            <button v-if="repliesOpen" type="button" @click="quotePost">
               <EnterOutlined aria-hidden="true" />
               {{ uiText("引用楼层") }}
             </button>
@@ -1286,7 +1133,7 @@ function clearRenderedImageUnavailable(image: HTMLImageElement) {
             </button>
           </div>
         </details>
-        <button class="reply-action" type="button" @click="replyPost">
+        <button v-if="repliesOpen" class="reply-action" type="button" @click="replyPost">
           <RollbackOutlined aria-hidden="true" />
           <span>{{ uiText("回复") }}</span>
           <small v-if="post.replyCount">{{ post.replyCount }}</small>
@@ -1324,7 +1171,7 @@ function clearRenderedImageUnavailable(image: HTMLImageElement) {
       @close="reportModalOpen = false"
       @success="setStatus('已提交举报')"
     />
-  </UiCard>
+  </div>
 </template>
 
 <style scoped lang="scss" src="./PostItem.scss"></style>

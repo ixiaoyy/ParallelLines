@@ -104,7 +104,9 @@ const publicProfileQuery = useUserProfileById(publicUserId);
 const activeProfileQuery = computed(() => (isAccountRoute.value ? accountProfileQuery : publicProfileQuery));
 const profile = computed(() => activeProfileQuery.value.data.value ?? null);
 const username = computed(() => profile.value?.username ?? accountUsername.value);
-const topicsQuery = useUserTopics(username);
+// 从动态头像进入时直达成员空间，普通资料、账户和它们的旧书签仍沿原流程。
+const isSpaceVisit = computed(() => route.name === "user-profile" && route.query.view === "space");
+const topicsQuery = useUserTopics(() => isSpaceVisit.value ? "" : username.value);
 const siteTitle = computed(() =>
   publicSettingString(siteSettingsQuery.data.value, "site_title", "平行线"),
 );
@@ -255,7 +257,7 @@ const relationship = computed(() => relationshipQuery.data.value ?? null);
 const socialSummary = computed(() => relationshipSummary(relationship.value));
 const displayName = computed(() => (profile.value ? profileDisplayName(profile.value) : username.value));
 const canShowActivity = computed(() => Boolean(profile.value && (profile.value.show_activity || isOwnProfile.value)));
-const activityQuery = useUserActivity(username, activityType, canShowActivity);
+const activityQuery = useUserActivity(username, activityType, () => !isSpaceVisit.value && canShowActivity.value);
 const activityItems = computed(() => activityQuery.data.value ?? []);
 const canViewRelationshipLists = computed(() => {
   if (!profile.value) {
@@ -279,7 +281,7 @@ const relationshipUsers = computed(() => relationshipUsersQuery.data.value ?? []
 const profilePanels = computed<Array<{ key: ProfilePanel; label: string; count?: number }>>(() => {
   const panels: Array<{ key: ProfilePanel; label: string; count?: number }> = [
     { key: "topics", label: "主题", count: profile.value?.topic_count ?? 0 },
-    { key: "space", label: "手账" },
+    { key: "space", label: "动态" },
     { key: "activity", label: builtinSiteText("profile.activity", "活动", currentLocale.value), count: profile.value?.post_count ?? 0 },
   ];
 
@@ -761,7 +763,34 @@ function socialErrorMessage(error: unknown): string {
 </script>
 
 <template>
-  <div class="user-profile-page">
+  <div v-if="isSpaceVisit" class="space-visit">
+    <div v-if="isProfileLoading" class="profile-state" role="status">{{ uiText('正在加载用户资料…') }}</div>
+    <div v-else-if="isProfileError || !profile" class="profile-state" role="alert">
+      {{ uiText('用户资料暂时不可用。请稍后重试，或确认用户是否存在。') }}
+      <UiButton tone="ghost" @click="activeProfileQuery.refetch()">{{ uiText("重试") }}</UiButton>
+    </div>
+    <PublicUserSpacePanel
+      v-else
+      :key="profile.id"
+      :identifier="profile.id"
+      :display-name="displayName"
+      :is-own-profile="isOwnProfile"
+      :member="profile"
+    >
+      <UiButton
+        v-if="!isOwnProfile"
+        :tone="relationship?.following ? 'subtle' : 'primary'"
+        :disabled="relationshipQuery.isLoading.value || relationshipQuery.isError.value || relationshipMutation.isPending.value || relationship?.blocked"
+        @click="toggleRelationship('follow', !relationship?.following)"
+      >
+        {{ relationship?.blocked ? uiText("已屏蔽") : relationship?.following ? uiText("已关注") : uiText("关注") }}
+      </UiButton>
+      <RouterLink :to="{ name: 'user-profile', params: { id: profile.id } }">{{ uiText("个人资料") }}</RouterLink>
+      <span v-if="socialStatus" role="status">{{ uiText(socialStatus) }}</span>
+    </PublicUserSpacePanel>
+  </div>
+
+  <div v-else class="user-profile-page">
     <div class="profile-language-toolbar"><LanguageSwitcher /></div>
     <header class="profile-mobile-header" :aria-label="uiText('移动端个人资料导航')">
       <button type="button" :aria-label="uiText('返回上一页')" @click="handleMobileBack">

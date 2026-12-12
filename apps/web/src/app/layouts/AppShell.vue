@@ -20,6 +20,8 @@ import { canAccessModeration, isAdmin } from "@/features/auth/permissions";
 import { useCurrentUser, useLogout } from "@/features/auth/queries";
 import { useBoards } from "@/features/boards/queries";
 import { useTags } from "@/features/tags/queries";
+import { provideMomentDrafts } from "@/features/space/momentDrafts";
+import { apiSessionRevision } from "@/shared/api/client";
 import { useLocale } from "@/shared/i18n/locale";
 import { uiText } from "@/shared/i18n/locale";
 import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
@@ -104,7 +106,22 @@ const IDLE_PREFETCH_TIMEOUT_MS = 4_000;
 const isForumLandingRoute = computed(() =>
   route.name === "forum-home" || (IS_FORUM_SITE && route.name === "personal-space"),
 );
+// 动态与个人空间共用路由，链接的当前状态还要区分查询参数。
+const isSpaceVisit = computed(() => route.name === "user-profile" && route.query.view === "space");
+const showCircleNav = computed(() => isSpaceVisit.value || [
+  "personal-space", "forum-home", "board-directory", "board-detail", "topic-detail", "new-topic", "search",
+].includes(String(route.name)));
+const isPersonalView = computed(() => route.name === "personal-space" &&
+  (route.query.view === "mine" || route.query.view === "tools"));
 const currentUser = computed(() => currentUserQuery.data.value);
+const spaceSession = ref(0);
+const needsSpaceReload = provideMomentDrafts(() => currentUser.value?.id);
+const writingPage = computed(() => route.name === "new-topic" || route.name === "topic-detail");
+const hasCircleInputs = computed(() => writingPage.value || route.name === "personal-space" || route.name === "user-profile");
+// 会话切换和账号缓存更新并非同一步；两者之间不让旧编辑器读写新会话的草稿。
+const writingRevision = ref(apiSessionRevision.value);
+watch(() => route.name, () => { writingRevision.value = apiSessionRevision.value; });
+const writingSessionChanged = computed(() => writingPage.value && writingRevision.value !== apiSessionRevision.value);
 // Normalizes deferred taxonomy results into stable arrays consumed by the reusable rail.
 // Parameters: none. Return values are current board/tag lists; side effect: none.
 const mobileNavigationBoards = computed(() => mobileBoardsQuery.data.value ?? []);
@@ -121,7 +138,7 @@ const isAdminConsoleRoute = computed(() => route.path === "/admin" || route.path
 const isMobileFullscreenRoute = computed(() => route.name === "admin-moderation");
 // isProfileScreenRoute 用途：标记用户资料/个人中心路由，供移动端切换为设计稿式页面外壳；无参数，返回布尔值且无副作用。
 const isProfileScreenRoute = computed(() =>
-  route.name === "user-profile" ||
+  (route.name === "user-profile" && !isSpaceVisit.value) ||
   route.name === "account-home" ||
   route.name === "account-profile" ||
   route.name === "account-settings",
@@ -136,14 +153,25 @@ const siteTagline = computed(() => {
   return tagline === "让答案可追溯" ? uiText(tagline) : tagline;
 });
 const siteSeoName = computed(() => buildSeoSiteName(siteTitle.value));
-const routeSeoMeta = computed(() =>
-  route.meta.forumShell ? resolveRouteSeoMeta(route.meta.seo, {
+const routeSeoMeta = computed(() => {
+  if (!route.meta.forumShell) return undefined;
+  const meta = resolveRouteSeoMeta(route.meta.seo, {
     routePath: route.path,
     siteTitle: siteTitle.value,
     siteName: siteSeoName.value,
     siteTagline: siteTagline.value,
-  }) : undefined,
-);
+  });
+  // 空间内切换视图不会重新挂载路由；同步浏览器标题，不把个人资料写进可分享的页面说明。
+  if (route.name === "personal-space") {
+    const label = route.query.view === "tools" ? uiText("个人工具")
+      : isPersonalView.value ? t("nav.my_space", "我的空间") : uiText("圈友动态");
+    meta.title = label + " · " + siteSeoName.value;
+    meta.description = uiText("分享此刻的生活，浏览圈友的照片、近况与长文。");
+  } else if (route.name === "forum-home" && IS_FORUM_SITE) {
+    meta.title = uiText("话题") + " · " + siteSeoName.value;
+  }
+  return meta;
+});
 const brandLogoUrl = computed(() => {
   const configuredLogo = publicSettingString(
     siteSettingsQuery.data.value,
@@ -235,7 +263,12 @@ watch(siteStructuredData, (graph) => {
 
 watch(
   currentUser,
-  (user) => {
+  (user, previous) => {
+    // 同页登出或换人时卸载前一账号的输入和编辑状态；首次取回身份与空间内切页不影响草稿。
+    if (previous && previous.id !== user?.id && hasCircleInputs.value) {
+      spaceSession.value += 1;
+      writingRevision.value = apiSessionRevision.value;
+    }
     if (user?.interface_theme) {
       setInterfaceTheme(user.interface_theme);
     }
@@ -319,6 +352,11 @@ function handleBrandClick() {
   if (route.name === homeRouteName) {
     window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
   }
+}
+
+/** 仅在本机其他标签的登录状态改变后，由用户主动重读当前账号和页面。 */
+function reloadSpace() {
+  window.location.reload();
 }
 
 function submitGlobalSearch() {
@@ -422,6 +460,7 @@ function t(key: string, fallback: string) {
     class="app-shell"
     :class="{
       'is-route-navigating': isRouteNavigating,
+      'app-shell--circle': showCircleNav,
       'app-shell--mobile-fullscreen': isMobileFullscreenRoute,
       'app-shell--auth-immersive': isAuthRoute,
       'app-shell--play-game': isPlayGameRoute,
@@ -439,6 +478,22 @@ function t(key: string, fallback: string) {
           <small>{{ siteTagline }}</small>
         </span>
       </RouterLink>
+
+      <nav v-if="showCircleNav" class="forum-section-nav" :aria-label="uiText('圈子导航')">
+        <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'personal-space', query: { view: 'feed' } }">
+          <a :href="href" :class="{ 'is-section': isSpaceVisit }" :aria-current="route.name === 'personal-space' && !isPersonalView ? 'page' : undefined" @click="navigate">
+            {{ uiText('圈友动态') }}
+          </a>
+        </RouterLink>
+        <RouterLink :to="{ name: 'forum-home' }" :class="{ 'is-section': route.name !== 'personal-space' && !isSpaceVisit }">
+          {{ uiText('话题') }}
+        </RouterLink>
+        <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'personal-space', query: { view: 'mine' } }">
+          <a :href="href" :aria-current="isPersonalView ? 'page' : undefined" @click="navigate">
+            {{ t('nav.my_space', '我的空间') }}
+          </a>
+        </RouterLink>
+      </nav>
 
       <form
         v-if="isDesktopViewport"
@@ -567,12 +622,12 @@ function t(key: string, fallback: string) {
             </div>
           </details>
         </template>
-        <RouterLink class="publish-link" :to="publishLinkTarget" :aria-label="t('topic.publish_aria', '发布主题')">
+        <RouterLink class="publish-link" :to="publishLinkTarget" :aria-label="t('topic.publish_aria', '发布话题')">
           <UiButton tone="primary">
             <template #icon>
               <PlusOutlined />
             </template>
-            <span class="publish-label">{{ t("topic.publish", "发布主题") }}</span>
+            <span class="publish-label">{{ t("topic.publish", "发布话题") }}</span>
           </UiButton>
         </RouterLink>
       </div>
@@ -620,19 +675,15 @@ function t(key: string, fallback: string) {
       </div>
     </Transition>
 
-    <main class="shell-main">
-      <!-- 圈子两类首页都保留常显入口，窄屏不依赖折叠菜单。 -->
-      <nav
-        v-if="IS_FORUM_SITE && isForumLandingRoute"
-        class="forum-section-nav"
-        :aria-label="uiText('圈子与论坛导航')"
+    <main :key="spaceSession" class="shell-main">
+      <section
+        v-if="(needsSpaceReload && hasCircleInputs) || writingSessionChanged || (route.name === 'new-topic' && !currentUser)"
+        class="space-account-change" role="status"
       >
-        <RouterLink :to="{ name: 'personal-space' }">
-          {{ t('nav.my_space', '我的空间') }}
-        </RouterLink>
-        <RouterLink :to="{ name: 'forum-home' }">{{ uiText('公共论坛') }}</RouterLink>
-      </nav>
-      <slot />
+        <p>{{ uiText(needsSpaceReload ? '其他标签页的登录状态已变化，请刷新后继续。' : '登录状态已变化，请刷新后继续。') }}</p>
+        <UiButton tone="primary" @click="reloadSpace">{{ uiText("刷新页面") }}</UiButton>
+      </section>
+      <slot v-else />
     </main>
     <footer v-if="!isAuthRoute && !isPlayGameRoute" class="forum-site-footer">
       <SiteNavigation />

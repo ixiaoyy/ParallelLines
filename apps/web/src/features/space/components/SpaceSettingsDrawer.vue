@@ -13,10 +13,12 @@ const props = withDefaults(
     monthlyBudgetYuan: string;
     currentStatus?: string;
     saving?: boolean;
+    disabled?: boolean;
   }>(),
   {
     currentStatus: "",
     saving: false,
+    disabled: false,
   },
 );
 
@@ -52,6 +54,7 @@ watch(
 );
 
 function handleSave() {
+  if (props.saving || props.disabled) return;
   // 留空或填 0 表示未设置；非法输入明确报错，不能悄悄换成示例预算。
   const budgetYuan = Number(draft.monthlyBudgetYuan);
   if (!Number.isFinite(budgetYuan) || budgetYuan < 0 || budgetYuan > 1_000_000) {
@@ -114,6 +117,7 @@ function handleSave() {
           v-for="preset in SPACE_COVER_PRESETS"
           :key="preset.key"
           type="button"
+          :aria-pressed="draft.cover_preset === preset.key"
           :class="{ active: draft.cover_preset === preset.key }"
           @click="draft.cover_preset = preset.key"
         >
@@ -123,7 +127,7 @@ function handleSave() {
     </div>
 
     <div class="space-settings-drawer__footer">
-      <UiButton type="button" tone="primary" :loading="saving" @click="handleSave">
+      <UiButton type="button" tone="primary" :loading="saving" :disabled="disabled || saving" @click="handleSave">
         {{ uiText('保存空间设置') }}
       </UiButton>
       <UiButton type="button" tone="ghost" @click="emit('close')">
@@ -140,10 +144,9 @@ function handleSave() {
   gap: 0.9rem;
   margin: 0 1rem 1rem;
   padding: 1rem 1.1rem;
-  border-radius: 1.1rem;
-  background: rgba(255, 255, 255, 0.92);
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
   color: var(--text);
-  box-shadow: var(--shadow-card);
 
   &__grid {
     display: grid;
@@ -155,11 +158,13 @@ function handleSave() {
       gap: 0.3rem;
       font-size: 0.78rem;
       font-weight: 700;
-      color: var(--muted);
+      color: var(--text);
     }
 
     input {
       width: 100%;
+      min-width: 0;
+      min-height: 44px;
       padding: 0.55rem 0.75rem;
       border-radius: 0.75rem;
       border: 1px solid var(--border);
@@ -188,6 +193,8 @@ function handleSave() {
   &__footer {
     display: flex;
     gap: 0.5rem;
+    flex-wrap: wrap;
+    :deep(.ui-button) { min-height: 44px; }
   }
 }
 
@@ -197,6 +204,7 @@ function handleSave() {
   gap: 0.4rem;
 
   button {
+    min-height: 44px;
     padding: 0.3rem 0.75rem;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border);
@@ -209,14 +217,15 @@ function handleSave() {
     &.active {
       border-color: var(--theme-soft-border, rgba(64, 158, 255, 0.4));
       background: var(--theme-soft-bg, rgba(64, 158, 255, 0.12));
-      color: var(--primary);
+      color: var(--title);
     }
   }
 }
 
 @media (max-width: 760px) {
+  .space-settings-drawer { margin: 0; padding: 0.85rem; }
   .space-settings-drawer__grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

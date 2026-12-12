@@ -3,21 +3,18 @@ import { currentLocale, uiText } from "@/shared/i18n/locale";
 import {
   BoldOutlined,
   EnterOutlined,
-  FileDoneOutlined,
   ItalicOutlined,
   LinkOutlined,
-  MessageOutlined,
-  PaperClipOutlined,
-  SafetyCertificateOutlined,
   SmileOutlined,
 } from "@ant-design/icons-vue";
 import type { ExposeParam, ToolbarNames } from "md-editor-v3";
 import DOMPurify from "dompurify";
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from "vue";
+import { message } from "ant-design-vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { lookupDraft } from "@/features/drafts/api";
+import { useWritingDraft } from "@/features/drafts/writingDraft";
 import type { DraftResponse } from "@/features/drafts/model";
-import { useDeleteDraft, useSaveDraft } from "@/features/drafts/queries";
+import { useSaveDraft } from "@/features/drafts/queries";
 import MarkdownUploadButton from "@/features/uploads/components/MarkdownUploadButton.vue";
 import { uploadErrorMessage } from "@/features/uploads/errors";
 import { toMarkdownUpload } from "@/features/uploads/model";
@@ -68,7 +65,6 @@ const props = withDefaults(
 const emit = defineEmits<{ submit: [rawMd: string] }>();
 
 const saveDraftMutation = useSaveDraft();
-const deleteDraftMutation = useDeleteDraft();
 const uploadMutation = useUploadFile();
 
 const draft = ref("");
@@ -80,8 +76,10 @@ const uploadStatusMessage = ref("");
 const emojiPickerOpen = ref(false);
 
 const currentVersion = ref(1);
-const showConflictBanner = ref(false);
+const draftNotice = ref("");
+const savedLocally = ref(false);
 const isSaving = ref(false);
+const loadingDraft = ref(true);
 let isRestoring = false;
 let lastAppliedInsertToken = 0;
 let pendingExternalInsert: { markdown: string; token: number } | null = null;
@@ -120,7 +118,7 @@ const placeholder = computed(() =>
   isReplyMode.value ? "写下你的回复..." : "输入正文",
 );
 const editorToolbars = computed(() => (isReplyMode.value ? replyEditorToolbars : topicEditorToolbars));
-const canSubmit = computed(() => draft.value.trim().length > 0 && !props.submitting);
+const canSubmit = computed(() => draft.value.trim().length > 0 && !loadingDraft.value && !props.submitting && !isSaving.value);
 const characterCount = computed(() => draft.value.length);
 
 const targetId = computed(() => {
@@ -133,22 +131,21 @@ const targetId = computed(() => {
   return "";
 });
 
+// 父页面按话题编号挂载，存储键的用户后缀不得成为云端 target_id 的一部分。
+const owner = useWritingDraft(props.draftStorageKey, "topic", targetId.value);
+onBeforeUnmount(() => { if (saveTimeout) clearTimeout(saveTimeout); });
+
 onMounted(async () => {
   await initDraft();
+  if (!owner.current()) return;
+  loadingDraft.value = false;
   applyExternalInsert(props.insertText, props.insertToken);
 });
 
 watch(
   () => props.resetToken,
   () => {
-    void clearSavedDraft();
-  },
-);
-
-watch(
-  () => props.draftStorageKey,
-  () => {
-    void initDraft();
+    clearSavedDraft();
   },
 );
 
@@ -163,15 +160,16 @@ watch(draft, () => {
   if (isRestoring) {
     return;
   }
+  draftNotice.value = "";
   triggerAutosave();
 });
 
 function handleSubmit() {
   const rawMd = draft.value.trim();
-  if (!rawMd || props.submitting) {
-    return;
-  }
+  if (!canSubmit.value || !owner.current()) return;
 
+  // 防止延迟的自动保存请求在回复发布后重新创建刚清理的草稿。
+  if (saveTimeout) clearTimeout(saveTimeout);
   emit("submit", rawMd);
 }
 
@@ -182,6 +180,7 @@ function submitFromParent() {
 }
 
 defineExpose({
+  canSubmit,
   submitFromParent,
 });
 
@@ -341,7 +340,9 @@ async function uploadFiles(files: File[]) {
 
   try {
     for (const file of uploadableFiles) {
+      if (!owner.current()) return;
       const upload = await uploadMutation.mutateAsync({ file, kind: "post_attachment" });
+      if (!owner.current()) return;
       insertMarkdownUpload(toMarkdownUpload(upload, resolveApiAssetUrl(upload.url) ?? upload.url));
       uploadedCount += 1;
     }
@@ -367,7 +368,9 @@ async function handleEditorImageUpload(files: File[], callback: UploadImageCallb
   try {
     const images: string[] = [];
     for (const file of uploadableFiles) {
+      if (!owner.current()) return;
       const upload = await uploadMutation.mutateAsync({ file, kind: "post_attachment" });
+      if (!owner.current()) return;
       images.push(resolveApiAssetUrl(upload.url) ?? upload.url);
     }
     callback(images);
@@ -398,12 +401,13 @@ async function initDraft() {
 
   if (hasAccessToken() && targetId.value) {
     try {
-      serverDraft = await lookupDraft("topic", targetId.value);
-    } catch (e) {
-      console.error("Failed to fetch server draft on mount/update", e);
+      serverDraft = await owner.lookup();
+    } catch {
+      draftNotice.value = "无法读取云端草稿，请先核对当前内容";
     }
   }
 
+  if (!owner.current()) return;
   if (localDraft && serverDraft) {
     const localVer = localDraft.version ?? 1;
     const serverVer = serverDraft.version;
@@ -425,7 +429,7 @@ async function initDraft() {
     }
   } else if (localDraft) {
     loadDraftState(localVerDraft(localDraft));
-    if (hasAccessToken() && targetId.value) {
+    if (!draftNotice.value && targetId.value) {
       void performServerSave();
     }
   } else if (serverDraft) {
@@ -433,7 +437,6 @@ async function initDraft() {
     saveLocalDraft();
   } else {
     loadDraftState({ body: "", version: 1 });
-    saveLocalDraft();
   }
 
   nextTick(() => {
@@ -481,9 +484,10 @@ function saveLocalDraft() {
       body: draft.value,
       version: currentVersion.value,
     };
-    window.localStorage.setItem(props.draftStorageKey, JSON.stringify(state));
+    savedLocally.value = owner.write(state);
   } catch {
-    // Ignore storage failures
+    savedLocally.value = false;
+    draftNotice.value = "草稿未保存，请复制内容后重试";
   }
 }
 
@@ -493,7 +497,7 @@ function readSavedDraft(): ReplyDraft | null {
   }
 
   try {
-    const raw = window.localStorage.getItem(props.draftStorageKey);
+    const raw = owner.read();
     if (!raw) {
       return null;
     }
@@ -513,31 +517,22 @@ function readSavedDraft(): ReplyDraft | null {
       version: 1,
     };
   } catch {
+    draftNotice.value = "无法读取此设备上的草稿";
     return null;
   }
 }
 
-async function clearSavedDraft() {
+/** 回复成功后云端已删除该话题草稿；不重复删除另一标签页可能刚写入的内容。 */
+function clearSavedDraft() {
+  if (!owner.current()) return;
   isRestoring = true;
   draft.value = "";
   currentVersion.value = 1;
-
-  if (props.draftStorageKey) {
-    try {
-      window.localStorage.removeItem(props.draftStorageKey);
-    } catch {
-      // Ignore storage failures
-    }
+  try {
+    owner.clearPublished();
+  } catch {
+    message.warning(uiText("已发布，但草稿可能仍保留"));
   }
-
-  if (hasAccessToken() && targetId.value) {
-    try {
-      await deleteDraftMutation.mutateAsync({ targetType: "topic", targetId: targetId.value });
-    } catch (e) {
-      console.error("Failed to delete server draft", e);
-    }
-  }
-
   nextTick(() => {
     isRestoring = false;
     flushPendingExternalInsert();
@@ -547,6 +542,7 @@ async function clearSavedDraft() {
 let saveTimeout: ReturnType<typeof setTimeout> | null = null;
 
 function triggerAutosave() {
+  if (!owner.current() || props.submitting) return;
   saveLocalDraft();
 
   if (!hasAccessToken() || !targetId.value) {
@@ -563,20 +559,16 @@ function triggerAutosave() {
 }
 
 async function performServerSave() {
-  if (isSaving.value) {
-    if (saveTimeout) clearTimeout(saveTimeout);
-    saveTimeout = setTimeout(performServerSave, 500);
+  if (isSaving.value || !owner.current() || props.submitting) return;
+  if (!navigator.onLine) {
+    if (savedLocally.value) draftNotice.value = "草稿仅保存在此设备，请重试同步";
     return;
   }
-
   isSaving.value = true;
   const nextVersion = currentVersion.value + 1;
+  const draftPayload = { body: draft.value };
 
   try {
-    const draftPayload = {
-      body: draft.value,
-    };
-
     const result = await saveDraftMutation.mutateAsync({
       target_type: "topic",
       target_id: targetId.value,
@@ -585,34 +577,44 @@ async function performServerSave() {
       version: nextVersion,
     });
 
+    if (!owner.current()) return;
     currentVersion.value = result.version;
     saveLocalDraft();
+    if (draftPayload.body === draft.value) {
+      draftNotice.value = savedLocally.value ? "" : "草稿已同步，但此设备无法保存副本";
+    }
   } catch (error: unknown) {
+    if (!owner.current()) return;
     if (isApiErrorCode(error, "draft_conflict")) {
-      await handleDraftConflict();
+      await handleDraftConflict(draftPayload.body);
     } else {
-      console.error("Autosave failed:", error);
+      draftNotice.value = savedLocally.value
+        ? "草稿仅保存在此设备，请重试同步"
+        : "草稿未保存，请复制内容后重试";
     }
   } finally {
     isSaving.value = false;
+    // 上一次保存结束后，仅在回复内容又有改动时继续同步，避免轮询等待。
+    if (draftPayload.body !== draft.value && !draftNotice.value) triggerAutosave();
   }
 }
 
-async function handleDraftConflict() {
-  showConflictBanner.value = true;
-  setTimeout(() => {
-    showConflictBanner.value = false;
-  }, 5000);
-
+// before 是提交同步时的回复；等待云端期间已继续编辑时不能用旧回执覆盖。
+async function handleDraftConflict(before: string) {
+  if (saveTimeout) clearTimeout(saveTimeout);
   try {
-    const serverDraft = await lookupDraft("topic", targetId.value);
-    if (serverDraft) {
+    const serverDraft = await owner.lookup();
+    if (!owner.current()) return;
+    if (serverDraft && before === draft.value) {
       loadDraftState(serverDraftToLocal(serverDraft));
+      draftNotice.value = "草稿已在其他设备更新，已加载最新版本。";
       saveLocalDraft();
+      return;
     }
-  } catch (err) {
-    console.error("Failed to recover from draft conflict:", err);
+  } catch {
+    // 加载异常与无可用草稿均保持当前输入并显示下方冲突提示。
   }
+  draftNotice.value = "草稿有冲突，未能加载新版本，当前内容已保留";
 }
 
 async function handleSaveDraft() {
@@ -627,13 +629,9 @@ async function handleSaveDraft() {
 </script>
 
 <template>
-  <UiCard class="composer" :class="{ 'composer--compact': compact, 'composer--reply': isReplyMode }">
-    <div v-if="showConflictBanner" class="conflict-banner" role="alert">
-      <span class="conflict-icon">⚠️</span>
-      <span>{{ uiText("草稿已在其他设备更新，已加载最新版本") }}</span>
-    </div>
-
-    <div class="composer-heading">
+  <p v-if="loadingDraft" role="status">{{ uiText("正在读取草稿…") }}</p>
+  <UiCard v-else class="composer" :class="{ 'composer--compact': compact, 'composer--reply': isReplyMode }">
+    <div v-if="!isReplyMode" class="composer-heading">
       <strong>{{ uiText(heading) }}</strong>
     </div>
 
@@ -722,51 +720,27 @@ async function handleSaveDraft() {
       </div>
     </section>
 
-    <div v-if="isReplyMode" class="composer-reply-actions">
-      <div class="composer-reply-action composer-reply-action--upload">
-        <PaperClipOutlined aria-hidden="true" />
-        <div class="composer-reply-action__copy">
-          <strong>{{ uiText("上传附件") }}</strong>
-          <span>{{ uiText("支持图片、文件等") }}</span>
-        </div>
-        <MarkdownUploadButton
-          compact
-          :label="uiText('上传附件')"
-          :disabled="uploadMutation.isPending.value"
-          @insert="insertMarkdownUpload"
-        />
-      </div>
-    </div>
-
-    <span v-if="isReplyMode && uploadStatusMessage" class="composer-upload-status composer-upload-status--reply" role="status">
-      {{ uiText(uploadStatusMessage) }}
-    </span>
-
-    <section v-if="isReplyMode" class="composer-reply-tips" :aria-label="uiText('回复小贴士')">
-      <div class="composer-reply-tips__heading">
-        <strong>{{ uiText("回复小贴士") }}</strong>
-      </div>
-      <ul>
-        <li>
-          <MessageOutlined aria-hidden="true" />
-          <span>{{ uiText("引用重点，回应具体问题") }}</span>
-        </li>
-        <li>
-          <FileDoneOutlined aria-hidden="true" />
-          <span>{{ uiText("资料和链接可以直接贴进正文") }}</span>
-        </li>
-        <li>
-          <SafetyCertificateOutlined aria-hidden="true" />
-          <span>{{ uiText("保留友善语气，避免人身攻击") }}</span>
-        </li>
-      </ul>
-      <div class="composer-reply-tips__planet" aria-hidden="true"></div>
-    </section>
-
-
-    <div v-if="!isReplyMode" class="composer-upload-row">
-      <MarkdownUploadButton :compact="compact" :disabled="uploadMutation.isPending.value" @insert="insertMarkdownUpload" />
+    <div class="composer-upload-row">
+      <MarkdownUploadButton
+        :compact="compact"
+        :label="uiText('上传附件')"
+        :disabled="uploadMutation.isPending.value"
+        @insert="insertMarkdownUpload"
+      />
       <span v-if="uploadStatusMessage" class="composer-upload-status" role="status">{{ uiText(uploadStatusMessage) }}</span>
+      <span v-if="isSaving" class="composer-upload-status" role="status">{{ uiText("保存中…") }}</span>
+    </div>
+    <div v-if="draftNotice" class="conflict-banner" role="alert">
+      {{ uiText(draftNotice) }}
+      <UiButton
+        v-if="isReplyMode && !isSaving"
+        tone="ghost"
+        type="button"
+        :disabled="submitting"
+        @click="handleSaveDraft"
+      >
+        {{ uiText("保存草稿") }}
+      </UiButton>
     </div>
 
     <label v-if="!isReplyMode" class="composer-field composer-field--tags">

@@ -1889,6 +1889,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_SpaceJournalCommentPage_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_SpaceJournalCommentResponse_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_SpaceJournalItemResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -3594,7 +3602,8 @@
             "enum": [
               "post_attachment",
               "avatar",
-              "catalog_icon"
+              "catalog_icon",
+              "space_image"
             ],
             "title": "Kind",
             "type": "string"
@@ -11771,6 +11780,160 @@
           "username"
         ],
         "title": "SpaceJournalAuthorBrief",
+        "type": "object"
+      },
+      "SpaceJournalCommentAuthor": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "current_status": {
+            "default": "",
+            "title": "Current Status",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_persona": {
+            "title": "Is Persona",
+            "type": "boolean"
+          },
+          "level": {
+            "default": 0,
+            "title": "Level",
+            "type": "integer"
+          },
+          "persona_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "editorial",
+                  "automation",
+                  "fictional"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona Kind"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "is_persona",
+          "persona_kind"
+        ],
+        "title": "SpaceJournalCommentAuthor",
+        "type": "object"
+      },
+      "SpaceJournalCommentCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "SpaceJournalCommentCreateRequest",
+        "type": "object"
+      },
+      "SpaceJournalCommentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceJournalCommentResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "SpaceJournalCommentPage",
+        "type": "object"
+      },
+      "SpaceJournalCommentResponse": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/SpaceJournalCommentAuthor"
+          },
+          "can_delete": {
+            "title": "Can Delete",
+            "type": "boolean"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "entry_id",
+          "author",
+          "content",
+          "created_at",
+          "can_delete"
+        ],
+        "title": "SpaceJournalCommentResponse",
         "type": "object"
       },
       "SpaceJournalCreateRequest": {
@@ -26275,6 +26438,7 @@
     },
     "/api/v1/space/feed": {
       "get": {
+        "description": "按关注、原始标签和双键游标读取动态，保留 data 数组；meta 只描述本页。",
         "operationId": "list_public_space_feed_api_v1_space_feed_get",
         "parameters": [
           {
@@ -26287,6 +26451,56 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "following"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
             }
           }
         ],
@@ -26466,6 +26680,188 @@
           }
         ],
         "summary": "Update Journal Entry",
+        "tags": [
+          "space"
+        ]
+      }
+    },
+    "/api/v1/space/journals/{entry_id}/comments": {
+      "get": {
+        "description": "按 before 读取动态评论；每页最多 20 条，删除权限按访问者计算，不共享缓存。",
+        "operationId": "list_journal_comments_api_v1_space_journals__entry_id__comments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,18}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SpaceJournalCommentPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Journal Comments",
+        "tags": [
+          "space"
+        ]
+      },
+      "post": {
+        "description": "登录后为指定动态发表文字评论，返回已保存的单条评论。",
+        "operationId": "create_journal_comment_api_v1_space_journals__entry_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpaceJournalCommentCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SpaceJournalCommentResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create Journal Comment",
+        "tags": [
+          "space"
+        ]
+      }
+    },
+    "/api/v1/space/journals/{entry_id}/comments/{comment_id}": {
+      "delete": {
+        "description": "评论作者或动态主人删除当前动态下的指定评论，成功返回 True。",
+        "operationId": "delete_journal_comment_api_v1_space_journals__entry_id__comments__comment_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Delete Journal Comment",
         "tags": [
           "space"
         ]

@@ -1,0 +1,119 @@
+// 新话题与首帖修改共用正文排版；横向只让格式区滚动，不把预览和全屏挤出屏幕。
+@mixin surface {
+  contain: inline-size;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg-surface);
+
+  :deep(.md-editor-toolbar-wrapper) {
+    overflow: visible;
+    border-bottom-color: var(--border);
+    background: var(--bg-app);
+  }
+  :deep(.md-editor-toolbar) {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    padding: 0.15rem 0.35rem;
+  }
+  :deep(.md-editor-toolbar-left) {
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  :deep(.md-editor-toolbar-right) {
+    flex: none;
+    padding-left: 0.25rem;
+    margin-left: 0.25rem;
+    border-left: 1px solid var(--border);
+  }
+  :deep(.md-editor-toolbar-item) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    color: var(--text);
+    border-radius: 0.35rem;
+  }
+  :deep(.md-editor-toolbar-item:is(:hover, .md-editor-toolbar-active)) {
+    color: var(--title);
+    background: var(--theme-soft-bg);
+  }
+  :deep(.md-editor-toolbar-item:focus-visible) {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+
+  :deep(:is(.md-editor-content, .md-editor-content-wrapper, .md-editor-input-wrapper, .cm-editor, .cm-scroller, .cm-content)) {
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+  }
+  :deep(:is(.cm-editor, .md-editor-input-wrapper)) {
+    color: var(--title);
+    background: var(--bg-surface);
+    font-family: inherit;
+  }
+  :deep(.cm-content) {
+    min-height: 100%;
+    padding: 0.95rem 1rem 2.1rem;
+    font: inherit;
+    font-size: 1rem;
+    line-height: 1.75;
+  }
+
+  :deep(.md-editor-preview-wrapper) { background: var(--bg-surface); }
+  :deep(.md-editor-preview) { color: var(--text); }
+  :deep(.md-editor-preview pre) { background: var(--code-bg); }
+
+  @media (max-width: 760px) {
+    :deep(.md-editor-toolbar) { padding: 0.2rem; }
+    :deep(.md-editor-toolbar-left) {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 0;
+      overflow: visible;
+    }
+    :deep(.md-editor-toolbar-right) { display: none; }
+    :deep(.md-editor-toolbar-item) {
+      width: 100%;
+      min-width: 0;
+      min-height: 44px;
+      padding: 0;
+      margin: 0;
+    }
+    :deep(.md-editor-toolbar-item[aria-expanded="true"]) { background: var(--theme-soft-bg); }
+    :deep(.preview-toggle) {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--title);
+    }
+    &:lang(en) :deep(.preview-toggle) { font-size: 0.75rem; }
+    &.preview-active :deep(.md-editor-toolbar-left) { grid-template-columns: minmax(0, 1fr) 44px; }
+    &.preview-active :deep(.preview-toggle) {
+      flex-direction: row;
+      justify-content: start;
+      gap: 0.45rem;
+      padding-inline: 0.75rem;
+      font-size: 0.95rem;
+    }
+    &.tools-expanded { min-height: 18rem; }
+    :deep(.cm-content) { font-size: 16px; }
+
+    // 手机只显示一栏，保留编辑器实例和光标，返回编辑时无需重建文档。
+    :deep(.md-editor-content-wrapper:has(.md-editor-preview-wrapper) > .md-editor-custom-scrollbar:has(.md-editor-input-wrapper)),
+    :deep(.md-editor-resize-operate) {
+      display: none !important;
+    }
+  }
+}

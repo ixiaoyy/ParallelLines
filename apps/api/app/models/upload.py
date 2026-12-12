@@ -8,7 +8,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, IntegerPrimaryKeyMixin, TimestampMixin
 
-UploadKind = Literal["post_attachment", "avatar", "catalog_icon", "catalog_submission_cover"]
+UploadKind = Literal[
+    "post_attachment", "avatar", "catalog_icon", "catalog_submission_cover", "space_image"
+]
 UploadStatus = Literal[
     "temporary", "attached", "avatar", "catalog_icon", "catalog_submission_cover", "deleted"
 ]
@@ -20,6 +22,7 @@ class Upload(IntegerPrimaryKeyMixin, TimestampMixin, Base):
         Index("ix_uploads_user_status", "user_id", "status"),
         Index("ix_uploads_post_status", "post_id", "status"),
         Index("ix_uploads_board_status", "board_id", "status"),
+        Index("ix_uploads_space_journal_id", "space_journal_id"),
     )
 
     user_id: Mapped[str | None] = mapped_column(
@@ -28,6 +31,9 @@ class Upload(IntegerPrimaryKeyMixin, TimestampMixin, Base):
     board_id: Mapped[str | None] = mapped_column(ForeignKey("boards.id", ondelete="SET NULL"))
     topic_id: Mapped[str | None] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"))
     post_id: Mapped[str | None] = mapped_column(ForeignKey("posts.id", ondelete="SET NULL"))
+    space_journal_id: Mapped[str | None] = mapped_column(
+        ForeignKey("space_journal_entries.id", ondelete="SET NULL"), nullable=True
+    )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     storage_backend: Mapped[str] = mapped_column(String(32), nullable=False, default="local")
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)

@@ -1,80 +1,43 @@
 .topic-replies-panel {
-  display: grid;
-  gap: 0.8rem;
-  margin-top: 0;
-  border-top: 1px solid rgba(var(--muted-rgb), 0.18);
-  padding-top: 0.9rem;
-}
-
-.topic-replies-header :deep(.ant-card-body) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.9rem;
-  padding: 0.85rem 0.95rem;
-}
-
-.topic-replies-header__summary {
-  display: flex;
   min-width: 0;
-  gap: 0.6rem;
-  align-items: center;
-}
-
-.topic-replies-header__summary svg {
-  flex: 0 0 auto;
-  color: var(--primary);
-  font-size: 1.05rem;
-}
-
-.topic-replies-header__summary strong {
-  overflow: hidden;
-  color: var(--title);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.98rem;
-  font-weight: 900;
-}
-
-.post-list {
-  display: grid;
-  gap: 0.85rem;
-}
-
-.post-list > * {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.post-anchor {
-  width: 100%;
-  max-width: 100%;
+  border-top: 1px solid var(--border);
   scroll-margin-top: 6.5rem;
 }
 
+.topic-replies-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 1.35rem;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.topic-replies-header h2 {
+  margin: 0;
+  color: var(--title);
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+
+.post-anchor {
+  padding-block: 1.25rem 0.75rem;
+  scroll-margin-top: 6.5rem;
+}
+
+.post-anchor + .post-anchor {
+  border-top: 1px solid var(--border);
+}
+
+.post-anchor:target {
+  background: var(--theme-soft-bg);
+}
+
 @media (max-width: 720px) {
+  .post-anchor,
   .topic-replies-panel {
-    gap: 0.68rem;
-    width: 100%;
-    min-width: 0;
-    padding-top: 0.68rem;
-  }
-
-  .topic-replies-header :deep(.ant-card-body) {
-    display: grid;
-    gap: 0.75rem;
-    padding: 0.82rem;
-  }
-
-  .post-list {
-    gap: 0.68rem;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .post-anchor {
-    min-width: 0;
-    max-width: 100%;
     scroll-margin-top: 4.5rem;
   }
 }

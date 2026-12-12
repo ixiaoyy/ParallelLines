@@ -1,3 +1,5 @@
+import type { PersonaKind } from "@/entities/user/model";
+
 export type JournalMood =
   | ""
   | "happy"
@@ -85,6 +87,20 @@ export interface SpaceJournalAuthorBrief {
   current_status?: string;
 }
 
+export interface SpaceComment {
+  id: string;
+  entry_id: string;
+  author: SpaceJournalAuthorBrief & { is_persona: boolean; persona_kind: PersonaKind | null };
+  content: string;
+  created_at: string;
+  can_delete: boolean;
+}
+
+export interface SpaceCommentPage {
+  items: SpaceComment[];
+  next_before: string | null;
+}
+
 export interface SpaceJournalItem {
   id: string;
   user_id: string;
@@ -108,6 +124,15 @@ export interface SpaceJournalItem {
   created_at: string;
   updated_at: string;
   author?: SpaceJournalAuthorBrief | null;
+}
+
+export type SpaceFeedScope = "all" | "following";
+
+export interface SpaceFeedPage {
+  items: SpaceJournalItem[];
+  nextCursor: string | null;
+  // 旧接口不包含关注关系，不应把未知状态显示为未关注。
+  followingAuthorIds: string[] | null;
 }
 
 export interface SpaceLedgerItem {

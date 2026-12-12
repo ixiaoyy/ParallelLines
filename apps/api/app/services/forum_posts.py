@@ -267,7 +267,11 @@ class ForumPosts:
             next_raw_md=stripped,
         )
         post.raw_md = stripped
-        post.cooked_html = self._content._render_required_markdown(stripped)
+        # 前面已限制首帖，私信首帖不启用文章语法。
+        post.cooked_html = self._content._render_required_markdown(
+            stripped,
+            article=post.topic.topic_type == "regular" and post.topic.visibility == "public",
+        )
         post.updated_at = utcnow()
         self._content._add_audit_log(
             actor_id=current_user.id,

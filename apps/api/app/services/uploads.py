@@ -17,7 +17,7 @@ from fastapi import UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import noload, selectinload
 from starlette.requests import Request
 
 from app.core.config import Settings, get_settings
@@ -31,6 +31,7 @@ from app.models.user import User
 from app.services.account_commands import set_user_avatar_url
 from app.services.admin import SiteSettingService
 from app.services.board_access import can_access_board as user_can_access_board
+from app.services.space import SpaceService
 from app.services.spam import SpamPreventionService
 
 UPLOAD_REFERENCE_PATTERN = re.compile(
@@ -433,6 +434,16 @@ class UploadService:
             file, current_user, kind="post_attachment", request=request
         )
 
+    async def create_space_image(
+        self, file: UploadFile, current_user: User, request: Request | None = None
+    ) -> Upload:
+        """按原上传限额和防滥用规则接收本人的空间图片；提交并返回待绑定的临时附件。"""
+        upload = await self._create_upload(
+            file, current_user, kind="space_image", request=request
+        )
+        await self.session.commit()
+        return upload
+
     async def update_avatar(
         self,
         file: UploadFile,
@@ -557,7 +568,10 @@ class UploadService:
         if upload.kind == "catalog_submission_cover":
             # 游客封面只走管理员审核预览，不能经通用上传接口或 CDN 重定向读取。
             raise NotFoundError("upload_not_found", "Upload not found")
-        if upload.kind == "catalog_icon":
+        if upload.kind == "space_image":
+            # 原图与缩略图同一入口，读取存储之前按动态当前可见范围重新检查。
+            await SpaceService(self.session).require_image_access(upload, current_user)
+        elif upload.kind == "catalog_icon":
             await self._require_catalog_icon_access(upload, current_user)
         elif upload.kind != "avatar":
             await self._require_attachment_access(upload, current_user)
@@ -614,12 +628,38 @@ class UploadService:
             )
         )
         uploads = list(result)
+        # 已经开始绑定但尚未提交的照片可能在旧快照里显示过期。先处理原有附件，
+        # 再锁定并重新核对本批空间图片，避免持有图片锁等待其他附件的远端存储。
+        space_ids = [upload.id for upload in uploads if upload.kind == "space_image"]
         for upload in uploads:
+            if upload.kind == "space_image":
+                continue
             upload.status = "deleted"
             upload.deleted_at = now
             await asyncio.to_thread(self.delete_upload_files, upload)
+        count = len(uploads) - len(space_ids)
+        if space_ids:
+            expired = await self.session.scalars(
+                select(Upload)
+                .options(noload("*"))
+                .where(
+                    Upload.id.in_(space_ids),
+                    Upload.kind == "space_image",
+                    Upload.status == "temporary",
+                    Upload.space_journal_id.is_(None),
+                    Upload.expires_at < now,
+                )
+                .order_by(Upload.id)
+                .with_for_update(skip_locked=True)
+                .execution_options(populate_existing=True)
+            )
+            for upload in expired:
+                upload.status = "deleted"
+                upload.deleted_at = now
+                await asyncio.to_thread(self.delete_upload_files, upload)
+                count += 1
         await self.session.commit()
-        return len(uploads)
+        return count
 
     def thumbnail_key_for(self, upload: Upload) -> str:
         """Return the cached thumbnail object key for an upload.
@@ -636,6 +676,9 @@ class UploadService:
         should be addressed. Return value is an absolute CDN URL or none. Side
         effect: none.
         """
+        # 不向客户端暴露空间图片的底层对象地址，包含原图、缩略图和上传回执。
+        if upload.kind == "space_image":
+            return None
         if upload.storage_backend != "s3" or not self.settings.upload_cdn_base_url:
             return None
         storage_key = self.thumbnail_key_for(upload) if thumbnail else upload.storage_key
@@ -709,6 +752,9 @@ class UploadService:
             filename=filename,
             declared_media_type=file.content_type,
         )
+        if kind == "space_image":
+            # 动态只收可解码图片；附件的文件头嗅探不能排除截断文件。
+            await asyncio.to_thread(self._verify_space_image, content, media_type)
         if media_type not in IMAGE_MEDIA_TYPES:
             if kind == "avatar":
                 raise ValidationError("avatar_must_be_image", "Avatar upload must be an image")
@@ -726,7 +772,10 @@ class UploadService:
         upload = Upload(
             user_id=current_user.id if current_user is not None else None,
             original_filename=filename,
-            storage_backend=self.settings.upload_storage_backend,
+            # 普通 S3 桶可能被 CDN 直读，空间原图及缩略图固定使用 API 与清理进程共享的私有卷。
+            storage_backend=(
+                "local" if kind == "space_image" else self.settings.upload_storage_backend
+            ),
             storage_key=storage_key_for(f"pending-{new_random_suffix(8)}", extension),
             media_type=media_type,
             byte_size=len(content),
@@ -736,7 +785,7 @@ class UploadService:
             is_image=media_type in IMAGE_MEDIA_TYPES,
             expires_at=(
                 utcnow() + timedelta(hours=self.settings.upload_temporary_ttl_hours)
-                if kind in {"post_attachment", "catalog_icon"}
+                if kind in {"post_attachment", "catalog_icon", "space_image"}
                 else None
             ),
         )
@@ -755,6 +804,19 @@ class UploadService:
             upload.expires_at = None
         await self.session.flush()
         return upload
+
+    @staticmethod
+    def _verify_space_image(content: bytes, media_type: str) -> None:
+        """核对图片字节与声明的格式；失败拒绝写入，不重编码原图或丢弃动画帧。"""
+        try:
+            with Image.open(BytesIO(content), formats=("JPEG", "PNG", "GIF", "WEBP")) as image:
+                if Image.MIME.get(image.format) != media_type:
+                    raise ValidationError("space_image_invalid", "图片实际格式与文件类型不符。")
+                image.load()
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise ValidationError(
+                "space_image_invalid", "请上传有效的 PNG、JPG、GIF 或 WebP 图片。"
+            ) from exc
 
     def _optimized_catalog_cover(self, content: bytes) -> bytes:
         """将投稿图片压缩为宽高有界的静态 WebP 封面，返回编码后字节。"""

@@ -289,10 +289,11 @@ function updateQuery(patch: Record<string, string | undefined>) {
           ></span>
           <div class="board-hero__copy">
             <div class="board-title-row">
-              <RouterLink class="board-title-row__parent" to="/boards">{{ uiText("全部版块") }}</RouterLink>
+              <RouterLink class="board-title-row__parent" to="/boards">{{ uiText("话题目录") }}</RouterLink>
               <span class="board-title-row__separator">/</span>
               <h1 id="board-title">{{ board.name }}</h1>
             </div>
+            <p v-if="board.description">{{ board.description }}</p>
           </div>
         </div>
 
@@ -306,6 +307,7 @@ function updateQuery(patch: Record<string, string | undefined>) {
                 v-for="tab in sortTabs"
                 :key="tab.key"
                 type="button"
+                :aria-pressed="activeSort === tab.key"
                 :class="{ active: activeSort === tab.key }"
                 @click="activeSort = tab.key"
               >
@@ -325,6 +327,7 @@ function updateQuery(patch: Record<string, string | undefined>) {
                   v-model="searchQuery"
                   type="search"
                   :placeholder="uiText(searchPlaceholder)"
+                  :aria-label="uiText(searchPlaceholder)"
                   autocomplete="off"
                   class="board-search-input"
                 />
@@ -335,6 +338,7 @@ function updateQuery(patch: Record<string, string | undefined>) {
                   v-for="filter in statusFilters"
                   :key="filter.key"
                   type="button"
+                  :aria-pressed="activeStatus === filter.key"
                   :class="{ active: activeStatus === filter.key }"
                   @click="activeStatus = filter.key"
                 >
@@ -347,7 +351,11 @@ function updateQuery(patch: Record<string, string | undefined>) {
           <UiCard v-if="topicsQuery.isError.value" class="board-state board-state--error" role="alert">
             {{ uiText("主题列表暂时加载失败，请稍后刷新。") }}
           </UiCard>
+          <UiCard v-else-if="topicsQuery.isLoading.value && !allBoardTopics.length" class="board-state" role="status">
+            {{ uiText("正在加载主题") }}
+          </UiCard>
           <TopicList
+            v-else
             :topics="boardTopics"
             :empty-title="uiText('还没有主题')"
             :empty-description="uiText(emptyTopicDescription)"
@@ -356,7 +364,7 @@ function updateQuery(patch: Record<string, string | undefined>) {
             @delete-topic="requestDeleteTopic"
           />
           <RouterLink
-            v-if="!topicsQuery.isLoading.value && !boardTopics.length && !searchQuery && board.canCreateTopic"
+            v-if="!topicsQuery.isError.value && !topicsQuery.isLoading.value && !boardTopics.length && !searchQuery && board.canCreateTopic"
             class="board-empty-publish-link"
             :to="{ name: 'new-topic', query: { board: board.slug } }"
           >

@@ -91,11 +91,11 @@ class ForumContent:
             )
         return result.sanitized_fields
 
-    def _render_required_markdown(self, raw_md: str) -> str:
-        stripped = raw_md.strip()
-        if not stripped:
+    def _render_required_markdown(self, raw_md: str, *, article: bool = False) -> str:
+        """拒绝空正文并返回安全 HTML；普通回复等共享调用默认保持原渲染规则。"""
+        if not raw_md.strip():
             raise ValidationError("empty_post", "Post content cannot be empty")
-        return render_markdown(stripped)
+        return render_markdown(raw_md, article=article)
 
     def _add_audit_log(
         self,

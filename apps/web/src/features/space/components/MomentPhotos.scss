@@ -1,0 +1,209 @@
+.space-journal-card__media {
+  display: grid;
+  gap: 0.3rem;
+  max-width: 30rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+
+  &.moment-album {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-width: none;
+    padding: 1.25rem;
+  }
+
+  :is(a, button):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  &.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  &.cols-1 {
+    display: block;
+    justify-self: start;
+    --photo-max-height: 28rem;
+    max-width: min(100%, 32rem);
+
+    // 只有读过的原图才有尺寸。复用相同限高，窄屏和桌面之间切换时仍保持原始比例。
+    &.has-size {
+      width: min(var(--photo-width), var(--photo-max-height) * var(--photo-ratio));
+      aspect-ratio: var(--photo-ratio);
+    }
+
+    .space-journal-card__photo { aspect-ratio: auto; }
+    img:not([src]) { min-height: 5rem; min-width: 5rem; }
+
+    img {
+      width: auto;
+      height: auto;
+      max-width: 100%;
+      max-height: var(--photo-max-height);
+    }
+  }
+}
+
+.album-month {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 1.15rem 0 0.55rem;
+  color: var(--title);
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.5;
+
+  &:first-child { margin-top: 0; }
+  span { font-weight: 400; font-size: 0.875rem; color: var(--text); }
+}
+
+.space-journal-card__photo {
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border-radius: 0.45rem;
+  background: var(--bg-subtle);
+  cursor: zoom-in;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+// 原生对话框负责焦点隔离；仅在打开期间阻止背景时间线跟随手势滚动。
+:global(html:has(.space-photo-viewer[open])) { overflow-y: hidden; }
+
+.space-photo-viewer {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: 100dvh;
+  margin: 0;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  color: white;
+  overscroll-behavior: contain;
+
+  &[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  &::backdrop { background: rgb(17 21 28); }
+
+  button, a {
+    display: inline-grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 0.8rem;
+    border-radius: 12px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-decoration: none;
+    font: inherit;
+    cursor: pointer;
+    &:hover:not(:disabled) { background: rgb(255 255 255 / 12%); }
+    &:disabled { opacity: 0.35; cursor: not-allowed; }
+  }
+}
+
+.viewer-header, .space-photo-viewer__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 4rem;
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+  font-variant-numeric: tabular-nums;
+}
+.viewer-header {
+  padding-left: max(1.4rem, env(safe-area-inset-left));
+
+  .view-source {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-left: auto;
+    font-size: 0.9rem;
+  }
+}
+.viewer-stage {
+  display: grid;
+  min-height: 0;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  touch-action: pan-y pinch-zoom;
+  img {
+    grid-area: 1 / 1;
+    width: auto;
+    height: auto;
+    max-height: 100%;
+    max-width: 100%;
+    object-fit: contain;
+    &.not-ready { visibility: hidden; }
+  }
+}
+.viewer-loading, .viewer-failure {
+  grid-area: 1 / 1;
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  font-size: 0.95rem;
+}
+.viewer-failure button { background: rgb(255 255 255 / 12%); }
+.space-photo-viewer__actions {
+  justify-content: center;
+  gap: clamp(1rem, 8vw, 4rem);
+  font-size: 0.9rem;
+  button { background: rgb(255 255 255 / 8%); border-radius: 50%; }
+}
+.viewer-caption {
+  max-width: 42rem;
+  padding: 0.75rem 1.25rem 0;
+  margin: 0 auto;
+  text-align: center;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+
+  span { font-size: 0.85rem; color: #cbd5e1; }
+  p {
+    display: -webkit-box;
+    margin: 0.25rem 0 0;
+    color: white;
+    font-size: 1rem;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+
+@media (max-height: 500px) {
+  .viewer-caption { display: none; }
+  .viewer-header, .space-photo-viewer__actions { min-height: 3rem; }
+}
+
+.viewer-link { min-width: 7rem; text-align: center; }
+
+.moment-photo-error {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0.6rem;
+  text-align: center;
+  color: var(--text);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .space-journal-card__media {
+    gap: 0.22rem;
+
+    &.moment-album {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 0.875rem;
+    }
+  }
+}

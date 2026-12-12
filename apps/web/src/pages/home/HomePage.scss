@@ -1,42 +1,18 @@
 .forum-home {
-  --home-gap: 1.125rem;
-
+  max-width: 66rem;
+  margin: 0 auto;
   color: var(--title);
 }
 
 .home-grid {
   display: grid;
-  grid-template-columns: minmax(13.5rem, 17em) minmax(0, 1fr);
-  gap: var(--home-gap);
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: 1.5rem;
   align-items: start;
 }
 
-.main-column {
-  display: grid;
-  grid-column: 2;
-  gap: 1rem;
-  min-width: 0;
-}
+.main-column { grid-column: 2; min-width: 0; }
 
 @media (max-width: 980px) {
-  .home-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .main-column {
-    grid-column: auto;
-    order: 1;
-  }
-
-  .forum-left-rail {
-    display: none;
-  }
-
-  .home-hero-slot {
-    order: 1;
-  }
-
-  .feed-slot {
-    order: 2;
-  }
+  .home-grid { display: block; max-width: 48rem; margin-inline: auto; }
 }

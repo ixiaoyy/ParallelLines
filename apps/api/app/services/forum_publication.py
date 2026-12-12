@@ -54,7 +54,10 @@ class ForumPublication:
 
         title = str(reviewable.data["title"]).strip()
         raw_md = str(reviewable.data["raw_md"]).strip()
-        cooked_html = self._content._render_required_markdown(raw_md)
+        # 仅正常内容审核的首帖使用文章格式；资讯和种子导入有各自的审核来源。
+        cooked_html = self._content._render_required_markdown(
+            raw_md, article=reviewable.source == "content_safety"
+        )
         topic_slug = await self._topic_commands._unique_topic_slug(board.id, title)
         normalized_tags = self._boards._normalized_unique_tags(reviewable.data["tags"])
         self._boards._validate_board_topic_tags(board, normalized_tags)
@@ -175,7 +178,15 @@ class ForumPublication:
             next_raw_md=raw_md,
         )
         post.raw_md = raw_md
-        post.cooked_html = self._content._render_required_markdown(raw_md)
+        # 审核期间楼层归属可能变化，按当前楼层及话题类型决定是否使用文章语法。
+        post.cooked_html = self._content._render_required_markdown(
+            raw_md,
+            article=(
+                post.post_number == 1
+                and post.topic.topic_type == "regular"
+                and post.topic.visibility == "public"
+            ),
+        )
         post.updated_at = utcnow()
         self._content._add_audit_log(
             actor_id=editor.id,

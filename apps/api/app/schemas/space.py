@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic_core import PydanticCustomError
 
+from app.core.personas import PersonaKind
 from app.schemas.common import ORMModel
 
 # 自动账单未记录心情或天气时使用空字符串，不替用户编造状态。
@@ -21,6 +23,7 @@ JournalMood = Literal[
 ]
 JournalWeather = Literal["", "sunny", "cloudy", "breezy", "rainy", "snowy", "night"]
 JournalVisibility = Literal["public", "friends", "private"]
+SpaceFeedScope = Literal["all", "following"]
 SpaceReactionKind = Literal["hug", "spark", "toast", "party"]
 JournalCardTheme = Literal["paper", "sky", "mint", "sunset", "lavender", "grid"]
 SpaceCoverPreset = Literal["aurora", "sunset", "meadow", "paper", "starlight"]
@@ -108,6 +111,43 @@ class SpaceJournalAuthorBrief(BaseModel):
     avatar_url: str | None = None
     level: int = 0
     current_status: str = ""
+
+
+def _check_comment_id(value: str) -> str:
+    """校验动态、评论与分页游标的有符号 BIGINT 上限，接口仍使用十进制字符串。"""
+    if int(value) > (1 << 63) - 1:
+        raise PydanticCustomError("space_id_too_large", "ID exceeds signed BIGINT range")
+    return value
+
+
+SpaceCommentId = Annotated[
+    str, StringConstraints(pattern=r"^[1-9][0-9]{0,18}$"), AfterValidator(_check_comment_id)
+]
+
+
+class SpaceJournalCommentCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class SpaceJournalCommentAuthor(SpaceJournalAuthorBrief):
+    is_persona: bool
+    persona_kind: PersonaKind | None
+
+
+class SpaceJournalCommentResponse(BaseModel):
+    id: str
+    entry_id: str
+    author: SpaceJournalCommentAuthor
+    content: str
+    created_at: datetime
+    can_delete: bool
+
+
+class SpaceJournalCommentPage(BaseModel):
+    items: list[SpaceJournalCommentResponse]
+    next_before: str | None
 
 
 class SpaceJournalItemResponse(ORMModel):

@@ -217,9 +217,8 @@ const monthlyLifestylePortrait = computed(() => {
     </div>
 
     <UiCard v-else class="space-empty-card">
-      <span class="empty-emoji">🪙</span>
       <strong>{{ uiText('{month} 还没有记账流水', { month: selectedMonth }) }}</strong>
-      <p>{{ uiText('使用上方「随手记一笔账」记录日常咖啡、餐饮或游戏开销，月底可一键生成漂亮的手账小结卡。') }}</p>
+      <p>{{ uiText('记下收支后，可以预览当月小结。') }}</p>
       <UiButton type="button" tone="primary" @click="emit('composeLedger')">
         {{ uiText('记第一笔账') }}
       </UiButton>
@@ -232,6 +231,15 @@ const monthlyLifestylePortrait = computed(() => {
   display: grid;
   gap: 0.9rem;
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+
+  :deep(.ui-card__body) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+  }
+  :deep(.ui-card) { box-shadow: none; border-radius: 14px; }
+  :deep(.ui-button), button { min-height: 44px; }
 }
 
 .space-empty-card {
@@ -241,9 +249,9 @@ const monthlyLifestylePortrait = computed(() => {
   gap: 0.6rem;
   padding: 2.4rem 1.2rem;
   text-align: center;
-  color: var(--muted);
+  color: var(--text);
 
-  .empty-emoji { font-size: 2.3rem; }
+  :deep(.ui-card__body) { justify-items: center; }
   strong { color: var(--title); font-size: 1rem; }
   p { margin: 0; max-width: 26rem; font-size: 0.86rem; line-height: 1.6; }
 }
@@ -252,13 +260,7 @@ const monthlyLifestylePortrait = computed(() => {
   display: grid;
   gap: 1rem;
   padding: 1.15rem 1.2rem;
-  border-radius: 1.35rem;
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(14px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 10px 28px rgba(15, 23, 42, 0.05);
+  grid-template-columns: minmax(0, 1fr);
 
   &__head {
     display: flex;
@@ -304,9 +306,7 @@ const monthlyLifestylePortrait = computed(() => {
 .metric-item {
   display: grid;
   gap: 0.2rem;
-  padding: 0.75rem 0.85rem;
-  border-radius: 0.95rem;
-  background: var(--bg-subtle);
+  padding-block: 0.25rem;
 
   span { font-size: 0.74rem; font-weight: 700; color: var(--muted); }
 
@@ -315,9 +315,7 @@ const monthlyLifestylePortrait = computed(() => {
     font-weight: 900;
     color: var(--title);
     font-variant-numeric: tabular-nums;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -396,20 +394,16 @@ const monthlyLifestylePortrait = computed(() => {
   white-space: nowrap;
 }
 
-.ledger-day-groups { display: grid; gap: 0.75rem; }
+.ledger-day-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
 
 .ledger-day-card {
   padding: 0.85rem 1rem;
-  border-radius: 1.15rem;
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.04);
 
   &__head {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
     padding-bottom: 0.5rem;
     border-bottom: 1px dashed var(--border);
     font-size: 0.84rem;
@@ -487,7 +481,11 @@ const monthlyLifestylePortrait = computed(() => {
 }
 
 @media (max-width: 760px) {
-  .ledger-metrics-grid { grid-template-columns: 1fr; }
-  .breakdown-row { grid-template-columns: 7rem minmax(0, 1fr) auto; }
+  .ledger-metrics-grid { grid-template-columns: minmax(0, 1fr); }
+  .metric-item { display: flex; align-items: center; justify-content: space-between; }
+  .breakdown-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .cat-track { grid-column: 1 / -1; grid-row: 2; }
+  .cat-badge { flex-wrap: wrap; }
+  .cat-badge b { white-space: normal; }
 }
 </style>

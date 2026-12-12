@@ -114,6 +114,15 @@ export default defineConfig(({ mode }) => ({
 
           const normalizedId = id.replace(/\\/g, "/");
 
+          // 圈子有独立的空间首屏。隔离导航及其静态依赖，避免异步登录、个人主页和详情页相互带入。
+          if (mode === "forum" && normalizedId.endsWith("/src/app/layouts/AppShell.vue")) {
+            return "forum-shell";
+          }
+          // 登录后才加载的通知菜单不能和登录页合包，否则会反向加载整套登录视图。
+          if (mode === "forum" && normalizedId.endsWith("/src/features/notifications/components/NotificationBell.vue")) {
+            return "forum-notifications";
+          }
+
           if (!normalizedId.includes("/node_modules/")) {
             return;
           }
