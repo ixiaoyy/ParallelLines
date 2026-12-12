@@ -10,69 +10,39 @@
     *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:clip}button{font:inherit}
     .prototype{position:relative;width:100%;height:100%;min-height:280px;isolation:isolate;background:radial-gradient(ellipse at 45% 15%,#ffffcf 0%,#f3f0bc 54%,#d6dcaf 100%)}
     .prototype::before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:min(72px,18%);background:linear-gradient(transparent,#f1efb9 42%);pointer-events:none}
-    .previous-level{position:absolute;z-index:3;top:max(12px,env(safe-area-inset-top));right:20px;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 14px;border:1px solid #92a17766;border-radius:4px;background:#f5e6dfd9;color:#695b58;font-size:12px;text-decoration:none}.previous-level:hover{background:#ebd7cd}.previous-level:focus-visible{outline:3px solid #4f6954;outline-offset:4px}
-    .level-name{position:absolute;z-index:2;top:max(20px,env(safe-area-inset-top));left:24px;margin:0;font-size:14px;letter-spacing:.2em;color:#77615d;pointer-events:none}.is-ending .level-name{opacity:0}
     canvas{display:block;width:100%;height:100%;touch-action:pinch-zoom;outline:none}
-    .controls{position:absolute;z-index:3;inset:auto 20px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:15px;pointer-events:none}
-
-    .restart{pointer-events:auto;min-height:44px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;cursor:pointer}
-    .finish-actions{display:flex;align-items:center;justify-content:center;gap:12px}.next-level{display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;min-height:44px;min-width:116px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;text-decoration:none}.next-level[hidden]{display:none}.next-level:hover{background:#66b1ff}.next-level:active{background:#3a8ee6}.next-level:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    .control-actions{display:flex;justify-content:center;align-items:center;gap:12px;pointer-events:auto}.sound{min-height:44px;padding:10px 14px;border:1px solid #89a7af66;border-radius:4px;background:#f5e6dfd9;color:#695b58;font-size:12px;cursor:pointer}.sound:hover{background:#ebd7cd}.sound:disabled{opacity:.65;cursor:default}
-    .restart:hover{background:#66b1ff}.restart:active{background:#3a8ee6}button:focus-visible{outline:3px solid #fff;outline-offset:4px}
     .scene-control{position:absolute;z-index:2;width:44px;height:44px;margin:-22px 0 0 -22px;background:transparent;border:0;border-radius:50%;padding:0;cursor:pointer;touch-action:pinch-zoom}
-    .scene-control:focus-visible{outline:2px solid #f8fcf5;outline-offset:3px;background:#fff3}.carrier-handle:focus,.carrier-handle:focus-visible{outline:none;background:transparent}.scene-control:disabled{cursor:default}
+    .scene-control:disabled{cursor:default}
     .carrier-handle{cursor:grab}.carrier-handle[aria-disabled="true"]{cursor:default}.carrier-handle:active{cursor:grabbing}
-    .result{position:absolute;z-index:3;top:max(30px,env(safe-area-inset-top));left:16px;right:16px;margin:0;text-align:center;font-weight:400;font-size:21px;letter-spacing:.3em;color:#deefed;pointer-events:none}
-    .failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#001f24;text-align:center;font-size:16px}.failure[hidden],.result[hidden],.scene-control[hidden]{display:none}
-    .prototype::after{content:"";position:absolute;z-index:2;inset:0;background:#253d4294;opacity:0;pointer-events:none;transition:opacity .3s ease}
-
-    .prototype.is-complete::after{opacity:1}
-    .prototype.is-complete .result{top:calc(50% - 65px);left:16px;right:16px;font-size:clamp(24px,4vw,31px);letter-spacing:.18em;color:#f2f5e9}
-    .prototype.is-complete .controls{inset:0;display:block;pointer-events:none}
-
-    .prototype.is-complete .control-actions{position:absolute;inset:0;display:block;pointer-events:none}
-    .prototype.is-complete .finish-actions{position:absolute;top:calc(50% + 2px);left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:12px;width:calc(100% - 32px);max-width:360px;pointer-events:auto}
-    .prototype.is-complete .restart{position:static;transform:none;min-width:132px;pointer-events:auto}
-    .prototype.is-complete .sound{position:absolute;right:20px;bottom:max(24px,env(safe-area-inset-bottom));pointer-events:auto}
-    @media(max-width:480px){.controls{inset-inline:12px;gap:12px;bottom:max(18px,env(safe-area-inset-bottom))}.restart{padding-inline:20px}.result{font-size:18px}}
-    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.prototype::after{transition:none}}
-    .prototype.is-inside{background:#020506}.is-inside::before{background:linear-gradient(transparent,#020506 42%)}.is-inside .level-name{color:#bacfce}
+    .failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#001f24;text-align:center;font-size:16px}.failure[hidden],.scene-control[hidden]{display:none}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+    .prototype.is-inside{background:#020506}.is-inside::before{background:linear-gradient(transparent,#020506 42%)}
     .talk{border:1px solid #86dce4;color:#b3eff1;background:#356e7b44;font-size:22px}.dialogue{position:absolute;z-index:5;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000b;color:#c5e4e4;gap:36px}.dialogue[hidden]{display:none}.dialogue p{white-space:pre-line;font-size:clamp(22px,4vw,29px);line-height:1.7;text-align:center;letter-spacing:.15em;margin:0}.dialogue button{min-width:44px;min-height:44px;border:2px solid #b3d7d7;background:transparent;border-radius:50%;color:#b3d7d7;font-size:24px}.curtain{position:absolute;z-index:4;inset:0;pointer-events:none;background:#020506;opacity:0}.scene-control[hidden]{display:none}
-
     /* 单指由关卡处理，双指保留浏览器原生缩放。 */
     html,body{touch-action:pinch-zoom}
     html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     .prototype{height:100vh;height:100dvh}
-    .restart,.sound,.previous-level,.next-level{touch-action:manipulation}
-    @media(max-width:600px),(max-height:500px){.controls{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}.prototype::before{height:84px}}
-    /* 统一十关顶底栏玻璃拟态、圆角层级与微交互过渡，保持既有几何尺寸与主按钮#409EFF色值不变。 */
-    @keyframes hudFadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-    .level-name{font-weight:500;letter-spacing:.22em;text-shadow:0 1px 8px #0000001f;transition:opacity .35s ease,color .35s ease,transform .35s ease}.is-ending .level-name{transform:translateY(-4px)}
-    .restart,.next-level{border-radius:8px;font-weight:500;box-shadow:0 4px 14px #0b254033,inset 0 1px 0 #ffffff38;transition:background-color .2s ease,box-shadow .2s ease,transform .15s ease}.restart:hover,.next-level:hover{box-shadow:0 6px 18px #0b254045,inset 0 1px 0 #ffffff47}.restart:active,.next-level:active{transform:translateY(1px)}
-    .previous-level,.sound{border-radius:8px;letter-spacing:.06em;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 14px #0000001c,inset 0 1px 0 #ffffff66;transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease,transform .15s ease}.previous-level:hover,.sound:hover:not(:disabled){box-shadow:0 6px 18px #00000029,inset 0 1px 0 #ffffff80}.previous-level:active,.sound:active:not(:disabled){transform:translateY(1px)}
-    .prototype::after{backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:opacity .4s ease}.result{text-shadow:0 2px 18px #0000004d}.prototype.is-complete .result,.is-complete .result{animation:hudFadeUp .4s ease both}
-    /* 第三关：外景暖砂与内殿幽夜自适应配色 */
-    .level-name{color:#6b504b;text-shadow:0 1px 6px #ffffff80}.is-inside .level-name{color:#bce6e8;text-shadow:0 1px 10px #00000099}
-    .previous-level,.sound{border-color:#9e7b7247;background:#faf0e6cc;color:#5e4642}.previous-level:hover,.sound:hover:not(:disabled){background:#f3e3d5eb;border-color:#8c685f73}
-    .is-inside .previous-level,.is-inside .sound{border-color:#76cbd447;background:#0f242acc;color:#cdeff0;box-shadow:0 4px 16px #00000066,inset 0 1px 0 #ffffff24}.is-inside .previous-level:hover,.is-inside .sound:hover:not(:disabled){background:#17353ee6;border-color:#93e0e873;box-shadow:0 6px 18px #00000080,inset 0 1px 0 #ffffff33}
+    @media(max-width:600px),(max-height:500px){.prototype::before{height:84px}}
     .talk{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 4px 14px #0000004d}.dialogue{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-    @media(prefers-reduced-motion:reduce){.level-name,.restart,.next-level,.previous-level,.sound,.prototype::after{transition:none}.prototype.is-complete .result,.is-complete .result{animation:none}}
+    .prototype{--ink:#6b504b}.is-inside{--ink:#bce6e8}
   </style>
+  <link rel="stylesheet" href="./assets/scene-ui.css">
 </head>
 <body>
   <main class="prototype" aria-label="回廊彼岸第三关：隐寺">
     <p class="level-name">第三关 · 隐寺</p>
-    <a id="previous-level" class="previous-level" href="./level2.html">上一关</a>
+    <a id="previous-level" class="previous-level" title="上一关" href="./level2.html">上一关</a>
     <canvas id="scene" aria-label="固定视角的建筑、道路和角色"></canvas>
     <div id="road-controls" aria-label="可行走的道路"></div>
     <button id="talk" class="scene-control talk" type="button" aria-label="与说书人交谈" hidden>…</button>
     <div id="dialogue" class="dialogue" hidden><p id="dialogue-text"></p><button id="dialogue-next" type="button" aria-label="继续对话">○</button></div>
     <div id="curtain" class="curtain"></div>
     <p id="result" class="result" role="status" hidden>到达终点</p>
-    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" type="button">重新开始</button><a id="next-level" class="next-level" href="./level4.html" hidden>下一关</a></div><button id="sound" class="sound" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
+    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" title="重新开始" type="button">重新开始</button><a id="next-level" class="next-level" href="./level4.html" hidden>下一关</a></div><button id="sound" class="sound" title="开关声音" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
     <p id="failure" class="failure" role="alert" hidden>当前浏览器未启用 WebGL 2。</p>
   </main>
   <script src="./assets/scene-input.js"></script>
+  <script src="./assets/scene-feedback.js"></script>
   <script>
   (() => {
     'use strict';
@@ -724,7 +694,7 @@ function addChapter3Pavilion(renderer,{x,y,z,width,height,washed=true},list=rend
     function groupControl(groupId){const g=GROUPS[groupId];if(failed||state.won||state.input==='goal'||state.transition||state.dialogue.active||g.area!==state.area||state.activeMotion&&state.activeMotion.groupId!==groupId||state.area==='inside'&&(state.buildingRise!==1||state.collapse!==1))return null;const member=MEMBERS[state.frameId];if(member){if(member.group!==groupId)return{riderMember:null,localFoot:null};const p=inversePoint(memberFrame(state.frameId),state.player);if(Math.abs(p[1])>.025||Math.abs(p[0])>member.size[0]/2-.04||Math.abs(p[2])>member.size[1]/2-.04)return null;return{riderMember:state.frameId,localFoot:p};}
       for(const[id,m]of Object.entries(MEMBERS)){if(m.group!==groupId)continue;const min=m.start.map((v,i)=>Math.min(v,m.end[i])),max=m.start.map((v,i)=>Math.max(v,m.end[i]));if(state.player[0]+.08>min[0]-m.size[0]/2+.001&&state.player[0]-.08<max[0]+m.size[0]/2-.001&&state.player[2]+.08>min[2]-m.size[1]/2+.001&&state.player[2]-.08<max[2]+m.size[1]/2-.001&&state.player[1]<max[1]+.025&&state.player[1]+.66>min[1]-m.height)return null;}return{riderMember:null,localFoot:null};}
     /** 接管前清路线并重登记固定或成员内部边，不重置脚点、朝向和步态。 */
-    function takeGroupControl(id){const control=groupControl(id);if(!control)return false;const o=surfaceAt(state.player),location=o?locatePoint(state.player,o.walk.edges):state.location;if(!location)return false;state.location=location;releaseMovement();state.route=[];state.segment=null;state.input=null;state.moving=false;state.motionBlend=0;state.activeMotion={groupId:id,...control};return true;}
+    function takeGroupControl(id){const control=groupControl(id);if(!control)return false;const o=surfaceAt(state.player),location=o?locatePoint(state.player,o.walk.edges):state.location;if(!location)return false;state.location=location;releaseMovement();state.route=[];state.segment=null;state.input=null;state.moving=false;state.motionBlend=0;state.pulse=null;state.activeMotion={groupId:id,...control};return true;}
     /** 推进组唯一进度，所有从动面同步从该值推导，不各设独立目标。 */
     function updateGroup(dt){const m=state.activeMotion;if(!m)return;const g=state.groups[m.groupId],member=MEMBERS[GROUPS[m.groupId].control],len=distance(member.start,member.end),gap=g.target-g.q,step=Math.min(Math.abs(gap),dt*Math.min(2.4,Math.max(.2,Math.abs(gap)*len*12))/len);g.q=step>=Math.abs(gap)?g.target:g.q+Math.sign(gap)*step;if(m.riderMember){state.player=M.point(memberFrame(m.riderMember),m.localFoot);state.frameId=m.riderMember;const o=walkObjects().find(o=>o.walk.owner===m.riderMember);if(o)state.location=locatePoint(state.player,o.walk.edges);}if(!pointer&&g.q===g.target){state.activeMotion=null;audio.snap();}}
     /** 返回控制成员圆点行的真实中心，用于直线投影拖动；从动面没有假把手。 */
@@ -793,7 +763,7 @@ function addChapter3Pavilion(renderer,{x,y,z,width,height,washed=true},list=rend
     function drawWorld(){renderer.static=[];renderer.dynamic=[];for(const r of areaDef().roads)if(!(state.area==='inside'&&state.foundationFall===1&&r.id.startsWith('intro-')))drawRoad(r);for(const l of areaDef().ladders)drawLadder(l);for(const s of areaDef().stairs)drawStairs(s);if(state.area==='outside')drawOutside();else drawInterior();for(const id of Object.keys(MEMBERS))drawMember(id);
       // 入场基座、附属梯和短块桥共用同一次下落，避免完整镜头下残留悬浮梁或梯杆。
       if(state.area==='inside'&&state.foundationFall>0)for(const o of renderer.static)if(o.objectId==='intro'||o.objectId?.startsWith('intro-'))fadeFalling(o,state.foundationFall,10*state.foundationFall**2);const plate=(p,on,color)=>{renderer.add('cyl',p[0],p[1]+(on?.006:.027),p[2],.25,on?.012:.05,.25,color,0,renderer.static).occludes=false;};if(state.area==='outside')plate([-.8,6.2,2.5],state.D,0xd1779d);else if(state.buildingRise>0)plate(M.point(frameMatrix('structure'),[0,11.75,2.5]),state.T,0x75bca7);
-      const frame=actorFrame(),local=inversePoint(frame,state.player);drawTraveller(renderer,local,state.heading,state.gait,reducedMotion.matches?0:state.motionBlend,groundLocal,frame,!!state.climbing,state.won,travellerTerrainLift());if(state.pulse){const o=renderer.add('cyl',state.pulse.point[0],state.pulse.point[1]+.02,state.pulse.point[2],.13+state.pulse.elapsed*.25,.006,.13+state.pulse.elapsed*.25,P.insideTop,0,renderer.dynamic);o.occludes=false;}drawEnding();}
+      const frame=actorFrame(),local=inversePoint(frame,state.player);drawTraveller(renderer,local,state.heading,state.gait,reducedMotion.matches?0:state.motionBlend,groundLocal,frame,!!state.climbing,state.won,travellerTerrainLift());drawEnding();}
     /** 鞋底在实际所属面的局部系采样；梯子用明确攀爬约束，不用世界最高面兜底。 */
     function groundLocal(u,v){const f=actorFrame(),base=inversePoint(f,state.player),world=M.point(f,[u,base[1],v]);if(state.climbing)return base[1];let answer=base[1],found=false;for(const o of walkObjects()){const b=surfaceBasis(o),at=surfaceCoordinates(world,b),limit=o.walk.kind==='stair'||state.surfaceId.includes('stair')||state.surfaceId.startsWith('final-')?.20:.03;if(at.u<0||at.u>1||at.v<0||at.v>1||Math.abs(at.distance)>limit)continue;const y=inversePoint(f,surfacePoint(b,at.u,at.v))[1];if(!found||y>answer){answer=y;found=true;}}return answer;}
 
@@ -802,7 +772,10 @@ function addChapter3Pavilion(renderer,{x,y,z,width,height,washed=true},list=rend
       // 上下阶梯时先把髋部抬到两脚附近较高的真实踏面，避免裙摆和腿从下一阶台面穿过。
       for(let i=0;i<12;i++){const a=i/12*TAU,q=M.point(local,[Math.sin(a)*BODY,0,Math.cos(a)*BODY]);lift=Math.max(lift,groundLocal(q[0],q[2])-p[1]);}return lift;}
     /** 接管当前输入并保留实际脚点；机关或演出结束后必须重新输入。 */
-    function clearIntent(){releaseMovement();state.route=[];state.segment=null;state.input=null;state.moving=false;state.climbing=null;tap=null;}
+    function clearIntent(){
+      // 接管时撤掉旧落点，避免机关移位或对白结束后重现。
+      state.pulse=null;
+      releaseMovement();state.route=[];state.segment=null;state.input=null;state.moving=false;state.climbing=null;tap=null;}
     /** 保存连续实际点并登记真实承载面；梯上采用梯所属固定框架。 */
     function placePlayer(point,edge,endLocation=null){state.player=[...point];const climb=climbEdge(edge);state.climbing=climb;if(climb){const index=edge[0];state.frameId=areaDef().nodes[index].owner;state.surfaceId='ladder';state.targetHeading=Math.PI;
         // 梯口只有脚点已到节点且实际踏面承托时转回步行姿态，不能在半空退出攀爬。
@@ -862,7 +835,7 @@ function addChapter3Pavilion(renderer,{x,y,z,width,height,washed=true},list=rend
       const at=surfaceCoordinates(p,surfaceBasis(goalSurface));if(at.u<-.00002||at.u>1.00002||at.v<-.00002||at.v>1.00002||Math.abs(at.distance)>.002)return;
       const goal=nodePoint(ids.inside.goal);
       // 登台后清除旧落点和按键，沿同一真实平台按原步速归中，到中心才归还立方体。
-      if(state.input!=='goal'){clearIntent();state.pulse=null;state.frameId=goalSurface.walk.owner;state.surfaceId=goalSurface.walk.id;state.input='goal';state.segment={point:goal,location:{node:ids.inside.goal},edge:null,surfaceId:goalSurface.walk.id};}
+      if(state.input!=='goal'){clearIntent();state.frameId=goalSurface.walk.owner;state.surfaceId=goalSurface.walk.id;state.input='goal';state.segment={point:goal,location:{node:ids.inside.goal},edge:null,surfaceId:goalSurface.walk.id};}
       if(distance(state.player,goal)<1e-6){clearIntent();state.won=true;milestone('L10');beginCompletion();audio.complete();}
     }
     /** 分别推进原作各项有界演出，显示动画与实际通路许可保持一致。 */
@@ -903,7 +876,11 @@ function addChapter3Pavilion(renderer,{x,y,z,width,height,washed=true},list=rend
     /** 图形错误终止唯一循环并清空输入，保留已确认的错误显示边界。 */
     function fatal(error){console.error('Full Hidden Temple failed:',error);failed=true;cancelAnimationFrame(animation);finishDrag(false);clearIntent();audio.stop();failure.hidden=false;for(const b of Object.values(groupButtons))b.hidden=true;talkButton.hidden=true;restart.disabled=true;}
     /** 绘制不会改变人物与机关状态；旗帜复用固定缓冲，无资源累积。 */
-    function render(){if(!renderer||failed)return;renderer.resize();if(state.area==='outside'&&!reducedMotion.matches)updateChapter3Flags(renderer,elapsed);drawWorld();renderer.fitViewport();renderer.render();positionControls();}
+    function render(){
+      if(!renderer||failed)return;renderer.resize();if(state.area==='outside'&&!reducedMotion.matches)updateChapter3Flags(renderer,elapsed);drawWorld();renderer.fitViewport();renderer.render();positionControls();
+      // 使用本帧最终投影；只显示寻路和机关接管的结果。
+      IllusionFeedback.draw(renderer, state.pulse, pointer && groupButtons[pointer.groupId]);
+    }
     /** 前台帧时间有界，不补算后台暂停期间的运动。 */
     function frame(time){if(failed||document.hidden)return;try{const dt=lastTime?Math.min((time-lastTime)/1000,.04):0;lastTime=time;update(dt);render();animation=requestAnimationFrame(frame);}catch(error){fatal(error);}}
     /** 回到前台清时间基准，声音仍需用户真实手势。 */
@@ -911,7 +888,7 @@ function addChapter3Pavilion(renderer,{x,y,z,width,height,washed=true},list=rend
     restart.addEventListener('click',reset);talkButton.addEventListener('click',startDialogue);dialogueNext.addEventListener('click',advanceDialogue);
     soundButton.addEventListener('click',()=>{const requested=!audio.enabled;try{sessionStorage.setItem(SOUND_PREFERENCE_KEY,requested?'1':'0');}catch(error){console.warn('Sound preference storage unavailable',{operation:'write',reason:error?.name||'StorageError'});}audio.setEnabled(requested);});
     for(const name of ['pointerdown','keydown'])window.addEventListener(name,event=>{if(!failed)audio.unlockGesture(event);},{capture:true});
-    window.addEventListener('keydown',event=>{const text=event.target instanceof Element&&(event.target.matches('input,textarea,select')||event.target.isContentEditable);if(event.ctrlKey||event.metaKey||event.altKey||text){releaseMovement();return;}if(!Object.hasOwn(MOVEMENT_KEYS,event.code))return;event.preventDefault();if(event.repeat||heldKeys.has(event.code)||failed||state.won||state.input==='goal'||!walkingReady())return;state.route=[];state.segment=null;state.input='keyboard';heldKeys.add(event.code);tap=null;});
+    window.addEventListener('keydown',event=>{const text=event.target instanceof Element&&(event.target.matches('input,textarea,select')||event.target.isContentEditable);if(event.ctrlKey||event.metaKey||event.altKey||text){releaseMovement();return;}if(!Object.hasOwn(MOVEMENT_KEYS,event.code))return;event.preventDefault();if(event.repeat||heldKeys.has(event.code)||failed||state.won||state.input==='goal'||!walkingReady())return;state.route=[];state.segment=null;state.pulse=null;state.input='keyboard';heldKeys.add(event.code);tap=null;});
     window.addEventListener('keyup',event=>{if(!Object.hasOwn(MOVEMENT_KEYS,event.code))return;heldKeys.delete(event.code);if(!heldKeys.size&&state.input==='keyboard'){state.input=null;state.moving=false;}});
     // 每个原作控制物独立热区，鼠标和触控使用相同直线投影逆解。
     for(const[id,g]of Object.entries(GROUPS)){const b=document.createElement('button');b.type='button';b.id=`handle-${id}`;b.className='scene-control carrier-handle';b.setAttribute('aria-label',`拖动${g.control}平台`);prototype.append(b);groupButtons[id]=b;b.addEventListener('pointerdown',event=>{if(event.button!==0||pointer||failed||state.won||state.input==='goal')return;event.preventDefault();b.blur();tap={id:event.pointerId,x:event.clientX,y:event.clientY};if(!takeGroupControl(id))return;tap=null;const a=renderer.project(handlePoint(id,0)),z=renderer.project(handlePoint(id,1)),axis=[z.x-a.x,z.y-a.y];pointer={id:event.pointerId,groupId:id,x:event.clientX,y:event.clientY,q:state.groups[id].q,axis,length2:axis[0]**2+axis[1]**2,dragged:false};state.groups[id].target=state.groups[id].q;b.setPointerCapture(event.pointerId);});b.addEventListener('pointermove',event=>{if(pointer?.id===event.pointerId){event.preventDefault();dragGroup(event);}});b.addEventListener('pointerup',event=>{if(pointer?.id===event.pointerId){dragGroup(event);const wasDragged=pointer.dragged;finishDrag();if(!wasDragged){tap={id:event.pointerId,x:event.clientX,y:event.clientY};finishRoadTap(event);}}else finishRoadTap(event);});for(const name of ['pointercancel','lostpointercapture'])b.addEventListener(name,event=>{if(pointer?.id===event.pointerId)finishDrag();tap=null;});b.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();if(pointer||!takeGroupControl(id))return;const now=state.groups[id].q,stops=g.stops,up=event.key==='ArrowUp'||event.key==='ArrowRight';state.groups[id].target=up?(stops.find(n=>n>now+1e-8)??stops.at(-1)):([...stops].reverse().find(n=>n<now-1e-8)??0);});}

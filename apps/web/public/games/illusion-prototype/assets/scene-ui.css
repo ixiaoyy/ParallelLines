@@ -1,0 +1,240 @@
+/* 画面边缘留给章节与辅助操作。取景仍读取声音键或底栏的实际上沿。 */
+.prototype {
+  --edge-x: 20px;
+  --edge-top: 12px;
+  --edge-bottom: 24px;
+  --left: max(var(--edge-x), env(safe-area-inset-left));
+  --right: max(var(--edge-x), env(safe-area-inset-right));
+  --top: max(var(--edge-top), env(safe-area-inset-top));
+  --bottom: max(var(--edge-bottom), env(safe-area-inset-bottom));
+  --chapter-font: "Songti SC", "STSong", "SimSun", serif;
+}
+
+.level-name, .previous-level, .restart, .sound, .next-level {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  min-height: 44px;
+  min-width: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-decoration: none;
+}
+.previous-level, .restart, .sound, .next-level {
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  border-radius: 50%;
+  transition: background-color .18s ease, color .18s ease;
+}
+
+.level-name, .previous-level {
+  position: absolute;
+  top: var(--top);
+  gap: 10px;
+}
+.level-name {
+  z-index: 2;
+  left: calc(var(--left) + 49px);
+  font: 15px/1.4 var(--chapter-font);
+  letter-spacing: .18em;
+  pointer-events: none;
+  transition: opacity .35s ease;
+}
+.is-ending .level-name { opacity: 0; }
+/* 上一关紧邻章名，给水宫等延伸到右上角的场景留出完整空间。 */
+.level-name.intro { left: calc(var(--left) + 6px); }
+.previous-level {
+  z-index: 3;
+  left: var(--left);
+  gap: 0;
+  font-size: 0;
+}
+.previous-level::before {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 5l-7 7 7 7m-7-7h17'/%3E%3C/svg%3E");
+}
+
+.controls {
+  position: absolute;
+  inset: auto var(--right) var(--bottom) var(--left);
+  z-index: 3;
+  pointer-events: none;
+}
+.controls, .control-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.control-actions { width: 100%; }
+.finish-actions { display: flex; gap: 12px; }
+.next-level[hidden] { display: none; }
+.sound, .restart { font-size: 0; }
+.sound:disabled { opacity: .55; cursor: default; }
+
+/* 图形取各场景的墨色，按钮本身保留原生文本和声音开关状态。 */
+.level-name.intro::before, .previous-level::before, .sound::before, .prototype:not(.is-complete) .restart::before {
+  content: "";
+  width: 23px;
+  height: 23px;
+  background: currentColor;
+  -webkit-mask: var(--glyph) center / contain no-repeat;
+  mask: var(--glyph) center / contain no-repeat;
+}
+.level-name.intro::before {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round'%3E%3Cpath d='m3 7 9-5 9 5-9 5zM3 7v10l4 2.25v-5a2.5 2.5 0 0 1 5 0V22l9-5V7M16.5 9.5v10'/%3E%3C/svg%3E");
+}
+.restart {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9a8.5 8.5 0 1 1-.3 5M4 3.5V9h5.5'/%3E%3Cpath d='m12 10 2 2-2 2-2-2z' fill='black' stroke='none'/%3E%3C/svg%3E");
+}
+.sound {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9h4l5-4v14l-5-4H3zM16 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12'/%3E%3C/svg%3E");
+}
+.sound[aria-pressed="false"], .sound:disabled {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5'/%3E%3C/svg%3E");
+}
+
+@media (hover: hover) {
+  .previous-level:hover, .sound:enabled:hover, .prototype:not(.is-complete) .restart:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  .scene-control[aria-disabled="false"]:hover:not([data-held]) {
+    box-shadow: 0 0 0 1px #fff9, 0 0 0 2px #173e493d;
+  }
+}
+.previous-level:active, .sound:enabled:active, .prototype:not(.is-complete) .restart:active {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.prototype :is(button,a):focus-visible {
+  outline: 2px solid #ffffef;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #173f49c9;
+}
+
+/* 只标识已握住的操作物，虚线环跟随各关原有热区，不扩张命中范围。 */
+.prototype .scene-control[data-held] {
+  cursor: grabbing;
+  outline: 2px dashed #fffde2;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px #12384252, inset 0 0 14px #ffffe74d;
+}
+
+/* 标记跟随实际落点：可达为水纹，断路为交叉刻痕。两者都不参与道路拾取。 */
+.road-mark {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #17394188);
+}
+.road-mark::before, .road-mark::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #143941b3;
+}
+.road-mark::before {
+  inset: -11px auto auto -17px;
+  width: 34px;
+  height: 22px;
+  border: 2px solid #faffef;
+  transform: scale(var(--spread));
+}
+.road-mark::after {
+  inset: -3px auto auto -4px;
+  width: 8px;
+  height: 6px;
+  background: #faffef;
+}
+.road-mark.blocked::before, .road-mark.blocked::after {
+  inset: -1.5px auto auto -9px;
+  width: 18px;
+  height: 3px;
+  background: #ffcab0;
+  border: 0;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #612f29;
+  transform: rotate(45deg);
+}
+.road-mark.blocked::after { transform: rotate(-45deg); }
+.is-ending .road-mark, .is-complete .road-mark { display: none; }
+
+/* 仍由关卡演出决定完成时机。末关只有重开，不会产生下一关入口。 */
+.prototype::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: var(--veil, #101e33bf);
+  transition: opacity .4s ease;
+}
+.prototype.is-complete::after { opacity: 1; }
+.prototype.is-complete { --ink: #fffced; }
+.is-complete .controls {
+  inset: 0;
+  justify-content: center;
+}
+.is-complete .control-actions, .is-complete .finish-actions { justify-content: center; }
+.is-complete .finish-actions {
+  flex-wrap: wrap;
+  width: min(360px, 100% - var(--left) - var(--right));
+}
+.is-complete .sound {
+  position: absolute;
+  right: var(--right);
+  bottom: var(--bottom);
+}
+.is-complete .result {
+  position: absolute;
+  z-index: 3;
+  top: calc(50% - 72px);
+  left: var(--left);
+  right: var(--right);
+  margin: 0;
+  color: #fffdf1;
+  text-align: center;
+  font: clamp(24px, 4vw, 32px)/1.4 var(--chapter-font);
+  letter-spacing: .25em;
+  text-indent: .25em;
+  pointer-events: none;
+  animation: chapter-in .4s ease both;
+}
+.is-complete .control-actions, .is-complete .controls > .restart { margin-top: 44px; }
+.is-complete .restart, .next-level {
+  min-width: 116px;
+  border-radius: 5px;
+  padding: 10px 18px;
+  font-size: 14px;
+  letter-spacing: .12em;
+  background: #409eff;
+  color: white;
+}
+.is-complete .restart:hover, .next-level:hover { background: #66b1ff; }
+.is-complete .restart:active, .next-level:active { background: #3a8ee6; }
+.is-complete .finish-actions .restart { border: 1px solid #fff9; background: transparent; }
+.is-complete .finish-actions .restart:hover { background: #ffffff1a; }
+@keyframes chapter-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 600px), (max-height: 500px) {
+  .prototype { --edge-x: 12px; }
+}
+@media (max-width: 480px) {
+  .prototype { --edge-bottom: 18px; }
+}
+@media (max-height: 480px) {
+  .prototype { --edge-top: 8px; --edge-bottom: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .level-name, .restart, .sound, .previous-level, .next-level, .prototype::after { transition: none; }
+  .is-complete .result { animation: none; }
+  .road-mark:not(.blocked)::before { transform: none; }
+}

@@ -8,66 +8,37 @@
   <style>
     :root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#52674d;background:#f6e8bb}
     *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:clip}button{font:inherit}
-    .prototype{position:relative;width:100%;height:100%;min-height:280px;isolation:isolate;background:radial-gradient(ellipse at 50% 43%,#f9e99f 0%,#f8e89e 62%,#e6d68e 100%)}
-    .previous-level{position:absolute;z-index:3;top:max(12px,env(safe-area-inset-top));right:20px;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 14px;border:1px solid #92a17766;border-radius:4px;background:#edf1d1d9;color:#52674d;font-size:12px;text-decoration:none}.previous-level:hover{background:#e0e8b8}.previous-level:focus-visible{outline:3px solid #4f6954;outline-offset:4px}
-    .level-name{position:absolute;z-index:2;top:max(20px,env(safe-area-inset-top));left:24px;margin:0;font-size:14px;letter-spacing:.2em;color:#6b7954;pointer-events:none}.is-ending .level-name{opacity:0}
+    .prototype{position:relative;width:100%;height:100%;min-height:280px;isolation:isolate;
+      background:radial-gradient(ellipse min(54vw,430px) min(16vh,150px) at 49% 72%,#99763b30,transparent),
+        radial-gradient(ellipse at 48% 37%,#fff1b6 0%,#f7e4a0 55%,#e3cb85 100%)}
     canvas{display:block;width:100%;height:100%;touch-action:pinch-zoom;outline:none}
-    .controls{position:absolute;z-index:3;inset:auto 20px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:15px;pointer-events:none}
-
-    .restart{pointer-events:auto;min-height:44px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;cursor:pointer}
-    .finish-actions{display:flex;align-items:center;justify-content:center;gap:12px}.next-level{display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;min-height:44px;min-width:116px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;text-decoration:none}.next-level[hidden]{display:none}.next-level:hover{background:#66b1ff}.next-level:active{background:#3a8ee6}.next-level:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    .control-actions{display:flex;justify-content:center;align-items:center;gap:12px;pointer-events:auto}.sound{min-height:44px;padding:10px 14px;border:1px solid #89a7af66;border-radius:4px;background:#edf1d1d9;color:#52674d;font-size:12px;cursor:pointer}.sound:hover{background:#e0e8b8}.sound:disabled{opacity:.65;cursor:default}
-    .restart:hover{background:#66b1ff}.restart:active{background:#3a8ee6}button:focus-visible{outline:3px solid #fff;outline-offset:4px}
     .scene-control{position:absolute;z-index:2;width:44px;height:44px;margin:-22px 0 0 -22px;background:transparent;border:0;border-radius:50%;padding:0;cursor:pointer;touch-action:pinch-zoom}
-    .scene-control:focus-visible{outline:2px solid #f8fcf5;outline-offset:3px;background:#fff3}.knob:focus,.knob:focus-visible{outline:none;background:transparent}.scene-control:disabled{cursor:default}
+    .scene-control:disabled{cursor:default}
     .knob{width:56px;height:56px;margin:-28px 0 0 -28px;cursor:grab}.knob[aria-disabled="true"]{cursor:default}.knob:active{cursor:grabbing}
-    .result{position:absolute;z-index:3;top:max(30px,env(safe-area-inset-top));left:16px;right:16px;margin:0;text-align:center;font-weight:400;font-size:21px;letter-spacing:.3em;color:#deefed;pointer-events:none}
-    .failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#001f24;text-align:center;font-size:16px}.failure[hidden],.result[hidden],.scene-control[hidden]{display:none}
-    .prototype::after{content:"";position:absolute;z-index:2;inset:0;background:#253d4294;opacity:0;pointer-events:none;transition:opacity .3s ease}
-
-    .prototype.is-complete::after{opacity:1}
-    .prototype.is-complete .result{top:calc(50% - 65px);left:16px;right:16px;font-size:clamp(24px,4vw,31px);letter-spacing:.18em;color:#f2f5e9}
-    .prototype.is-complete .controls{inset:0;display:block;pointer-events:none}
-
-    .prototype.is-complete .control-actions{position:absolute;inset:0;display:block;pointer-events:none}
-    .prototype.is-complete .finish-actions{position:absolute;top:calc(50% + 2px);left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:12px;width:calc(100% - 32px);max-width:360px;pointer-events:auto}
-    .prototype.is-complete .restart{position:static;transform:none;min-width:132px;pointer-events:auto}
-    .prototype.is-complete .sound{position:absolute;right:20px;bottom:max(24px,env(safe-area-inset-bottom));pointer-events:auto}
-    @media(max-width:480px){.controls{inset-inline:12px;gap:12px;bottom:max(18px,env(safe-area-inset-bottom))}.restart{padding-inline:20px}.result{font-size:18px}}
-    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.prototype::after{transition:none}}
-
+    .failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#001f24;text-align:center;font-size:16px}.failure[hidden],.scene-control[hidden]{display:none}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
     /* 单指由关卡处理，双指保留浏览器原生缩放。 */
     html,body{touch-action:pinch-zoom}
     html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     .prototype{height:100vh;height:100dvh}
-    .restart,.sound,.previous-level,.next-level{touch-action:manipulation}
-    @media(max-width:600px),(max-height:500px){.controls{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}}
-    /* 统一十关顶底栏玻璃拟态、圆角层级与微交互过渡，保持既有几何尺寸与主按钮#409EFF色值不变。 */
-    @keyframes hudFadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-    .level-name{font-weight:500;letter-spacing:.22em;text-shadow:0 1px 8px #0000001f;transition:opacity .35s ease,color .35s ease,transform .35s ease}.is-ending .level-name{transform:translateY(-4px)}
-    .restart,.next-level{border-radius:8px;font-weight:500;box-shadow:0 4px 14px #0b254033,inset 0 1px 0 #ffffff38;transition:background-color .2s ease,box-shadow .2s ease,transform .15s ease}.restart:hover,.next-level:hover{box-shadow:0 6px 18px #0b254045,inset 0 1px 0 #ffffff47}.restart:active,.next-level:active{transform:translateY(1px)}
-    .previous-level,.sound{border-radius:8px;letter-spacing:.06em;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 14px #0000001c,inset 0 1px 0 #ffffff66;transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease,transform .15s ease}.previous-level:hover,.sound:hover:not(:disabled){box-shadow:0 6px 18px #00000029,inset 0 1px 0 #ffffff80}.previous-level:active,.sound:active:not(:disabled){transform:translateY(1px)}
-    .prototype::after{backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:opacity .4s ease}.result{text-shadow:0 2px 18px #0000004d}.prototype.is-complete .result,.is-complete .result{animation:hudFadeUp .4s ease both}
-    /* 第二关：暖阳草木花园配色 */
-    .level-name{color:#4a6144;text-shadow:0 1px 6px #ffffff80}
-    .previous-level,.sound{border-color:#7c90604d;background:#f5f7dfcc;color:#43593e}.previous-level:hover,.sound:hover:not(:disabled){background:#ebf0c9eb;border-color:#6b805073}
-    .prototype::after{background:#1d312bb0}
-    @media(prefers-reduced-motion:reduce){.level-name,.restart,.next-level,.previous-level,.sound,.prototype::after{transition:none}.prototype.is-complete .result,.is-complete .result{animation:none}}
+    .prototype{--ink:#485b3f;--veil:#1d312bc7}
   </style>
+  <link rel="stylesheet" href="./assets/scene-ui.css">
 </head>
 <body>
   <main class="prototype" aria-label="回廊彼岸第二关：花园">
     <p class="level-name">第二关 · 花园</p>
-    <a id="previous-level" class="previous-level" href="./index.html">上一关</a>
+    <a id="previous-level" class="previous-level" title="上一关" href="./index.html">上一关</a>
     <canvas id="scene" aria-label="固定视角的建筑、道路和角色"></canvas>
     <div id="road-controls" aria-label="可行走的道路"></div>
-    <button id="knob" class="scene-control knob" type="button" aria-label="拖动旋钮旋转，或使用方向键旋转横梁"></button>
+    <button id="knob" class="scene-control knob" type="button" aria-label="点按或拖动转轮，也可用方向键旋转横梁"></button>
     <p id="result" class="result" role="status" hidden>到达终点</p>
-    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" type="button">重新开始</button><a id="next-level" class="next-level" href="./level3.html" hidden>下一关</a></div><button id="sound" class="sound" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
+    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" title="重新开始" type="button">重新开始</button><a id="next-level" class="next-level" href="./level3.html" hidden>下一关</a></div><button id="sound" class="sound" title="开关声音" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
     <p id="failure" class="failure" role="alert" hidden>当前浏览器未启用 WebGL 2。</p>
   </main>
   <script src="./assets/garden-roof-model.js"></script>
   <script src="./assets/scene-input.js"></script>
+  <script src="./assets/scene-feedback.js"></script>
   <script>
   (() => {
     'use strict';
@@ -87,7 +58,7 @@
     const distance = (a,b) => Math.hypot(...a.map((value,i)=>value-b[i]));
     const TAU=Math.PI*2,QUARTER=Math.PI/2;
     const prototype=document.querySelector('.prototype'),canvas=document.getElementById('scene'),knob=document.getElementById('knob'),restart=document.getElementById('restart'),soundButton=document.getElementById('sound'),result=document.getElementById('result'),failure=document.getElementById('failure');
-    const nextLevel=document.getElementById('next-level');
+    const nextLevel=document.getElementById('next-level'),levelName=document.querySelector('.level-name');
     const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 
     /** 生成带法线的三角网格；kind 为本关需要的几何类型，返回顶点数组。 */
@@ -119,7 +90,13 @@ uniform mat4 uVP;out vec3 vNormal;out vec4 vColor;
 void main(){mat3 normal=mat3(aModel);vec3 lengths=vec3(dot(normal[0],normal[0]),dot(normal[1],normal[1]),dot(normal[2],normal[2]));vNormal=normalize(normal*(aNormal/max(lengths,vec3(.00001))));vColor=aColor;gl_Position=uVP*aModel*vec4(aPos,1.);}`;
         const fragment=`#version 300 es
 precision highp float;in vec3 vNormal;in vec4 vColor;out vec4 outColor;
-void main(){vec3 normal=normalize(vNormal);float direct=max(dot(normal,normalize(vec3(-.4,1.,.45))),0.);float lighting=.28+direct*.63;vec3 tint=mix(vec3(1.,1.08,1.13),vec3(1.08,1.04,1.),max(normal.y,0.));tint=mix(tint,vec3(.90,1.,1.16),max(normal.x,0.));if(vColor.a>1.5){lighting=.70+direct*.28;tint=vec3(1.);}else if(min(vColor.r,vColor.g)>.85){lighting=.74+direct*.24;tint=vec3(1.);}else if(vColor.g>.72&&vColor.b>.77&&vColor.r<.75){lighting=.54+direct*.40;tint=vec3(.98,1.,1.03);}outColor=vec4(vColor.rgb*lighting*tint,min(vColor.a,1.));}`;
+void main(){vec3 normal=normalize(vNormal);
+// 仅路石分开向阳面与背阴面，让上下两层路在花园的暖背景中仍能分辨。
+if(vColor.a>2.5){
+  vec3 shade=mix(vec3(.33,.42,.40),vec3(.62,.70,.57),max(-normal.x,0.));
+  outColor=vec4(vColor.rgb*mix(shade,vec3(1.),max(normal.y,0.)),1.);return;
+}
+float direct=max(dot(normal,normalize(vec3(-.4,1.,.45))),0.);float lighting=.28+direct*.63;vec3 tint=mix(vec3(1.,1.08,1.13),vec3(1.08,1.04,1.),max(normal.y,0.));tint=mix(tint,vec3(.90,1.,1.16),max(normal.x,0.));if(vColor.a>1.5){lighting=.70+direct*.28;tint=vec3(1.);}else if(min(vColor.r,vColor.g)>.85){lighting=.74+direct*.24;tint=vec3(1.);}else if(vColor.g>.72&&vColor.b>.77&&vColor.r<.75){lighting=.54+direct*.40;tint=vec3(.98,1.,1.03);}outColor=vec4(vColor.rgb*lighting*tint,min(vColor.a,1.));}`;
         this.program=this.programOf(vertex,fragment);this.vpLocation=gl.getUniformLocation(this.program,'uVP');this.geometries={};
         for(const name of ['box','cyl','sphere'])this.createGeometry(name,makeGeometry(name));
         gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.disable(gl.CULL_FACE);this.static=[];this.dynamic=[];this.vp=M.id();this.width=0;this.height=0;
@@ -133,14 +110,19 @@ void main(){vec3 normal=normalize(vNormal);float direct=max(dot(normal,normalize
       /** 更新已有几何顶点；只复用其顶点缓冲，不分配新的 VAO 或缓冲句柄。 */
       updateGeometry(name,data){const gl=this.gl,geometry=this.geometries[name];gl.bindBuffer(gl.ARRAY_BUFFER,geometry.buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);geometry.vertices=data;geometry.count=data.length/6;}
       /** 按位置、尺寸、颜色添加物件；list 指定静态或当前帧列表，无返回值。 */
-      add(kind,x,y,z,sx,sy,sz,hex,rotation=0,list=this.static,parent=null,rx=0,rz=0){let matrix=M.trs(x,y,z,sx,sy,sz,rotation,rx,rz);if(parent)matrix=M.mul(parent,matrix);const object={kind,matrix,color:color(hex),occludes:list===this.static,walk:null};list.push(object);return object;}
+      add(kind,x,y,z,sx,sy,sz,hex,rotation=0,list=this.static,parent=null,rx=0,rz=0){let matrix=M.trs(x,y,z,sx,sy,sz,rotation,rx,rz);if(parent)matrix=M.mul(parent,matrix);const object={kind,matrix,color:color(hex),occludes:list===this.static,walk:null};
+        // 复用顶点色的材质标志，静态与旋转合面走同一套光照。
+        if(hex===PALETTE.stone)object.color[3]=3;
+        list.push(object);return object;}
       /** 根据画布显示尺寸更新投影；相机方向固定，缩放不会改变错觉连接。 */
       resize(){
         const rect=this.canvas.getBoundingClientRect(),ratio=Math.min(devicePixelRatio||1,1.75);this.width=rect.width;this.height=rect.height;
         const w=Math.max(1,Math.round(rect.width*ratio)),h=Math.max(1,Math.round(rect.height*ratio));if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
         // 花园使用固定(-1,1,1)方向，底部为按钮留白，移动平台的视线补偿严格依赖此方向。
-        // 通关弹层会铺满 controls，仅用实际底部声音按钮计算留白。
-        const reserve=Math.max(64,rect.height-(document.getElementById('sound').getBoundingClientRect().top-rect.top)+16),available=Math.max(1,rect.height-reserve-44),pixels=Math.min(88,rect.width/7.8,available/9.2)/(1+.07*completionCameraProgress()),span=rect.height/pixels,aspect=rect.width/Math.max(1,rect.height),offsetX=rect.width*.5,offsetY=36+available*.86;
+        // 取章节标题与声音键之间的净空；以建筑轮廓中心校正竖向偏移，避免宽高比变化时偏向底栏。
+        const top=levelName.getBoundingClientRect().bottom-rect.top+8,bottom=soundButton.getBoundingClientRect().top-rect.top-8;
+        const available=Math.max(1,bottom-top),pixels=Math.min(96,rect.width/8.22,available/10.1)/(1+.07*completionCameraProgress());
+        const span=rect.height/pixels,aspect=rect.width/Math.max(1,rect.height),offsetX=rect.width*.5,offsetY=top+available*.5+pixels*2.98;
         const target=[0,0,0],eye=[-16,16,16],shiftX=span*aspect*(offsetX/Math.max(1,rect.width)-.5),shiftY=span*(.5-offsetY/Math.max(1,rect.height));
         this.vp=M.mul(M.ortho(-span*aspect/2-shiftX,span*aspect/2-shiftX,-span/2-shiftY,span/2-shiftY,.1,100),M.look(eye,target));
       }
@@ -217,7 +199,7 @@ function makeTravellerMeshes(){
 /** 绘制红帽旅人；point为脚底基点，gait为真实路程，motionBlend为0..1停走权重；groundAt返回指定世界X/Z的踏面高度。 */
 function drawTraveller(renderer,point,heading,gait,motionBlend,groundAt,climbing=false){
   const R=renderer,list=R.dynamic,blend=Math.max(0,Math.min(1,motionBlend)),phase=gait/.50*Math.PI*2,oscillation=Math.sin(phase)*blend,bob=.0025*Math.abs(Math.sin(phase*2))*blend;
-  const root=M.trs(...point,1,1,1,heading),body=M.mul(root,M.trs(0,bob,0,1,1,1)),red=0xde574e,skin=0xf3dfbd,boots=0x30393d;
+  const root=M.trs(...point,1,1,1,heading),body=M.mul(root,M.trs(0,bob,0,1,1,1)),red=0xf95441,skin=0xf3dfbd,boots=0x30393d;
   /** 添加专用软哑光人体部件；材质alpha=2仅作光照标记，片元输出仍为不透明。 */
   const add=(kind,x,y,z,sx,sy,sz,hex,parent=body)=>{R.add(kind,x,y,z,sx,sy,sz,hex,0,list,parent);list.at(-1).color[3]=2;};
   const centerGround=groundAt(point[0],point[2])-point[1];
@@ -525,7 +507,10 @@ function addGardenDecor(renderer,{groundY=0,extent=[-4.1,3.5,-3.6,2.9],pavilions
   patches.forEach(([u,v,height],i)=>{
     const x=minX+(maxX-minX)*u,z=minZ+(maxZ-minZ)*v,width=.27+(i%3)*.07;
     if(!clear(x,z,width*.60))return;
-    const rotation=i*2.399963;add('garden_shrub',x,groundY+.006,z,width,height,width*.86,plantColors[i%plantColors.length],rotation);
+    const rotation=i*2.399963;
+    // 在灌木根部加一层落影，不加入地面支撑或点击遮挡。
+    add('cyl',x,groundY+.003,z,width*1.18,.003,width*.92,0x405e38,rotation).color[3]=.24;
+    add('garden_shrub',x,groundY+.006,z,width,height,width*.86,plantColors[i%plantColors.length],rotation);
     // 每隔三簇放低矮副株，形成高低搭配，避免整圈植物等高等距。
     if(i%3===0&&clear(x+.22,z-.15,.12))add('garden_shrub',x+.22,groundY+.006,z-.15,.18,height*.47,.20,plantColors[(i+1)%plantColors.length],rotation+.8);
     if(i%2===0&&clear(x-.14,z+.15,.09))add('garden_grass',x-.14,groundY+.005,z+.15,.18,.20+(i%3)*.04,.18,0xb3c56a,rotation);
@@ -557,7 +542,8 @@ function addGardenDecor(renderer,{groundY=0,extent=[-4.1,3.5,-3.6,2.9],pavilions
   return objects;
 }
 
-    const PALETTE={stone:0xe7dfb7,dark:0x465854,cream:0xfff8dc,knob:0x729f94,column:0x91a282,ground:0xb6c66c};
+    // 石路单独分面着色，终台深色嵌纹在原有完成演出中渐亮。
+    const PALETTE={stone:0xfffae2,dark:0x354b48,inlay:0x748a62,knob:0x398b80,column:0xa4ba90,ground:0xb7cb73};
     // 起点外端留足整圈旋转的等候净空；桥口仍保留真实扫掠限制。
     const H=1.6,L=2.8,START_RUN=1.5,LADDER_HEADING=Math.PI,ROAD_WIDTH=.54,ROAD_HALF=ROAD_WIDTH/2,ROAD_THICKNESS=.25,FOOT_RADIUS=.09;
     // 侧梯整体位于桥臂整圈扫掠之外；P/Q端口不变，落脚台向岛外延伸。
@@ -671,7 +657,7 @@ function addGardenDecor(renderer,{groundY=0,extent=[-4.1,3.5,-3.6,2.9],pavilions
     function updateLift(dt){if(!state.lift)return;const lift=state.lift;lift.elapsed=Math.min(1.6,lift.elapsed+dt);const t=reducedMotion.matches?1:lift.elapsed/1.6,f=t*t*(3-2*t);if(lift.kind==='right')state.rightRise=f;else{state.bridgeRise=f;state.player=M.point(rightMatrix(),lift.local);}if(t>=1){state.lift=null;if(lift.kind==='right'){state.rightRise=1;state.phase=1;}else{state.bridgeRise=1;state.phase=2;state.location=locatePoint(state.player,[[Q,SECOND]])||{node:SECOND};state.surfaceId='right-pad';}audio.snap();}}
     /** 建立花园固定层；高亭道路与低位起点各自登记高度，地面仅作遮挡和花园。 */
     function buildScene(){const Rn=renderer,Pc=PALETTE;Rn.static=[];goalFrames=[];Rn.createGeometry('garden-l',extrudeOutline(L_OUTLINE));Rn.createGeometry('garden-top',makeRoadUnion(TOP_RECTS,H+L));Rn.createGeometry('garden-joined',new Float32Array());topShell=Rn.add('garden-top',0,0,0,1,1,1,Pc.stone);topShell.walkShell=true;
-      createGardenDecorGeometry(Rn);Rn.add('garden_island',0,0,0,1,1,1,0xc5ce79).occludes=false;
+      createGardenDecorGeometry(Rn);Rn.add('garden_island',0,0,0,1,1,1,Pc.ground).occludes=false;
       addWalkBox('start',(START_RUN+.30-ROAD_HALF)/2,H,-L,START_RUN+.30+ROAD_HALF,ROAD_WIDTH,[[START,S]]);
       addWalkRect('left-landing',LEFT_LANDING_RECT,H,[[P,LT]]);
       // 低台沿侧梯向正Z展开，梯底、踏板及实柱共同离开上方桥臂投影。
@@ -699,8 +685,8 @@ function addGardenDecor(renderer,{groundY=0,extent=[-4.1,3.5,-3.6,2.9],pavilions
       // 侧梯先爬过台面再跨入固定台；扶杆与横档均在桥侧面之外，不穿过旋转桥板。
       for(const x of[-.19,.19])Rn.add('cyl',LADDER_X+x,H-.41,LADDER_FACE_Z,.045,1.18,.045,0x749c88);
       for(let i=0;i<10;i++)Rn.add('cyl',LADDER_X,H-1+i/9*1.1,LADDER_FACE_Z,.037,.41,.037,0xe4d6a4,0,Rn.static,null,0,Math.PI/2);
-      // 终点白纹位于亭子地面上，无额外点击热点或文本。
-      for(let layer=0;layer<3;layer++){const width=.51-layer*.12;for(let side=0;side<4;side++){const angle=side*QUARTER,object=Rn.add('box',GOAL_POINT[0]+Math.sin(angle)*width/2,H+L+.008,GOAL_POINT[2]+Math.cos(angle)*width/2,width,.014,.023,Pc.cream,angle);object.occludes=false;goalFrames.push({layer:layer+1,side,width,object,light:0});}}
+      // 终点嵌纹位于亭子地面上，无额外点击热点或文本。
+      for(let layer=0;layer<3;layer++){const width=.51-layer*.12;for(let side=0;side<4;side++){const angle=side*QUARTER,object=Rn.add('box',GOAL_POINT[0]+Math.sin(angle)*width/2,H+L+.008,GOAL_POINT[2]+Math.cos(angle)*width/2,width,.014,.023,Pc.inlay,angle);object.occludes=false;goalFrames.push({layer:layer+1,side,width,object,light:0});}}
       // 原岛内植物与白花保留固定有界分布；后亭悬空连接两条上层路，不另添全高柱架。
       addGardenDecor(Rn,{groundY:0,extent:[-3.6,3.6,-3.2,1.9],pavilions:[{x:0,y:H+L,z:-L},{x:L,y:H+L,z:0},{x:L,y:H+L,z:-L}],avoidRects:[[LADDER_X-.6,-L+.85,-.55,1.3],[-.55,START_RUN+.5,-L-.55,-L+.55],[L-.6,L+1.15,-.6,.9]]});
       // 中央矮方房固定在地面，升桥只伸出上方圆筒；窄长窗为凹色面，不产生可走目标。
@@ -743,11 +729,10 @@ function addGardenDecor(renderer,{groundY=0,extent=[-4.1,3.5,-3.6,2.9],pavilions
       const rightColumnHeight=Math.max(0,H*state.rightRise-ROAD_THICKNESS);
       if(rightColumnHeight>.001)Rn.add('box',.81,-H*state.rightRise+rightColumnHeight/2,.55,.24,rightColumnHeight,.24,Pc.column,0,Rn.dynamic,right).gardenPart='right';
       const p1=nodePoint(FIRST),p2=nodePoint(SECOND),pressed1=state.firstPressed,pressed2=state.secondPressed;
-      for(const [p,pressed,show,part]of[[p1,pressed1,true,'first-plate'],[p2,pressed2,state.rightRise>.001,'right']])if(show){const plate=Rn.add('cyl',p[0],p[1]+(pressed?.006:.027),p[2],.25,pressed?.013:.05,.25,pressed?0x81ac84:0xf0b45d,0,Rn.dynamic);plate.occludes=false;plate.gardenPart=part;const border=Rn.add('cyl',p[0],p[1]+.004,p[2],.34,.006,.34,0xc5c5a0,0,Rn.dynamic);border.occludes=false;border.gardenPart=part;}
+      for(const [p,pressed,show,part]of[[p1,pressed1,true,'first-plate'],[p2,pressed2,state.rightRise>.001,'right']])if(show){const plate=Rn.add('cyl',p[0],p[1]+(pressed?.006:.027),p[2],.25,pressed?.013:.05,.25,pressed?0x659580:0xff9c31,0,Rn.dynamic);plate.occludes=false;plate.gardenPart=part;const border=Rn.add('cyl',p[0],p[1]+.004,p[2],.34,.006,.34,0x70562e,0,Rn.dynamic);border.occludes=false;border.gardenPart=part;}
       // 四臂旋钮由桥上细柱承托并同轴绕Y，人物从柱间通行，不踩入操作图形。
-      const kp=knobPoint(),wheel=M.trs(...kp,1,1,1,state.angle);Rn.add('cyl',0,0,0,.09,.91,.09,0xd1b665,0,Rn.dynamic,wheel,Math.PI/2);Rn.add('cyl',0,0,0,.09,.91,.09,0xd1b665,Math.PI/2,Rn.dynamic,wheel,Math.PI/2);for(const p of[[.47,0,0],[-.47,0,0],[0,0,.47],[0,0,-.47]])Rn.add('cyl',...p,.13,.14,.13,Pc.knob,0,Rn.dynamic,wheel,Math.PI/2);Rn.add('cyl',0,.01,0,.28,.15,.28,0xd1b665,0,Rn.dynamic,wheel);Rn.add('cyl',0,.09,0,.12,.012,.12,Pc.dark,0,Rn.dynamic,wheel);
+      const kp=knobPoint(),wheel=M.trs(...kp,1,1,1,state.angle);Rn.add('cyl',0,0,0,.09,.91,.09,0xffb632,0,Rn.dynamic,wheel,Math.PI/2);Rn.add('cyl',0,0,0,.09,.91,.09,0xffb632,Math.PI/2,Rn.dynamic,wheel,Math.PI/2);for(const p of[[.47,0,0],[-.47,0,0],[0,0,.47],[0,0,-.47]])Rn.add('cyl',...p,.13,.14,.13,Pc.knob,0,Rn.dynamic,wheel,Math.PI/2);Rn.add('cyl',0,.01,0,.28,.15,.28,0xffb632,0,Rn.dynamic,wheel);Rn.add('cyl',0,.09,0,.12,.012,.12,Pc.dark,0,Rn.dynamic,wheel);
       if(state.surfaceId==='ladder')drawClimber();else drawTraveller(Rn,state.player,state.heading,state.gait,reducedMotion.matches?0:state.motionBlend,groundAt);
-      if(state.pulse){const scale=.12+state.pulse.elapsed*.3;Rn.add('cyl',state.pulse.point[0],state.pulse.point[1]+.028,state.pulse.point[2],scale,.01,scale,state.pulse.valid?0xfbf8d6:0xb37a55,0,Rn.dynamic).occludes=false;}
       drawCompletionGlow();
     }
     /** 旋钮固定在桥上细柱顶部，随桥升起且沿用真实XZ输入面。 */
@@ -784,7 +769,7 @@ function addGardenDecor(renderer,{groundY=0,extent=[-4.1,3.5,-3.6,2.9],pavilions
       for(const frame of goalFrames){
         const t=state.won?(reducedMotion.matches?1:Math.max(0,Math.min(1,(state.endingElapsed-.25-(3-frame.layer)*.22)/.22))):0;frame.light=t*t*(3-2*t);
         const angle=frame.side*QUARTER,cx=Math.sin(angle)*frame.width/2,cz=Math.cos(angle)*frame.width/2;
-        frame.object.matrix=M.trs(GOAL_POINT[0]+cx,GOAL_POINT[1]+.007+frame.light*.004,GOAL_POINT[2]+cz,frame.width,.014,.027+frame.light*.010,angle);frame.object.color=mix(color(PALETTE.cream),color(0xffffff),frame.light);
+        frame.object.matrix=M.trs(GOAL_POINT[0]+cx,GOAL_POINT[1]+.007+frame.light*.004,GOAL_POINT[2]+cz,frame.width,.014,.027+frame.light*.010,angle);frame.object.color=mix(color(PALETTE.inlay),color(0xffffff),frame.light);
       }
       if(!state.won)return;
       const onset=reducedMotion.matches?1:Math.max(0,Math.min(1,(state.endingElapsed-.7)/.45));
@@ -810,7 +795,11 @@ function addGardenDecor(renderer,{groundY=0,extent=[-4.1,3.5,-3.6,2.9],pavilions
       if(document.activeElement===nextLevel)restart.focus({preventScroll:true});nextLevel.hidden=true;
       finishDrag(false);releaseMovement();audio.stop();audio.setCompletionMix(false);if(event?.isTrusted&&event.type==='click')audio.unlockGesture(event);Object.assign(state,{phase:0,firstPressed:false,secondPressed:false,rightRise:0,bridgeRise:0,lift:null,angle:INITIAL_ANGLE,targetAngle:INITIAL_ANGLE,location:{node:START},surfaceId:'start',player:[...fixedNodes[START]],heading:0,targetHeading:0,gait:0,motionBlend:0,moving:false,justStopped:false,route:[],segment:null,input:null,won:false,endingElapsed:0,endingReady:false,pulse:null});lastSettledAngle=INITIAL_ANGLE;tap=null;prototype.classList.remove('is-ending','is-complete');result.hidden=true;render();}
     function fatal(error){console.error('Garden prototype failed:',error);failed=true;cancelAnimationFrame(animation);finishDrag(false);releaseMovement();audio.stop();state.route=[];state.segment=null;state.input=null;failure.hidden=false;knob.hidden=true;for(const button of roadButtons)button.hidden=true;restart.disabled=true;}
-    function render(){if(!renderer||failed)return;renderer.resize();drawDynamic();renderer.render();positionControls();}
+    function render(){
+      if(!renderer||failed)return;renderer.resize();drawDynamic();renderer.render();positionControls();
+      // 使用本帧最终投影；只显示寻路和机关接管的结果。
+      IllusionFeedback.draw(renderer, state.pulse, pointer && knob);
+    }
     function frame(time){if(failed||document.hidden)return;try{const dt=lastTime?Math.min((time-lastTime)/1000,.04):0;lastTime=time;update(dt);render();animation=requestAnimationFrame(frame);}catch(error){fatal(error);}}
     function resume(){if(failed||document.hidden)return;cancelAnimationFrame(animation);lastTime=0;animation=requestAnimationFrame(frame);}
         restart.addEventListener('click',reset);
@@ -822,7 +811,7 @@ function addGardenDecor(renderer,{groundY=0,extent=[-4.1,3.5,-3.6,2.9],pavilions
     // 仅真实前台手势解锁声音；首屏、模拟事件及恢复页面均不自动播放。
     for(const name of ['pointerdown','keydown'])window.addEventListener(name,event=>{if(!failed)audio.unlockGesture(event);},{capture:true});
     // 使用物理按键码避免输入法改变key导致粘键；归中、文本输入和快捷键不接管游戏方向。
-    window.addEventListener('keydown',event=>{const textInput=event.target instanceof Element&&(event.target.matches('input,textarea,select')||event.target.isContentEditable);if(event.ctrlKey||event.metaKey||event.altKey||textInput){releaseMovement();return;}const code=event.code;if(!Object.hasOwn(MOVEMENT_KEYS,code))return;event.preventDefault();if(event.repeat||heldKeys.has(code)||failed||state.won||state.input==='goal'||state.lift||pointer||state.angle!==state.targetAngle)return;state.route=[];state.segment=null;state.input='keyboard';heldKeys.add(code);tap=null;});
+    window.addEventListener('keydown',event=>{const textInput=event.target instanceof Element&&(event.target.matches('input,textarea,select')||event.target.isContentEditable);if(event.ctrlKey||event.metaKey||event.altKey||textInput){releaseMovement();return;}const code=event.code;if(!Object.hasOwn(MOVEMENT_KEYS,code))return;event.preventDefault();if(event.repeat||heldKeys.has(code)||failed||state.won||state.input==='goal'||state.lift||pointer||state.angle!==state.targetAngle)return;state.route=[];state.segment=null;state.pulse=null;state.input='keyboard';heldKeys.add(code);tap=null;});
     window.addEventListener('keyup',event=>{if(!Object.hasOwn(MOVEMENT_KEYS,event.code))return;heldKeys.delete(event.code);if(!heldKeys.size&&state.input==='keyboard'){state.justStopped=state.moving;state.input=null;state.moving=false;}});
     // 旋钮仅捕获稳定、空闲时开始的单个指针；捕获期间保持按钮启用以连续接收拖动。
     knob.addEventListener('pointerdown',event=>{if(event.button!==0||!takeRotationControl())return;event.preventDefault();tap=null;
