@@ -1,5 +1,20 @@
 // 游戏专属插画按固定标识匹配，使用各自的版本化 CDN 地址。
 const CATALOG_COVER_PATHS: Readonly<Record<string, string>> = {
+  // 0123 的两批原站封面分别使用 v2 和 v1，保留首批已登记的资源地址。
+  sunhop: "/catalog/2026-12-12-v2/covers/sunhop.webp",
+  "portal-maze": "/catalog/2026-12-12-v2/covers/portal-maze.webp",
+  "endless-tower": "/catalog/2026-12-12-v2/covers/endless-tower.webp",
+  "disk-defragmenter-demo": "/catalog/2026-12-12-v2/covers/disk-defragmenter-demo.webp",
+  "one-more-cast": "/catalog/2026-12-12-v2/covers/one-more-cast.webp",
+  reconnecting: "/catalog/2026-12-12-v2/covers/reconnecting.webp",
+  "windbell-island": "/catalog/2026-12-12-v2/covers/windbell-island.jpg",
+  "dirt-groove": "/catalog/2026-12-12-v2/covers/dirt-groove.jpg",
+  "fallen-sirius": "/catalog/2026-12-12-v2/covers/fallen-sirius.webp",
+  "pang-treat-match": "/catalog/2026-12-12-v2/covers/pang-treat-match.webp",
+  handle: "/catalog/2026-12-12-v1/covers/handle.webp",
+  meowkan: "/catalog/2026-12-12-v1/covers/meowkan.webp",
+  xiangqi: "/catalog/2026-12-12-v1/covers/xiangqi.webp",
+  "match-and-ruin": "/catalog/2026-12-12-v1/covers/match-and-ruin.webp",
   "open-late": "/catalog/2026-12-04-v1/covers/open-late.webp",
   "speeddating": "/catalog/2026-12-04-v1/covers/speeddating.webp",
   "astra-018c7f79463bb6a93fe7": "/catalog/2026-09-26-v2/covers/astra-018c7f79463bb6a93fe7.webp",
