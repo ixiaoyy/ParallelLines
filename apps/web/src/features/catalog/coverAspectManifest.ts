@@ -1,6 +1,20 @@
 // 正式封面真实宽高比，供分类横排在图片下载前计算容量和固定混排。
 // 新增或替换正式封面时同步此清单；不包含后台自定义上传图，也不推测未知图片形状。
 export const CATALOG_COVER_ASPECTS_BY_PATH: Readonly<Record<string, number>> = {
+  "/catalog/2026-12-12-v2/covers/sunhop.webp": 640 / 480,
+  "/catalog/2026-12-12-v2/covers/portal-maze.webp": 640 / 480,
+  "/catalog/2026-12-12-v2/covers/endless-tower.webp": 630 / 500,
+  "/catalog/2026-12-12-v2/covers/disk-defragmenter-demo.webp": 630 / 500,
+  "/catalog/2026-12-12-v2/covers/one-more-cast.webp": 504 / 400,
+  "/catalog/2026-12-12-v2/covers/reconnecting.webp": 660 / 440,
+  "/catalog/2026-12-12-v2/covers/windbell-island.jpg": 794 / 496,
+  "/catalog/2026-12-12-v2/covers/dirt-groove.jpg": 630 / 500,
+  "/catalog/2026-12-12-v2/covers/fallen-sirius.webp": 640 / 508,
+  "/catalog/2026-12-12-v2/covers/pang-treat-match.webp": 512 / 512,
+  "/catalog/2026-12-12-v1/covers/handle.webp": 640 / 400,
+  "/catalog/2026-12-12-v1/covers/meowkan.webp": 630 / 500,
+  "/catalog/2026-12-12-v1/covers/xiangqi.webp": 640 / 480,
+  "/catalog/2026-12-12-v1/covers/match-and-ruin.webp": 640 / 480,
   "/catalog/2026-12-04-v1/covers/open-late.webp": 1.26,
   "/catalog/2026-12-04-v1/covers/speeddating.webp": 1.260526315789,
   "/catalog/2026-09-24-v1/covers/cf-transport.webp": 2.096069868996,
