@@ -14,48 +14,34 @@
     .scene-B{background:radial-gradient(ellipse at 60% 65%,#356981,#251c49 78%)}.scene-C{background:radial-gradient(ellipse at 50% 70%,#ffef99,#f7ac32 85%)}.scene-D{background:radial-gradient(ellipse at 50% 60%,#696579,#37384f 80%)}.scene-E{background:radial-gradient(ellipse at 50% 100%,#36c0ae,#414578 70%)}
     .prototype::before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:min(160px,32%);background:linear-gradient(transparent,#b8e8e3 80%);pointer-events:none}.scene-B::before{background:linear-gradient(transparent,#25234c 80%)}.scene-C::before{background:linear-gradient(transparent,#ffdc78 80%)}.scene-D::before{background:linear-gradient(transparent,#454154 80%)}.scene-E::before{background:linear-gradient(transparent,#31ae9d 85%)}
     .scene-E .moon{position:absolute;z-index:0;left:calc(50% - 115px);top:12%;width:140px;height:215px;border-radius:50%;box-shadow:-22px 1px 0 -1px #fff8e7;transform:rotate(23deg);pointer-events:none}.scene-E .stars{position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle at 22% 21%,#ed96c3 0 1px,transparent 2px),radial-gradient(circle at 73% 27%,#ecc9d5 0 1px,transparent 2px),radial-gradient(circle at 17% 47%,#ecc9d5 0 1px,transparent 2px),radial-gradient(circle at 81% 54%,#ed96c3 0 1px,transparent 2px),radial-gradient(circle at 62% 12%,#ed96c3 0 1px,transparent 2px)}
-    .level-name{position:absolute;z-index:2;top:max(20px,env(safe-area-inset-top));left:24px;margin:0;font-size:14px;letter-spacing:.2em;color:#597477;pointer-events:none}.scene-B .level-name,.scene-D .level-name,.scene-E .level-name{color:#e1edea}.scene-C .level-name{color:#895a35}.is-ending .level-name{opacity:0}
-    .previous-level{position:absolute;z-index:3;top:max(12px,env(safe-area-inset-top));right:20px;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 14px;border:1px solid #92a17766;border-radius:4px;background:#f5e6dfd9;color:#695b58;font-size:12px;text-decoration:none}.previous-level:hover{background:#ebd7cd}.previous-level:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    canvas{position:relative;z-index:1;display:block;width:100%;height:100%;touch-action:pinch-zoom;outline:none}.controls{position:absolute;z-index:3;inset:auto 20px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:15px;pointer-events:none}
-    .restart{pointer-events:auto;min-height:44px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;cursor:pointer}.restart:hover{background:#66b1ff}.restart:active{background:#3a8ee6}.control-actions{display:flex;justify-content:center;align-items:center;gap:12px;pointer-events:auto}.sound{min-height:44px;padding:10px 14px;border:1px solid #89a7af66;border-radius:4px;background:#f5e6dfd9;color:#695b58;font-size:12px;cursor:pointer}.sound:hover{background:#ebd7cd}.sound:disabled{opacity:.65;cursor:default}button:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    .finish-actions{display:flex;align-items:center;justify-content:center;gap:12px}.next-level{display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;min-height:44px;min-width:116px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;text-decoration:none}.next-level[hidden]{display:none}.next-level:hover{background:#66b1ff}.next-level:active{background:#3a8ee6}.next-level:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    .scene-control{position:absolute;z-index:2;width:44px;height:44px;margin:-22px 0 0 -22px;background:transparent;border:0;border-radius:50%;padding:0;cursor:grab;touch-action:pinch-zoom}.scene-control:active{cursor:grabbing}.scene-control:focus,.scene-control:focus-visible{outline:none;background:transparent}.scene-control[aria-disabled="true"]{cursor:default}.scene-control[hidden]{display:none}
-    #curtain{position:absolute;z-index:5;inset:0;background:#172534;opacity:0;pointer-events:none}.result{position:absolute;z-index:3;top:30px;left:16px;right:16px;margin:0;text-align:center;font-weight:400;font-size:21px;letter-spacing:.3em;color:#eef5e5;pointer-events:none}.failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#172534;text-align:center;font-size:16px}.failure[hidden],.result[hidden]{display:none}
-    .prototype::after{content:"";position:absolute;z-index:2;inset:0;background:#2d315f9c;opacity:0;pointer-events:none;transition:opacity .3s ease}.prototype.is-complete::after{opacity:1}.prototype.is-complete .result{top:calc(50% - 65px);font-size:clamp(24px,4vw,31px);letter-spacing:.18em;color:#f2f5e9}.prototype.is-complete .controls{inset:0;display:block;pointer-events:none}.prototype.is-complete .control-actions{position:absolute;inset:0;display:block;pointer-events:none}.prototype.is-complete .finish-actions{position:absolute;top:calc(50% + 2px);left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:12px;width:calc(100% - 32px);max-width:360px;pointer-events:auto}.prototype.is-complete .restart{position:static;transform:none;min-width:132px;pointer-events:auto}.prototype.is-complete .sound{position:absolute;right:20px;bottom:max(24px,env(safe-area-inset-bottom));pointer-events:auto}
-    @media(max-width:480px){.controls{inset-inline:12px;gap:12px;bottom:max(18px,env(safe-area-inset-bottom))}.restart{padding-inline:20px}.level-name{left:16px}.previous-level{right:12px}.scene-E .moon{left:calc(50% - 90px);width:110px;height:175px}}
-    @media(prefers-reduced-motion:reduce){.prototype::after{transition:none}}
-
+    canvas{position:relative;z-index:1;display:block;width:100%;height:100%;touch-action:pinch-zoom;outline:none}
+    .scene-control{position:absolute;z-index:2;width:44px;height:44px;margin:-22px 0 0 -22px;background:transparent;border:0;border-radius:50%;padding:0;cursor:grab;touch-action:pinch-zoom}.scene-control:active{cursor:grabbing}.scene-control[aria-disabled="true"]{cursor:default}.scene-control[hidden]{display:none}
+    #curtain{position:absolute;z-index:5;inset:0;background:#172534;opacity:0;pointer-events:none}.failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#172534;text-align:center;font-size:16px}.failure[hidden]{display:none}
+    @media(max-width:480px){.scene-E .moon{left:calc(50% - 90px);width:110px;height:175px}}
     /* 单指由关卡处理，双指保留浏览器原生缩放。 */
     html,body{touch-action:pinch-zoom}
     html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     .prototype{height:100vh;height:100dvh}
-    .restart,.sound,.previous-level,.next-level{touch-action:manipulation}
-    @media(max-width:600px),(max-height:500px){.controls{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}.prototype::before{height:84px}}
-    /* 统一十关顶底栏玻璃拟态、圆角层级与微交互过渡，保持既有几何尺寸与主按钮#409EFF色值不变。 */
-    @keyframes hudFadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-    .level-name{font-weight:500;letter-spacing:.22em;text-shadow:0 1px 8px #0000001f;transition:opacity .35s ease,color .35s ease,transform .35s ease}.is-ending .level-name{transform:translateY(-4px)}
-    .restart,.next-level{border-radius:8px;font-weight:500;box-shadow:0 4px 14px #0b254033,inset 0 1px 0 #ffffff38;transition:background-color .2s ease,box-shadow .2s ease,transform .15s ease}.restart:hover,.next-level:hover{box-shadow:0 6px 18px #0b254045,inset 0 1px 0 #ffffff47}.restart:active,.next-level:active{transform:translateY(1px)}
-    .previous-level,.sound{border-radius:8px;letter-spacing:.06em;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 14px #0000001c,inset 0 1px 0 #ffffff66;transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease,transform .15s ease}.previous-level:hover,.sound:hover:not(:disabled){box-shadow:0 6px 18px #00000029,inset 0 1px 0 #ffffff80}.previous-level:active,.sound:active:not(:disabled){transform:translateY(1px)}
-    .prototype::after{backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:opacity .4s ease}.result{text-shadow:0 2px 18px #0000004d}.prototype.is-complete .result,.is-complete .result{animation:hudFadeUp .4s ease both}
-    /* 第五关：五区天光与星夜自适应配色 */
-    .level-name{color:#35566b;text-shadow:0 1px 8px #ffffff80}.scene-C .level-name{color:#7a4924;text-shadow:0 1px 6px #fff3c480}.scene-B .level-name,.scene-D .level-name,.scene-E .level-name{color:#e4f0ee;text-shadow:0 1px 10px #00000066}
-    .previous-level,.sound{border-color:#5d8aa647;background:#eef8facc;color:#345366}.previous-level:hover,.sound:hover:not(:disabled){background:#e0f1f6eb;border-color:#4b789473}
-    .scene-C .previous-level,.scene-C .sound{border-color:#b87d3e47;background:#fff6e0cc;color:#6e4220}.scene-C .previous-level:hover,.scene-C .sound:hover:not(:disabled){background:#faebd0eb;border-color:#a36a2d73}
-    .scene-B .previous-level,.scene-B .sound,.scene-D .previous-level,.scene-D .sound,.scene-E .previous-level,.scene-E .sound{border-color:#9bb4d447;background:#1e2442bf;color:#e2ecf5;box-shadow:0 4px 16px #0000004d,inset 0 1px 0 #ffffff24}.scene-B .previous-level:hover,.scene-B .sound:hover:not(:disabled),.scene-D .previous-level:hover,.scene-D .sound:hover:not(:disabled),.scene-E .previous-level:hover,.scene-E .sound:hover:not(:disabled){background:#2a3259d9;border-color:#b8d0f073;box-shadow:0 6px 18px #00000066,inset 0 1px 0 #ffffff33}
-    @media(prefers-reduced-motion:reduce){.level-name,.restart,.next-level,.previous-level,.sound,.prototype::after{transition:none}.prototype.is-complete .result,.is-complete .result{animation:none}}
+    @media(max-width:600px),(max-height:500px){.prototype::before{height:84px}}
+    .prototype{--ink:#274358}.scene-C{--ink:#7a4924}.scene-B,.scene-D,.scene-E{--ink:#e4f0ee}
+    /* 开场山体延伸到屏幕底角，局部浅色衬底避免图标落进暗色岩面。 */
+    .scene-A:not(.is-complete) .controls button{background-color:#edf8f599}
+    .scene-A .level-name{text-shadow:0 0 6px #fff}
   </style>
+  <link rel="stylesheet" href="./assets/scene-ui.css">
 </head>
 <body>
   <main class="prototype scene-A" aria-label="回廊彼岸第五关：尖塔">
     <div class="moon" aria-hidden="true"></div><div class="stars" aria-hidden="true"></div>
-    <p class="level-name">第五关 · 尖塔</p><a class="previous-level" href="./level4.html">上一关</a>
+    <p class="level-name">第五关 · 尖塔</p><a class="previous-level" title="上一关" href="./level4.html">上一关</a>
     <canvas id="scene" aria-label="固定视角的建筑、道路和角色"></canvas><div id="curtain" aria-hidden="true"></div>
     <p id="result" class="result" role="status" hidden>到达终点</p>
-    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" type="button">重新开始</button><a id="next-level" class="next-level" href="./level6.html" hidden>下一关</a></div><button id="sound" class="sound" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
+    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" title="重新开始" type="button">重新开始</button><a id="next-level" class="next-level" href="./level6.html" hidden>下一关</a></div><button id="sound" class="sound" title="开关声音" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
     <p id="failure" class="failure" role="alert" hidden>当前浏览器未启用 WebGL 2。</p>
   </main>
   <script src="./assets/spire-a-models.js"></script>
   <script src="./assets/scene-input.js"></script>
+  <script src="./assets/scene-feedback.js"></script>
   <script>
   (() => {
   'use strict';
@@ -1887,7 +1873,10 @@ function finishDrag(snap=true,activate=false){if(!pointer)return;const p=pointer
 /** 清持续按键，但不会重置实际人物点和机关状态。 */
 function releaseMovement(){heldKeys.clear();if(state.input==='keyboard')state.input=null;if(state.traveller)state.traveller.moving=false;}
 /** 机关、演出和重开接管旧输入，清路线不移动人物。 */
-function clearIntent(){releaseMovement();state.route=[];state.segment=null;state.input=null;tap=null;}
+function clearIntent(){
+  // 接管时撤掉旧落点，避免机关移位或对白结束后重现。
+  state.pulse=null;
+  releaseMovement();state.route=[];state.segment=null;state.input=null;tap=null;}
 /** 点击目标由真实表面拾取得到，路径不穿透乌鸦而是在推进时等候。 */
 function walkTo(target){if(!target||!walkingReady()||state.goalCentering||state.won)return;const route=pathTo(target);state.pulse={point:[...target.point],owner:target.owner,time:0,valid:route!==null};if(route===null)return;releaseMovement();state.route=route;state.segment=null;state.input=route.length?'click':null;}
 /** 当前按键合成屏幕方向，反向按键抵消后立即停止。 */
@@ -1963,7 +1952,11 @@ function reset(event){finishDrag(false);clearIntent();audio.stop();audio.setComp
 /** 渲染错误明确终止，沿用已有 WebGL 提示，不静默伪装完成。 */
 function fatal(error){console.error('Full Spire failed:',error);failed=true;cancelAnimationFrame(animation);finishDrag(false);clearIntent();audio.stop();failure.hidden=false;for(const b of Object.values(groupButtons))b.hidden=true;restart.disabled=true;}
 /** 绘制当前正式状态，无隐藏跳关或角色 setter。 */
-function render(){if(!renderer||failed)return;renderer.resize();drawWorld();renderer.fitViewport();renderer.render();positionControls();}
+function render(){
+  if(!renderer||failed)return;renderer.resize();drawWorld();renderer.fitViewport();renderer.render();positionControls();
+  // 使用本帧最终投影；只显示寻路和机关接管的结果。
+  IllusionFeedback.draw(renderer, state.pulse, pointer && groupButtons[pointer.groupId]);
+}
 /** 前台帧时长有上限，避免恢复页面后跨过鸟或接口。 */
 function frame(time){if(failed||document.hidden)return;try{const dt=lastTime?Math.min((time-lastTime)/1000,.04):0;lastTime=time;update(dt);render();animation=requestAnimationFrame(frame);}catch(error){fatal(error);}}
 /** 页面恢复清时间基准，音频等下一次真实手势。 */
@@ -1972,7 +1965,7 @@ restart.addEventListener('click',reset);
 soundButton.addEventListener('click',()=>{const requested=!audio.enabled;try{sessionStorage.setItem(SOUND_PREFERENCE_KEY,requested?'1':'0');}catch(error){console.warn('Sound preference storage unavailable',{operation:'write',reason:error?.name||'StorageError'});}audio.setEnabled(requested);});
 for(const name of['pointerdown','keydown'])window.addEventListener(name,event=>{if(!failed)audio.unlockGesture(event);},{capture:true});
 // WASD 和方向键都从真实连续位置选边，松开立即清除持续移动。
-window.addEventListener('keydown',e=>{const text=e.target instanceof Element&&(e.target.matches('input,textarea,select')||e.target.isContentEditable);if(e.ctrlKey||e.metaKey||e.altKey||text){releaseMovement();return;}if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;e.preventDefault();if(e.repeat||heldKeys.has(e.code)||!walkingReady()||state.goalCentering||state.won)return;state.route=[];state.segment=null;state.input='keyboard';heldKeys.add(e.code);tap=null;});
+window.addEventListener('keydown',e=>{const text=e.target instanceof Element&&(e.target.matches('input,textarea,select')||e.target.isContentEditable);if(e.ctrlKey||e.metaKey||e.altKey||text){releaseMovement();return;}if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;e.preventDefault();if(e.repeat||heldKeys.has(e.code)||!walkingReady()||state.goalCentering||state.won)return;state.route=[];state.segment=null;state.pulse=null;state.input='keyboard';heldKeys.add(e.code);tap=null;});
 window.addEventListener('keyup',e=>{if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;heldKeys.delete(e.code);if(!heldKeys.size&&state.input==='keyboard'){state.input=null;state.traveller.moving=false;}});
 // 真实道路优先于覆盖它的机关热区；指针捕获只属于本次可见控制物。
 for(const[id,g]of Object.entries(GROUPS)){if(g.automatic)continue;const b=document.createElement('button');b.type='button';b.id='handle-'+id;b.className='scene-control';b.setAttribute('aria-label',g.label);prototype.append(b);groupButtons[id]=b;b.addEventListener('pointerdown',e=>{if(e.button!==0||pointer||failed||state.goalCentering||state.won)return;if(!takeGroupControl(id)){const r=canvas.getBoundingClientRect(),road=pickRoad(e.clientX-r.left,e.clientY-r.top);if(road)tap={id:e.pointerId,x:e.clientX,y:e.clientY};return;}e.preventDefault();tap=null;pointer={id:e.pointerId,groupId:id,x:e.clientX,y:e.clientY,q:state.groups[id].q,pixels:renderer.pixels,dragged:false};state.groups[id].target=state.groups[id].q;b.setPointerCapture(e.pointerId);});b.addEventListener('pointermove',e=>{if(pointer?.id===e.pointerId){e.preventDefault();dragGroup(e);}});b.addEventListener('pointerup',e=>{if(pointer?.id===e.pointerId){dragGroup(e);finishDrag(true,true);}else finishRoadTap(e);});for(const name of['pointercancel','lostpointercapture'])b.addEventListener(name,e=>{if(pointer?.id===e.pointerId)finishDrag();tap=null;});b.addEventListener('click',e=>{if(e.detail!==0||pointer||!takeGroupControl(id))return;const q=state.groups[id].q;state.groups[id].target=g.cyclic?Math.round(q)+1:g.stops.find(n=>n>q+1e-6)??g.stops[0];});b.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();if(pointer||!takeGroupControl(id))return;const q=state.groups[id].q,up=e.key==='ArrowRight'||e.key==='ArrowUp';state.groups[id].target=g.cyclic?Math.round(q)+(up?1:-1):up?(g.stops.find(n=>n>q+1e-6)??g.stops.at(-1)):([...g.stops].reverse().find(n=>n<q-1e-6)??g.stops[0]);});}

@@ -10,47 +10,28 @@
     .prototype{position:relative;width:100%;height:100%;min-height:280px;isolation:isolate;background:radial-gradient(ellipse at 50% 30%,#183c3b,#061c21 80%)}
     .scene-B,.scene-C,.scene-D{background:radial-gradient(ellipse at 50% 20%,#d9e1b5,#8ac8b5 75%)}.scene-E{background:linear-gradient(#bde6dc,#76bcb8 76%)}
     .prototype::before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:min(160px,32%);background:linear-gradient(transparent,#081e22 80%);pointer-events:none}.scene-B::before,.scene-C::before,.scene-D::before{background:linear-gradient(transparent,#8dc7b4 80%)}.scene-E::before{background:linear-gradient(transparent,#315e67b8 85%)}
-    .level-name{position:absolute;z-index:2;top:max(20px,env(safe-area-inset-top));left:24px;margin:0;font-size:14px;letter-spacing:.2em;color:#b0c6bc;pointer-events:none}.scene-B .level-name,.scene-C .level-name,.scene-D .level-name,.scene-E .level-name{color:#487c70}.is-ending .level-name{opacity:0}
-    .previous-level{position:absolute;z-index:3;top:max(12px,env(safe-area-inset-top));right:20px;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 14px;border:1px solid #92a17766;border-radius:4px;background:#f5e6dfd9;color:#695b58;font-size:12px;text-decoration:none}.previous-level:hover{background:#ebd7cd}.previous-level:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    canvas{position:relative;z-index:1;display:block;width:100%;height:100%;touch-action:pinch-zoom;outline:none}.controls{position:absolute;z-index:3;inset:auto 20px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:15px;pointer-events:none}
-    .restart{pointer-events:auto;min-height:44px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;cursor:pointer}.restart:hover{background:#66b1ff}.restart:active{background:#3a8ee6}.control-actions{display:flex;justify-content:center;align-items:center;gap:12px;pointer-events:auto}.sound{min-height:44px;padding:10px 14px;border:1px solid #89a7af66;border-radius:4px;background:#f5e6dfd9;color:#695b58;font-size:12px;cursor:pointer}.sound:hover{background:#ebd7cd}.sound:disabled{opacity:.65;cursor:default}button:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    .scene-control{position:absolute;z-index:2;width:44px;height:44px;margin:-22px 0 0 -22px;background:transparent;border:0;border-radius:50%;padding:0;cursor:grab;touch-action:pinch-zoom}.scene-control:active{cursor:grabbing}.scene-control:focus,.scene-control:focus-visible{outline:none;background:transparent}.scene-control[aria-disabled="true"]{cursor:default}.scene-control[hidden]{display:none}
-    #curtain{position:absolute;z-index:5;inset:0;background:#172534;opacity:0;pointer-events:none}.result{position:absolute;z-index:3;top:30px;left:16px;right:16px;margin:0;text-align:center;font-weight:400;font-size:21px;letter-spacing:.3em;color:#eef5e5;pointer-events:none}.failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#172534;text-align:center;font-size:16px}.failure[hidden],.result[hidden]{display:none}
-    .prototype::after{content:"";position:absolute;z-index:2;inset:0;background:#2d315f9c;opacity:0;pointer-events:none;transition:opacity .3s ease}.prototype.is-complete::after{opacity:1}.prototype.is-complete .result{top:calc(50% - 65px);font-size:clamp(24px,4vw,31px);letter-spacing:.18em;color:#f2f5e9}.prototype.is-complete .controls{inset:0;display:block;pointer-events:none}.prototype.is-complete .control-actions{position:absolute;inset:0;display:block;pointer-events:none}.prototype.is-complete .restart{position:absolute;top:calc(50% + 2px);left:50%;transform:translateX(-50%);min-width:144px;pointer-events:auto}.prototype.is-complete .sound{position:absolute;right:20px;bottom:max(24px,env(safe-area-inset-bottom));pointer-events:auto}
-    @media(max-width:480px){.controls{inset-inline:12px;gap:12px;bottom:max(18px,env(safe-area-inset-bottom))}.restart{padding-inline:20px}.level-name{left:16px}.previous-level{right:12px}}
-    @media(prefers-reduced-motion:reduce){.prototype::after{transition:none}}
-    .finish-actions{display:flex;align-items:center;justify-content:center;gap:12px}.next-level{display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;min-height:44px;min-width:116px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;text-decoration:none}.next-level[hidden]{display:none}.next-level:hover{background:#66b1ff}.next-level:active{background:#3a8ee6}.next-level:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    .prototype.is-complete .finish-actions{position:absolute;top:calc(50% + 2px);left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:12px;width:calc(100% - 32px);max-width:360px;pointer-events:auto}.prototype.is-complete .restart{position:static;transform:none;min-width:132px}
-
+    canvas{position:relative;z-index:1;display:block;width:100%;height:100%;touch-action:pinch-zoom;outline:none}
+    .scene-control{position:absolute;z-index:2;width:44px;height:44px;margin:-22px 0 0 -22px;background:transparent;border:0;border-radius:50%;padding:0;cursor:grab;touch-action:pinch-zoom}.scene-control:active{cursor:grabbing}.scene-control[aria-disabled="true"]{cursor:default}.scene-control[hidden]{display:none}
+    #curtain{position:absolute;z-index:5;inset:0;background:#172534;opacity:0;pointer-events:none}.failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#172534;text-align:center;font-size:16px}.failure[hidden]{display:none}
     /* 单指由关卡处理，双指保留浏览器原生缩放。 */
     html,body{touch-action:pinch-zoom}
     html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     .prototype{height:100vh;height:100dvh}
-    .restart,.sound,.previous-level,.next-level{touch-action:manipulation}
-    @media(max-width:600px),(max-height:500px){.controls{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}.prototype::before{height:84px}}
-    /* 统一十关顶底栏玻璃拟态、圆角层级与微交互过渡，保持既有几何尺寸与主按钮#409EFF色值不变。 */
-    @keyframes hudFadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-    .level-name{font-weight:500;letter-spacing:.22em;text-shadow:0 1px 8px #0000001f;transition:opacity .35s ease,color .35s ease,transform .35s ease}.is-ending .level-name{transform:translateY(-4px)}
-    .restart,.next-level{border-radius:8px;font-weight:500;box-shadow:0 4px 14px #0b254033,inset 0 1px 0 #ffffff38;transition:background-color .2s ease,box-shadow .2s ease,transform .15s ease}.restart:hover,.next-level:hover{box-shadow:0 6px 18px #0b254045,inset 0 1px 0 #ffffff47}.restart:active,.next-level:active{transform:translateY(1px)}
-    .previous-level,.sound{border-radius:8px;letter-spacing:.06em;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 14px #0000001c,inset 0 1px 0 #ffffff66;transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease,transform .15s ease}.previous-level:hover,.sound:hover:not(:disabled){box-shadow:0 6px 18px #00000029,inset 0 1px 0 #ffffff80}.previous-level:active,.sound:active:not(:disabled){transform:translateY(1px)}
-    .prototype::after{backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:opacity .4s ease}.result{text-shadow:0 2px 18px #0000004d}.prototype.is-complete .result,.is-complete .result{animation:hudFadeUp .4s ease both}
-    /* 第六关：幽暗翠谷与青玉晨雾自适应配色 */
-    .level-name{color:#bfe0d6;text-shadow:0 1px 10px #00000073}.scene-B .level-name,.scene-C .level-name,.scene-D .level-name,.scene-E .level-name{color:#2f6156;text-shadow:0 1px 6px #ffffff73}
-    .previous-level,.sound{border-color:#7ab8ad47;background:#112b2ecc;color:#d4ece4;box-shadow:0 4px 16px #0000004d,inset 0 1px 0 #ffffff21}.previous-level:hover,.sound:hover:not(:disabled){background:#193c40e6;border-color:#95d1c673;box-shadow:0 6px 18px #00000066,inset 0 1px 0 #ffffff30}
-    .scene-B .previous-level,.scene-B .sound,.scene-C .previous-level,.scene-C .sound,.scene-D .previous-level,.scene-D .sound,.scene-E .previous-level,.scene-E .sound{border-color:#4d857842;background:#eef7f0cc;color:#2d594f;box-shadow:0 4px 14px #1638321f,inset 0 1px 0 #ffffff99}.scene-B .previous-level:hover,.scene-B .sound:hover:not(:disabled),.scene-C .previous-level:hover,.scene-C .sound:hover:not(:disabled),.scene-D .previous-level:hover,.scene-D .sound:hover:not(:disabled),.scene-E .previous-level:hover,.scene-E .sound:hover:not(:disabled){background:#e1f0e6eb;border-color:#3d73666b;box-shadow:0 6px 18px #1638322e,inset 0 1px 0 #ffffffb3}
-    .prototype::after{background:#122b30b3}
-    @media(prefers-reduced-motion:reduce){.level-name,.restart,.next-level,.previous-level,.sound,.prototype::after{transition:none}.prototype.is-complete .result,.is-complete .result{animation:none}}
+    @media(max-width:600px),(max-height:500px){.prototype::before{height:84px}}
+    .prototype{--ink:#bfe0d6;--veil:#122b30c0}.scene-B,.scene-C,.scene-D,.scene-E{--ink:#2f6156}
   </style>
+  <link rel="stylesheet" href="./assets/scene-ui.css">
 </head>
 <body>
   <main class="prototype scene-A" aria-label="回廊彼岸第六关：迷宫">
-    <p class="level-name">第六关 · 迷宫</p><a class="previous-level" href="./level5.html">上一关</a>
+    <p class="level-name">第六关 · 迷宫</p><a class="previous-level" title="上一关" href="./level5.html">上一关</a>
     <canvas id="scene" aria-label="固定视角的建筑、道路和角色"></canvas><div id="curtain" aria-hidden="true"></div>
     <p id="result" class="result" role="status" hidden>到达终点</p>
-    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" type="button">重新开始</button><a id="next-level" class="next-level" href="./level7.html" hidden>下一关</a></div><button id="sound" class="sound" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
+    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" title="重新开始" type="button">重新开始</button><a id="next-level" class="next-level" href="./level7.html" hidden>下一关</a></div><button id="sound" class="sound" title="开关声音" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
     <p id="failure" class="failure" role="alert" hidden>当前浏览器未启用 WebGL 2。</p>
   </main>
   <script src="./assets/scene-input.js"></script>
+  <script src="./assets/scene-feedback.js"></script>
   <script>
   (() => {
   'use strict';
@@ -890,7 +871,10 @@ function walkingReady(){const t=state.totems[state.area];return!failed&&!state.t
 /** 清除连续按键，松开最后一个方向时立即停止。 */
 function releaseMovement(){heldKeys.clear();if(state.input==='keyboard')state.input=null;if(state.traveller)state.traveller.moving=false;}
 /** 清理一次用户路线和指针候选；不会改变实际位置或机关状态。 */
-function clearIntent(){releaseMovement();state.route=[];state.segment=null;state.input=null;tap=null;}
+function clearIntent(){
+  // 接管时撤掉旧落点，避免机关移位或对白结束后重现。
+  state.pulse=null;
+  releaseMovement();state.route=[];state.segment=null;state.input=null;tap=null;}
 /** 点击目标按当前真实图寻路，失败只绘无效落点反馈。 */
 function walkTo(target){if(!target||!walkingReady()||state.goalCentering||state.won)return;const route=pathTo(target);state.pulse={point:[...target.point],owner:target.owner,time:0,valid:route!==null};if(route===null)return;releaseMovement();state.route=route;state.segment=null;state.input=route.length?'click':null;}
 /** 合成当前按住方向，归一化后按屏幕投影选真实道路边。 */
@@ -1273,7 +1257,11 @@ function reset(event){finishDrag(false);clearIntent();audio.stop();audio.setComp
 /** 无法继续的渲染/支持错误明确停止，保留原有失败提示，不伪装通关。 */
 function fatal(error){console.error('Labyrinth failed:',error);failed=true;cancelAnimationFrame(animation);finishDrag(false);clearIntent();audio.stop();failure.hidden=false;for(const b of Object.values(groupButtons))b.hidden=true;restart.disabled=true;}
 /** 响应尺寸后同步真实网格、投影和控件位置。 */
-function render(){if(!renderer||failed)return;renderer.resize();drawWorld();renderer.render();positionControls();}
+function render(){
+  if(!renderer||failed)return;renderer.resize();drawWorld();renderer.render();positionControls();
+  // 使用本帧最终投影；只显示寻路和机关接管的结果。
+  IllusionFeedback.draw(renderer, state.pulse, pointer && groupButtons[pointer.control]);
+}
 /** 每帧时间封顶避免后台恢复的大步跨越支持边界。 */
 function frame(time){if(failed||document.hidden)return;try{const dt=lastTime?Math.min((time-lastTime)/1000,.04):0;lastTime=time;update(dt);render();animation=requestAnimationFrame(frame);}catch(error){fatal(error);}}
 /** 页面恢复时重置时间基准；声音等待用户的下一次真实手势。 */
@@ -1282,7 +1270,7 @@ restart.addEventListener('click',reset);
 soundButton.addEventListener('click',()=>{const requested=!audio.enabled;try{sessionStorage.setItem(SOUND_PREFERENCE_KEY,requested?'1':'0');}catch(error){console.warn('Sound preference storage unavailable',{operation:'write',reason:error?.name||'StorageError'});}audio.setEnabled(requested);});
 for(const name of['pointerdown','keydown'])window.addEventListener(name,event=>{if(!failed)audio.unlockGesture(event);},{capture:true});
 // WASD和方向键只驱动当前按住方向，终点归中与演出不接受路线改写。
-window.addEventListener('keydown',e=>{const text=e.target instanceof Element&&(e.target.matches('input,textarea,select')||e.target.isContentEditable);if(e.ctrlKey||e.metaKey||e.altKey||text){releaseMovement();return;}if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;e.preventDefault();if(e.repeat||heldKeys.has(e.code)||!walkingReady()||state.won||state.goalCentering)return;state.route=[];state.segment=null;state.input='keyboard';heldKeys.add(e.code);tap=null;});
+window.addEventListener('keydown',e=>{const text=e.target instanceof Element&&(e.target.matches('input,textarea,select')||e.target.isContentEditable);if(e.ctrlKey||e.metaKey||e.altKey||text){releaseMovement();return;}if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;e.preventDefault();if(e.repeat||heldKeys.has(e.code)||!walkingReady()||state.won||state.goalCentering)return;state.route=[];state.segment=null;state.pulse=null;state.input='keyboard';heldKeys.add(e.code);tap=null;});
 window.addEventListener('keyup',e=>{if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;heldKeys.delete(e.code);if(!heldKeys.size&&state.input==='keyboard'){state.input=null;state.traveller.moving=false;}});
 // 鼠标和触控共用捕获/取消合同；道路优先于扩张的机关按钮热区。
 for(const[id,c]of Object.entries({...CONTROLS,totem:{label:'移动图腾'}})){const b=document.createElement('button');b.type='button';b.id='handle-'+id;b.className='scene-control';b.setAttribute('aria-label',c.label);prototype.append(b);groupButtons[id]=b;b.addEventListener('pointerdown',e=>{if(e.button!==0||pointer||failed||state.won||state.goalCentering)return;const r=canvas.getBoundingClientRect(),road=pickRoad(e.clientX-r.left,e.clientY-r.top);if(id==='totem'){if(road){tap={id:e.pointerId,x:e.clientX,y:e.clientY};return;}if(pickMeshHit(e.clientX-r.left,e.clientY-r.top)?.o.actorId!=='totem')return;}if(!takeControl(id)){if(road)tap={id:e.pointerId,x:e.clientX,y:e.clientY};return;}e.preventDefault();tap=null;const t=state.totems[state.area],bottom=id==='totem'?renderer.project(state.area==='B'&&state.flags.bTerminal?M.point(frameMatrix('BbridgeSurface'),[0,0,0]):M.point(frameMatrix(t.owner),t.local)):null;pointer={id:e.pointerId,control:id,x:e.clientX,y:e.clientY,q:state.controls[id]?.q||0,bottom,pixels:renderer.pixels,dragged:false};if(CONTROLS[id]?.type==='lift'){const p=handlePoint(id),a=renderer.project(p),z=renderer.project([p[0],p[1]+(id==='Aentry'?-1.8:-1.1),p[2]]);pointer.track={x:z.x-a.x,y:z.y-a.y};}if(id!=='totem')state.controls[id].target=state.controls[id].q;b.setPointerCapture(e.pointerId);});b.addEventListener('pointermove',e=>{if(pointer?.id===e.pointerId){e.preventDefault();dragControl(e);}});b.addEventListener('pointerup',e=>{if(pointer?.id===e.pointerId){dragControl(e);finishDrag(true,true);}else finishRoadTap(e);});for(const event of['pointercancel','lostpointercapture'])b.addEventListener(event,e=>{if(pointer?.id===e.pointerId)finishDrag();tap=null;});b.addEventListener('click',e=>{if(e.detail!==0||id==='totem'||pointer||!takeControl(id))return;state.controls[id].target=1-Math.round(state.controls[id].q);});b.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)||id==='totem')return;e.preventDefault();if(pointer||!takeControl(id))return;state.controls[id].target=e.key==='ArrowRight'||e.key==='ArrowDown'?1:0;});}

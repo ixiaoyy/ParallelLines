@@ -8,63 +8,49 @@
   <style>
     :root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#c8dedb;background:#011a20}
     *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:clip}button{font:inherit}
-    .prototype{position:relative;width:100%;height:100%;min-height:280px;isolation:isolate;background:radial-gradient(ellipse 130px 62px at 49% 75%,#6f8b8c20,transparent 100%),linear-gradient(#01191f 0%,#0c1c24 42%,#191f28 100%)}
-    .level-name{position:absolute;z-index:2;top:max(20px,env(safe-area-inset-top));left:24px;margin:0;font-size:14px;letter-spacing:.2em;color:#a8c8c6;pointer-events:none}.is-ending .level-name{opacity:0}
+    .prototype{position:relative;width:100%;height:100%;min-height:280px;isolation:isolate;
+      background:radial-gradient(ellipse min(46vw,390px) min(19vh,160px) at 48% 71%,#78aeb136,transparent),
+        radial-gradient(ellipse 70% 63% at 50% 50%,#23445155,transparent),linear-gradient(#03191f,#0b212b 51%,#171e2a)}
+    /* 稀疏的远光在建筑背后，保持踏面、终台和转轮的边缘清晰。 */
+    .prototype::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+      background:radial-gradient(circle at 28% 23%,#b1e4e282 1px,transparent 1.5px),radial-gradient(circle at 71% 34%,#b1e4e270 1px,transparent 1.5px),
+        radial-gradient(circle at 85% 17%,#b1e4e244 1px,transparent 1.5px),radial-gradient(circle at 8% 60%,#b1e4e244 1px,transparent 1.5px),
+        radial-gradient(circle at 79% 73%,#b1e4e24d 1px,transparent 1.5px),radial-gradient(circle at 15% 37%,#b1e4e25c 1px,transparent 1.5px)}
     canvas{display:block;width:100%;height:100%;touch-action:pinch-zoom;outline:none}
-    .controls{position:absolute;z-index:3;inset:auto 20px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:15px;pointer-events:none}
-
-    .restart{pointer-events:auto;min-height:44px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;cursor:pointer}
-    .finish-actions{display:flex;align-items:center;justify-content:center;gap:12px}.next-level{display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;min-height:44px;min-width:116px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;text-decoration:none}.next-level[hidden]{display:none}.next-level:hover{background:#66b1ff}.next-level:active{background:#3a8ee6}.next-level:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    .control-actions{display:flex;justify-content:center;align-items:center;gap:12px;pointer-events:auto}.sound{min-height:44px;padding:10px 14px;border:1px solid #9dc2cc47;border-radius:4px;background:#17313ad9;color:#d6ebe8;font-size:12px;cursor:pointer}.sound:hover{background:#25434de6}.sound:disabled{opacity:.65;cursor:default}
-    .restart:hover{background:#66b1ff}.restart:active{background:#3a8ee6}button:focus-visible{outline:3px solid #fff;outline-offset:4px}
     .scene-control{position:absolute;z-index:2;width:44px;height:44px;margin:-22px 0 0 -22px;background:transparent;border:0;border-radius:50%;padding:0;cursor:pointer;touch-action:pinch-zoom}
-    .scene-control:focus-visible{outline:2px solid #f8fcf5;outline-offset:3px;background:#fff3}.knob:focus,.knob:focus-visible{outline:none;background:transparent}.scene-control:disabled{cursor:default}
+    .scene-control:disabled{cursor:default}
     .knob{width:56px;height:56px;margin:-28px 0 0 -28px;cursor:grab}.knob[aria-disabled="true"]{cursor:default}.knob:active{cursor:grabbing}
-    .result{position:absolute;z-index:3;top:max(30px,env(safe-area-inset-top));left:16px;right:16px;margin:0;text-align:center;font-weight:400;font-size:21px;letter-spacing:.3em;color:#deefed;pointer-events:none}
-    .failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#001f24;text-align:center;font-size:16px}.failure[hidden],.result[hidden],.scene-control[hidden]{display:none}
-    .prototype::after{content:"";position:absolute;z-index:2;inset:0;background:#01121794;opacity:0;pointer-events:none;transition:opacity .3s ease}
-
-    .prototype.is-complete::after{opacity:1}
-    .prototype.is-complete .result{top:calc(50% - 65px);left:16px;right:16px;font-size:clamp(24px,4vw,31px);letter-spacing:.18em;color:#f2f5e9}
-    .prototype.is-complete .controls{inset:0;display:block;pointer-events:none}
-
-    .prototype.is-complete .control-actions{position:absolute;inset:0;display:block;pointer-events:none}
-    .prototype.is-complete .finish-actions{position:absolute;top:calc(50% + 2px);left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:12px;width:calc(100% - 32px);max-width:360px;pointer-events:auto}
-    .prototype.is-complete .restart{position:static;transform:none;min-width:132px;pointer-events:auto}
-    .prototype.is-complete .sound{position:absolute;right:20px;bottom:max(24px,env(safe-area-inset-bottom));pointer-events:auto}
-    @media(max-width:480px){.controls{inset-inline:12px;gap:12px;bottom:max(18px,env(safe-area-inset-bottom))}.level-name{left:16px}.restart{padding-inline:20px}.result{font-size:18px}}
-    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.prototype::after{transition:none}}
-
+    .failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#001f24;text-align:center;font-size:16px}.failure[hidden],.scene-control[hidden]{display:none}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
     /* 单指由关卡处理，双指保留浏览器原生缩放。 */
     html,body{touch-action:pinch-zoom}
     html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     .prototype{height:100vh;height:100dvh}
-    .restart,.sound,.previous-level,.next-level{touch-action:manipulation}
-    @media(max-width:600px),(max-height:500px){.controls{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}.prototype::before{height:84px}}
-    /* 统一十关顶底栏玻璃拟态、圆角层级与微交互过渡，保持既有几何尺寸与主按钮#409EFF色值不变。 */
-    @keyframes hudFadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-    .level-name{font-weight:500;letter-spacing:.22em;text-shadow:0 1px 8px #0000001f;transition:opacity .35s ease,color .35s ease,transform .35s ease}.is-ending .level-name{transform:translateY(-4px)}
-    .restart,.next-level{border-radius:8px;font-weight:500;box-shadow:0 4px 14px #0b254033,inset 0 1px 0 #ffffff38;transition:background-color .2s ease,box-shadow .2s ease,transform .15s ease}.restart:hover,.next-level:hover{box-shadow:0 6px 18px #0b254045,inset 0 1px 0 #ffffff47}.restart:active,.next-level:active{transform:translateY(1px)}
-    .previous-level,.sound{border-radius:8px;letter-spacing:.06em;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 16px #00000038,inset 0 1px 0 #ffffff24;transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease,transform .15s ease}.previous-level:hover,.sound:hover:not(:disabled){box-shadow:0 6px 18px #00000047,inset 0 1px 0 #ffffff33}.previous-level:active,.sound:active:not(:disabled){transform:translateY(1px)}
-    .prototype::after{backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:opacity .4s ease}.result{text-shadow:0 2px 18px #0000004d}.prototype.is-complete .result,.is-complete .result{animation:hudFadeUp .4s ease both}
-    /* 第一关：幽暗夜色石廊配色 */
-    .level-name{color:#b8d8d6;text-shadow:0 1px 10px #01121780}
-    .sound{border-color:#7fb3c24d;background:#132a33cc;color:#d8eeec}.sound:hover:not(:disabled){background:#1c3b47e6;border-color:#9ad0de73}
-    .prototype::after{background:#03151cb3}
-    @media(prefers-reduced-motion:reduce){.level-name,.restart,.next-level,.previous-level,.sound,.prototype::after{transition:none}.prototype.is-complete .result,.is-complete .result{animation:none}}
+    /* 提示借用两枚角键间的留白，不遮挡画布，也不占用点击区域。 */
+    .guide{position:absolute;z-index:2;inset:auto calc(var(--right) + 46px) var(--bottom) calc(var(--left) + 46px);
+      margin:0;text-align:center;font:15px/44px var(--chapter-font);color:#e4f3ea;letter-spacing:.15em;pointer-events:none}
+    .guide:not(:empty)::before,.guide:not(:empty)::after{content:"";display:inline-block;width:5px;height:5px;margin:0 14px 3px;border:1px solid #96c7c9;transform:rotate(45deg)}
+    .knob[data-cue]::before{content:"";position:absolute;inset:-4px;border:1.5px solid #c2eee7;border-inline-color:transparent;border-radius:50%;pointer-events:none}
+    @media(max-width:360px){.guide{letter-spacing:.08em}.guide:not(:empty)::before,.guide:not(:empty)::after{margin-inline:7px}}
+    @media(prefers-reduced-motion:no-preference){.knob[data-cue]::before{animation:turn-cue 1.8s ease-in-out 2}}
+    @keyframes turn-cue{0%,100%{opacity:.6;transform:rotate(-20deg)}50%{opacity:1;transform:rotate(20deg)}}
+    .prototype{--ink:#c3e0df;--veil:#03151cb3}
   </style>
+  <link rel="stylesheet" href="./assets/scene-ui.css">
 </head>
 <body>
   <main class="prototype" aria-label="回廊彼岸第一关">
-    <p class="level-name">第一关 · 回廊</p>
+    <p class="level-name intro">第一关 · 回廊</p>
     <canvas id="scene" aria-label="固定视角的建筑、道路和角色"></canvas>
+    <p class="guide" role="status"></p>
     <div id="road-controls" aria-label="可行走的道路"></div>
-    <button id="knob" class="scene-control knob" type="button" aria-label="拖动旋钮旋转，或使用方向键旋转横梁"></button>
+    <button id="knob" class="scene-control knob" type="button" aria-label="点按或拖动转轮，也可用方向键旋转横梁"></button>
     <p id="result" class="result" role="status" hidden>到达终点</p>
-    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" type="button">重新开始</button><a id="next-level" class="next-level" href="./level2.html" hidden>下一关</a></div><button id="sound" class="sound" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
+    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" title="重新开始" type="button">重新开始</button><a id="next-level" class="next-level" href="./level2.html" hidden>下一关</a></div><button id="sound" class="sound" title="开关声音" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
     <p id="failure" class="failure" role="alert" hidden>当前浏览器未启用 WebGL 2。</p>
   </main>
   <script src="./assets/scene-input.js"></script>
+  <script src="./assets/scene-feedback.js"></script>
   <script>
   (() => {
     'use strict';
@@ -84,7 +70,7 @@
     const distance = (a,b) => Math.hypot(...a.map((value,i)=>value-b[i]));
     const TAU=Math.PI*2,QUARTER=Math.PI/2;
     const prototype=document.querySelector('.prototype'),canvas=document.getElementById('scene'),knob=document.getElementById('knob'),restart=document.getElementById('restart'),soundButton=document.getElementById('sound'),result=document.getElementById('result'),failure=document.getElementById('failure');
-    const nextLevel=document.getElementById('next-level');
+    const nextLevel=document.getElementById('next-level'),levelName=document.querySelector('.level-name');
     const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 
     /** 生成带法线的三角网格；kind 为本关需要的几何类型，返回顶点数组。 */
@@ -133,7 +119,7 @@ void main(){mat3 normal=mat3(aModel);vec3 lengths=vec3(dot(normal[0],normal[0]),
 precision highp float;in vec3 vNormal;in vec4 vColor;out vec4 outColor;
 void main(){vec3 normal=normalize(vNormal);
 // 冷灰建筑保留原图的亮顶、中灰正面和蓝灰背光；人物与旋钮继续使用各自原有材质。
-if(vColor.a>2.5){vec3 key=vec3(dot(normal,vec3(0.,.635,.284)),dot(normal,vec3(0.,.575,.262)),dot(normal,vec3(0.,.515,.231)));outColor=vec4(vColor.rgb*(vec3(.25,.294,.343)+max(key,vec3(0.))),1.);return;}
+if(vColor.a>2.5){vec3 key=vec3(dot(normal,vec3(0.,.635,.284)),dot(normal,vec3(0.,.575,.262)),dot(normal,vec3(0.,.515,.231)));outColor=vec4(vColor.rgb*(vec3(.24,.286,.34)+max(key,vec3(0.))),1.);return;}
 float direct=max(dot(normal,normalize(vec3(-.4,1.,.45))),0.);float lighting=.28+direct*.63;vec3 tint=mix(vec3(1.,1.08,1.13),vec3(1.08,1.04,1.),max(normal.y,0.));tint=mix(tint,vec3(.90,1.,1.16),max(normal.x,0.));if(vColor.a>1.5){lighting=.70+direct*.28;tint=vec3(1.);}else if(min(vColor.r,vColor.g)>.85){lighting=.74+direct*.24;tint=vec3(1.);}else if(vColor.g>.72&&vColor.b>.77&&vColor.r<.75){lighting=.54+direct*.40;tint=vec3(.98,1.,1.03);}outColor=vec4(vColor.rgb*lighting*tint,min(vColor.a,1.));}`;
         this.program=this.programOf(vertex,fragment);this.vpLocation=gl.getUniformLocation(this.program,'uVP');this.geometries={};
         for(const name of ['box','cyl','sphere'])this.createGeometry(name,makeGeometry(name));
@@ -154,8 +140,10 @@ float direct=max(dot(normal,normalize(vec3(-.4,1.,.45))),0.);float lighting=.28+
         const rect=this.canvas.getBoundingClientRect(),ratio=Math.min(devicePixelRatio||1,1.75);this.width=rect.width;this.height=rect.height;
         const w=Math.max(1,Math.round(rect.width*ratio)),h=Math.max(1,Math.round(rect.height*ratio));if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
         // 按参考建筑的统一比例取景，底部预留操作区；相机方向始终为(1,1,1)。
-        // 通关弹层会铺满 controls，仅用实际底部声音按钮计算留白。
-        const reserve=Math.max(64,rect.height-(document.getElementById('sound').getBoundingClientRect().top-rect.top)+16),available=Math.max(1,rect.height-reserve-34),pixels=Math.min(90,rect.width/7.46,available/11.1)/(1+.07*completionCameraProgress()),span=rect.height/pixels,aspect=rect.width/Math.max(1,rect.height),offsetX=rect.width*.5-pixels*2.0,offsetY=34+available*.48;
+        // 取章节标题与声音键之间的净空；以建筑轮廓中心校正竖向偏移，避免宽高比变化时偏向底栏。
+        const top=levelName.getBoundingClientRect().bottom-rect.top+8,bottom=soundButton.getBoundingClientRect().top-rect.top-8;
+        const available=Math.max(1,bottom-top),pixels=Math.min(110,rect.width/6.35,available/9.45)/(1+.07*completionCameraProgress());
+        const span=rect.height/pixels,aspect=rect.width/Math.max(1,rect.height),offsetX=rect.width*.5-pixels*2.0,offsetY=top+available*.5-pixels*1.28;
         const target=[0,4,0],eye=target.map(value=>value+16),shiftX=span*aspect*(offsetX/Math.max(1,rect.width)-.5),shiftY=span*(.5-offsetY/Math.max(1,rect.height));
         this.vp=M.mul(M.ortho(-span*aspect/2-shiftX,span*aspect/2-shiftX,-span/2-shiftY,span/2-shiftY,.1,100),M.look(eye,target));
       }
@@ -232,7 +220,7 @@ function makeTravellerMeshes(){
 /** 绘制红帽旅人；point为脚底基点，gait为真实路程，motionBlend为0..1停走权重；groundAt返回指定世界X/Z的踏面高度。 */
 function drawTraveller(renderer,point,heading,gait,motionBlend,groundAt){
   const R=renderer,list=R.dynamic,blend=Math.max(0,Math.min(1,motionBlend)),phase=gait/.50*Math.PI*2,oscillation=Math.sin(phase)*blend,bob=.0025*Math.abs(Math.sin(phase*2))*blend;
-  const root=M.trs(...point,1,1,1,heading),body=M.mul(root,M.trs(0,bob,0,1,1,1)),red=0xde574e,skin=0xf3dfbd,boots=0x30393d;
+  const root=M.trs(...point,1,1,1,heading),body=M.mul(root,M.trs(0,bob,0,1,1,1)),red=0xf95441,skin=0xf3dfbd,boots=0x30393d;
   /** 添加专用软哑光人体部件；材质alpha=2仅作光照标记，片元输出仍为不透明。 */
   const add=(kind,x,y,z,sx,sy,sz,hex,parent=body)=>{R.add(kind,x,y,z,sx,sy,sz,hex,0,list,parent);list.at(-1).color[3]=2;};
   const centerGround=groundAt(point[0],point[2])-point[1];
@@ -442,7 +430,7 @@ class GameAudio{
   }
 }
 
-    const PALETTE={stone:0x94a0a9,dark:0x34414a,cream:0xd3dbea,knob:0xa5c7d5};
+    const PALETTE={stone:0xa7b7c1,dark:0x263e4a,cream:0xf4f3de,knob:0xace1e5};
     const BRIDGE_CENTER=[4,3.8,0],BRIDGE_LENGTH=3,KNOB_POINT=[5.10,3.8,0],STAIR_STEPS=32,STAIR_RISE=1.95,STAIR_DEPTH=2.22,GOAL_POINT=[.25,5.95,-2.65];
     // 道路统一宽 .56、厚 .44；保留轴心和顶面 +.2，因此实体下沿为 -.24。
     const ROAD_HALF=.28,ROAD_LOW=-.24,ROAD_TOP=.20,SHORT_END=1.8,STAGE_END=3.72,GEOMETRY_EPS=1e-9;
@@ -558,7 +546,8 @@ class GameAudio{
     fixedNodes.push([...GOAL_POINT]);
     const ROTOR_NODES=[4,5,6,7],ROTOR_LOCAL=[[0,.2,BRIDGE_LENGTH],[0,.2,BRIDGE_LENGTH/2],[0,.2,0],[-2.2,.2,0]],GOAL=fixedNodes.length-1,START=0;
     const MOVEMENT_KEYS={KeyW:[0,-1],KeyS:[0,1],KeyA:[-1,0],KeyD:[1,0]},heldKeys=new Set(),FOOT_RADIUS=.11;
-    const roadButtons=[],goalFrames=[];
+    const roadButtons=[],goalFrames=[],guide=document.querySelector('.guide');
+    let triedRoad=false,turned=false;
     let renderer=null,animation=0,lastTime=0,failed=false,pointer=null,tap=null;
     // 横梁朝向、角色节点和行走队列由本页统一持有，不存档或调用后端。
     const state={angle:QUARTER,targetAngle:QUARTER,location:{node:START},surfaceId:'stage',player:[...fixedNodes[START]],heading:0,targetHeading:0,gait:0,motionBlend:0,moving:false,justStopped:false,route:[],segment:null,input:null,won:false,endingElapsed:0,endingReady:false,pulse:null};
@@ -684,7 +673,9 @@ class GameAudio{
       if(!canRotate())return false;const support=walkObjects().find(object=>object.walk.id===state.surfaceId);if(!support||support.walk.rotor)return false;
       // 起点台和固定上梁的连续位置可能挂在外接边上；旋转前必须去掉将断开的四个活动节点。
       const fixedEdges=support.walk.edges.filter(edge=>edge.every(node=>!ROTOR_NODES.includes(node))),location=locatePoint(state.player,fixedEdges);if(!location)return false;state.location=location;
-      state.justStopped=state.justStopped||state.moving;releaseMovement();state.route=[];state.segment=null;state.input=null;state.moving=false;return!rotorOccupied();
+      state.justStopped=state.justStopped||state.moving;releaseMovement();state.route=[];state.segment=null;state.input=null;state.moving=false;
+      // 机关接管后旧落点不再对应当前道路。
+      state.pulse=null;return!rotorOccupied();
     }
 
     /** 创建本关静态建筑和楼梯，所有道路顶面与导航节点共用同一高度。 */
@@ -760,7 +751,6 @@ class GameAudio{
       add('cyl',.142,0,0,.22,.016,.22,P.dark,0,R.dynamic,wheel,0,QUARTER);
       // 旅人以真实导航点为脚底，步态只累计走过的世界距离，不做世界层或楼梯偏移。
       drawTraveller(R,state.player,state.heading,state.gait,reducedMotion.matches?0:state.motionBlend,groundAt);
-      if(state.pulse){const point=state.pulse.point,scale=.12+state.pulse.elapsed*.3;add('cyl',point[0],point[1]+.028,point[2],scale,.013,scale,state.pulse.valid?0xddeee9:0x718f9b,0,R.dynamic);}
       drawCompletionGlow();
     }
 
@@ -815,6 +805,18 @@ class GameAudio{
       if(state.pulse){state.pulse.elapsed+=dt;if(state.pulse.elapsed>.55)state.pulse=null;}
     }
 
+    /** 只按本轮实际尝试过的动作提示，不强制顺序，也不指示解法或修改路线。 */
+    function updateGuide(){
+      // 点断路也说明已经发现点按操作；键盘行走和先转轮同样可以跳过学会的步骤。
+      if(state.gait>0||state.pulse)triedRoad=true;
+      if(!pointer&&state.angle===state.targetAngle&&state.angle!==QUARTER)turned=true;
+      const idle=!state.won&&state.input!=='goal'&&!pointer&&state.angle===state.targetAngle;
+      const cue=idle&&triedRoad&&!turned&&canRotate();
+      const label=idle&&!triedRoad?'点按路面，指引旅人':cue?'轻点或拖动转轮':'';
+      if(guide.textContent!==label)guide.textContent=label;
+      knob.toggleAttribute('data-cue',cue);
+    }
+
     /** 更新键盘道路按钮和旋钮位置；投影坐标始终使用显示像素。 */
     function positionControls(){const point=renderer.project(KNOB_POINT);knob.style.left=`${point.x}px`;knob.style.top=`${point.y}px`;
       // 圆形操作区跟随端帽的实际投影半径，外沿可直接起拖，并保持固定中心与键盘焦点。
@@ -856,11 +858,17 @@ class GameAudio{
       // 重开按钮本次真实手势在清理旧声部后恢复音乐；初始化reset和脚本click仍不得自动开声。
       if(event?.isTrusted&&event.type==='click')audio.unlockGesture(event);
       // 重开立即撤销演出和完成布局，下一次渲染恢复原投影、白框与未接通的机关。
+      triedRoad=false;turned=false;
       tap=null;state.angle=QUARTER;state.targetAngle=QUARTER;lastSettledAngle=QUARTER;state.location={node:START};state.surfaceId='stage';state.player=[...fixedNodes[START]];state.heading=0;state.targetHeading=0;state.gait=0;state.motionBlend=0;state.moving=false;state.justStopped=false;state.route=[];state.segment=null;state.input=null;state.won=false;state.endingElapsed=0;state.endingReady=false;state.pulse=null;prototype.classList.remove('is-ending','is-complete');result.hidden=true;render();}
     /** 终止渲染并显示已确认的启动失败文字；技术诊断只写控制台。 */
     function fatal(error){console.error('Illusion prototype failed:',error);failed=true;cancelAnimationFrame(animation);finishDrag(false);releaseMovement();audio.stop();state.route=[];state.segment=null;state.input=null;failure.hidden=false;knob.hidden=true;for(const button of roadButtons)button.hidden=true;restart.disabled=true;}
     /** 渲染一帧场景；不修改关卡状态，重开与尺寸变化可直接调用。 */
-    function render(){if(!renderer||failed)return;renderer.resize();drawDynamic();renderer.render();positionControls();}
+    function render(){
+      if(!renderer||failed)return;renderer.resize();drawDynamic();renderer.render();positionControls();
+      // 使用本帧最终投影；只显示寻路和机关接管的结果。
+      IllusionFeedback.draw(renderer, state.pulse, pointer && knob);
+      updateGuide();
+    }
     /** 有界推进动画，后台不补算时间；返回页面后从当前状态继续。 */
     function frame(time){if(failed||document.hidden)return;try{const dt=lastTime?Math.min((time-lastTime)/1000,.04):0;lastTime=time;update(dt);render();animation=requestAnimationFrame(frame);}catch(error){fatal(error);}}
     /** 开始前台帧循环，重置时间基准以避免切回页面时角色突然跳跃。 */
@@ -875,7 +883,7 @@ class GameAudio{
     // 仅真实前台手势解锁声音；首屏、模拟事件及恢复页面均不自动播放。
     for(const name of ['pointerdown','keydown'])window.addEventListener(name,event=>{if(!failed)audio.unlockGesture(event);},{capture:true});
     // 使用物理按键码避免粘键；文本输入、快捷键及终点归中期间不接管游戏方向。
-    window.addEventListener('keydown',event=>{const textInput=event.target instanceof Element&&(event.target.matches('input,textarea,select')||event.target.isContentEditable);if(event.ctrlKey||event.metaKey||event.altKey||textInput){releaseMovement();return;}const code=event.code;if(!Object.hasOwn(MOVEMENT_KEYS,code))return;event.preventDefault();if(event.repeat||heldKeys.has(code)||failed||state.won||state.input==='goal'||pointer||state.angle!==state.targetAngle)return;state.route=[];state.segment=null;state.input='keyboard';heldKeys.add(code);tap=null;});
+    window.addEventListener('keydown',event=>{const textInput=event.target instanceof Element&&(event.target.matches('input,textarea,select')||event.target.isContentEditable);if(event.ctrlKey||event.metaKey||event.altKey||textInput){releaseMovement();return;}const code=event.code;if(!Object.hasOwn(MOVEMENT_KEYS,code))return;event.preventDefault();if(event.repeat||heldKeys.has(code)||failed||state.won||state.input==='goal'||pointer||state.angle!==state.targetAngle)return;state.route=[];state.segment=null;state.pulse=null;state.input='keyboard';heldKeys.add(code);tap=null;});
     window.addEventListener('keyup',event=>{if(!Object.hasOwn(MOVEMENT_KEYS,event.code))return;heldKeys.delete(event.code);if(!heldKeys.size&&state.input==='keyboard'){state.justStopped=state.moving;state.input=null;state.moving=false;}});
     // 旋钮仅捕获稳定、空闲时开始的单个指针；捕获期间保持按钮启用以连续接收拖动。
     knob.addEventListener('pointerdown',event=>{if(event.button!==0||!takeRotationControl())return;event.preventDefault();tap=null;

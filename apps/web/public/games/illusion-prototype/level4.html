@@ -10,67 +10,36 @@
     *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:clip}button{font:inherit}
     .prototype{position:relative;width:100%;height:100%;min-height:280px;isolation:isolate;background:radial-gradient(ellipse at 52% 32%,#11c8ba 0%,#06bfb3 62%,#159e9b 100%)}
     .prototype::before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:min(172px,41%);background:linear-gradient(transparent,#b7e5ddcc 78%,#d4ede4 100%);pointer-events:none}
-    .previous-level{position:absolute;z-index:3;top:max(12px,env(safe-area-inset-top));right:20px;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 14px;border:1px solid #92a17766;border-radius:4px;background:#f5e6dfd9;color:#695b58;font-size:12px;text-decoration:none}.previous-level:hover{background:#ebd7cd}.previous-level:focus-visible{outline:3px solid #4f6954;outline-offset:4px}
-    .level-name{position:absolute;z-index:2;top:max(20px,env(safe-area-inset-top));left:24px;margin:0;font-size:14px;letter-spacing:.2em;color:#0f3733;pointer-events:none}.is-ending .level-name{opacity:0}
     canvas{display:block;width:100%;height:100%;touch-action:pinch-zoom;outline:none}
-    .controls{position:absolute;z-index:3;inset:auto 20px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:15px;pointer-events:none}
-
-    .restart{pointer-events:auto;min-height:44px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;cursor:pointer}
-    .finish-actions{display:flex;align-items:center;justify-content:center;gap:12px}.next-level{display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;min-height:44px;min-width:116px;padding:10px 23px;border:0;border-radius:4px;background:#409EFF;color:#fff;font-size:13px;letter-spacing:.1em;text-decoration:none}.next-level[hidden]{display:none}.next-level:hover{background:#66b1ff}.next-level:active{background:#3a8ee6}.next-level:focus-visible{outline:3px solid #fff;outline-offset:4px}
-    .control-actions{display:flex;justify-content:center;align-items:center;gap:12px;pointer-events:auto}.sound{min-height:44px;padding:10px 14px;border:1px solid #89a7af66;border-radius:4px;background:#f5e6dfd9;color:#695b58;font-size:12px;cursor:pointer}.sound:hover{background:#ebd7cd}.sound:disabled{opacity:.65;cursor:default}
-    .restart:hover{background:#66b1ff}.restart:active{background:#3a8ee6}button:focus-visible{outline:3px solid #fff;outline-offset:4px}
     .scene-control{position:absolute;z-index:2;width:44px;height:44px;margin:-22px 0 0 -22px;background:transparent;border:0;border-radius:50%;padding:0;cursor:pointer;touch-action:pinch-zoom}
-    .scene-control:focus-visible{outline:2px solid #f8fcf5;outline-offset:3px;background:#fff3}.carrier-handle:focus,.carrier-handle:focus-visible{outline:none;background:transparent}.scene-control:disabled{cursor:default}
-    .result{position:absolute;z-index:3;top:max(30px,env(safe-area-inset-top));left:16px;right:16px;margin:0;text-align:center;font-weight:400;font-size:21px;letter-spacing:.3em;color:#deefed;pointer-events:none}
-    .failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#001f24;text-align:center;font-size:16px}.failure[hidden],.result[hidden],.scene-control[hidden]{display:none}
-    .prototype::after{content:"";position:absolute;z-index:2;inset:0;background:#253d4294;opacity:0;pointer-events:none;transition:opacity .3s ease}
-
-    .prototype.is-complete::after{opacity:1}
-    .prototype.is-complete .result{top:calc(50% - 65px);left:16px;right:16px;font-size:clamp(24px,4vw,31px);letter-spacing:.18em;color:#f2f5e9}
-    .prototype.is-complete .controls{inset:0;display:block;pointer-events:none}
-
-    .prototype.is-complete .control-actions{position:absolute;inset:0;display:block;pointer-events:none}
-    .prototype.is-complete .finish-actions{position:absolute;top:calc(50% + 2px);left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:12px;width:calc(100% - 32px);max-width:360px;pointer-events:auto}
-    .prototype.is-complete .restart{position:static;transform:none;min-width:132px;pointer-events:auto}
-    .prototype.is-complete .sound{position:absolute;right:20px;bottom:max(24px,env(safe-area-inset-bottom));pointer-events:auto}
-    @media(max-width:480px){.controls{inset-inline:12px;gap:12px;bottom:max(18px,env(safe-area-inset-bottom))}.restart{padding-inline:20px}.result{font-size:18px}}
-    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.prototype::after{transition:none}}
-    #curtain{position:absolute;z-index:5;inset:0;background:#10242c;opacity:0;pointer-events:none}.is-inside{background:radial-gradient(ellipse at 50% 45%,#26363e,#070d13 76%)}.is-inside::before{background:linear-gradient(transparent,#070d13)}.is-inside .level-name{color:#ccd9db}.talk{background:#effcfa;color:#42666f;font-size:24px;border-radius:6px}.talk::after{content:"";position:absolute;bottom:-6px;left:15px;border:7px solid transparent;border-top-color:#effcfa;border-bottom:0}.dialogue{position:absolute;z-index:4;left:8%;right:8%;top:11%;display:grid;justify-items:center;gap:15px;color:#e1eeee;text-align:center;pointer-events:none}.dialogue p{margin:0;white-space:pre-line;font-size:clamp(17px,3.8vw,23px);line-height:1.85;letter-spacing:.12em;text-shadow:0 2px 6px #07101c}.dialogue button{width:52px;height:52px;border:1px solid #a5e3e3;border-radius:50%;color:#e2ffff;background:#102d3b;font-size:35px;line-height:1;pointer-events:auto}.dialogue[hidden],.talk[hidden]{display:none}.scene-control{touch-action:pinch-zoom}.carrier-handle{cursor:grab}.carrier-handle:active{cursor:grabbing}.carrier-handle[aria-disabled="true"]{cursor:default}
-
+    .scene-control:disabled{cursor:default}
+    .failure{position:absolute;z-index:4;inset:0;display:grid;place-items:center;padding:24px;background:#001f24;text-align:center;font-size:16px}.failure[hidden],.scene-control[hidden]{display:none}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+    #curtain{position:absolute;z-index:5;inset:0;background:#10242c;opacity:0;pointer-events:none}.is-inside{background:radial-gradient(ellipse at 50% 45%,#26363e,#070d13 76%)}.is-inside::before{background:linear-gradient(transparent,#070d13)}.talk{background:#effcfa;color:#42666f;font-size:24px;border-radius:6px}.talk::after{content:"";position:absolute;bottom:-6px;left:15px;border:7px solid transparent;border-top-color:#effcfa;border-bottom:0}.dialogue{position:absolute;z-index:4;left:8%;right:8%;top:11%;display:grid;justify-items:center;gap:15px;color:#e1eeee;text-align:center;pointer-events:none}.dialogue p{margin:0;white-space:pre-line;font-size:clamp(17px,3.8vw,23px);line-height:1.85;letter-spacing:.12em;text-shadow:0 2px 6px #07101c}.dialogue button{width:52px;height:52px;border:1px solid #a5e3e3;border-radius:50%;color:#e2ffff;background:#102d3b;font-size:35px;line-height:1;pointer-events:auto}.dialogue[hidden],.talk[hidden]{display:none}.scene-control{touch-action:pinch-zoom}.carrier-handle{cursor:grab}.carrier-handle:active{cursor:grabbing}.carrier-handle[aria-disabled="true"]{cursor:default}
     /* 单指由关卡处理，双指保留浏览器原生缩放。 */
     html,body{touch-action:pinch-zoom}
     html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     .prototype{height:100vh;height:100dvh}
-    .restart,.sound,.previous-level,.next-level{touch-action:manipulation}
-    @media(max-width:600px),(max-height:500px){.controls{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}.prototype::before{height:84px}}
-    /* 统一十关顶底栏玻璃拟态、圆角层级与微交互过渡，保持既有几何尺寸与主按钮#409EFF色值不变。 */
-    @keyframes hudFadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-    .level-name{font-weight:500;letter-spacing:.22em;text-shadow:0 1px 8px #0000001f;transition:opacity .35s ease,color .35s ease,transform .35s ease}.is-ending .level-name{transform:translateY(-4px)}
-    .restart,.next-level{border-radius:8px;font-weight:500;box-shadow:0 4px 14px #0b254033,inset 0 1px 0 #ffffff38;transition:background-color .2s ease,box-shadow .2s ease,transform .15s ease}.restart:hover,.next-level:hover{box-shadow:0 6px 18px #0b254045,inset 0 1px 0 #ffffff47}.restart:active,.next-level:active{transform:translateY(1px)}
-    .previous-level,.sound{border-radius:8px;letter-spacing:.06em;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 14px #0000001c,inset 0 1px 0 #ffffff66;transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease,transform .15s ease}.previous-level:hover,.sound:hover:not(:disabled){box-shadow:0 6px 18px #00000029,inset 0 1px 0 #ffffff80}.previous-level:active,.sound:active:not(:disabled){transform:translateY(1px)}
-    .prototype::after{backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:opacity .4s ease}.result{text-shadow:0 2px 18px #0000004d}.prototype.is-complete .result,.is-complete .result{animation:hudFadeUp .4s ease both}
-    /* 第四关：碧水晴空与水下幽谷自适应配色 */
-    .level-name{color:#0b3d38;text-shadow:0 1px 8px #7ef5ea66}.is-inside .level-name{color:#c8e6e8;text-shadow:0 1px 10px #00000080}
-    .previous-level,.sound{border-color:#17736b42;background:#ebfaf8cc;color:#144a45}.previous-level:hover,.sound:hover:not(:disabled){background:#daf4f0eb;border-color:#14665f6b}
-    .is-inside .previous-level,.is-inside .sound{border-color:#7cc4cc47;background:#132832cc;color:#d4eef0;box-shadow:0 4px 16px #00000059,inset 0 1px 0 #ffffff24}.is-inside .previous-level:hover,.is-inside .sound:hover:not(:disabled){background:#1b3845e6;border-color:#98dce373;box-shadow:0 6px 18px #00000073,inset 0 1px 0 #ffffff33}
-    .prototype::after{background:#0d262db3}
-    @media(prefers-reduced-motion:reduce){.level-name,.restart,.next-level,.previous-level,.sound,.prototype::after{transition:none}.prototype.is-complete .result,.is-complete .result{animation:none}}
+    @media(max-width:600px),(max-height:500px){.prototype::before{height:84px}}
+    .prototype{--ink:#0b3d38;--veil:#0d262dc2}.is-inside{--ink:#c8e6e8}
   </style>
+  <link rel="stylesheet" href="./assets/scene-ui.css">
 </head>
 <body>
   <main class="prototype" aria-label="回廊彼岸第四关：水宫">
     <p class="level-name">第四关 · 水宫</p>
-    <a id="previous-level" class="previous-level" href="./level3.html">上一关</a>
+    <a id="previous-level" class="previous-level" title="上一关" href="./level3.html">上一关</a>
     <canvas id="scene" aria-label="固定视角的建筑、道路和角色"></canvas>
     <div id="road-controls" aria-label="可行走的道路"></div>
     <div id="curtain" aria-hidden="true"></div>
     <button id="talk" class="scene-control talk" type="button" aria-label="与说书人交谈" hidden>☰</button>
     <div id="dialogue" class="dialogue" role="dialog" aria-label="说书人" hidden><p id="dialogue-text"></p><button id="dialogue-next" type="button" aria-label="继续对白">○</button></div>
     <p id="result" class="result" role="status" hidden>到达终点</p>
-    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" type="button">重新开始</button><a id="next-level" class="next-level" href="./level5.html" hidden>下一关</a></div><button id="sound" class="sound" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
+    <div class="controls"><div class="control-actions"><div class="finish-actions"><button id="restart" class="restart" title="重新开始" type="button">重新开始</button><a id="next-level" class="next-level" href="./level5.html" hidden>下一关</a></div><button id="sound" class="sound" title="开关声音" type="button" aria-label="声音：开" aria-pressed="true">声音：开</button></div></div>
     <p id="failure" class="failure" role="alert" hidden>当前浏览器未启用 WebGL 2。</p>
   </main>
   <script src="./assets/scene-input.js"></script>
+  <script src="./assets/scene-feedback.js"></script>
   <script>
   (() => {
     'use strict';
@@ -998,7 +967,10 @@ function drawBControl() {
     /** 清空持续按键，人物实际点和机关状态不变。 */
     function releaseMovement(){heldKeys.clear();if(state.input==='keyboard'){state.input=null;state.moving=false;}}
     /** 机关和演出接管时立即释放旧路线与所有输入。 */
-    function clearIntent(){releaseMovement();state.route=[];state.segment=null;state.input=null;state.moving=false;tap=null;}
+    function clearIntent(){
+      // 接管时撤掉旧落点，避免机关移位或对白结束后重现。
+      state.pulse=null;
+      releaseMovement();state.route=[];state.segment=null;state.input=null;state.moving=false;tap=null;}
     /** 仅所有有界运动结束后允许行走。 */
     function walkingReady(){return!pointer&&!state.activeMotion&&!state.transition&&!state.dialogue.active&&!(state.P1&&state.corner<1)&&!(state.P3&&(state.blockTurn<1||state.baseDrop<1))&&!(state.P4&&state.bridgeBC<1)&&!(state.bridgeAB>0&&state.bridgeAB<1);}
     /** 判断控制物是否属于目前可见建筑与已解锁步骤。 */
@@ -1258,7 +1230,11 @@ function drawBControl() {
     /** 图形错误明确终止唯一循环，不伪装成功。 */
     function fatal(error){console.error('Full Water Palace failed:',error);failed=true;cancelAnimationFrame(animation);finishDrag(false);clearIntent();audio.stop();failure.hidden=false;for(const b of Object.values(groupButtons))b.hidden=true;talkButton.hidden=true;restart.disabled=true;}
     /** 只绘制实际状态，不在render内推进机关或补偿玩家位置。 */
-    function render(){if(!renderer||failed)return;renderer.resize();drawWorld();renderer.fitViewport();renderer.render();positionControls();}
+    function render(){
+      if(!renderer||failed)return;renderer.resize();drawWorld();renderer.fitViewport();renderer.render();positionControls();
+      // 使用本帧最终投影；只显示寻路和机关接管的结果。
+      IllusionFeedback.draw(renderer, state.pulse, pointer && groupButtons[pointer.groupId]);
+    }
     /** 前台低帧率按≤40ms子步消费有界实时时间；隐藏/恢复仍清时基，不追赶后台。 */
     function frame(time){if(failed||document.hidden)return;try{let remaining=lastTime?Math.min(Math.max(0,(time-lastTime)/1000),.25):0;lastTime=time;do{const dt=Math.min(remaining,.04);update(dt);remaining-=dt;}while(remaining>1e-8);render();animation=requestAnimationFrame(frame);}catch(error){fatal(error);}}
     /** 页面恢复只清时间基准，音频仍等待真实手势解锁。 */
@@ -1267,7 +1243,7 @@ function drawBControl() {
     soundButton.addEventListener('click',()=>{const requested=!audio.enabled;try{sessionStorage.setItem(SOUND_PREFERENCE_KEY,requested?'1':'0');}catch(error){console.warn('Sound preference storage unavailable',{operation:'write',reason:error?.name||'StorageError'});}audio.setEnabled(requested);});
     for(const name of['pointerdown','keydown'])window.addEventListener(name,e=>{if(!failed)audio.unlockGesture(e);},{capture:true});
     // 终台归中交给步行循环后，WASD不能覆盖自动路线；重开仍使用原按钮入口。
-    window.addEventListener('keydown',e=>{const text=e.target instanceof Element&&(e.target.matches('input,textarea,select')||e.target.isContentEditable);if(e.ctrlKey||e.metaKey||e.altKey||text){releaseMovement();return;}if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;e.preventDefault();if(e.repeat||heldKeys.has(e.code)||failed||state.won||state.input==='goal'||!walkingReady())return;state.route=[];state.segment=null;state.input='keyboard';heldKeys.add(e.code);tap=null;});window.addEventListener('keyup',e=>{if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;heldKeys.delete(e.code);if(!heldKeys.size&&state.input==='keyboard'){state.input=null;state.moving=false;}});
+    window.addEventListener('keydown',e=>{const text=e.target instanceof Element&&(e.target.matches('input,textarea,select')||e.target.isContentEditable);if(e.ctrlKey||e.metaKey||e.altKey||text){releaseMovement();return;}if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;e.preventDefault();if(e.repeat||heldKeys.has(e.code)||failed||state.won||state.input==='goal'||!walkingReady())return;state.route=[];state.segment=null;state.pulse=null;state.input='keyboard';heldKeys.add(e.code);tap=null;});window.addEventListener('keyup',e=>{if(!Object.hasOwn(MOVEMENT_KEYS,e.code))return;heldKeys.delete(e.code);if(!heldKeys.size&&state.input==='keyboard'){state.input=null;state.moving=false;}});
     // 归中期间操作物和画布都不接收道路点击；普通阶段仍让热区覆盖的真实路面优先行走。
     for(const[id,g]of Object.entries(GROUPS)){const b=document.createElement('button');b.type='button';b.id=`handle-${id}`;b.className='scene-control carrier-handle';b.setAttribute('aria-label',g.label);prototype.append(b);groupButtons[id]=b;b.addEventListener('pointerdown',e=>{if(e.button!==0||pointer||failed||state.won||state.input==='goal')return;e.preventDefault();b.blur();tap={id:e.pointerId,x:e.clientX,y:e.clientY};if(!takeGroupControl(id))return;tap=null;pointer={id:e.pointerId,groupId:id,x:e.clientX,y:e.clientY,q:state.groups[id].q,dragged:false};if(id==='pull'){const a=renderer.project(handlePoint(id,0)),z=renderer.project(handlePoint(id,1));pointer.track={x:z.x-a.x,y:z.y-a.y};}state.groups[id].target=state.groups[id].q;b.setPointerCapture(e.pointerId);});b.addEventListener('pointermove',e=>{if(pointer?.id===e.pointerId){e.preventDefault();dragGroup(e);}});b.addEventListener('pointerup',e=>{if(pointer?.id===e.pointerId){dragGroup(e);const wasDragged=pointer.dragged;finishDrag(true,true);if(!wasDragged){tap={id:e.pointerId,x:e.clientX,y:e.clientY};finishRoadTap(e);}}else finishRoadTap(e);});for(const name of['pointercancel','lostpointercapture'])b.addEventListener(name,e=>{if(pointer?.id===e.pointerId)finishDrag();tap=null;});b.addEventListener('click',e=>{if(e.detail!==0||pointer||!takeGroupControl(id))return;const q=state.groups[id].q;state.groups[id].target=g.stops.find(n=>n>q+1e-6)??g.stops[0];});b.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();if(pointer||!takeGroupControl(id))return;const q=state.groups[id].q,up=e.key==='ArrowUp'||e.key==='ArrowRight';state.groups[id].target=up?(g.stops.find(n=>n>q+1e-6)??g.stops.at(-1)):([...g.stops].reverse().find(n=>n<q-1e-6)??0);});}
     canvas.addEventListener('pointerdown',e=>{if(e.button===0&&walkingReady()&&!state.won&&state.input!=='goal')tap={id:e.pointerId,x:e.clientX,y:e.clientY};});canvas.addEventListener('pointerup',finishRoadTap);canvas.addEventListener('pointercancel',()=>{tap=null;});
