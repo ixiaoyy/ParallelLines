@@ -3,6 +3,7 @@ import {
   CloseOutlined,
   DownOutlined,
   EnterOutlined,
+  ExportOutlined,
   MenuOutlined,
   PlusOutlined,
   SearchOutlined,
@@ -38,7 +39,7 @@ import {
 import type { JsonLdObject } from "@/shared/seo/structuredData";
 import UiButton from "@/shared/ui/Button.vue";
 import SiteNavigation from "@/shared/ui/SiteNavigation.vue";
-import { IS_FORUM_SITE } from "@/shared/site/links";
+import { IS_FORUM_SITE, SITE_LINKS } from "@/shared/site/links";
 import { applySiteBranding } from "@/shared/theme/siteBranding";
 import { applyStoredInterfaceTheme, setInterfaceTheme } from "@/shared/theme/interfaceTheme";
 
@@ -479,7 +480,7 @@ function t(key: string, fallback: string) {
         </span>
       </RouterLink>
 
-      <nav v-if="showCircleNav" class="forum-section-nav" :aria-label="uiText('圈子导航')">
+      <nav v-if="showCircleNav" class="forum-section-nav" :class="{ 'forum-section-nav--with-main': IS_FORUM_SITE }" :aria-label="uiText('圈子导航')">
         <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'personal-space', query: { view: 'feed' } }">
           <a :href="href" :class="{ 'is-section': isSpaceVisit }" :aria-current="route.name === 'personal-space' && !isPersonalView ? 'page' : undefined" @click="navigate">
             {{ uiText('圈友动态') }}
@@ -493,6 +494,10 @@ function t(key: string, fallback: string) {
             {{ t('nav.my_space', '我的空间') }}
           </a>
         </RouterLink>
+        <!-- Logo 仍回圈子；主站是独立域名，使用普通同标签链接，不交给圈子路由。 -->
+        <a v-if="IS_FORUM_SITE" class="forum-section-nav__main" :href="SITE_LINKS.main" referrerpolicy="no-referrer">
+          <span>{{ uiText('返回主站') }}</span><ExportOutlined aria-hidden="true" />
+        </a>
       </nav>
 
       <form

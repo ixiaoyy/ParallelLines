@@ -14,6 +14,7 @@ export const forumText: Record<string, string> = {
   "无法访问剪贴板，请手动复制": "Clipboard unavailable. Copy the code manually.",
   "文章目录": "On this page",
   "圈友动态": "Moments",
+  "返回主站": "Main site",
   "圈子导航": "Community navigation",
   "发布话题": "New topic",
   "社区成员": "Members",
