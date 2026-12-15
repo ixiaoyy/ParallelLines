@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Check only image routing, fixed pricing and private connectivity
+      - name: Check gateway baseline against signup receipt and release preflight
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -26,39 +26,27 @@ jobs:
           script: |
             set -eu
             sudo -n python3 -B - <<'PY'
-            import json, sqlite3, subprocess
+            import json, subprocess
             from pathlib import Path
 
-            def docker(*args):
-                return subprocess.check_output(["docker", *args], timeout=9, text=True).strip()
-
-            main = "parallellines-api-1"
-            edge = "parallellines-nginx-1"
+            import re
             gw = "pl-official-candidate-20261030-newapi-1"
-            net = "parallellines-workspace-ai"
-            report = {}
-            report["internal"] = docker("network","inspect","--format","{{.Internal}}",net) == "true"
-            report["members"] = [net in docker("inspect","--format",'{{range $k, $_ := .NetworkSettings.Networks}}{{$k}} {{end}}',item).split() for item in (main,edge,gw)]
-            report["policy"] = docker("exec",main,"python","-B","-c",
-                "import http.client; c=http.client.HTTPSConnection('www.pingxingxian.space',8443,timeout=4); c.request('GET','/workspace-ai/v1/policy'); print(c.getresponse().status)")
-            report["edit_route"] = docker("exec",edge,"grep","-c","location = /workspace-ai/internal/v1/","/etc/nginx/conf.d/workspace-ai-private.conf")
-            report["private_edit"] = "location = /workspace-ai/internal/v1/images/edits " in Path("/opt/parallellines/.deployment/workspace-ai-private.conf").read_text()
-            print("LIFE_NETWORK",json.dumps(report),flush=True)
-            data = "/data/candidates/pl-official-candidate-20261030/newapi"
-            assert docker("inspect","--format",'{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}',gw)==data
-            # 只查模型能力和定价。不会查询用户、令牌、渠道密钥和 URL。
-            db = sqlite3.connect("file:"+data+"/new-api.db?mode=ro",uri=True,timeout=2)
-            models = ("pl-life-image","gpt-image-1.5","gpt-image-1-mini","gpt-image-2","gpt-image-2.6-flare","gpt-image-2.5-flare")
-            prices = {k:json.loads(v or '{}') for k,v in db.execute("SELECT key,value FROM options WHERE key IN ('ModelPrice','ModelRatio','GroupRatio')")}
-            for model in models:
-                rows = db.execute("""SELECT a."group"='default',c.type,coalesce(json_valid(c.model_mapping),0),
-                       CASE WHEN json_valid(c.model_mapping) THEN json_extract(c.model_mapping,'$."pl-life-image"') ELSE NULL END,
-                       CASE WHEN json_valid(c.setting) THEN json_extract(c.setting,'$.pass_through_body_enabled') ELSE NULL END
-                       FROM abilities a JOIN channels c ON c.id=a.channel_id
-                       WHERE a.model=? AND a.enabled=1 AND c.status=1 LIMIT 25""",(model,)).fetchall()
-                print("LIFE_PRICE",model,json.dumps(dict(routes=len(rows),default_openai=sum(r[0] and r[1]==1 for r in rows),
-                      mapped=sum(r[3] in models[1:] for r in rows),pass_through=sum(bool(r[4]) for r in rows),
-                      fixed=isinstance(prices.get("ModelPrice",{}).get(model),(float,int)) and prices["ModelPrice"][model]>0,
-                      token_ratio=model in prices.get("ModelRatio",{}))))
-            db.close()
+            release = Path("/data/deployment/parallellines-signup-9bf37916/release.json")
+            def docker(*args):
+                return subprocess.check_output(["docker", *args], timeout=12, text=True).strip()
+            current = docker("inspect","--format","{{.Image}}",gw)
+            labels = json.loads(docker("image","inspect","--format",'[{{json (index .Config.Labels "org.opencontainers.image.source")}},{{json (index .Config.Labels "org.opencontainers.image.version")}},{{json (index .Config.Labels "org.opencontainers.image.revision")}}]',current))
+            image = json.loads(release.read_bytes())[gw]
+            report = {
+              "signup_guard_matches": image["new"] == current,
+              "binary_matches_signup": docker("exec",gw,"sha256sum","/new-api").split()[0] == "406d12611773f025f3bdde7b74d782e6fc8d7121994e0cc9ee2dba390017ef79",
+              "source_label_matches": labels[0]=="https://github.com/ixiaoyy/parallellines-new-api",
+              "version_label": labels[1] if re.fullmatch("v0[.]13[.]2-pkce[.][a-zA-Z0-9.-]{1,112}",labels[1] or "") else "missing",
+              "revision_matches_signup": labels[2]=="d777cf4c4a22ef65111b6332c1649a14559e2f53",
+              "compose_chain_unchanged": docker("inspect","--format",'{{index .Config.Labels "com.docker.compose.project.config_files"}}',gw).split(",")==image["base"]["files"],
+              "old_image_available": docker("image","inspect","--format","{{.Id}}",current)==current,
+              "has_digest": bool(json.loads(docker("image","inspect","--format","{{json .RepoDigests}}",current))),
+              "signup_dispatch_on": subprocess.run(["systemctl","is-active","--quiet","parallellines-account-projection.timer"],timeout=6).returncode==0,
+            }
+            print("LIFE_BASELINE", json.dumps(report))
             PY
