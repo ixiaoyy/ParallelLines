@@ -294,7 +294,7 @@ function close() {
                 <input ref="upload" hidden type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                   @change="select(($event.target as HTMLInputElement).files?.[0])" />
                 <button class="life-secondary" @click="upload?.click()"><PictureOutlined /> {{ photo ? '更换照片' : '选择' + play.input }}</button>
-                <small>JPG、PNG、WebP 或本机支持的 HEIC<br />原图上限：9 MiB · 5000 万像素</small>
+                <small>JPG、PNG、WebP 或本机支持的 HEIC<br />原图上限：25 MiB · 5000 万像素</small>
                 <small v-if="originalInfo">当前原图：{{ originalInfo }}</small>
                 <a v-if="needsConversion" :href="SITE_LINKS.tools + 'converters/convert-to-jpg'" target="_blank"
                   rel="noopener noreferrer">打开工具箱转 JPG ↗</a>

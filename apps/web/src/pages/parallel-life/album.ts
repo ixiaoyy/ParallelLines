@@ -105,7 +105,7 @@ export class UnsupportedHeic extends Error {}
 export async function compress(photo: Blob, side = 1600, onSize?: (width: number, height: number) => void): Promise<string> {
   const heic = ["image/heic", "image/heif"].includes(photo.type)
     || (photo instanceof File && !photo.type && /\.hei[cf]$/i.test(photo.name));
-  if (photo.size > 9 * 1024 * 1024) throw new Error("照片超过 9 MiB，请压缩后重新选择。");
+  if (photo.size > 25 * 1024 * 1024) throw new Error("照片超过 25 MiB，请压缩后重新选择。");
   if (!heic && !["image/jpeg", "image/png", "image/webp"].includes(photo.type)) {
     throw new Error("请选择 JPG、PNG、WebP 或本机支持的 HEIC 照片。");
   }

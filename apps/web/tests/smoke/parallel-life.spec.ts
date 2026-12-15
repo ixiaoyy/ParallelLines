@@ -19,13 +19,13 @@ test("区分原图超限、代理拒绝与生成结果未知", async ({ page }, 
   const input = page.locator("dialog input");
   const alert = page.locator("dialog [role=alert]");
   const file = { name: "test.png", mimeType: "image/png" };
-  const limit = 9 * 1024 * 1024;
+  const limit = 25 * 1024 * 1024;
   await input.setInputFiles({ ...file, buffer: Buffer.alloc(limit + 1) });
-  await expect(alert).toContainText("超过 9 MiB");
+  await expect(alert).toContainText("超过 25 MiB");
   // 用有效 PNG 补齐文件长度，验证等于上限仍可进入生成。
   const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
   await input.setInputFiles({ ...file, buffer: Buffer.concat([Buffer.from(png, "base64")], limit) });
-  await expect(page.getByText("当前原图：9 MiB · 300 × 150 像素")).toBeVisible();
+  await expect(page.getByText("当前原图：25 MiB · 300 × 150 像素")).toBeVisible();
   const generate = page.getByText("生成 1 张 · 预计 320 额度");
   await generate.click();
   await expect(alert).toContainText("生成请求超过服务大小限制");
