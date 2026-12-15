@@ -21,10 +21,16 @@ jobs:
         run: |
           set -euo pipefail
           case "$(cat .github/life-operation)" in
-            receipt) ;;
+            stage-flare) ;;
             *) exit 1 ;;
           esac
           python3 -m py_compile .github/scripts/life-operator.py
+      - name: Obtain the verified Flare image
+        run: |
+          set -euo pipefail
+          ASSET_BASE="https://github.com/ixiaoyy/parallellines-new-api/releases/download/v0.13.2-pkce.16-life.2"
+          curl -fsSL --connect-timeout 12 --max-time 160 --retry 2 "$ASSET_BASE/life.oci.tar" -o "$RUNNER_TEMP/life.tar"
+          echo "74b2a0d619662005dc70dc5ea8ceb764039a052b2e970f4bb4f2b70b9420edb9  $RUNNER_TEMP/life.tar" | sha256sum -c -
       - name: Check scoped operation under production lock
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -42,4 +48,6 @@ jobs:
           ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" > "$known_hosts" 2>/dev/null
           test "$(ssh-keygen -lf "$known_hosts" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
           opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
-          timeout 540 ssh -T -p "$PORT" "${opts[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - receipt' < .github/scripts/life-operator.py
+          target="/tmp/pl-life-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar"
+          timeout 670 scp -P "$PORT" "${opts[@]}" "$RUNNER_TEMP/life.tar" "$DEPLOY_USER@$DEPLOY_HOST:$target"
+          timeout 320 ssh -T -p "$PORT" "${opts[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n python3 -B - stage-flare $target" < .github/scripts/life-operator.py
