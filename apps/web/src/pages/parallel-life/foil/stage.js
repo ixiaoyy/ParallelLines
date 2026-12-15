@@ -61,9 +61,9 @@ export async function mountFoil(root, work, phase, signal) {
   const [images]=await Promise.all([artwork(),photo.decode()]);
   if(signal.aborted) {images.forEach(t=>t.dispose());return}
   const theme=themeFor(work.mode,work.card,work.day);
-  // 本机装饰款式取作品随机编号首位；所有档位同价，重看、翻面均不触发生成。
+  // 旧图鉴按原编号恢复；新普通款的 0 也是已定档的结果。
   const variant=parseInt(work.id[0],16);
-  const tier=variant===0?2:variant<6?1:0;
+  const tier=work.foilTier??(variant===0?2:variant<6?1:0);
   let state='pack',grip=null,progress=0,muted=false,zoom=false,flip=false;
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.1,60);

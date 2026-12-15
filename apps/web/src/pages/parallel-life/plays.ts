@@ -62,6 +62,7 @@ export type Work = ApiSchema<"LifeResult"> & {
   idea: string;
   scene: string;
   favorite: boolean;
+  foilTier?: 0 | 1 | 2; // 普通、闪卡、隐藏；旧图鉴没有此字段。
   created: number;
 };
 export type Entry = Omit<Work, "image"> & { thumb: string };

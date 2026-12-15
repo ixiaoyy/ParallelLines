@@ -73,6 +73,8 @@ test("一张照片、一次确认；续写与圈子同款不混用原照", async
   expect(requests).toHaveLength(0);
   await generate.click();
   await page.getByRole("button", { name: "向右撕开" }).click();
+  await expect(page.locator(".foil-title")).toHaveText(/ · (普通款|闪卡|隐藏款)$/);
+  const firstTitle = await page.locator(".foil-title").innerText();
   await page.getByText("翻面", { exact: true }).click();
   await page.getByText("收藏与分享").click();
   expect(requests).toHaveLength(1);
@@ -99,6 +101,10 @@ test("一张照片、一次确认；续写与圈子同款不混用原照", async
   await page.getByText("我的收藏").click();
   await expect(page.locator(".life-tile")).toHaveCount(1);
   await page.locator(".life-tile").click();
+  await page.getByText("查看 3D 闪卡", { exact: true }).click();
+  await page.getByRole("button", { name: "向右撕开" }).click();
+  await expect(page.locator(".foil-title")).toHaveText(firstTitle);
+  await page.getByText("查看作品", { exact: true }).click();
   await expect(page.locator("dialog img")).toHaveAttribute("src", /^data:image\/jpeg/);
   await page.locator(".life-close").click();
 

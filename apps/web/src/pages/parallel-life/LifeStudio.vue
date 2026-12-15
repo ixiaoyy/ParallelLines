@@ -118,7 +118,9 @@ async function generate() {
       idea: idea.value.trim(), scene: scene.value.trim(), continuation: continuing.value, universe: card.value?.universe || universe,
     }, { signal: AbortSignal.any([session.signal, AbortSignal.timeout(110_000)]) });
     if (session.signal.aborted) return;
-    work.value = { ...data, mode: props.play.id, owner: props.owner, created: Date.now(),
+    // 每张新成片只定档一次；重试保存和重看均复用，普通、闪卡、隐藏分别占 89%、10%、1%。
+    const roll = Math.random();
+    work.value = { ...data, foilTier: roll < 0.01 ? 2 : roll < 0.11 ? 1 : 0, mode: props.play.id, owner: props.owner, created: Date.now(),
       id: crypto.randomUUID(), idea: idea.value.trim(), scene: scene.value.trim(), favorite: false };
     continuing.value = false;
     unsaved.value = true;

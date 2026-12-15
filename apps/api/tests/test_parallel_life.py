@@ -74,9 +74,15 @@ def test_animal_likeness(mode, markers):
         prompt, card = prepare_life(item, "1", "2026-12-15")
         assert card is None and all(marker in prompt for marker in markers)
         assert "遮住服装和背景" in prompt and scene in prompt
+        assert "肩背宽窄" in prompt and "躯干长短" in prompt and "四肢比例" in prompt
+        assert all(face in prompt for face in ("大圆脸", "瘦长脸", "锥子脸", "方脸"))
+        assert "不凭脸宽猜胖瘦" in prompt and "眼镜、帽子" in prompt
+        assert "没戴不添加，不交换" in prompt and "眼周色块" not in prompt
+        assert "除非指定新动作" in prompt and "支撑点" in prompt and "触碰" in prompt
     item.continuation = True
     follow, _ = prepare_life(item, "1", "2026-12-15")
-    assert "品种" in follow and "毛色花纹" in follow and "先定头部造型" not in follow
+    assert "品种" in follow and "毛色花纹" in follow and "逐个匹配体型" not in follow
+    assert "佩戴状态和归属" in follow
 
 
 @pytest.mark.asyncio
