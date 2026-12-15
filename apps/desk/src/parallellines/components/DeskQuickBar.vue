@@ -105,6 +105,10 @@
     <a class="quick-pill" href="https://pingxingxian.space/christmas-tree/index.html" target="_blank" rel="noopener noreferrer" title="圣诞许愿树">
       <img src="@/assets/wish-tree-lights.svg" width="24" height="24" alt="圣诞许愿树" />
     </a>
+    <a class="quick-pill" :href="parallelLifeUrl" target="_blank" rel="noopener noreferrer"
+      aria-label="平行人生" title="平行人生 · 用照片生成专属闪卡">
+      <img src="@/assets/life-cards.svg" width="25" height="25" alt="" />
+    </a>
 
     <!-- 移出工具栏的模糊定位层，让手机上的面板固定到视口。 -->
     <Teleport v-if="showThemePanel" to="#desk-page">
@@ -284,7 +288,7 @@ import {
   pushCloudConfig,
 } from '@/parallellines/cloudSync'
 import {
-  pendulumShortcut, popularSearchShortcuts, searchShortcuts, shortcutUrl, siteShortcuts, toolShortcuts, toolboxUrl,
+  parallelLifeUrl, pendulumShortcut, popularSearchShortcuts, searchShortcuts, shortcutUrl, siteShortcuts, toolShortcuts, toolboxUrl,
   type ShortcutCategory, type ShortcutEntry,
 } from '@/parallellines/shortcutCatalog'
 import { appendDeskBookmark } from '@/parallellines/publicToolPin'
@@ -932,15 +936,24 @@ onUnmounted(() => {
   }
 }
 
-@media (max-width: 450px) {
+// 优先收起带图标的文字，给常驻闪卡和许愿树都留出点击空间。
+@media (max-width: 590px) {
+  .sync-pill .pill-text { display: none; }
+}
+
+@media (max-width: 510px) {
+  .pet-label { display: none; }
+}
+
+@media (max-width: 465px) {
   .quick-pill { padding-inline: 5px; gap: 3px; }
 }
 
-@media (max-width: 420px) {
-  .pet-label, .sync-pill .pill-text { display: none; }
+@media (max-width: 410px) {
+  .quick-pill { padding-inline: 3px; }
 }
 
-@media (max-width: 340px) {
+@media (max-width: 374px) {
   .pill-text {
     display: none;
   }

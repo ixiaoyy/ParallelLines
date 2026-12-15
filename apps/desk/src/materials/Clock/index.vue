@@ -1,6 +1,7 @@
 <template>
   <div
     class="wrapper material-clock"
+    :class="{ 'life-host': canPromote }"
     :style="{
       color: componentSetting.textColor || '#f8fafc',
       padding: (componentSetting.padding ?? 0) + 'px',
@@ -31,6 +32,7 @@
         <span class="clock-sep" aria-hidden="true">·</span>
         <span>{{ greeting }}</span>
       </div>
+      <DeskLifePack v-if="canPromote" />
     </div>
   </div>
 </template>
@@ -38,12 +40,15 @@
 <script lang="ts">
 import { defineAsyncComponent, defineComponent, onUnmounted, ref, computed, watch } from 'vue'
 import { mapPosition } from '@/plugins/position-selector'
+import { useStore } from '@/store'
+import DeskLifePack from '@/parallellines/components/DeskLifePack.vue'
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
 export default defineComponent({
   name: 'Clock',
   components: {
+    DeskLifePack,
     ClockTimeZone: defineAsyncComponent(() => import('./ClockTimeZone.vue'))
   },
   props: {
@@ -54,6 +59,10 @@ export default defineComponent({
     }
   },
   setup(props) {
+    const store = useStore()
+    // 只借用默认主时钟左侧留白，用户编辑、改对齐或设置整块点击动作时让出交互区。
+    const canPromote = computed(() => props.element?.i === 'pl-clock' && store.isLock
+      && props.componentSetting.position === 5 && props.element?.actionSetting?.actionType !== 1)
     const now = ref('')
     const dateLabel = ref('')
     const greeting = ref('')
@@ -97,6 +106,7 @@ export default defineComponent({
     } : {})
 
     return {
+      canPromote,
       now,
       minute,
       dateLabel,
@@ -114,6 +124,11 @@ export default defineComponent({
   height: 100%;
   display: flex;
   user-select: none;
+}
+
+.life-host {
+  container-type: inline-size;
+  .clock-stack { position: relative; }
 }
 
 .clock-stack {

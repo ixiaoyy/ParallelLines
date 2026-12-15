@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="foil" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#FFB785"/><stop offset=".55" stop-color="#FF6294"/><stop offset="1" stop-color="#BD76F7"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="6" width="16" height="22" rx="3" transform="rotate(-17 12 17)" fill="#60B6F3" stroke="#E2FDFF" stroke-width="1.4"/>
+  <g transform="rotate(11 19 17)">
+    <rect x="10" y="5" width="17" height="23" rx="3" fill="url(#foil)" stroke="#FFF3DE" stroke-width="1.5"/>
+    <path d="M18.5 10Q19.7 15.6 24 16.5Q19.7 17.6 18.5 23Q17.3 17.6 13 16.5Q17.3 15.6 18.5 10" fill="#FFF9DE"/>
+  </g>
+  <path d="M26 0Q27 5 32 6Q27 7 26 12Q25 7 20 6Q25 5 26 0" fill="#FFE270" stroke="#FFFBDF" stroke-linejoin="round"/>
+  <style>@media (prefers-reduced-motion:no-preference){svg > path{transform-origin:center;transform-box:fill-box;animation:shine 5.5s ease-in-out 5}@keyframes shine{0%,78%,100%{opacity:1}86%{transform:scale(.5);opacity:.6}93%{transform:scale(1.14)}}}</style>
+</svg>
