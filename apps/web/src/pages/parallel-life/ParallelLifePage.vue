@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
-  AppstoreOutlined, CalendarOutlined, HeartFilled, PictureOutlined, PlusOutlined, SwapOutlined,
+  AppstoreOutlined, CalendarOutlined, HeartFilled, PictureOutlined, PlusOutlined, SmileOutlined, SwapOutlined,
 } from "@ant-design/icons-vue";
 import { useCurrentUser } from "@/features/auth/queries";
 import { SITE_LINKS } from "@/shared/site/links";
 import { apiSessionRevision } from "@/shared/api/client";
 import { dailyEntry, entries, readWork } from "./album";
-import { byId, categories, custom, daily, plays, resumeRecipe, surprise, today, type Entry, type Play, type Work } from "./plays";
+import { byId, categories, custom, daily, plays, portrait, resumeRecipe, surprise, today, type Entry, type Play, type Work } from "./plays";
 import LifeStudio from "./LifeStudio.vue";
 import "./life.scss";
 
@@ -147,6 +147,9 @@ async function choose(play: Play) {
           <button :disabled="loading" @click="choose(daily)">
             <CalendarOutlined /><span>每日穿越<small>每天遇见一个新身份</small></span>
           </button>
+          <button class="life-guess" @click="choose(portrait)">
+            <SmileOutlined /><span>猜猜我的长相<small>不上传照片，答题揭晓画像</small></span>
+          </button>
           <button @click="choose(custom)">
             <PlusOutlined /><span>自定义假如<small>写下你自己的奇遇</small></span>
           </button>
@@ -173,7 +176,7 @@ async function choose(play: Play) {
         <template v-else>
           <div v-if="!items.length && !loading" class="life-empty">
             <PictureOutlined />
-            <p>{{ favorites ? "点亮作品上的爱心，就会出现在这里。" : "第一次穿越，从一张照片开始。" }}</p>
+            <p>{{ favorites ? "点亮作品上的爱心，就会出现在这里。" : "选一个玩法，留下第一张作品。" }}</p>
             <button class="life-primary" @click="inAlbum = false">去探索</button>
           </div>
           <div class="life-grid">

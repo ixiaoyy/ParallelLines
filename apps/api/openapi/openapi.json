@@ -1829,6 +1829,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_PortraitDeck_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_PostResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -9858,6 +9862,82 @@
           }
         },
         "title": "PollVoteRequest",
+        "type": "object"
+      },
+      "PortraitDeck": {
+        "properties": {
+          "known": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Known",
+            "type": "object"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/PortraitQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "owner",
+          "questions",
+          "known",
+          "limit"
+        ],
+        "title": "PortraitDeck",
+        "type": "object"
+      },
+      "PortraitQuestion": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "when": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "When",
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "slot",
+          "title",
+          "options",
+          "when"
+        ],
+        "title": "PortraitQuestion",
         "type": "object"
       },
       "PostCreateRequest": {
@@ -25772,10 +25852,49 @@
         ]
       }
     },
+    "/api/v1/parallel-life/portrait/questions": {
+      "get": {
+        "description": "仅为当前账号抽取候选题，不持久化问卷，也不申请钱包额度。",
+        "operationId": "questions_api_v1_parallel_life_portrait_questions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PortraitDeck_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Questions",
+        "tags": [
+          "parallel-life"
+        ]
+      }
+    },
     "/api/v1/parallel-life/quote": {
       "post": {
         "description": "预估一张作品所需钱包额度；短期报价只供同一会话确认一次。",
         "operationId": "quote_life_api_v1_parallel_life_quote_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "portrait",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Portrait",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -25786,6 +25905,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -25801,63 +25930,107 @@
     },
     "/api/v1/parallel-life/render": {
       "post": {
-        "description": "审核模板及单图后原子消费报价，串行占用该账号的工作台额度入口。",
+        "description": "审核照片或问卷后原子消费对应报价，串行占用该账号的工作台额度入口。",
         "operationId": "render_life_api_v1_parallel_life_render_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "continuation": {
-                    "default": false,
-                    "title": "Continuation",
-                    "type": "boolean"
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "continuation": {
+                        "default": false,
+                        "title": "Continuation",
+                        "type": "boolean"
+                      },
+                      "idea": {
+                        "default": "",
+                        "maxLength": 240,
+                        "title": "Idea",
+                        "type": "string"
+                      },
+                      "image": {
+                        "title": "Image",
+                        "type": "string"
+                      },
+                      "mode": {
+                        "title": "Mode",
+                        "type": "string"
+                      },
+                      "quote_id": {
+                        "pattern": "^[A-Za-z0-9_-]{32}$",
+                        "title": "Quote Id",
+                        "type": "string"
+                      },
+                      "reference": {
+                        "default": "",
+                        "title": "Reference",
+                        "type": "string"
+                      },
+                      "scene": {
+                        "default": "",
+                        "maxLength": 240,
+                        "title": "Scene",
+                        "type": "string"
+                      },
+                      "universe": {
+                        "default": "",
+                        "pattern": "^(?:[0-9]{4})?$",
+                        "title": "Universe",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "quote_id",
+                      "image",
+                      "mode"
+                    ],
+                    "title": "LifeInput",
+                    "type": "object"
                   },
-                  "idea": {
-                    "default": "",
-                    "maxLength": 240,
-                    "title": "Idea",
-                    "type": "string"
-                  },
-                  "image": {
-                    "title": "Image",
-                    "type": "string"
-                  },
-                  "mode": {
-                    "title": "Mode",
-                    "type": "string"
-                  },
-                  "quote_id": {
-                    "pattern": "^[A-Za-z0-9_-]{32}$",
-                    "title": "Quote Id",
-                    "type": "string"
-                  },
-                  "reference": {
-                    "default": "",
-                    "title": "Reference",
-                    "type": "string"
-                  },
-                  "scene": {
-                    "default": "",
-                    "maxLength": 240,
-                    "title": "Scene",
-                    "type": "string"
-                  },
-                  "universe": {
-                    "default": "",
-                    "pattern": "^(?:[0-9]{4})?$",
-                    "title": "Universe",
-                    "type": "string"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "answers": {
+                        "additionalProperties": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "maxProperties": 18,
+                        "minProperties": 1,
+                        "title": "Answers",
+                        "type": "object"
+                      },
+                      "mode": {
+                        "const": "portrait",
+                        "title": "Mode",
+                        "type": "string"
+                      },
+                      "quote_id": {
+                        "pattern": "^[A-Za-z0-9_-]{32}$",
+                        "title": "Quote Id",
+                        "type": "string"
+                      },
+                      "self_review": {
+                        "default": "",
+                        "maxLength": 120,
+                        "title": "Self Review",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "quote_id",
+                      "answers"
+                    ],
+                    "title": "PortraitInput",
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "quote_id",
-                  "image",
-                  "mode"
-                ],
-                "title": "LifeInput",
-                "type": "object"
+                ]
               }
             }
           },

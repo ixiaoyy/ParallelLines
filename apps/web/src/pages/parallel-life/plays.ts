@@ -54,7 +54,12 @@ export const plays: Play[] = [
 export const surprise = { id: "random", title: "随机穿越", icon: "🎲", group: 0, input: "单人照" };
 export const daily = { ...surprise, id: "daily", title: "每日穿越", icon: "📅" };
 export const custom = { ...surprise, id: "custom", title: "自定义假如", icon: "🪄", input: "参考照" };
-export const byId = new Map([...plays, surprise, daily, custom].map(play => [play.id, play]));
+export const portrait = { ...surprise, id: "portrait", title: "猜猜我的长相", icon: "✏️", input: "" };
+export const byId = new Map([...plays, surprise, daily, custom, portrait].map(play => [play.id, play]));
+export interface PortraitFeedback {
+  overall: string;
+  traits: Record<string, string>;
+}
 export type Work = ApiSchema<"LifeResult"> & {
   id: string;
   owner: string;
@@ -64,6 +69,7 @@ export type Work = ApiSchema<"LifeResult"> & {
   favorite: boolean;
   foilTier?: 0 | 1 | 2; // 普通、闪卡、隐藏；旧图鉴没有此字段。
   created: number;
+  feedback?: PortraitFeedback;
 };
 export type Entry = Omit<Work, "image"> & { thumb: string };
 
@@ -71,8 +77,10 @@ export type Entry = Omit<Work, "image"> & { thumb: string };
 export function recipe(work: Pick<Work, "mode" | "idea" | "scene"> & { card: { universe: string } | null }): string {
   const params = new URLSearchParams({ play: work.card ? "random" : work.mode });
   if (work.card) params.set("universe", work.card.universe);
-  if (work.idea) params.set("idea", work.idea);
-  if (work.scene) params.set("scene", work.scene);
+  if (work.mode !== portrait.id) {
+    if (work.idea) params.set("idea", work.idea);
+    if (work.scene) params.set("scene", work.scene);
+  }
   return new URL("/parallel-life#" + params.toString(), SITE_LINKS.main).href;
 }
 

@@ -20,6 +20,7 @@ class WorkspaceAINetworkTest(unittest.TestCase):
             ("/workspace-ai/v1/policy", "GET", main, new_api, 3000),
             ("/workspace-ai/internal/v1/chat/completions", "POST", main, new_api, 3000),
             ("/workspace-ai/internal/v1/images/edits", "POST", main, new_api, 3000),
+            ("/workspace-ai/internal/v1/images/generations", "POST", main, new_api, 3000),
             ("/api/v1/workspace/ai/redeem", "POST", new_api, main, 8000),
         ]
         for path, method, caller, destination, port in paths:
@@ -30,7 +31,8 @@ class WorkspaceAINetworkTest(unittest.TestCase):
                 self.assertIn(f"$request_method != {method}", body)
                 self.assertIn(f'$request_uri != "{path}"', body)
         self.assertIn("client_max_body_size 448k;", rendered)
-        self.assertEqual(rendered.count("location = "), 4)
+        self.assertIn("client_max_body_size 16k;", rendered)
+        self.assertEqual(rendered.count("location = "), 5)
         self.assertIn("location / { return 404; }", rendered)
         self.assertIn("proxy_pass_request_headers off;", rendered)
         self.assertNotIn("X-Forwarded-For", rendered)

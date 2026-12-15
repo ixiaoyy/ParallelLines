@@ -7,8 +7,9 @@ import { ApiError, apiPost, hasAccessToken } from "@/shared/api/client";
 import type { ApiSchema } from "@/shared/api/generated";
 import { createSpaceJournal } from "@/features/space/api";
 import { uploadFile } from "@/features/uploads/api";
-import { compress, markFavorite, remove, save, UnsupportedHeic, type Persona } from "./album";
-import { daily, loginReturn, recipe, surprise, today, type Play, type Work } from "./plays";
+import { compress, markFavorite, ratePortrait, remove, save, UnsupportedHeic, type Persona } from "./album";
+import { daily, loginReturn, portrait, recipe, surprise, today, type Play, type Work } from "./plays";
+import PortraitQuiz from "./PortraitQuiz.vue";
 
 import LifeFoil from "./LifeFoil.vue";
 import LifePersona from "./LifePersona.vue";
@@ -26,8 +27,11 @@ const canUsePersona = computed(() => route.query["persona-preview"] === "1" &&
   !!props.owner && ["cat", "dog", "animal"].includes(props.play.id));
 const persona = ref<Persona>();
 const originalInfo = ref("");
-const idea = ref(props.work?.idea || props.params?.get("idea")?.slice(0, 240) || "");
-const scene = ref(props.params?.get("scene")?.slice(0, 240) || "");
+const isPortrait = props.play.id === portrait.id;
+const answers = ref<Record<string, string[]>>();
+const selfReview = ref("");
+const idea = ref(isPortrait ? "" : props.work?.idea || props.params?.get("idea")?.slice(0, 240) || "");
+const scene = ref(isPortrait ? "" : props.params?.get("scene")?.slice(0, 240) || "");
 const pending = ref("");
 const error = ref("");
 const message = ref("");
@@ -41,7 +45,7 @@ const universe = props.play.id === surprise.id ? props.params?.get("universe") |
 const isBlind = [surprise.id, daily.id].includes(props.play.id);
 const sameScene = props.params?.has("scene");
 const title = computed(() => continuing.value ? "续写人生" : props.play.title);
-const ready = computed(() => !!photo.value && (props.play.id !== "custom" || !!idea.value.trim()) &&
+const ready = computed(() => isPortrait ? !!answers.value : !!photo.value && (props.play.id !== "custom" || !!idea.value.trim()) &&
   (!(continuing.value || sameScene) || !!scene.value.trim()));
 const result = computed(() => work.value && !continuing.value ? work.value : null);
 const router = useRouter();
@@ -68,13 +72,21 @@ onUnmounted(() => session.abort());
 // 选择照片后只询价一次，编辑故事或试选分支不会触发网络请求。
 watch(photo, value => { if (value && !quote.value) void getQuote(); });
 
-/** 仅在照片准备好后询价，不上传照片。 */
+/** 答题结束才询价，返回时撤下生成按钮。同一会话内仍可用原报价。 */
+function completeQuiz(values?: Record<string, string[]>) {
+  answers.value = values;
+  error.value = "";
+  if (values && !quote.value) void getQuote();
+}
+
+/** 仅在准备好后询价，不上传照片、问卷或自评。 */
 async function getQuote() {
   if (session.signal.aborted || !props.owner) return;
   error.value = "";
   pending.value = "正在查询额度";
   try {
-    const offer = await apiPost<ApiSchema<"LifeQuote">, object>("/parallel-life/quote", {}, {
+    const path = isPortrait ? "/parallel-life/quote?portrait=true" : "/parallel-life/quote";
+    const offer = await apiPost<ApiSchema<"LifeQuote">, object>(path, {}, {
       signal: AbortSignal.any([session.signal, AbortSignal.timeout(15_000)]),
     });
     if (offer.owner !== props.owner) throw new Error("账号已切换，请刷新页面。");
@@ -116,15 +128,22 @@ async function generate() {
   if (pending.value || !ready.value || !quote.value) return;
   const offer = quote.value;
   quote.value = undefined;
-  pending.value = "正在穿越，请留在此页";
+  pending.value = isPortrait ? "正在画你的肖像，请留在此页" : "正在穿越，请留在此页";
   message.value = error.value = "";
   try {
-    const data = await apiPost<ApiSchema<"LifeResult">, object>("/parallel-life/render", {
+    // 问卷不复用同款或续写字段，避免把自评写入图鉴或分享链接。
+    const payload = isPortrait ? {
+      quote_id: offer.quote_id, mode: portrait.id, answers: answers.value,
+      ...(selfReview.value.trim() ? { self_review: selfReview.value.trim() } : {}),
+    } : {
       quote_id: offer.quote_id, image: photo.value, mode: props.play.id,
       // 仅在本次明确选择时附带形象；续写、分享和询价不带本机形象。
       reference: continuing.value ? undefined : persona.value?.image,
       idea: idea.value.trim(), scene: scene.value.trim(), continuation: continuing.value, universe: card.value?.universe || universe,
-    }, { signal: AbortSignal.any([session.signal, AbortSignal.timeout(110_000)]) });
+    };
+    const data = await apiPost<ApiSchema<"LifeResult">, object>("/parallel-life/render", payload, {
+      signal: AbortSignal.any([session.signal, AbortSignal.timeout(110_000)]),
+    });
     if (session.signal.aborted) return;
     // 每张新成片只定档一次；重试保存和重看均复用，普通、闪卡、隐藏分别占 89%、10%、1%。
     const roll = Math.random();
@@ -134,14 +153,16 @@ async function generate() {
     persona.value = undefined;
     unsaved.value = true;
     photo.value = "";
+    answers.value = undefined;
+    selfReview.value = "";
     published.value = false;
-    // 先落盘再开包；重播只读已生成结果，不增加钱包请求。
     await storeWork(false);
-    if (!session.signal.aborted && !unsaved.value) showingFoil.value = true;
+    // 猜画像直接展示五官和评价；照片玩法仍先拆包。
+    if (!isPortrait && !session.signal.aborted && !unsaved.value) showingFoil.value = true;
   } catch (e) {
     // 代理也可能直接返回没有业务错误码的 413；不将请求上限当作原图上限。
     if (e instanceof ApiError && e.status === 413) {
-      error.value = "生成请求超过服务大小限制，请缩小照片后重试。";
+      error.value = isPortrait ? "画像请求过长，请精简自评。" : "生成请求超过服务大小限制，请缩小照片后重试。";
     } else if (e instanceof ApiError && e.code === "workspace_ai_invalid_image") {
       error.value = "压缩副本校验失败，请换一张照片。副本须为 JPEG，长边不超过 1600 像素、大小不超过 256 KiB。";
     } else if (e instanceof ApiError && e.code === "life_unavailable") {
@@ -174,6 +195,25 @@ async function storeWork(toggle: boolean) {
     }
     unsaved.value = true;
     error.value = "本机保存失败，请先下载，释放空间后重试保存。";
+  } finally {
+    pending.value = "";
+  }
+}
+
+/** 每次只保存一个维度的评价，失败时保留原勾选，评价不随圈子发布。 */
+async function rate(key: string, value: string) {
+  const current = work.value;
+  if (!current || pending.value || unsaved.value) return;
+  const traits = { ...current.feedback?.traits };
+  if (key !== "overall") traits[key] = value;
+  const feedback = { overall: key === "overall" ? value : current.feedback?.overall ?? "", traits };
+  pending.value = "保存评价";
+  error.value = "";
+  try {
+    await ratePortrait(current, feedback);
+    work.value = { ...current, feedback };
+  } catch {
+    error.value = "本机评价保存失败，请重新打开作品后再试。";
   } finally {
     pending.value = "";
   }
@@ -244,7 +284,8 @@ function close() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="life-studio" :class="{ compact: !photo && !result, unwrapping: showingFoil }" aria-labelledby="life-title" @cancel.prevent="close" @click.self="close">
+  <dialog ref="dialog" class="life-studio" :class="{ compact: !photo && !result, unwrapping: showingFoil, 'portrait-dialog': isPortrait }"
+    :aria-label="title" @cancel.prevent="close" @click.self="close">
     <LifeFoil v-if="showingFoil && result" :work="result" @done="showingFoil = false"
       @failed="showingFoil = false; message = '当前设备无法展示 3D 闪卡，已保留成片。'" />
     <section v-else>
@@ -255,10 +296,12 @@ function close() {
         <div v-if="pending" role="status"><LoadingOutlined /> {{ pending }}</div>
       </div>
       <div class="life-controls">
-        <span v-if="!result && !photo" class="life-icon" aria-hidden="true">{{ play.icon }}</span>
-        <small v-if="card">平行宇宙 #{{ card.universe }}</small>
-        <small v-else>{{ result ? 'AI 创作 · ' + result.day : params ? '同款穿越' : '平行人生' }}</small>
-        <h2 id="life-title">{{ result && card ? card.name : title }}</h2>
+        <template v-if="!isPortrait || result || !owner">
+          <span v-if="!result && !photo" class="life-icon" aria-hidden="true">{{ play.icon }}</span>
+          <small v-if="card">平行宇宙 #{{ card.universe }}</small>
+          <small v-else>{{ result ? 'AI 创作 · ' + result.day : params ? '同款穿越' : '平行人生' }}</small>
+          <h2 id="life-title">{{ result && card ? card.name : title }}</h2>
+        </template>
         <template v-if="result">
           <template v-if="card">
             <dl><template v-for="[label, key] in fields" :key="key"><dt>{{ label }}</dt><dd>{{ card[key] }}</dd></template></dl>
@@ -267,6 +310,23 @@ function close() {
           <p v-if="result.idea">{{ result.idea }}</p>
           <p v-if="result.scene">{{ result.scene }}</p>
           <small>{{ unsaved ? '尚未保存' : '保存在本机图鉴' }} · AI 模拟</small>
+          <div v-if="isPortrait && !unsaved" class="portrait-feedback">
+            <p>这张有多像你？</p>
+            <div class="portrait-votes">
+              <button v-for="item in ['很像', '有点像', '不像']" :key="item" :disabled="!!pending"
+                :aria-pressed="result.feedback?.overall === item" @click="rate('overall', item)">{{ item }}</button>
+            </div>
+            <details>
+              <summary>哪些地方猜中了？</summary>
+              <div v-for="key in ['脸型', '眉眼', '鼻子', '嘴唇', '神态']" :key="key" class="portrait-votes">
+                <span>{{ key }}</span>
+                <button v-for="item in ['猜中', '猜偏']" :key="item" :disabled="!!pending"
+                  :aria-label="key + item" :aria-pressed="result.feedback?.traits[key] === item"
+                  @click="rate(key, item)">{{ item }}</button>
+              </div>
+            </details>
+            <small v-if="result.feedback">评价仅保存在本机</small>
+          </div>
           <button class="life-secondary" :disabled="!!pending" @click="showingFoil = true">查看 3D 闪卡</button>
           <div class="life-actions">
             <button :disabled="!!pending || unsaved" @click="storeWork(true)"><HeartFilled v-if="result.favorite" class="life-heart" /><HeartOutlined v-else />{{ result.favorite ? '已收藏' : '收藏' }}</button>
@@ -277,17 +337,30 @@ function close() {
           <LifePersona v-if="canUsePersona && !unsaved && !sharing" :owner="owner" :mode="play.id"
             :work="result" :disabled="!!pending" />
           <template v-if="unsaved && !pending">
-            <small>保存到本机图鉴后才能收藏或续写。</small>
+            <small>{{ isPortrait ? '保存到本机图鉴后才能收藏或评价。' : '保存到本机图鉴后才能收藏或续写。' }}</small>
             <button class="life-secondary" @click="storeWork(false)">重试保存 · 不扣额度</button>
           </template>
           <template v-if="sharing">
-            <p>作品和同款玩法（含自定义设想、身份编号及续写场景）将公开发布到圈子。请确认已获得相关人员同意。</p>
+            <p>{{ isPortrait ? '仅公开画像和玩法入口，不分享答案、自评或相似度评价。' : '作品和同款玩法（含自定义设想、身份编号及续写场景）将公开发布到圈子。请确认已获得相关人员同意。' }}</p>
             <button class="life-primary" :disabled="!!pending" @click="publish">确认公开发布</button>
             <button :disabled="!!pending" @click="sharing = false">取消</button>
           </template>
-          <button v-else class="life-primary" :disabled="!!pending || unsaved" @click="nextScene">续写人生</button>
+          <button v-else-if="!isPortrait" class="life-primary" :disabled="!!pending || unsaved" @click="nextScene">续写人生</button>
+          <button v-else class="life-primary" :disabled="!!pending || unsaved" @click="work = undefined; error = message = ''">再猜一次</button>
         </template>
+        <PortraitQuiz v-else-if="isPortrait && owner" :owner="owner" :busy="!!pending" @complete="completeQuiz">
+          <label class="portrait-review">你会怎么评价自己？ <small>选填</small>
+            <textarea v-model="selfReview" maxlength="120" :disabled="!!pending"
+              placeholder="比如：慢热，熟了以后很健谈" />
+          </label>
+          <small>确认后，云端模型会根据选择和自评画一张肖像。</small>
+          <button v-if="!quote && !pending" class="life-secondary" @click="getQuote">重新询价</button>
+          <button v-else class="life-primary" :disabled="!!pending || !quote" @click="generate">
+            {{ quote ? '生成画像 · 预计 ' + quote.quota.toLocaleString() + ' 额度' : pending }}
+          </button>
+        </PortraitQuiz>
         <template v-else>
+          <p v-if="isPortrait">选几道日常问题，让 AI 猜一张你的肖像。不需要照片。</p>
           <p v-if="isBlind && !continuing">{{ universe ? '用你的照片走进同一个宇宙。' : play.id === 'daily' ? '每天一个新身份。今日作品可以在本机图鉴里重温。' : '下一次醒来，你会住在哪里，做着什么工作？生成后揭晓你的身份卡。' }}</p>
           <p v-if="play.group === 4">年龄变化为 AI 模拟，不代表真实过去或未来。</p>
           <template v-if="owner">
@@ -325,7 +398,7 @@ function close() {
           </template>
           <button v-else class="life-primary" @click="login">登录后创作</button>
         </template>
-        <small v-if="!photo && !result && pending" role="status">{{ pending }}</small>
+        <small v-if="!isPortrait && !photo && !result && pending" role="status">{{ pending }}</small>
         <p v-if="error" role="alert">{{ error }}</p>
         <p v-if="message" role="status">{{ message }}</p>
       </div>

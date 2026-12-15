@@ -588,6 +588,9 @@ export interface components {
     ApiResponse_PollResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_PortraitDeck_: {
+      [key: string]: unknown;
+    };
     ApiResponse_PostResponse_: {
       [key: string]: unknown;
     };
@@ -1940,6 +1943,23 @@ export interface components {
     };
     PollVoteRequest: {
       option_ids?: Array<string>;
+    };
+    PortraitDeck: {
+      known: {
+      [key: string]: string;
+    };
+      limit: number;
+      owner: string;
+      questions: Array<components["schemas"]["PortraitQuestion"]>;
+    };
+    PortraitQuestion: {
+      key: string;
+      options: Array<string>;
+      slot: string;
+      title: string;
+      when: {
+      [key: string]: Array<string>;
+    };
     };
     PostCreateRequest: {
       parent_post_id?: string | null;
@@ -3536,6 +3556,9 @@ export interface paths {
     };
     "/api/v1/notifications/stream": {
       get: { response: unknown; operationId: "stream_notifications_api_v1_notifications_stream_get" };
+    };
+    "/api/v1/parallel-life/portrait/questions": {
+      get: { response: components["schemas"]["ApiResponse_PortraitDeck_"]; operationId: "questions_api_v1_parallel_life_portrait_questions_get" };
     };
     "/api/v1/parallel-life/quote": {
       post: { response: components["schemas"]["ApiResponse_LifeQuote_"]; operationId: "quote_life_api_v1_parallel_life_quote_post" };

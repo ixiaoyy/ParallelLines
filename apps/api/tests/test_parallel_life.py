@@ -16,9 +16,12 @@ from fastapi.responses import JSONResponse
 from PIL import Image
 
 from app.api.v1 import parallel_life as api
+from app.api.v1.dependencies import get_current_user
 from app.core.exceptions import AppError
 from app.db.session import get_session
 from app.services.parallel_life import PRESETS, LifeInput, prepare_life
+from app.services.portrait import BANK, PortraitInput, portrait_deck, portrait_prompt
+from app.services.workspace_ai_policy import WorkspaceAiPolicy
 
 
 def test_presets_and_identity():
@@ -115,8 +118,10 @@ async def test_quote_render_replay(monkeypatch):
     encoded = base64.b64encode(output.getvalue()).decode()
     status = 200
 
+    operation = "edits"
+
     def gateway(request: httpx.Request):
-        assert request.url.path == "/workspace-ai/internal/v1/images/edits"
+        assert request.url.path == "/workspace-ai/internal/v1/images/" + operation
         assert request.headers["X-Workspace-AI-Ticket"] == "isolated"
         body = json.loads(request.content)
         calls.append(body)
@@ -204,3 +209,71 @@ async def test_quote_render_replay(monkeypatch):
         assert "第二张图" in calls[-1]["prompt"] and "不同猫种" not in calls[-1]["prompt"]
         assert (await client.post(render, json=paired)).status_code == 409
         assert len(calls) == 20
+
+        # 盲猜不接受照片或自由提示；跨玩法、错选和内容审核失败均不能消耗有效报价。
+        status, operation = 200, "generations"
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+            id=42, bio="我不戴眼镜。其他简介"
+        )
+        sheet = await client.get("/parallel-life/portrait/questions")
+        assert sheet.status_code == 200 and "no-store" in sheet.headers["cache-control"]
+        assert sheet.json()["data"]["known"] == {"glasses": "不戴眼镜"}
+        assert "其他简介" not in sheet.text
+        url = "/parallel-life/quote?portrait=true"
+        portrait = (await client.post(url)).json()["data"]
+        payload = {
+            "mode": "portrait", "quote_id": portrait["quote_id"],
+            "answers": {"gender": ["男"], "men": ["露额短发"], "texture": ["直发"]},
+        }
+        wrong_mode = {**body, "quote_id": portrait["quote_id"]}
+        assert (await client.post(render, json=wrong_mode)).status_code == 409
+        policy = WorkspaceAiPolicy({"zh": ["测试拦截"], "en": ["fixture"]}, "test")
+        monkeypatch.setattr("app.services.portrait.ai_content_policy", lambda: policy)
+        for unexpected in (
+            {"image": "jpeg"}, {"idea": "scene"}, {"self_review": "x" * 121},
+            {"self_review": "测试拦截"},
+            {"answers": {"gender": ["男", "女"]}}, {"answers": {"bad": ["a"]}},
+            {"answers": {"hair": ["寸头"], "texture": ["直发"]}},
+            {"answers": {"glasses": ["不戴眼镜"], "frame": ["透明框"]}},
+        ):
+            assert (await client.post(render, json={**payload, **unexpected})).status_code == 422
+        assert len(calls) == 21
+        result = await client.post(render, json=payload)
+        assert result.status_code == 200 and result.json()["data"]["card"] is None
+        assert set(calls[-1]) == {"prompt", "quota"} and "自评" not in calls[-1]["prompt"]
+        assert (await client.post(render, json=payload)).status_code == 409
+        payload["quote_id"] = (await client.post(url)).json()["data"]["quote_id"]
+        payload["self_review"] = "慢热"
+        assert (await client.post(render, json=payload)).status_code == 200
+        assert "慢热" in calls[-1]["prompt"]
+        assert broker.acquire.await_count == broker.release.await_count
+
+
+def test_portrait_deck_and_direction():
+    """确保题库完整、资料不外传，典型分支和指令保持在网关预算内。"""
+    assert len(BANK) == 133
+    assert all(len(set(q.options)) == len(q.options) >= 2 for q in BANK.values())
+    deck = portrait_deck("101", "我是直发。我平时不戴眼镜，私密备注")
+    assert deck.known == {"texture": "直发", "glasses": "不戴眼镜"}
+    assert "私密备注" not in deck.model_dump_json()
+    assert not portrait_deck("101", "我戴框架眼镜，我不戴眼镜").known
+    for sex, cut in [("男", "光头"), ("男", "露额短发"), ("女", "过肩长发"), ("其他", "寸头")]:
+        answers, slots = {}, {}
+        defaults = {"gender": sex, "hair": cut, "glasses": "不戴眼镜"}
+        for q in deck.questions:
+            if len(answers) == deck.limit:
+                break
+            if q.slot in slots or any(slots.get(k, "") not in v for k, v in q.when.items()):
+                continue
+            slots[q.slot] = defaults.get(q.slot, q.options[0])
+            answers[q.key] = q.options if q.key == "region" else [slots[q.slot]]
+        assert 12 <= len(answers) <= 18
+        assert "frame" not in answers and "shape" not in answers
+        assert ("texture" in answers) == (cut not in {"光头", "寸头"})
+        assert ("tie" in answers) == (cut == "过肩长发")
+        assert {"social", "pace"} <= set(slots)
+        data = PortraitInput(mode="portrait", quote_id="x" * 32, answers=answers, self_review="   ")
+        prompt = portrait_prompt(data)
+        assert cut in prompt and "自评" not in prompt and len(prompt.encode()) < 8192
+        assert "稍微提升气质" in prompt and "不瘦脸" in prompt and "自然闭嘴" in prompt
+        assert "不能推断脸宽" in prompt and "不改变五官" in prompt

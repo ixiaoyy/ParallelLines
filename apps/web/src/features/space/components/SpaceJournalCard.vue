@@ -329,7 +329,7 @@ function handleChecklistClick(item: SpaceChecklistItem) {
         class="space-journal-card__content"
         :class="{ 'is-folded': !showFullText }"
       >{{ lifeLink ? entry.content.slice(0, -lifeLink.length - 1) : entry.content }}</p>
-      <a v-if="lifeLink" class="space-read-more" :href="lifeLink" target="_blank" rel="noopener noreferrer">用我的照片穿越同款 ↗</a>
+      <a v-if="lifeLink" class="space-read-more" :href="lifeLink" target="_blank" rel="noopener noreferrer">{{ lifeLink.endsWith("#play=portrait") ? "也来猜猜我的长相 ↗" : "用我的照片穿越同款 ↗" }}</a>
       <button
         v-if="overflows || showFullText"
         class="space-read-more"

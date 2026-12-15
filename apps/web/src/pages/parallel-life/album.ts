@@ -1,5 +1,5 @@
 import { toRaw } from "vue";
-import type { Entry, Work } from "./plays";
+import type { Entry, PortraitFeedback, Work } from "./plays";
 
 /** 一次短事务同步保存索引与原图。账号属于复合主键，列表只读缩略图。 */
 async function access<T>(write: boolean, run: (tx: IDBTransaction) => IDBRequest<T>): Promise<T> {
@@ -85,6 +85,19 @@ export async function markFavorite(work: Work) {
     request.onsuccess = () => {
       if (!request.result) return tx.abort();
       store.put({ ...request.result, favorite: work.favorite, starred: Number(work.favorite) });
+    };
+    return request;
+  });
+}
+
+/** 只更新当前账号的本机评价，不重写图片、覆盖其他窗口的收藏或复活已删作品。 */
+export async function ratePortrait(work: Work, feedback: PortraitFeedback) {
+  await access(true, tx => {
+    const store = tx.objectStore("entries");
+    const request = store.get([work.owner, work.id]);
+    request.onsuccess = () => {
+      if (!request.result) return tx.abort();
+      store.put({ ...request.result, feedback });
     };
     return request;
   });

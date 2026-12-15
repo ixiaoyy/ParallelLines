@@ -57,11 +57,12 @@
   button:focus-visible { outline-offset: -3px; }
 }
 .life-shortcuts {
-  display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
   button {
     background: #eef6fe; text-align: left; justify-content: start; gap: 16px;
     border-radius: 16px; padding: 16px 22px; font-size: 16px; font-weight: 650;
     &:last-child { background: #f6f1fd; .anticon { color: #845db9; } }
+    &.life-guess { background: #eaf7f2; .anticon { color: #237c67; } }
     .anticon { color: #2879c4; padding: 11px; font-size: 21px; background: white; border-radius: 14px; }
     small { display: block; font-weight: 400; margin-top: 2px; }
   }
@@ -151,6 +152,52 @@ body:has(.life-studio[open]) { overflow: hidden; }
     .life-heart { color: #e44d6a; }
   }
 }
+.life-studio.portrait-dialog {
+  &.compact { width: min(490px, 94vw); }
+  summary { cursor: pointer; font-size: 14px; color: #426383; padding-block: 6px; }
+  button[aria-pressed] {
+    text-align: left; border: 1px solid #dce3eb; border-radius: 12px;
+    min-height: 46px; padding: 9px 12px; font-size: 15px;
+    &:hover { background: #f4f8fc; border-color: #9bc6ef; }
+    &[aria-pressed="true"] { background: var(--bg-selected); color: #185a96; border-color: var(--primary); }
+  }
+}
+.portrait-quiz {
+  display: flex; flex-direction: column; gap: 15px;
+  .portrait-label, .portrait-progress, .portrait-nav { display: flex; align-items: center; gap: 8px; }
+  .portrait-label { font-size: 14px; color: #237c67; font-weight: 600; }
+  .portrait-label .anticon { font-size: 20px; }
+  .portrait-progress { justify-content: space-between; color: var(--muted); font-size: 13px; }
+  .portrait-track {
+    height: 4px; background: #e8f2ef; border-radius: 4px; margin-top: -9px;
+    i { display: block; height: 100%; background: #389580; border-radius: inherit; }
+  }
+  h2 { margin: 6px 0; line-height: 1.45; outline: none; }
+  .portrait-options { display: grid; gap: 10px; }
+  .split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portrait-options button { justify-content: space-between; overflow-wrap: break-word; }
+  .portrait-nav { justify-content: space-between; }
+  .portrait-nav button { min-height: 40px; font-size: 14px; }
+  .portrait-nav button:not(.life-primary) { color: #50667c; }
+  .portrait-answers {
+    max-height: 25dvh; overflow: auto;
+    button {
+      display: grid; width: 100%; grid-template-columns: 3fr 2fr; font-size: 13px; text-align: left;
+      padding: 10px 4px; border-bottom: 1px solid #edf0f2;
+      strong { color: #1d69ac; text-align: right; }
+    }
+  }
+  .portrait-review { font-weight: 600; }
+  textarea { font-weight: 400; }
+}
+.portrait-feedback {
+  display: grid; gap: 6px;
+  .portrait-votes {
+    display: flex; gap: 6px; align-items: center; margin-top: 5px;
+    > * { flex: 1; font-size: 14px; }
+    button[aria-pressed] { padding: 6px; font-size: 14px; min-height: 36px; border-radius: 10px; }
+  }
+}
 @media (max-width: 1100px) {
   .life-grid { grid-template-columns: repeat(5,minmax(0,1fr)); }
 }
@@ -160,6 +207,11 @@ body:has(.life-studio[open]) { overflow: hidden; }
   .life-filters button { padding-inline: 11px; }
 }
 @media (max-width: 750px) {
+  .life-shortcuts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    .life-guess { grid-column: 1 / -1; grid-row: 1; }
+    .life-guess small { font-size: 13px; }
+  }
   .life-head {
     .life-wrap { gap: 16px; height: 64px; }
     .life-brand { font-size: 17px; gap: 6px; }
