@@ -314,10 +314,28 @@ def receipt():
     db.close()
 
 
+def inventory():
+    """只报告版本、私网路由与发布回执的匹配状态，不输出环境或业务资料。"""
+    mounted=docker("exec",EDGE,"sha256sum","/etc/nginx/conf.d/workspace-ai-private.conf").split()[0]
+    files=docker("inspect","--format",'{{index .Config.Labels "com.docker.compose.project.config_files"}}',NAME).split(",")
+    print("LIFE LIVE",docker("exec","-e","VERSION=",NAME,"/new-api","--version"),DOCKER_IMAGE(),docker("exec",NAME,"sha256sum","/new-api").split()[0],flush=True)
+    print("LIFE LISTENER",digest(LISTENER),mounted,LISTENER.is_symlink(),re.findall(r"location = ([/a-z0-9_-]+) ",LISTENER.read_text()),flush=True)
+    print("LIFE CHAIN",len(files),[Path(f).parent.name for f in files],flush=True)
+    for root in sorted(Path("/data/deployment").glob("*life*")):
+        if not re.fullmatch("[a-z0-9._-]{1,90}",root.name): continue
+        if (root/"active.json").is_file():
+            rec=json.loads((root/"active.json").read_bytes())
+            print("LIFE RECORD",root.name,dict(image=rec.get("target")==DOCKER_IMAGE(),chain=rec.get("files")==files,
+              guard=rec.get("dispatch")==digest(DISPATCH),listener=rec.get("listener")==digest(LISTENER)),flush=True)
+    print("LIFE PROBE",status_probe(False),status_probe(True),flush=True)
+
+
 if __name__=="__main__":
     try:
         action=sys.argv[1]
-        if action=="receipt-flare":
+        if action=="inventory-portrait":
+            inventory()
+        elif action=="receipt-flare":
             receipt()
         elif action in ("health","stage-flare"):
             recovery(action) if action=="health" else release(action)
