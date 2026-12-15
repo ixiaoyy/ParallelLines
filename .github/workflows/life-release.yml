@@ -21,10 +21,25 @@ jobs:
         run: |
           set -euo pipefail
           case "$(cat .github/life-operation)" in
-            baseline) ;;
+            prepare) ;;
             *) exit 1 ;;
           esac
           python3 -m py_compile .github/scripts/life-operator.py
+      - name: Obtain pinned artifact and reviewed release tools
+        run: |
+          set -euo pipefail
+          ASSET_BASE="https://github.com/ixiaoyy/parallellines-new-api/releases/download/v0.13.2-pkce.16-life.1"
+          curl -fsSL --connect-timeout 12 --max-time 160 --retry 2 "$ASSET_BASE/life.oci.tar" -o "$RUNNER_TEMP/life.tar"
+          echo "62b5e24115bbcdf01aa5518654865e2c0429ef5e9b22586434550e9fb1fcf60a  $RUNNER_TEMP/life.tar" | sha256sum -c -
+          for script in plan-release.py release-image.py; do
+            curl -fsSL --connect-timeout 10 --max-time 35 --retry 2 "https://raw.githubusercontent.com/ixiaoyy/parallellines-new-api/79b2486ec9889d18b73c52640a8ada30d8e9a60a/deploy/$script" -o "$RUNNER_TEMP/$script"
+          done
+          python3 - <<'PY'
+          import base64,os,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          files={name:base64.b64encode((root/name).read_bytes()).decode() for name in ("plan-release.py","release-image.py")}
+          (root/"prepare.py").write_text("TOOLS="+repr(files)+"\n"+pathlib.Path(".github/scripts/life-operator.py").read_text())
+          PY
       - name: Check scoped operation under production lock
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -42,4 +57,6 @@ jobs:
           ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" > "$known_hosts" 2>/dev/null
           test "$(ssh-keygen -lf "$known_hosts" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
           opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
-          timeout 540 ssh -T -p "$PORT" "${opts[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - baseline' < .github/scripts/life-operator.py
+          target="/tmp/pl-life-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar"
+          timeout 670 scp -P "$PORT" "${opts[@]}" "$RUNNER_TEMP/life.tar" "$DEPLOY_USER@$DEPLOY_HOST:$target"
+          timeout 320 ssh -T -p "$PORT" "${opts[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n python3 -B - prepare $target" < "$RUNNER_TEMP/prepare.py"

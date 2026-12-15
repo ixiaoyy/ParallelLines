@@ -102,6 +102,64 @@ def release(action):
     require(docker("exec",NAME,"/new-api","--version")==RUNTIME,"version_drift")
     require(docker("exec","-e","VERSION=",NAME,"/new-api","--version")=="v0.13.2-pkce.16-loginfix.7-models62.2-reasoning-console-recovery-signup.1","compiled_version_drift")
     print("verified locked Compose chain and compiled signup version",flush=True)
+    require(revision=="adb6413a5e50f901f328191b3b204ea1b779ca44","unreviewed_legacy_revision")
+    require(DEST.resolve()==DEST,"unexpected_stage_path")
+    DEST.mkdir(mode=0o700,exist_ok=True)
+    require(DEST.stat().st_uid==0 and DEST.stat().st_mode & 0o077==0,"stage_permissions")
+    # 原发布入口在控制节点按固定 Git SHA 取回，宿主再次核验脚本，复用现有受控 Compose 服务上下文。
+    import base64
+    expected = {"plan-release.py":"0df0ec9c660b65ad0d1aa73820284a0e39ebd3deefee03b760f28474a96345f2",
+                "release-image.py":"3a938b0e97e15412d9acf7074bd970b6c6136aac27eef2f2c3168ec917278abd"}
+    for filename,sha in expected.items():
+        path=DEST/filename
+        if action=="prepare":
+            content=base64.b64decode(TOOLS[filename],validate=True)
+            require(hashlib.sha256(content).hexdigest()==sha,"invalid_tool")
+            put(path,content)
+        require(path.is_file() and not path.is_symlink() and digest(path)==sha,"operator_changed")
+    spec=importlib.util.spec_from_file_location("life_deploy",DEST/"release-image.py")
+    tool=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+
+    class OfficialHost(tool.Host):
+        def compose(self, chain, *args):
+            require(chain in (":".join(files),":".join(files+[str(OVER)])), "file_chain_unknown")
+            return ops["context"](chain.split(":"),False,*args,t=130 if args[0]=="up" else 35).decode().strip()
+
+    host=OfficialHost()
+    if action=="prepare":
+        image_path=DEST/"life.oci.tar"
+        require(not image_path.is_symlink(),"unsafe_stage")
+        if not image_path.exists():
+            import shutil
+            incoming=Path(sys.argv[2])
+            require(incoming.parent==Path("/tmp") and re.fullmatch("pl-life-[0-9]+-[0-9]+[.]tar",incoming.name)
+                    and incoming.is_file() and not incoming.is_symlink() and incoming.stat().st_size==81340416, "invalid_transport")
+            with incoming.open("rb") as a,image_path.open("xb") as b:
+                shutil.copyfileobj(a,b)
+        require(digest(image_path)==ARCHIVE,"invalid_oci_archive")
+        loaded=run("docker","load","-i",str(image_path),timeout=165)
+        require("Loaded image" in loaded,"stage_oci_failed")
+        put(OVER,tool.overlay(REF))
+    target_id=host.inspect(REF)
+    require(target_id in ("sha256:695e3e31695597d4eaaf2cf4068d9f0c428f94c1161d0b0a2f35f1d74546150b",
+                          REF.split("@")[1]),"unknown_loaded_image")
+    require(docker("image","inspect","-f",'{{range .Config.Env}}{{if eq . "WORKSPACE_IMAGE_ENABLED=true"}}enabled{{end}}{{end}}',REF)=="enabled","feature_not_enabled")
+    # 旧镜像标签、旧二进制和继承的 VERSION 分开锁定，不能用同名标签或猜测补齐。
+    proposed = host.compose(":".join(files+[str(OVER)]),"config","--hash","newapi").split()[-1]
+    plan={"schema":1,"scope":SCOPE,
+          "before":dict(image=old["new"],binary_sha256=OLD_BINARY,compose_hash=current,
+                        revision=revision,version="v0.13.2-pkce.16-loginfix.7-session-recovery",runtime_version=RUNTIME),
+          "target":dict(image=target_id,binary_sha256=BINARY,compose_hash=proposed,
+                        revision=REV,version=VERSION,runtime_version=RUNTIME)}
+    result=tool.guarded_release(plan,":".join(files),OVER,REF,False,host)
+    require(result["decision"]=="ready_image_only","image_not_ready")
+    put(DEST/"plan.json",json.dumps(plan,sort_keys=True).encode())
+    put(DEST/"dispatch.before",DISPATCH.read_bytes())
+    put(DEST/"listener.before",LISTENER.read_bytes())
+    put(DEST/"provenance.json",json.dumps(dict(archive=ARCHIVE,source="0c984a6da7537e653b732851dcd22cf63134f64c4ccf9524849c5e406954ae51",
+            reference=REF,base_binary=OLD_BINARY,base_release="v0.13.2-pkce.16-loginfix.7-models62.2-reasoning-console-recovery-signup.1",files=files),sort_keys=True).encode())
+    print("LIFE STAGE ready_image_only; reference + binary + pricing base + dispatch recorded",flush=True)
 
 
 if __name__=="__main__":
