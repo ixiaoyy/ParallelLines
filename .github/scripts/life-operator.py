@@ -280,10 +280,46 @@ def release(action):
     print("LIFE ACTIVE verified binary, exact image, private policy 200, protected edit route 401, signup guard",flush=True)
 
 
+def receipt():
+    import datetime, json, re, sqlite3, subprocess
+    from pathlib import Path
+
+    begin="2026-12-15T05:37:10Z"
+    end="2026-12-15T05:39:35Z"
+    def logs(service):
+        proc=subprocess.run(["docker","logs","--timestamps","--since",begin,"--until",end,"--tail","3000",service],timeout=12,capture_output=True)
+        assert proc.returncode==0
+        return (proc.stdout+proc.stderr).decode("utf8","replace").splitlines()
+
+    main=logs("parallellines-api-1")
+    for line in main:
+        if "/parallel-life/" in line and ("quote" in line or "render" in line):
+            print("LIFE CHECK",line[:19],"quote" if "/quote" in line else "render",re.findall(r"(?:status_code\D{1,9}|HTTP/1.1.\s)(\d{3})",line),re.findall(r"duration_ms\D{1,8}([0-9.]+)",line))
+
+    gw=logs("pl-official-candidate-20261030-newapi-1")
+    for line in gw:
+        if "[GIN]" not in line or "/images/edits" not in line:continue
+        parts=line.split("|")
+        if len(parts)<7:continue
+        rid=parts[2].strip()
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{10,80}",rid):continue
+        related="\n".join(v for v in gw if rid in v)
+        keys=("信任且不需要预扣费","返还预扣费","funding=wallet","Workspace model request failed","workspace_image_upstream")
+        print("LIFE CHECK",line[:19],parts[3].strip() if parts[3].strip().isdigit() else "-",re.sub(r"[^0-9.msµ]","",parts[4])[:15],[key for key in keys if key in related])
+    print("LIFE CHECK refund errors",sum("error refunding" in v.lower() for v in gw))
+    db=sqlite3.connect("file:/data/candidates/pl-official-candidate-20261030/newapi/new-api.db?mode=ro",uri=True,timeout=3)
+    low,high=[int(datetime.datetime.fromisoformat(x.replace("Z","+00:00")).timestamp()) for x in (begin,end)]
+    counts=db.execute("""SELECT type,count(*),sum(quota) FROM logs WHERE created_at BETWEEN ? AND ? AND token_name='Workspace AI internal' AND model_name='gpt-image-2.6-flare' GROUP BY type""",(low,high)).fetchall()
+    print("LIFE CHECK type-count-quota",counts)
+    db.close()
+
+
 if __name__=="__main__":
     try:
         action=sys.argv[1]
-        if action in ("health","stage-flare"):
+        if action=="receipt-flare":
+            receipt()
+        elif action in ("health","stage-flare"):
             recovery(action) if action=="health" else release(action)
         else:
             with locks():

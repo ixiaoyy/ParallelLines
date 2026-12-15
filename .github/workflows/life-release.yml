@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$(cat .github/life-operation)" in
-            switch-flare|health|rollback) ;;
+            switch-flare|health|rollback|receipt-flare) ;;
             *) exit 1 ;;
           esac
           python3 -m py_compile .github/scripts/life-operator.py
