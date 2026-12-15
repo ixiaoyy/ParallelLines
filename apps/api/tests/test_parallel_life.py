@@ -54,6 +54,31 @@ def test_presets_and_identity():
     assert "续集" in prepare_life(same, "1", "2026-12-15")[0]
 
 
+@pytest.mark.parametrize(
+    ("mode", "markers"),
+    [
+        ("cat", ("不同猫种", "英短", "暹罗", "猫眼弧度")),
+        ("dog", ("选择犬种", "吻部长短", "立耳或垂耳")),
+        ("animal", ("真实动物", "眼周纹路")),
+        ("cats", ("恰好两只", "不同猫种", "不复制")),
+        ("pet", ("成年人", "眉眼间距")),
+        ("swap", ("同物种", "原宠物位置", "眉眼")),
+        ("zoo", ("不同的真实动物", "数量严格守恒")),
+    ],
+)
+def test_animal_likeness(mode, markers):
+    """首图和同款按当前照片定形，续写保留已经生成的角色。"""
+    item = LifeInput(mode=mode, quote_id="a" * 32, image="")
+    for scene in ("", "去海边"):
+        item.scene = scene
+        prompt, card = prepare_life(item, "1", "2026-12-15")
+        assert card is None and all(marker in prompt for marker in markers)
+        assert "遮住服装和背景" in prompt and scene in prompt
+    item.continuation = True
+    follow, _ = prepare_life(item, "1", "2026-12-15")
+    assert "品种" in follow and "毛色花纹" in follow and "先定头部造型" not in follow
+
+
 @pytest.mark.asyncio
 async def test_quote_render_replay(monkeypatch):
     """真实 FastAPI 入口，替换会话、Redis 与模型传输，检查报价单次消费与失败释放。"""
