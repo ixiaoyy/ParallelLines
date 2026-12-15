@@ -3,6 +3,39 @@ import { fixture, USER } from "./fixtures/forum";
 
 test.use({ locale: "zh-CN", timezoneId: "Asia/Shanghai", serviceWorkers: "block" });
 
+test("区分原图超限、代理拒绝与生成结果未知", async ({ page }, info) => {
+  await fixture(page, "user");
+  let renders = 0;
+  await page.route("**/api/v1/parallel-life/quote", route => route.fulfill({
+    json: { data: { owner: USER.id, quota: 320, quote_id: "b".repeat(32) } },
+  }));
+  await page.route("**/api/v1/parallel-life/render", route => {
+    renders++;
+    return renders === 1 ? route.fulfill({ status: 413, body: "<html>too large</html>" })
+      : route.fulfill({ status: 502, json: { error: { code: "life_interrupted" } } });
+  });
+  await page.goto("/parallel-life");
+  await page.getByText("猫化的我", { exact: true }).click();
+  const input = page.locator("dialog input");
+  const alert = page.locator("dialog [role=alert]");
+  const file = { name: "test.png", mimeType: "image/png" };
+  const limit = 9 * 1024 * 1024;
+  await input.setInputFiles({ ...file, buffer: Buffer.alloc(limit + 1) });
+  await expect(alert).toContainText("超过 9 MiB");
+  // 用有效 PNG 补齐文件长度，验证等于上限仍可进入生成。
+  const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+  await input.setInputFiles({ ...file, buffer: Buffer.concat([Buffer.from(png, "base64")], limit) });
+  await expect(page.getByText("当前原图：9 MiB · 300 × 150 像素")).toBeVisible();
+  const generate = page.getByText("生成 1 张 · 预计 320 额度");
+  await generate.click();
+  await expect(alert).toContainText("生成请求超过服务大小限制");
+  await page.locator("dialog").screenshot({ path: info.outputPath("size.png") });
+  await page.getByText("重新询价").click();
+  await generate.click();
+  await expect(alert).toContainText("核对钱包记录");
+  expect(renders).toBe(2);
+});
+
 test("一张照片、一次确认；续写与圈子同款不混用原照", async ({ page }) => {
   const state = await fixture(page, "user");
   const requests: Record<string, string>[] = [];

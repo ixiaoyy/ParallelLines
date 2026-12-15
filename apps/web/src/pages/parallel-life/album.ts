@@ -101,11 +101,11 @@ export async function remove(work: Work) {
 
 export class UnsupportedHeic extends Error {}
 
-/** 在浏览器按工作台 JPEG 协议压缩并去除元数据，原图不离开设备。 */
-export async function compress(photo: Blob, side = 1600): Promise<string> {
+/** 返回去除元数据的 JPEG；按 side 限制长边，解码成功后可在缩放前读取原图尺寸。 */
+export async function compress(photo: Blob, side = 1600, onSize?: (width: number, height: number) => void): Promise<string> {
   const heic = ["image/heic", "image/heif"].includes(photo.type)
     || (photo instanceof File && !photo.type && /\.hei[cf]$/i.test(photo.name));
-  if (photo.size > 9 * 1024 * 1024) throw new Error("请选择不超过 9 MiB 的照片。");
+  if (photo.size > 9 * 1024 * 1024) throw new Error("照片超过 9 MiB，请压缩后重新选择。");
   if (!heic && !["image/jpeg", "image/png", "image/webp"].includes(photo.type)) {
     throw new Error("请选择 JPG、PNG、WebP 或本机支持的 HEIC 照片。");
   }
@@ -118,7 +118,8 @@ export async function compress(photo: Blob, side = 1600): Promise<string> {
       if (heic) throw new UnsupportedHeic("此浏览器无法读取这张 HEIC 照片，请先转为 JPG。");
       throw new Error("照片无法读取，请检查文件后重试。");
     });
-    if (bitmap.naturalWidth * bitmap.naturalHeight > 50_000_000) throw new Error("请使用 5000 万像素以内的照片。");
+    onSize?.(bitmap.naturalWidth, bitmap.naturalHeight);
+    if (bitmap.naturalWidth * bitmap.naturalHeight > 50_000_000) throw new Error("照片超过 5000 万像素，请降低分辨率后重试。");
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("浏览器无法处理这张照片。");
@@ -131,10 +132,14 @@ export async function compress(photo: Blob, side = 1600): Promise<string> {
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       for (const quality of [0.88, 0.72, 0.56]) {
         const result = canvas.toDataURL("image/jpeg", quality);
-        if (result.startsWith("data:image/jpeg;base64,") && result.length <= 349547) return result;
+        // Base64 末组可能有填充，按实际 JPEG 字节数对齐服务端 256 KiB 上限。
+        const prefix = "data:image/jpeg;base64,";
+        if (!result.startsWith(prefix)) throw new Error("浏览器无法生成 JPEG，请更换浏览器后重试。");
+        const padding = result.endsWith("==") ? 2 : result.endsWith("=") ? 1 : 0;
+        if ((result.length - prefix.length) / 4 * 3 - padding <= 256 * 1024) return result;
       }
     }
-    throw new Error("图片太复杂，请先缩小再试。");
+    throw new Error("自动压缩后仍超过 256 KiB，请裁剪或缩小照片后重试。");
   } finally {
     URL.revokeObjectURL(url);
   }

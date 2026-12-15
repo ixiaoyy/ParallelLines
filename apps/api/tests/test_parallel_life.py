@@ -85,6 +85,8 @@ async def test_quote_render_replay(monkeypatch):
             raise httpx.ReadTimeout("fixture")
         if status == 403:
             return httpx.Response(status, json={"error": {"code": "workspace_ai_account_unbound"}})
+        if status == 413:
+            return httpx.Response(413, text="<html>Request Entity Too Large</html>")
         return httpx.Response(status, json={"data": [{"b64_json": encoded}]})
 
     async def put(key, value, *, nx, ex):
@@ -128,7 +130,7 @@ async def test_quote_render_replay(monkeypatch):
         assert calls[-1]["quota"] == 320 and set(calls[-1]) == {"prompt", "jpeg", "quota"}
         assert (await client.post(render, json=body)).status_code == 409
         assert len(calls) == 2
-        for status in (409, 402, 429, 403, 504):
+        for status in (409, 402, 429, 403, 504, 413, 503):
             body["quote_id"] = (await client.post("/parallel-life/quote")).json()["data"][
                 "quote_id"
             ]
@@ -136,5 +138,11 @@ async def test_quote_render_replay(monkeypatch):
             assert failed.status_code == (502 if status == 504 else status)
             if status == 403:
                 assert failed.json()["code"] == "workspace_ai_account_unbound"
+            if status == 413:
+                assert failed.json()["code"] == "life_request_too_large"
+            if status == 402:
+                assert failed.json()["code"] == "workspace_ai_insufficient_quota"
+            if status == 503:
+                assert failed.json()["code"] == "life_unavailable"
         assert broker.acquire.await_count == broker.release.await_count
-        assert len(calls) == 12
+        assert len(calls) == 16

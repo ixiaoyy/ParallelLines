@@ -19,6 +19,7 @@ const dialog = ref<HTMLDialogElement>();
 const upload = ref<HTMLInputElement>();
 const work = ref<Work | undefined>(props.work);
 const photo = ref("");
+const originalInfo = ref("");
 const idea = ref(props.work?.idea || props.params?.get("idea")?.slice(0, 240) || "");
 const scene = ref(props.params?.get("scene")?.slice(0, 240) || "");
 const pending = ref("");
@@ -73,7 +74,8 @@ async function getQuote() {
     if (offer.owner !== props.owner) throw new Error("账号已切换，请刷新页面。");
     quote.value = offer;
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : "未能获取报价，请刷新后再试。";
+    error.value = e instanceof ApiError && e.code !== "request_failed" && e.code !== "life_interrupted"
+      ? e.message : "未能获取报价，请重新询价。";
   } finally {
     pending.value = "";
   }
@@ -87,7 +89,13 @@ async function select(file?: Blob) {
   needsConversion.value = false;
   pending.value = "正在准备照片";
   try {
-    photo.value = await compress(file);
+    // 超大文件不解码，只展示可确认的体积；像素超限时仍显示原始尺寸。
+    originalInfo.value = file.size < 1024 * 1024
+      ? `${Math.ceil(file.size / 1024)} KiB`
+      : `${Math.ceil(file.size / 1024 / 1024 * 100) / 100} MiB`;
+    photo.value = await compress(file, 1600, (width, height) => {
+      originalInfo.value += ` · ${width} × ${height} 像素`;
+    });
   } catch (e) {
     needsConversion.value = e instanceof UnsupportedHeic;
     error.value = e instanceof Error && !(e instanceof DOMException) ? e.message : "照片无法读取，请更换一张。";
@@ -120,8 +128,18 @@ async function generate() {
     await storeWork(false);
     if (!session.signal.aborted && !unsaved.value) showingFoil.value = true;
   } catch (e) {
-    error.value = e instanceof ApiError && e.status < 500 ? e.message
-      : "未收到完整结果。请先核对钱包记录，系统不会自动重试。";
+    // 代理也可能直接返回没有业务错误码的 413；不将请求上限当作原图上限。
+    if (e instanceof ApiError && e.status === 413) {
+      error.value = "生成请求超过服务大小限制，请缩小照片后重试。";
+    } else if (e instanceof ApiError && e.code === "workspace_ai_invalid_image") {
+      error.value = "压缩副本校验失败，请换一张照片。副本须为 JPEG，长边不超过 1600 像素、大小不超过 256 KiB。";
+    } else if (e instanceof ApiError && e.code === "life_unavailable") {
+      error.value = "图片生成服务暂时不可用，请先核对钱包记录，稍后再试。";
+    } else if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.code !== "request_failed") {
+      error.value = e.message;
+    } else {
+      error.value = "未能确认生成结果，请先核对钱包记录，避免重复扣费。系统不会自动重试。";
+    }
   } finally {
     pending.value = "";
   }
@@ -276,7 +294,8 @@ function close() {
                 <input ref="upload" hidden type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                   @change="select(($event.target as HTMLInputElement).files?.[0])" />
                 <button class="life-secondary" @click="upload?.click()"><PictureOutlined /> {{ photo ? '更换照片' : '选择' + play.input }}</button>
-                <small>JPG、PNG、WebP 或本机支持的 HEIC<br />最大 9 MiB · 5000 万像素</small>
+                <small>JPG、PNG、WebP 或本机支持的 HEIC<br />原图上限：9 MiB · 5000 万像素</small>
+                <small v-if="originalInfo">当前原图：{{ originalInfo }}</small>
                 <a v-if="needsConversion" :href="SITE_LINKS.tools + 'converters/convert-to-jpg'" target="_blank"
                   rel="noopener noreferrer">打开工具箱转 JPG ↗</a>
               </template>

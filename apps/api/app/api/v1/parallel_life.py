@@ -69,13 +69,29 @@ async def _exchange(broker: WorkspaceAi, claims: dict, payload: dict) -> dict:
                 content=wire,
                 timeout=httpx.Timeout(92, connect=3, write=5, pool=2),
             ) as upstream:
+                # 内部代理可能直接返回 HTML 413；不透传正文，也不把限额误报成服务故障。
+                if upstream.status_code == 413 and not quote:
+                    raise AppError(
+                        "life_request_too_large",
+                        "生成请求超过服务大小限制，请缩小照片后重试。",
+                        status_code=413,
+                    )
                 if upstream.status_code == 409:
                     raise AppError("life_requote", "价格已更新，请重新确认。", status_code=409)
                 if upstream.status_code != 200:
                     if upstream.status_code in (401, 402, 403, 429):
-                        raise await _upstream_status(upstream)
+                        error = await _upstream_status(upstream)
+                        if error.status_code == 402:
+                            raise AppError(
+                                "workspace_ai_insufficient_quota",
+                                "钱包额度不足，请充值后再试。",
+                                status_code=402,
+                            )
+                        raise error
+                    if upstream.status_code == 504:
+                        raise AppError("life_interrupted", "图片服务响应超时。", status_code=504)
                     raise AppError(
-                        "life_unavailable", "图片通道暂不可用，请稍后再试。", status_code=503
+                        "life_unavailable", "图片生成服务暂时不可用，请稍后再试。", status_code=503
                     )
                 body = bytearray()
                 async for chunk in upstream.aiter_bytes(65536):
@@ -140,7 +156,7 @@ async def render_life(
         photo = await asyncio.to_thread(normalize_workspace_image, data.image)
         quota = await broker.redis.getdel(f"life:quote:{claims['sid']}:{data.quote_id}")
         if quota is None:
-            raise AppError("life_requote", "报价已使用或过期，请重新确认。", status_code=409)
+            raise AppError("life_requote", "报价已使用或过期，请重新询价。", status_code=409)
         result = await _exchange(
             broker,
             claims,
