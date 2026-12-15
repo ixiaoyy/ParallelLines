@@ -25833,6 +25833,11 @@
                     "title": "Quote Id",
                     "type": "string"
                   },
+                  "reference": {
+                    "default": "",
+                    "title": "Reference",
+                    "type": "string"
+                  },
                   "scene": {
                     "default": "",
                     "maxLength": 240,
