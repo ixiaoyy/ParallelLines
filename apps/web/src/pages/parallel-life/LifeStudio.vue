@@ -1,0 +1,300 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { CloseOutlined, DeleteOutlined, DownloadOutlined, HeartFilled, HeartOutlined, LoadingOutlined, PictureOutlined, ShareAltOutlined } from "@ant-design/icons-vue";
+import { useRouter } from "vue-router";
+import { SITE_LINKS } from "@/shared/site/links";
+import { ApiError, apiPost, hasAccessToken } from "@/shared/api/client";
+import type { ApiSchema } from "@/shared/api/generated";
+import { createSpaceJournal } from "@/features/space/api";
+import { uploadFile } from "@/features/uploads/api";
+import { compress, markFavorite, remove, save, UnsupportedHeic } from "./album";
+import { daily, loginReturn, recipe, surprise, today, type Play, type Work } from "./plays";
+
+import LifeFoil from "./LifeFoil.vue";
+
+const showingFoil = ref(false);
+const props = defineProps<{ play: Play; owner: string; work?: Work; params?: URLSearchParams }>();
+const emit = defineEmits<{ close: [] }>();
+const dialog = ref<HTMLDialogElement>();
+const upload = ref<HTMLInputElement>();
+const work = ref<Work | undefined>(props.work);
+const photo = ref("");
+const idea = ref(props.work?.idea || props.params?.get("idea")?.slice(0, 240) || "");
+const scene = ref(props.params?.get("scene")?.slice(0, 240) || "");
+const pending = ref("");
+const error = ref("");
+const message = ref("");
+const quote = ref<ApiSchema<"LifeQuote">>();
+const continuing = ref(false);
+const sharing = ref(false);
+const published = ref(false);
+const unsaved = ref(false);
+const card = computed(() => work.value?.card);
+const universe = props.play.id === surprise.id ? props.params?.get("universe") || "" : "";
+const isBlind = [surprise.id, daily.id].includes(props.play.id);
+const sameScene = props.params?.has("scene");
+const title = computed(() => continuing.value ? "续写人生" : props.play.title);
+const ready = computed(() => !!photo.value && (props.play.id !== "custom" || !!idea.value.trim()) &&
+  (!(continuing.value || sameScene) || !!scene.value.trim()));
+const result = computed(() => work.value && !continuing.value ? work.value : null);
+const router = useRouter();
+const needsConversion = ref(false);
+
+/** 只有显式点击登录才暂存同款参数，绝不包含图片。 */
+async function login() {
+  const url = new URL(recipe({ mode: props.play.id, idea: idea.value, scene: scene.value,
+    card: universe ? { universe } : null }));
+  let redirect: string;
+  try {
+    redirect = loginReturn(url);
+  } catch {
+    error.value = "无法暂存同款内容。登录后请再打开原链接。";
+    redirect = url.pathname;
+  }
+  await router.push({ name: "auth", query: { redirect } });
+}
+const session = new AbortController();
+const fields = [["物种", "species"], ["职业", "job"], ["常驻地点", "home"], ["特殊能力", "gift"], ["人生格言", "motto"]] as const;
+
+onMounted(() => dialog.value?.showModal());
+onUnmounted(() => session.abort());
+// 选择照片后只询价一次，编辑故事或试选分支不会触发网络请求。
+watch(photo, value => { if (value && !quote.value) void getQuote(); });
+
+/** 仅在照片准备好后询价，不上传照片。 */
+async function getQuote() {
+  if (session.signal.aborted || !props.owner) return;
+  error.value = "";
+  pending.value = "正在查询额度";
+  try {
+    const offer = await apiPost<ApiSchema<"LifeQuote">, object>("/parallel-life/quote", {}, {
+      signal: AbortSignal.any([session.signal, AbortSignal.timeout(15_000)]),
+    });
+    if (offer.owner !== props.owner) throw new Error("账号已切换，请刷新页面。");
+    quote.value = offer;
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : "未能获取报价，请刷新后再试。";
+  } finally {
+    pending.value = "";
+  }
+}
+
+/** 拍照、文件和续写都走相同的本地压图。 */
+async function select(file?: Blob) {
+  if (!file) return;
+  error.value = "";
+  photo.value = "";
+  needsConversion.value = false;
+  pending.value = "正在准备照片";
+  try {
+    photo.value = await compress(file);
+  } catch (e) {
+    needsConversion.value = e instanceof UnsupportedHeic;
+    error.value = e instanceof Error && !(e instanceof DOMException) ? e.message : "照片无法读取，请更换一张。";
+  } finally {
+    pending.value = "";
+    if (upload.value) upload.value.value = "";
+  }
+}
+
+/** 一次点击只消费一次报价；失败只能重新询价，成功时先展示、再保存。 */
+async function generate() {
+  if (pending.value || !ready.value || !quote.value) return;
+  const offer = quote.value;
+  quote.value = undefined;
+  pending.value = "正在穿越，请留在此页";
+  message.value = error.value = "";
+  try {
+    const data = await apiPost<ApiSchema<"LifeResult">, object>("/parallel-life/render", {
+      quote_id: offer.quote_id, image: photo.value, mode: props.play.id,
+      idea: idea.value.trim(), scene: scene.value.trim(), continuation: continuing.value, universe: card.value?.universe || universe,
+    }, { signal: AbortSignal.any([session.signal, AbortSignal.timeout(110_000)]) });
+    if (session.signal.aborted) return;
+    work.value = { ...data, mode: props.play.id, owner: props.owner, created: Date.now(),
+      id: crypto.randomUUID(), idea: idea.value.trim(), scene: scene.value.trim(), favorite: false };
+    continuing.value = false;
+    unsaved.value = true;
+    photo.value = "";
+    published.value = false;
+    // 先落盘再开包；重播只读已生成结果，不增加钱包请求。
+    await storeWork(false);
+    if (!session.signal.aborted && !unsaved.value) showingFoil.value = true;
+  } catch (e) {
+    error.value = e instanceof ApiError && e.status < 500 ? e.message
+      : "未收到完整结果。请先核对钱包记录，系统不会自动重试。";
+  } finally {
+    pending.value = "";
+  }
+}
+
+/** 写入失败保留当前作品与下载入口，不冒充已收藏。 */
+async function storeWork(toggle: boolean) {
+  if (!work.value) return;
+  const next = { ...work.value, favorite: toggle ? !work.value.favorite : work.value.favorite };
+  pending.value = "保存中";
+  error.value = "";
+  try {
+    if (toggle) await markFavorite(next);
+    else await save(next);
+    unsaved.value = false;
+    work.value = next;
+  } catch {
+    if (toggle) {
+      error.value = "收藏状态未更新，请检查本机空间或重新打开图鉴。";
+      return;
+    }
+    unsaved.value = true;
+    error.value = "本机保存失败，请先下载，释放空间后重试保存。";
+  } finally {
+    pending.value = "";
+  }
+}
+
+/** 新一幕只使用上一张成片作为参考，不重传初始照片。 */
+async function nextScene() {
+  if (!work.value) return;
+  scene.value = message.value = "";
+  continuing.value = true;
+  try {
+    await select(await (await fetch(work.value.image)).blob());
+  } catch {
+    error.value = "无法读取原作品，请返回图鉴后重新打开。";
+  }
+}
+
+/** 公开前再次确认，复用圈子图片上传与动态发布，不上传原照。 */
+async function publish() {
+  const current = work.value;
+  if (!current || pending.value || published.value) return;
+  if (!hasAccessToken()) {
+    error.value = "登录已过期，请重新登录后从图鉴发布。";
+    return;
+  }
+  pending.value = "正在发布";
+  error.value = message.value = "";
+  try {
+    const blob = await (await fetch(current.image)).blob();
+    if (session.signal.aborted) return;
+    const uploaded = await uploadFile(new File([blob], blob.type === "image/png" ? "life.png" : "life.jpg", { type: blob.type }), "space_image");
+    if (session.signal.aborted || !hasAccessToken() || !uploaded.is_image || !uploaded.url) throw new Error();
+    const text = current.card ? current.card.name + " · " + current.card.job + "。 " + current.card.story : props.play.title;
+    const post = await createSpaceJournal({
+      entry_date: today(), content: "平行人生 · " + text + "（AI 创作）\n" + recipe(current),
+      tags: ["平行人生"], visibility: "public", media_urls: [uploaded.url],
+      mood: "", weather: "", card_theme: "paper", checklist: [],
+    });
+    if (post.user_id !== props.owner || !post.id) throw new Error();
+    published.value = true;
+    message.value = "已发布到圈子";
+    sharing.value = false;
+  } catch {
+    error.value = "发布结果未确认，请先到圈子核对，避免重复发布。";
+  } finally {
+    pending.value = "";
+  }
+}
+
+/** 只移除本机副本。 */
+async function discard() {
+  if (!work.value || !window.confirm("从本机移除这张作品？已分享的动态不受影响。")) return;
+  pending.value = "正在移除";
+  try {
+    await remove(work.value);
+    emit("close");
+  } catch {
+    error.value = "移除失败，请稍后再试。";
+  } finally {
+    pending.value = "";
+  }
+}
+
+/** 在途操作不能意外关闭，保存失败时保留下载机会。 */
+function close() {
+  if (!pending.value && (!unsaved.value || window.confirm("作品尚未保存，仍要关闭吗？"))) emit("close");
+}
+</script>
+
+<template>
+  <dialog ref="dialog" class="life-studio" :class="{ compact: !photo && !result, unwrapping: showingFoil }" aria-labelledby="life-title" @cancel.prevent="close" @click.self="close">
+    <LifeFoil v-if="showingFoil && result" :work="result" @done="showingFoil = false"
+      @failed="showingFoil = false; message = '当前设备无法展示 3D 闪卡，已保留成片。'" />
+    <section v-else>
+      <button class="life-close" aria-label="关闭" :disabled="!!pending" @click="close"><CloseOutlined /></button>
+      <div v-if="result || photo" class="life-frame">
+        <img :src="result?.image || photo" :alt="result ? '生成作品' : '参考照'" />
+        <small v-if="!result">参考照</small>
+        <div v-if="pending" role="status"><LoadingOutlined /> {{ pending }}</div>
+      </div>
+      <div class="life-controls">
+        <span v-if="!result && !photo" class="life-icon" aria-hidden="true">{{ play.icon }}</span>
+        <small v-if="card">平行宇宙 #{{ card.universe }}</small>
+        <small v-else>{{ result ? 'AI 创作 · ' + result.day : params ? '同款穿越' : '平行人生' }}</small>
+        <h2 id="life-title">{{ result && card ? card.name : title }}</h2>
+        <template v-if="result">
+          <template v-if="card">
+            <dl><template v-for="[label, key] in fields" :key="key"><dt>{{ label }}</dt><dd>{{ card[key] }}</dd></template></dl>
+            <p>{{ card.story }}</p>
+          </template>
+          <p v-if="result.idea">{{ result.idea }}</p>
+          <p v-if="result.scene">{{ result.scene }}</p>
+          <small>{{ unsaved ? '尚未保存' : '保存在本机图鉴' }} · AI 模拟</small>
+          <button class="life-secondary" :disabled="!!pending" @click="showingFoil = true">查看 3D 闪卡</button>
+          <div class="life-actions">
+            <button :disabled="!!pending || unsaved" @click="storeWork(true)"><HeartFilled v-if="result.favorite" class="life-heart" /><HeartOutlined v-else />{{ result.favorite ? '已收藏' : '收藏' }}</button>
+            <a :href="result.image" :download="title + (result.image.startsWith('data:image/png') ? '.png' : '.jpg')"><DownloadOutlined />下载</a>
+            <button :disabled="!!pending || published" @click="sharing = !sharing"><ShareAltOutlined />圈子</button>
+            <button aria-label="移除作品" :disabled="!!pending" @click="discard"><DeleteOutlined /></button>
+          </div>
+          <template v-if="unsaved && !pending">
+            <small>保存到本机图鉴后才能收藏或续写。</small>
+            <button class="life-secondary" @click="storeWork(false)">重试保存 · 不扣额度</button>
+          </template>
+          <template v-if="sharing">
+            <p>作品和同款玩法（含自定义设想、身份编号及续写场景）将公开发布到圈子。请确认已获得相关人员同意。</p>
+            <button class="life-primary" :disabled="!!pending" @click="publish">确认公开发布</button>
+            <button :disabled="!!pending" @click="sharing = false">取消</button>
+          </template>
+          <button v-else class="life-primary" :disabled="!!pending || unsaved" @click="nextScene">续写人生</button>
+        </template>
+        <template v-else>
+          <p v-if="isBlind && !continuing">{{ universe ? '用你的照片走进同一个宇宙。' : play.id === 'daily' ? '每天一个新身份。今日作品可以在本机图鉴里重温。' : '下一次醒来，你会住在哪里，做着什么工作？生成后揭晓你的身份卡。' }}</p>
+          <p v-if="play.group === 4">年龄变化为 AI 模拟，不代表真实过去或未来。</p>
+          <template v-if="owner">
+            <fieldset :disabled="!!pending">
+              <label v-if="play.id === 'custom' && !continuing">假如我…
+                <textarea v-model="idea" maxlength="240" placeholder="住在月球，在陨石坑边开花店" />
+              </label>
+              <div v-if="continuing && card?.next_scenes?.length" class="life-forks">
+                <small>选择一个走向，或自己写下一幕</small>
+                <button v-for="option in card.next_scenes" :key="option" type="button"
+                  :aria-pressed="scene === option" @click="scene = option">{{ option }}</button>
+              </div>
+              <label v-if="continuing || sameScene">下一幕
+                <textarea v-model="scene" maxlength="240" placeholder="傍晚下班，骑车去海边看日落…" />
+              </label>
+              <template v-if="!continuing">
+                <input ref="upload" hidden type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+                  @change="select(($event.target as HTMLInputElement).files?.[0])" />
+                <button class="life-secondary" @click="upload?.click()"><PictureOutlined /> {{ photo ? '更换照片' : '选择' + play.input }}</button>
+                <small>JPG、PNG、WebP 或本机支持的 HEIC<br />最大 9 MiB · 5000 万像素</small>
+                <a v-if="needsConversion" :href="SITE_LINKS.tools + 'converters/convert-to-jpg'" target="_blank"
+                  rel="noopener noreferrer">打开工具箱转 JPG ↗</a>
+              </template>
+              <small>请使用已获授权的照片。确认生成后，压缩副本将发往云端模型处理。</small>
+              <small>生成后拆开专属闪卡。款式仅影响卡面装饰，拆包和重看不另扣额度。</small>
+              <button v-if="ready && !quote && !pending" class="life-secondary" @click="getQuote">重新询价</button>
+              <button v-else class="life-primary" :disabled="!ready || !quote" @click="generate">
+                {{ quote ? '生成 1 张 · 预计 ' + quote.quota.toLocaleString() + ' 额度' : '生成 1 张' }}
+              </button>
+              <button v-if="continuing" @click="continuing = false; photo = ''; quote = undefined; error = ''">返回作品</button>
+            </fieldset>
+          </template>
+          <button v-else class="life-primary" @click="login">登录后创作</button>
+        </template>
+        <small v-if="!photo && !result && pending" role="status">{{ pending }}</small>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <p v-if="message" role="status">{{ message }}</p>
+      </div>
+    </section>
+  </dialog>
+</template>

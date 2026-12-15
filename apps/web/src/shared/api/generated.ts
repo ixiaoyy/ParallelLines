@@ -423,6 +423,12 @@ export interface components {
     ApiResponse_InteractionStateResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_LifeQuote_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_LifeResult_: {
+      [key: string]: unknown;
+    };
     ApiResponse_list_AdminBackgroundJobLogResponse__: {
       [key: string]: unknown;
     };
@@ -1666,6 +1672,27 @@ export interface components {
       target_type: "post" | "topic";
     };
     JsonValue: unknown;
+    LifeIdentity: {
+      gift: string;
+      home: string;
+      job: string;
+      motto: string;
+      name: string;
+      next_scenes: Array<string>;
+      species: string;
+      story: string;
+      universe: string;
+    };
+    LifeQuote: {
+      owner: string;
+      quota: number;
+      quote_id: string;
+    };
+    LifeResult: {
+      card: components["schemas"]["LifeIdentity"] | null;
+      day: string;
+      image: string;
+    };
     LoginRequest: {
       account: string;
       password: string;
@@ -3509,6 +3536,12 @@ export interface paths {
     };
     "/api/v1/notifications/stream": {
       get: { response: unknown; operationId: "stream_notifications_api_v1_notifications_stream_get" };
+    };
+    "/api/v1/parallel-life/quote": {
+      post: { response: components["schemas"]["ApiResponse_LifeQuote_"]; operationId: "quote_life_api_v1_parallel_life_quote_post" };
+    };
+    "/api/v1/parallel-life/render": {
+      post: { response: components["schemas"]["ApiResponse_LifeResult_"]; operationId: "render_life_api_v1_parallel_life_render_post" };
     };
     "/api/v1/posts/{post_id}": {
       delete: { response: components["schemas"]["ApiResponse_PostResponse_"]; operationId: "delete_post_api_v1_posts__post_id__delete" };

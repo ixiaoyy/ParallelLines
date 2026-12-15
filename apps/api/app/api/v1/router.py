@@ -23,6 +23,7 @@ from app.api.v1 import (
     migrations,
     moderation,
     notifications,
+    parallel_life,
     posts,
     search,
     site,
@@ -72,5 +73,6 @@ api_router.include_router(space.router)
 api_router.include_router(wish_tree.router)
 api_router.include_router(workspace.router)
 api_router.include_router(workspace_ai.router)
+api_router.include_router(parallel_life.router)
 api_router.include_router(drafts.router)
 api_router.include_router(api_seo_router)

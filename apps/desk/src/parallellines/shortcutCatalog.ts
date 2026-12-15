@@ -40,6 +40,7 @@ export const toolShortcuts: ShortcutEntry[] = [
 ]
 
 export const siteShortcuts: ShortcutEntry[] = [
+  { title: '平行人生', desc: '用一张照片探索另一个世界的自己', url: mainSite + '/parallel-life', icon: '映', color: '#2563eb', category: 'sites', keywords: 'AI 时光旅行 变猫 宠物 随机穿越 图鉴' },
   { title: '圈子社区', desc: '平行线公开版块与成员讨论', url: 'https://forum.pingxingxian.space/', icon: '圈', color: '#047857', category: 'sites', keywords: '论坛 帖子' },
   { title: '个人 AI 聊天', desc: '多模型对话与个人连接', url: 'https://chat.pingxingxian.space/', icon: 'AI', color: '#6d28d9', category: 'sites', keywords: '问答 对话' },
   { title: '游戏目录', desc: '浏览平行线游戏与目录合集', url: mainSite + '/games', icon: '游', color: '#1d4ed8', category: 'sites' },

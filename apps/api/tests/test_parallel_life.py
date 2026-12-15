@@ -1,0 +1,140 @@
+"""隔离验证照片契约、报价与复用；不访问数据库、钱包或真实模型。"""
+
+import base64
+import json
+import re
+import time
+from io import BytesIO
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from PIL import Image
+
+from app.api.v1 import parallel_life as api
+from app.core.exceptions import AppError
+from app.db.session import get_session
+from app.services.parallel_life import PRESETS, LifeInput, prepare_life
+
+
+def test_presets_and_identity():
+    """文档、页面和创作指令必须成套；同款与续写复用身份。"""
+    root = Path(__file__).resolve().parents[3]
+    doc = (root / "PARALLEL_LIFE.md").read_text(encoding="utf8")
+    plays = (root / "apps/web/src/pages/parallel-life/plays.ts").read_text(encoding="utf8")
+    assert len(PRESETS) == 39
+    assert re.findall(r"^\| ([a-z]+) \|", doc, re.M) == list(PRESETS)
+    assert re.findall(r'^  \{ id: "([a-z]+)", title:', plays, re.M) == list(PRESETS)
+    for mode in PRESETS:
+        assert PRESETS[mode] in doc
+        item = LifeInput(mode=mode, quote_id="a" * 32, image="")
+        assert PRESETS[mode] in prepare_life(item, "1", "2026-12-14")[0]
+        sequel = item.model_copy(update={"continuation": True, "scene": "去旅行"})
+        follow = prepare_life(sequel, "1", "2026-12-14")[0]
+        assert PRESETS[mode] not in follow and "去旅行" in follow
+    daily = LifeInput(mode="daily", quote_id="a" * 32, image="")
+    _, card = prepare_life(daily, "1", "2026-12-14")
+    assert card and len(set(card.next_scenes)) == 2
+    for scene in card.next_scenes:
+        follow = daily.model_copy(
+            update={"scene": scene, "continuation": True, "universe": card.universe}
+        )
+        prompt, next_card = prepare_life(follow, "1", "2026-12-15")
+        assert next_card == card and scene in prompt and card.job in prompt
+    assert card and prepare_life(daily, "1", "2026-12-14")[1] == card
+    assert prepare_life(daily, "1", "2026-12-15")[1] != card
+    same = daily.model_copy(update={"mode": "random", "universe": card.universe, "scene": "逛街"})
+    prompt, other = prepare_life(same, "2", "2026-12-15")
+    assert other == card and "新照片" in prompt
+    same.continuation = True
+    assert "续集" in prepare_life(same, "1", "2026-12-15")[0]
+
+
+@pytest.mark.asyncio
+async def test_quote_render_replay(monkeypatch):
+    """真实 FastAPI 入口，替换会话、Redis 与模型传输，检查报价单次消费与失败释放。"""
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[get_session] = lambda: AsyncMock()
+
+    @app.exception_handler(AppError)
+    async def error(_request: Request, exc: AppError):
+        return JSONResponse({"code": exc.code}, status_code=exc.status_code)
+
+    login = SimpleNamespace(user=SimpleNamespace(id=42), session=SimpleNamespace(id="first"))
+    monkeypatch.setattr(api, "resolve_main_bearer_session", AsyncMock(return_value=login))
+    monkeypatch.setattr(api, "decode_token", lambda *a, **kw: {"exp": int(time.time()) + 180})
+    calls, quotes = [], {}
+    output = BytesIO()
+    Image.new("RGB", (32, 32)).save(output, "JPEG")
+    encoded = base64.b64encode(output.getvalue()).decode()
+    status = 200
+
+    def gateway(request: httpx.Request):
+        assert request.url.path == "/workspace-ai/internal/v1/images/edits"
+        assert request.headers["X-Workspace-AI-Ticket"] == "isolated"
+        body = json.loads(request.content)
+        calls.append(body)
+        if body == {"quote": True}:
+            return httpx.Response(200, json={"quota": 320})
+        if status == 504:
+            raise httpx.ReadTimeout("fixture")
+        if status == 403:
+            return httpx.Response(status, json={"error": {"code": "workspace_ai_account_unbound"}})
+        return httpx.Response(status, json={"data": [{"b64_json": encoded}]})
+
+    async def put(key, value, *, nx, ex):
+        assert nx and ex == 300
+        quotes[key] = value
+        return True
+
+    async def pop(key):
+        return quotes.pop(key, None)
+
+    broker = SimpleNamespace(
+        redis=SimpleNamespace(set=put, getdel=pop),
+        url="https://isolated.invalid",
+        secret="fixture",
+        acquire=AsyncMock(),
+        release=AsyncMock(),
+        issue=AsyncMock(return_value="isolated"),
+        client=lambda: httpx.AsyncClient(transport=httpx.MockTransport(gateway)),
+    )
+    monkeypatch.setattr(api, "WorkspaceAi", lambda settings: broker)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://local"
+    ) as client:
+        assert (await client.post("/parallel-life/quote")).status_code == 401
+        client.headers["Authorization"] = "Bearer fixture"
+        quote = (await client.post("/parallel-life/quote")).json()["data"]
+        assert quote["quota"] == 320 and quote["owner"] == "42"
+        body = dict(mode="random", quote_id=quote["quote_id"], image=api.IMAGE_PREFIX + encoded)
+        render = "/parallel-life/render"
+        assert (await client.post(render, json={**body, "model": "override"})).status_code == 422
+        assert (
+            await client.post(render, json={**body, "image": "https://invalid"})
+        ).status_code == 422
+        login.session.id = "other"
+        assert (await client.post(render, json=body)).status_code == 409
+        login.session.id = "first"
+        result = await client.post(render, json=body)
+        assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
+        card = result.json()["data"]["card"]
+        assert card["job"] in calls[-1]["prompt"] and card["species"] in calls[-1]["prompt"]
+        assert calls[-1]["quota"] == 320 and set(calls[-1]) == {"prompt", "jpeg", "quota"}
+        assert (await client.post(render, json=body)).status_code == 409
+        assert len(calls) == 2
+        for status in (409, 402, 429, 403, 504):
+            body["quote_id"] = (await client.post("/parallel-life/quote")).json()["data"][
+                "quote_id"
+            ]
+            failed = await client.post(render, json=body)
+            assert failed.status_code == (502 if status == 504 else status)
+            if status == 403:
+                assert failed.json()["code"] == "workspace_ai_account_unbound"
+        assert broker.acquire.await_count == broker.release.await_count
+        assert len(calls) == 12

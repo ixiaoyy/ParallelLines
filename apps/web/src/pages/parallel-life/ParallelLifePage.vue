@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  AppstoreOutlined, CalendarOutlined, HeartFilled, PictureOutlined, PlusOutlined, SwapOutlined,
+} from "@ant-design/icons-vue";
+import { useCurrentUser } from "@/features/auth/queries";
+import { SITE_LINKS } from "@/shared/site/links";
+import { apiSessionRevision } from "@/shared/api/client";
+import { dailyEntry, entries, readWork } from "./album";
+import { byId, categories, custom, daily, plays, resumeRecipe, surprise, today, type Entry, type Play, type Work } from "./plays";
+import LifeStudio from "./LifeStudio.vue";
+import "./life.scss";
+
+const me = useCurrentUser();
+const owner = computed(() => me.data.value?.id ?? "");
+const category = ref(0);
+const inAlbum = ref(false);
+const favorites = ref(false);
+const items = ref<Entry[]>([]);
+const more = ref(false);
+const loading = ref(false);
+const notice = ref("");
+const studio = ref<{ play: Play; work?: Work; params?: URLSearchParams }>();
+const groups = categories.slice(1).map((title, i) => ({
+  title, id: i + 1, plays: plays.filter(play => play.group === i + 1),
+}));
+const visible = computed(() => groups.filter(group => !category.value || category.value === group.id));
+watch([favorites, inAlbum], () => {
+  items.value = [];
+  if (owner.value && inAlbum.value) void load();
+});
+const login = computed(() => ({ name: "auth", query: { redirect: "/parallel-life" } }));
+let revision = 0;
+
+// 账号变化即销毁工作区，过期的本机读请求不能回填下一个账号。
+watch([owner, apiSessionRevision], () => {
+  revision++;
+  items.value = [];
+  studio.value = undefined;
+  notice.value = "";
+  loading.value = false;
+  more.value = false;
+  if (owner.value && inAlbum.value) void load();
+  if (owner.value || !me.isPending.value) openRecipe();
+}, { immediate: true });
+
+/** 分页加载图鉴。存储不可用时仍允许生成并下载当次作品。 */
+async function load(append = false) {
+  const version = ++revision;
+  loading.value = true;
+  notice.value = "";
+  try {
+    const page = await entries(owner.value, favorites.value, append ? items.value.at(-1) : undefined);
+    if (version !== revision) return;
+    items.value = append ? [...items.value, ...page] : page;
+    more.value = page.length === 40;
+  } catch {
+    if (version === revision) notice.value = "无法读取本机图鉴，请检查浏览器存储权限。";
+  } finally {
+    if (version === revision) loading.value = false;
+  }
+}
+
+/** 打开同款只预选模板和公开参数，不自动上传或扣费。 */
+function openRecipe() {
+  if (location.hash.startsWith("#resume=")) {
+    // 恢复到片段，避免同一次登录在会话切换和挂载时重复消费。
+    try {
+      history.replaceState(history.state, "", location.pathname + resumeRecipe(location.hash.slice(8)));
+    } catch {
+      history.replaceState(history.state, "", location.pathname);
+      notice.value = "没能恢复登录前的内容，请重新打开同款链接。";
+      return;
+    }
+  }
+  const params = new URLSearchParams(location.hash.slice(1));
+  const play = byId.get(params.get("play") ?? "");
+  if (play === daily && !studio.value) void choose(daily);
+  else if (play && !studio.value) studio.value = { play, params };
+}
+onMounted(() => {
+  openRecipe();
+  window.addEventListener("hashchange", openRecipe);
+});
+onUnmounted(() => window.removeEventListener("hashchange", openRecipe));
+
+/** 关闭时清理同款片段，避免刷新/换号后再次载入旧输入。 */
+function close() {
+  studio.value = undefined;
+  if (location.hash.startsWith("#play=")) history.replaceState(history.state, "", location.pathname);
+  if (owner.value && inAlbum.value) void load();
+}
+
+/** 点开作品时只读取本人原图。 */
+async function view(entry: Entry) {
+  const version = revision;
+  try {
+    const work = await readWork(entry);
+    if (version === revision) studio.value = { play: byId.get(work.mode)!, work };
+  } catch {
+    if (version === revision) notice.value = "没有找到这张作品，请刷新图鉴。";
+  }
+}
+
+/** 当天已生成则优先展示成片，不重复询价或出图。 */
+async function choose(play: Play) {
+  if (play === daily && owner.value) {
+    const version = revision;
+    try {
+      const previous = await dailyEntry(owner.value, today());
+      if (revision !== version || studio.value) return;
+      if (previous) return void view(previous);
+    } catch {
+      notice.value = "无法确认今日作品，请检查本机存储权限。";
+      return;
+    }
+  }
+  studio.value = { play };
+}
+</script>
+
+<template>
+  <main class="life">
+    <header class="life-head">
+      <div class="life-wrap">
+        <a :href="SITE_LINKS.main" class="life-brand" aria-label="返回平行线首页">
+          <img src="/logo-lines-mark.png" alt="" width="30" height="30" />平行人生
+        </a>
+        <nav>
+          <button :aria-pressed="!inAlbum" @click="inAlbum = false"><AppstoreOutlined /> 探索</button>
+          <button :aria-pressed="inAlbum" @click="inAlbum = true"><PictureOutlined /> 我的图鉴</button>
+        </nav>
+        <button class="life-primary" @click="choose(surprise)"><SwapOutlined /> 随机穿越</button>
+      </div>
+    </header>
+
+    <div class="life-wrap life-body">
+      <p v-if="notice" role="alert">{{ notice }}</p>
+      <template v-if="!inAlbum">
+        <div class="life-toolbar">
+          <div class="life-filters">
+            <button v-for="(label, index) of categories" :key="label" :aria-pressed="category === index"
+              @click="category = index">{{ label }}</button>
+          </div>
+        </div>
+        <div class="life-shortcuts">
+          <button :disabled="loading" @click="choose(daily)">
+            <CalendarOutlined /><span>每日穿越<small>每天遇见一个新身份</small></span>
+          </button>
+          <button @click="choose(custom)">
+            <PlusOutlined /><span>自定义假如<small>写下你自己的奇遇</small></span>
+          </button>
+        </div>
+        <section v-for="group in visible" :key="group.id" class="life-group">
+          <h2>{{ group.title }}</h2>
+          <div class="life-list">
+            <button v-for="play in group.plays" :key="play.id" @click="choose(play)">
+              <span aria-hidden="true">{{ play.icon }}</span>
+              <span>{{ play.title }}<small v-if="play.input !== '单人照'">{{ play.input }}</small></span>
+            </button>
+          </div>
+        </section>
+      </template>
+      <template v-else>
+        <div class="life-toolbar">
+          <div class="life-filters">
+            <button :aria-pressed="!favorites" @click="favorites = false">全部作品</button>
+            <button :aria-pressed="favorites" @click="favorites = true">我的收藏</button>
+          </div>
+          <small>仅保存在此浏览器</small>
+        </div>
+        <div v-if="!owner" class="life-empty"><RouterLink :to="login">登录后查看本机图鉴</RouterLink></div>
+        <template v-else>
+          <div v-if="!items.length && !loading" class="life-empty">
+            <PictureOutlined />
+            <p>{{ favorites ? "点亮作品上的爱心，就会出现在这里。" : "第一次穿越，从一张照片开始。" }}</p>
+            <button class="life-primary" @click="inAlbum = false">去探索</button>
+          </div>
+          <div class="life-grid">
+            <button v-for="item in items" :key="item.id" class="life-tile" @click="view(item)">
+              <div class="life-square">
+                <img :src="item.thumb" alt="" loading="lazy" decoding="async" />
+                <HeartFilled v-if="item.favorite" class="life-liked" />
+              </div>
+              <span>{{ item.card?.name || byId.get(item.mode)?.title }} · {{ item.day.slice(5) }}</span>
+            </button>
+          </div>
+          <button v-if="more" :disabled="loading" class="life-secondary life-more" @click="load(true)">更多作品</button>
+        </template>
+      </template>
+    </div>
+    <LifeStudio v-if="studio" :key="owner" v-bind="studio" :owner="owner" @close="close" />
+  </main>
+</template>

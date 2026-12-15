@@ -1769,6 +1769,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_LifeQuote_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_LifeResult_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_LoginResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -8289,6 +8297,114 @@
         "type": "object"
       },
       "JsonValue": {},
+      "LifeIdentity": {
+        "properties": {
+          "gift": {
+            "title": "Gift",
+            "type": "string"
+          },
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "motto": {
+            "title": "Motto",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_scenes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Next Scenes",
+            "type": "array"
+          },
+          "species": {
+            "title": "Species",
+            "type": "string"
+          },
+          "story": {
+            "title": "Story",
+            "type": "string"
+          },
+          "universe": {
+            "title": "Universe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "universe",
+          "name",
+          "species",
+          "job",
+          "home",
+          "gift",
+          "motto",
+          "story",
+          "next_scenes"
+        ],
+        "title": "LifeIdentity",
+        "type": "object"
+      },
+      "LifeQuote": {
+        "properties": {
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "quota": {
+            "title": "Quota",
+            "type": "integer"
+          },
+          "quote_id": {
+            "title": "Quote Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "quote_id",
+          "quota"
+        ],
+        "title": "LifeQuote",
+        "type": "object"
+      },
+      "LifeResult": {
+        "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LifeIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "image": {
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image",
+          "card",
+          "day"
+        ],
+        "title": "LifeResult",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "account": {
@@ -25653,6 +25769,115 @@
         "summary": "Stream Notifications",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/parallel-life/quote": {
+      "post": {
+        "description": "预估一张作品所需钱包额度；短期报价只供同一会话确认一次。",
+        "operationId": "quote_life_api_v1_parallel_life_quote_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LifeQuote_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Quote Life",
+        "tags": [
+          "parallel-life"
+        ]
+      }
+    },
+    "/api/v1/parallel-life/render": {
+      "post": {
+        "description": "审核模板及单图后原子消费报价，串行占用该账号的工作台额度入口。",
+        "operationId": "render_life_api_v1_parallel_life_render_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "continuation": {
+                    "default": false,
+                    "title": "Continuation",
+                    "type": "boolean"
+                  },
+                  "idea": {
+                    "default": "",
+                    "maxLength": 240,
+                    "title": "Idea",
+                    "type": "string"
+                  },
+                  "image": {
+                    "title": "Image",
+                    "type": "string"
+                  },
+                  "mode": {
+                    "title": "Mode",
+                    "type": "string"
+                  },
+                  "quote_id": {
+                    "pattern": "^[A-Za-z0-9_-]{32}$",
+                    "title": "Quote Id",
+                    "type": "string"
+                  },
+                  "scene": {
+                    "default": "",
+                    "maxLength": 240,
+                    "title": "Scene",
+                    "type": "string"
+                  },
+                  "universe": {
+                    "default": "",
+                    "pattern": "^(?:[0-9]{4})?$",
+                    "title": "Universe",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "quote_id",
+                  "image",
+                  "mode"
+                ],
+                "title": "LifeInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LifeResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Render Life",
+        "tags": [
+          "parallel-life"
         ]
       }
     },

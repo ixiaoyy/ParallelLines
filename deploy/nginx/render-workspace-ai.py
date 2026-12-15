@@ -22,6 +22,7 @@ def render(network: IPv4Network, edge: IPv4Address, main: IPv4Address, gateway: 
     routes = (
         ("/workspace-ai/v1/policy", "GET", main, gateway, 3000, "1k", 6),
         ("/workspace-ai/internal/v1/chat/completions", "POST", main, gateway, 3000, "448k", 92),
+        ("/workspace-ai/internal/v1/images/edits", "POST", main, gateway, 3000, "448k", 92),
         ("/api/v1/workspace/ai/redeem", "POST", gateway, main, 8000, "512", 5),
     )
     lines = [

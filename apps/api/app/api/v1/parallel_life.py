@@ -1,0 +1,168 @@
+"""经工作台一次性票据向图片网关询价与创作。"""
+
+import asyncio
+import json
+import secrets
+import time
+
+import httpx
+from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel, ValidationError
+from redis.exceptions import RedisError
+
+from app.api.v1.dependencies import SettingsDep, TokenDep
+from app.api.v1.workspace_ai import Session, _json_body, _upstream_status
+from app.core.exceptions import AppError
+from app.core.security import decode_token
+from app.schemas.common import ApiResponse
+from app.services.parallel_life import LifeIdentity, LifeInput, prepare_life, shanghai_day
+from app.services.unified_auth import resolve_main_bearer_session
+from app.services.workspace_ai import WorkspaceAi, unavailable
+from app.services.workspace_ai_image import (
+    IMAGE_PREFIX,
+    MAX_VISION_BODY_BYTES,
+    normalize_workspace_image,
+)
+
+router = APIRouter(prefix="/parallel-life", tags=["parallel-life"])
+
+
+class LifeQuote(BaseModel):
+    owner: str
+    quote_id: str
+    quota: int
+
+
+class LifeResult(BaseModel):
+    image: str
+    card: LifeIdentity | None
+    day: str
+
+
+async def _account(settings: SettingsDep, session: Session, token: str) -> dict:
+    """绑定当前主站账号和设备，等待外部服务前结束此只读事务。"""
+    login = await resolve_main_bearer_session(session, settings, token)
+    expires = decode_token(token, settings=settings).get("exp")
+    if type(expires) is not int or expires <= time.time():
+        raise AppError("workspace_ai_session_invalid", "请重新登录主站。", status_code=401)
+    claims = {"sub": str(login.user.id), "sid": str(login.session.id), "exp": expires}
+    await session.rollback()
+    return claims
+
+
+async def _exchange(broker: WorkspaceAi, claims: dict, payload: dict) -> dict:
+    """一次票据对应一次请求；只允许预估额度或有界的单张图片响应。"""
+    quote = payload.get("quote") is True
+    wire = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    ticket = await broker.issue(claims, wire)
+    try:
+        async with asyncio.timeout(10 if quote else 94), broker.client() as client:
+            async with client.stream(
+                "POST",
+                broker.url + "/workspace-ai/internal/v1/images/edits",
+                headers={
+                    "Authorization": f"Bearer {broker.secret}",
+                    "X-Workspace-AI-Ticket": ticket,
+                    "Content-Type": "application/json",
+                    "Accept-Encoding": "identity",
+                },
+                content=wire,
+                timeout=httpx.Timeout(92, connect=3, write=5, pool=2),
+            ) as upstream:
+                if upstream.status_code == 409:
+                    raise AppError("life_requote", "价格已更新，请重新确认。", status_code=409)
+                if upstream.status_code != 200:
+                    if upstream.status_code in (401, 402, 403, 429):
+                        raise await _upstream_status(upstream)
+                    raise AppError(
+                        "life_unavailable", "图片通道暂不可用，请稍后再试。", status_code=503
+                    )
+                body = bytearray()
+                async for chunk in upstream.aiter_bytes(65536):
+                    body.extend(chunk)
+                    if len(body) > (4096 if quote else 12 * 1024 * 1024):
+                        raise ValueError
+                data = json.loads(body)
+                if not isinstance(data, dict):
+                    raise ValueError
+                return data
+    except (httpx.HTTPError, TimeoutError, ValueError):
+        raise AppError(
+            "life_interrupted", "响应中断，请先核对额度记录，未自动重试。", status_code=502
+        ) from None
+
+
+@router.post("/quote", response_model=ApiResponse[LifeQuote])
+async def quote_life(response: Response, settings: SettingsDep, session: Session, token: TokenDep):
+    """预估一张作品所需钱包额度；短期报价只供同一会话确认一次。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    claims = await _account(settings, session, token)
+    broker = WorkspaceAi(settings)
+    result = await _exchange(broker, claims, {"quote": True})
+    quota = result.get("quota")
+    if type(quota) is not int or quota <= 0:
+        raise unavailable()
+    key = secrets.token_urlsafe(24)
+    try:
+        if not await broker.redis.set(f"life:quote:{claims['sid']}:{key}", quota, nx=True, ex=300):
+            raise unavailable()
+    except RedisError:
+        raise unavailable() from None
+    return ApiResponse(data=LifeQuote(owner=claims["sub"], quote_id=key, quota=quota))
+
+
+@router.post(
+    "/render",
+    response_model=ApiResponse[LifeResult],
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": LifeInput.model_json_schema()}},
+        },
+    },
+)
+async def render_life(
+    request: Request, response: Response, settings: SettingsDep, session: Session, token: TokenDep
+):
+    """审核模板及单图后原子消费报价，串行占用该账号的工作台额度入口。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    claims = await _account(settings, session, token)
+    try:
+        data = LifeInput.model_validate_json(await _json_body(request, MAX_VISION_BODY_BYTES))
+    except ValidationError:
+        raise AppError("life_invalid", "请检查照片、玩法或文字长度。", status_code=422) from None
+    sub, day = claims["sub"], shanghai_day()
+    prompt, card = prepare_life(data, sub, day)
+    broker = WorkspaceAi(settings)
+    owner = secrets.token_urlsafe(18)
+    await broker.acquire(sub, owner)
+    try:
+        photo = await asyncio.to_thread(normalize_workspace_image, data.image)
+        quota = await broker.redis.getdel(f"life:quote:{claims['sid']}:{data.quote_id}")
+        if quota is None:
+            raise AppError("life_requote", "报价已使用或过期，请重新确认。", status_code=409)
+        result = await _exchange(
+            broker,
+            claims,
+            {
+                "quota": int(quota),
+                "prompt": prompt,
+                "jpeg": photo.removeprefix(IMAGE_PREFIX),
+            },
+        )
+        # 网关已解码验证过尺寸和格式；不跟随第三方链接，不把上游元数据暴露给浏览器。
+        encoded = result["data"][0]["b64_json"]
+        if not isinstance(encoded, str) or not encoded.startswith(("iVBORw0KGgo", "/9j/")):
+            raise ValueError
+        media = "png" if encoded.startswith("iV") else "jpeg"
+        return ApiResponse(
+            data=LifeResult(image=f"data:image/{media};base64,{encoded}", card=card, day=day)
+        )
+    except RedisError:
+        raise unavailable() from None
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise AppError(
+            "life_invalid_result", "图片返回异常，请先核对额度记录。", status_code=502
+        ) from None
+    finally:
+        await broker.release(sub, owner)

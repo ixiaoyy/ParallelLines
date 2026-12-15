@@ -490,6 +490,8 @@ function shouldRefreshAfterFailure(path: string, response: Response): boolean {
 
 function isRefreshExcludedPath(path: string): boolean {
   return (
+    // 图片生成只允许用户主动确认，401 后不重放付费请求。
+    path === "/parallel-life/render" ||
     // 公开游戏浏览计数每次打开只提交一次，不能在 401 后刷新令牌并自动重发。
     /^\/catalog\/projects\/[^/]+\/views$/.test(path) ||
     path === "/auth/refresh" ||

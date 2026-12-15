@@ -98,6 +98,11 @@ export const router = createRouter({
       },
     },
     ...(!IS_SUBDOMAIN_SITE ? [{
+      path: "/parallel-life",
+      name: "parallel-life",
+      component: () => import("@/pages/parallel-life/ParallelLifePage.vue"),
+      meta: { seo: { title: "平行人生 · {siteTitle}", description: "用一张照片探索另一个世界的自己。", robots: NOINDEX_ROBOTS } },
+    }, {
       path: "/game-library-transfer",
       name: "game-library-transfer",
       component: () => import("@/pages/catalog/GameLibraryTransferPage.vue"),

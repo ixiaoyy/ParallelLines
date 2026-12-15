@@ -93,6 +93,10 @@ const journalDate = computed(() => {
   }).format(date);
 });
 
+// 仅识别主站同款固定路径与参数片段；动态正文始终作为纯文本渲染。
+const lifeLink = computed(() => props.entry.tags?.includes("平行人生") && props.entry.media_urls.length
+  ? props.entry.content.match(/\n(https:\/\/pingxingxian\.space\/parallel-life#play=[a-z]+(?:&(?:universe|idea|scene)=[\w%+.*~-]+)*)$/)?.[1]
+  : undefined);
 const contentRef = ref<HTMLParagraphElement | null>(null);
 const draftSession = useMomentDrafts();
 // 首次渲染就恢复前一版正文的高度和全文入口，避免浏览器完成后退定位后又因测量多出一行。
@@ -324,7 +328,8 @@ function handleChecklistClick(item: SpaceChecklistItem) {
         ref="contentRef"
         class="space-journal-card__content"
         :class="{ 'is-folded': !showFullText }"
-      >{{ entry.content }}</p>
+      >{{ lifeLink ? entry.content.slice(0, -lifeLink.length - 1) : entry.content }}</p>
+      <a v-if="lifeLink" class="space-read-more" :href="lifeLink" target="_blank" rel="noopener noreferrer">用我的照片穿越同款 ↗</a>
       <button
         v-if="overflows || showFullText"
         class="space-read-more"
