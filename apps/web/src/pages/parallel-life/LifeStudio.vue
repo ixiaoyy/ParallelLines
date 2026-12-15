@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { CloseOutlined, DeleteOutlined, DownloadOutlined, HeartFilled, HeartOutlined, LoadingOutlined, PictureOutlined, ShareAltOutlined } from "@ant-design/icons-vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { SITE_LINKS } from "@/shared/site/links";
 import { ApiError, apiPost, hasAccessToken } from "@/shared/api/client";
 import type { ApiSchema } from "@/shared/api/generated";
@@ -20,7 +20,10 @@ const dialog = ref<HTMLDialogElement>();
 const upload = ref<HTMLInputElement>();
 const work = ref<Work | undefined>(props.work);
 const photo = ref("");
-const canUsePersona = computed(() => !!props.owner && ["cat", "dog", "animal"].includes(props.play.id));
+const route = useRoute();
+// 首次上线只通过预览链接开放操作，待真实双图和扣费验收后再开放普通入口。
+const canUsePersona = computed(() => route.query["persona-preview"] === "1" &&
+  !!props.owner && ["cat", "dog", "animal"].includes(props.play.id));
 const persona = ref<Persona>();
 const originalInfo = ref("");
 const idea = ref(props.work?.idea || props.params?.get("idea")?.slice(0, 240) || "");

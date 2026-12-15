@@ -142,7 +142,7 @@ test("专属形象只随确认生成发送，支持改名、重用与独立删�
     requests.push(route.request().postDataJSON());
     return route.fulfill({ json: { data: { image, card: null, day: "2026-12-15" } } });
   });
-  await page.goto("/parallel-life");
+  await page.goto("/parallel-life?persona-preview=1");
   const dialog = page.locator("dialog");
   const pick = async () => {
     await page.getByText("猫化的我", { exact: true }).click();
