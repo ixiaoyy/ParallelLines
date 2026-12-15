@@ -154,6 +154,13 @@ async def render_life(
     await broker.acquire(sub, owner)
     try:
         photo = await asyncio.to_thread(normalize_workspace_image, data.image)
+        # 两张图都通过校验后再消费报价；无形象时保持原单图报文。
+        images = {"jpeg": photo.removeprefix(IMAGE_PREFIX)}
+        if data.reference:
+            reference = await asyncio.to_thread(
+                normalize_workspace_image, data.reference, reference=True
+            )
+            images["reference"] = reference.removeprefix(IMAGE_PREFIX)
         quota = await broker.redis.getdel(f"life:quote:{claims['sid']}:{data.quote_id}")
         if quota is None:
             raise AppError("life_requote", "报价已使用或过期，请重新询价。", status_code=409)
@@ -163,7 +170,7 @@ async def render_life(
             {
                 "quota": int(quota),
                 "prompt": prompt,
-                "jpeg": photo.removeprefix(IMAGE_PREFIX),
+                **images,
             },
         )
         # 网关已解码验证过尺寸和格式；不跟随第三方链接，不把上游元数据暴露给浏览器。

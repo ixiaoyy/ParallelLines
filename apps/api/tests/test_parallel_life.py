@@ -85,6 +85,16 @@ def test_animal_likeness(mode, markers):
     assert "佩戴状态和归属" in follow
 
 
+@pytest.mark.parametrize(("mode", "subject"), [("cat", "猫"), ("dog", "狗"), ("animal", "动物")])
+def test_persona_identity(mode, subject):
+    """双图锁定第二张动物身份，不混用重新选种和人物五官指令。"""
+    data = LifeInput(mode=mode, quote_id="a" * 32, image="", reference="portrait", scene="去海边")
+    prompt, card = prepare_life(data, "1", "2026-12-15")
+    assert card is None and f"真实的{subject}" in prompt
+    assert "第二张图" in prompt and "第一张图决定" in prompt and "去海边" in prompt
+    assert "保留眼距、鼻形" not in prompt and PRESETS[mode] not in prompt
+
+
 @pytest.mark.asyncio
 async def test_quote_render_replay(monkeypatch):
     """真实 FastAPI 入口，替换会话、Redis 与模型传输，检查报价单次消费与失败释放。"""
@@ -179,3 +189,18 @@ async def test_quote_render_replay(monkeypatch):
                 assert failed.json()["code"] == "life_unavailable"
         assert broker.acquire.await_count == broker.release.await_count
         assert len(calls) == 18
+        # 无效形象不得消费报价，合法双图也只能请求一次。
+        status = 200
+        issued = (await client.post("/parallel-life/quote")).json()["data"]
+        paired = dict(body, quote_id=issued["quote_id"], reference=body["image"])
+        assert (await client.post(render, json=paired)).status_code == 422
+        paired["mode"] = "cat"
+        invalid = dict(paired, continuation=True, scene="去海边")
+        assert (await client.post(render, json=invalid)).status_code == 422
+        bad = dict(paired, reference="https://invalid")
+        assert (await client.post(render, json=bad)).status_code == 422
+        assert (await client.post(render, json=paired)).status_code == 200
+        assert set(calls[-1]) == {"prompt", "jpeg", "quota", "reference"}
+        assert "第二张图" in calls[-1]["prompt"] and "不同猫种" not in calls[-1]["prompt"]
+        assert (await client.post(render, json=paired)).status_code == 409
+        assert len(calls) == 20
