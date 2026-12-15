@@ -7,10 +7,11 @@ import { ApiError, apiPost, hasAccessToken } from "@/shared/api/client";
 import type { ApiSchema } from "@/shared/api/generated";
 import { createSpaceJournal } from "@/features/space/api";
 import { uploadFile } from "@/features/uploads/api";
-import { compress, markFavorite, remove, save, UnsupportedHeic } from "./album";
+import { compress, markFavorite, remove, save, UnsupportedHeic, type Persona } from "./album";
 import { daily, loginReturn, recipe, surprise, today, type Play, type Work } from "./plays";
 
 import LifeFoil from "./LifeFoil.vue";
+import LifePersona from "./LifePersona.vue";
 
 const showingFoil = ref(false);
 const props = defineProps<{ play: Play; owner: string; work?: Work; params?: URLSearchParams }>();
@@ -19,6 +20,8 @@ const dialog = ref<HTMLDialogElement>();
 const upload = ref<HTMLInputElement>();
 const work = ref<Work | undefined>(props.work);
 const photo = ref("");
+const canUsePersona = computed(() => !!props.owner && ["cat", "dog", "animal"].includes(props.play.id));
+const persona = ref<Persona>();
 const originalInfo = ref("");
 const idea = ref(props.work?.idea || props.params?.get("idea")?.slice(0, 240) || "");
 const scene = ref(props.params?.get("scene")?.slice(0, 240) || "");
@@ -115,6 +118,8 @@ async function generate() {
   try {
     const data = await apiPost<ApiSchema<"LifeResult">, object>("/parallel-life/render", {
       quote_id: offer.quote_id, image: photo.value, mode: props.play.id,
+      // 仅在本次明确选择时附带形象；续写、分享和询价不带本机形象。
+      reference: continuing.value ? undefined : persona.value?.image,
       idea: idea.value.trim(), scene: scene.value.trim(), continuation: continuing.value, universe: card.value?.universe || universe,
     }, { signal: AbortSignal.any([session.signal, AbortSignal.timeout(110_000)]) });
     if (session.signal.aborted) return;
@@ -123,6 +128,7 @@ async function generate() {
     work.value = { ...data, foilTier: roll < 0.01 ? 2 : roll < 0.11 ? 1 : 0, mode: props.play.id, owner: props.owner, created: Date.now(),
       id: crypto.randomUUID(), idea: idea.value.trim(), scene: scene.value.trim(), favorite: false };
     continuing.value = false;
+    persona.value = undefined;
     unsaved.value = true;
     photo.value = "";
     published.value = false;
@@ -265,6 +271,8 @@ function close() {
             <button :disabled="!!pending || published" @click="sharing = !sharing"><ShareAltOutlined />圈子</button>
             <button aria-label="移除作品" :disabled="!!pending" @click="discard"><DeleteOutlined /></button>
           </div>
+          <LifePersona v-if="canUsePersona && !unsaved && !sharing" :owner="owner" :mode="play.id"
+            :work="result" :disabled="!!pending" />
           <template v-if="unsaved && !pending">
             <small>保存到本机图鉴后才能收藏或续写。</small>
             <button class="life-secondary" @click="storeWork(false)">重试保存 · 不扣额度</button>
@@ -301,7 +309,9 @@ function close() {
                 <a v-if="needsConversion" :href="SITE_LINKS.tools + 'converters/convert-to-jpg'" target="_blank"
                   rel="noopener noreferrer">打开工具箱转 JPG ↗</a>
               </template>
-              <small>请使用已获授权的照片。确认生成后，压缩副本将发往云端模型处理。</small>
+              <LifePersona v-if="canUsePersona && !continuing" v-model="persona" :owner="owner" :mode="play.id" />
+              <small v-if="persona && !continuing">确认生成时会发送新照片和形象的压缩副本。尽量保留品种与花纹，动作和场景跟随新照片。请确保两张图均已获授权。</small>
+              <small v-else>请使用已获授权的照片。确认生成后，压缩副本将发往云端模型处理。</small>
               <small>生成后拆开专属闪卡。款式仅影响卡面装饰，拆包和重看不另扣额度。</small>
               <button v-if="ready && !quote && !pending" class="life-secondary" @click="getQuote">重新询价</button>
               <button v-else class="life-primary" :disabled="!ready || !quote" @click="generate">

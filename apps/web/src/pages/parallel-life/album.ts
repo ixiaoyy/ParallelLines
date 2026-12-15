@@ -99,10 +99,25 @@ export async function remove(work: Work) {
   });
 }
 
+export type Persona = { id: string; name: string; image: string };
+
+/** 按账号和玩法分批读取专属形象，多取一条判断是否还有下一页。 */
+export function personas(owner: string, mode: string, after = ""): Promise<Persona[]> {
+  const range = IDBKeyRange.bound([owner, mode, after], [owner, mode, []], true);
+  return access(false, tx => tx.objectStore("photos").getAll(range, 7));
+}
+
+/** 形象使用三段键，独立于原作品的两段键；移除形象不会删除作品，反之亦然。 */
+export async function writePersona(owner: string, mode: string, id: string, item: Persona | null) {
+  const key = [owner, mode, id];
+  if (item) await access(true, tx => tx.objectStore("photos").put(item, key));
+  else await access(true, tx => tx.objectStore("photos").delete(key));
+}
+
 export class UnsupportedHeic extends Error {}
 
-/** 返回去除元数据的 JPEG；按 side 限制长边，解码成功后可在缩放前读取原图尺寸。 */
-export async function compress(photo: Blob, side = 1600, onSize?: (width: number, height: number) => void): Promise<string> {
+/** 返回去除元数据的 JPEG；按 side 限制长边，按 limitKiB 控制体积，缩放前回传原始尺寸。 */
+export async function compress(photo: Blob, side = 1600, onSize?: (width: number, height: number) => void, limitKiB = 256): Promise<string> {
   const heic = ["image/heic", "image/heif"].includes(photo.type)
     || (photo instanceof File && !photo.type && /\.hei[cf]$/i.test(photo.name));
   if (photo.size > 25 * 1024 * 1024) throw new Error("照片超过 25 MiB，请压缩后重新选择。");
@@ -132,14 +147,14 @@ export async function compress(photo: Blob, side = 1600, onSize?: (width: number
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       for (const quality of [0.88, 0.72, 0.56]) {
         const result = canvas.toDataURL("image/jpeg", quality);
-        // Base64 末组可能有填充，按实际 JPEG 字节数对齐服务端 256 KiB 上限。
+        // Base64 末组可能有填充，按实际 JPEG 字节数对齐服务端对应上限。
         const prefix = "data:image/jpeg;base64,";
         if (!result.startsWith(prefix)) throw new Error("浏览器无法生成 JPEG，请更换浏览器后重试。");
         const padding = result.endsWith("==") ? 2 : result.endsWith("=") ? 1 : 0;
-        if ((result.length - prefix.length) / 4 * 3 - padding <= 256 * 1024) return result;
+        if ((result.length - prefix.length) / 4 * 3 - padding <= limitKiB * 1024) return result;
       }
     }
-    throw new Error("自动压缩后仍超过 256 KiB，请裁剪或缩小照片后重试。");
+    throw new Error("自动压缩后仍超过 " + limitKiB + " KiB，请裁剪或缩小照片后重试。");
   } finally {
     URL.revokeObjectURL(url);
   }

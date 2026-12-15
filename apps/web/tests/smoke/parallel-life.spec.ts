@@ -122,3 +122,88 @@ test("一张照片、一次确认；续写与圈子同款不混用原照", async
   expect(quotes).toBe(2);
   expect(state.errors).toEqual([]);
 });
+
+test("专属形象只随确认生成发送，支持改名、重用与独立删除", async ({ page }, info) => {
+  await fixture(page, "user");
+  const requests: Record<string, string>[] = [];
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 800;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#edaf69";
+    ctx.fillRect(0, 0, 800, 800);
+    return canvas.toDataURL("image/png");
+  });
+  await page.route("**/api/v1/parallel-life/quote", route => {
+    expect(route.request().postDataJSON()).toEqual({});
+    return route.fulfill({ json: { data: { owner: USER.id, quota: 320, quote_id: "a".repeat(32) } } });
+  });
+  await page.route("**/api/v1/parallel-life/render", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { data: { image, card: null, day: "2026-12-15" } } });
+  });
+  await page.goto("/parallel-life");
+  const dialog = page.locator("dialog");
+  const pick = async () => {
+    await page.getByText("猫化的我", { exact: true }).click();
+    await dialog.locator("input[type=file]").setInputFiles({
+      name: "portrait.png", mimeType: "image/png", buffer: Buffer.from(image.split(",")[1], "base64"),
+    });
+    await expect(page.getByText("生成 1 张 · 预计 320 额度")).toBeEnabled();
+  };
+  const click = (label: string) => dialog.getByText(label, { exact: true }).click();
+  await pick();
+  await click("生成 1 张 · 预计 320 额度");
+  await click("直接看图");
+  expect(requests[0]).not.toHaveProperty("reference");
+  await click("设为专属形象");
+  await page.getByLabel("形象名称").fill("小橘");
+  await click("保存");
+  await expect(dialog.getByText("已在本机保存形象「小橘」")).toBeVisible();
+  await dialog.locator(".life-close").click();
+  await page.reload();
+  await pick();
+  await click("选择专属形象");
+  await click("改名");
+  await page.getByLabel("形象名称").fill("橘子");
+  await click("保存");
+  await click("橘子");
+  await expect(dialog.getByText("更换形象")).toBeVisible();
+  await dialog.screenshot({ path: info.outputPath("persona.png") });
+  expect(requests).toHaveLength(1);
+  await click("生成 1 张 · 预计 320 额度");
+  await click("直接看图");
+  expect(requests[1].reference).toMatch(/^data:image\/jpeg;base64,/);
+  expect(requests[1].reference).not.toBe(requests[1].image);
+  expect(JSON.stringify(requests[1])).not.toContain("橘子");
+  await click("设为专属形象");
+  await page.getByLabel("形象名称").fill("第二只");
+  await click("保存");
+  await expect(dialog.getByText("已在本机保存形象「第二只」")).toBeVisible();
+  await dialog.locator(".life-close").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByText("犬化的我", { exact: true }).click();
+  await click("选择专属形象");
+  await expect(dialog.getByText(/还没有专属形象/)).toBeVisible();
+  await dialog.locator(".life-close").click();
+  await pick();
+  await click("选择专属形象");
+  await expect(dialog.locator(".row")).toHaveCount(2);
+  await dialog.locator(".choices").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("choices.png") });
+  await click("第二只");
+  await click("更换形象");
+  await click("切换到自由探索");
+  await click("选择专属形象");
+  for (const name of ["橘子", "第二只"]) {
+    page.once("dialog", confirm => confirm.accept());
+    const row = dialog.locator(".row").filter({ hasText: name });
+    await row.getByText("删除").click();
+    await expect(row).toHaveCount(0);
+  }
+  await expect(dialog.getByText(/还没有专属形象/)).toBeVisible();
+  await dialog.locator(".life-close").click();
+  await page.getByText("我的图鉴").click();
+  await expect(page.locator(".life-tile")).toHaveCount(2);
+  expect(requests).toHaveLength(2);
+});
