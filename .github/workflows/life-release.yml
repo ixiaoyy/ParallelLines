@@ -1,0 +1,45 @@
+name: Parallel Life controlled release
+on:
+  push:
+    branches: [ops/life-inventory-20261215]
+    paths: [.github/life-operation]
+permissions:
+  contents: read
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+jobs:
+  life:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/ops/life-inventory-20261215'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate fixed operation
+        run: |
+          set -euo pipefail
+          case "$(cat .github/life-operation)" in
+            baseline) ;;
+            *) exit 1 ;;
+          esac
+          python3 -m py_compile .github/scripts/life-operator.py
+      - name: Check scoped operation under production lock
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          known_hosts="$(mktemp)"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          chmod 600 "$key"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          PORT="${DEPLOY_PORT:-22}"
+          ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" > "$known_hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$known_hosts" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
+          opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
+          timeout 540 ssh -T -p "$PORT" "${opts[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - baseline' < .github/scripts/life-operator.py
