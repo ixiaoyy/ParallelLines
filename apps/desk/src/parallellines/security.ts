@@ -27,6 +27,7 @@ export const ALLOWED_MATERIALS = new Set<string>([
   'TimestampConverter',
   'JsonFormatter',
   'HotBoard',
+  'QuickPlayGames',
 ])
 
 export function isAllowedMaterial(material: unknown): material is string {

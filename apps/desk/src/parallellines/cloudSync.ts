@@ -274,6 +274,12 @@ function sanitizeSyncComponentSetting(material: string, raw: any): Record<string
         maxItems: Math.min(20, Math.max(3, Math.round(safeNum(s.maxItems, 10)))),
         showRankBadge: safeBool(s.showRankBadge, true),
       }
+    case 'QuickPlayGames':
+      return {
+        ...pickTextAppearance(s),
+        scope: s.scope === 'original' ? 'original' : 'all',
+        maxItems: Math.min(8, Math.max(2, Math.round(safeNum(s.maxItems, 4)))),
+      }
     default:
       return {}
   }

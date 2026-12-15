@@ -305,6 +305,7 @@ import { MATERIAL_LIST_MAP } from '@/constanst'
 import { useI18n } from 'vue-i18n'
 
 const MATERIAL_VISUALS: Record<string, { icon: string; color: string; bg: string }> = {
+  QuickPlayGames: { icon: '🎮', color: '#059669', bg: '#d1fae5' },
   AiSearch: { icon: '✦', color: '#2e5be1', bg: '#e0e8fb' },
   Clock: { icon: '◷', color: '#4f46e5', bg: '#eef2ff' },
   HotBoard: { icon: '🔥', color: '#ef4444', bg: '#fef2f2' },

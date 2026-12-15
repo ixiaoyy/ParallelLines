@@ -9,6 +9,10 @@
   >
     <BackgroundImage ref="bg" :background="palette?.canvas ?? global.background" :filter="global.backgroundFilter" />
     <BackgroundEffect v-if="!palette" />
+    <div class="desk-brand-badge" aria-label="平行线工作台">
+      <span class="brand-name">{{ global.siteTitle || '平行线工作台' }}</span>
+      <span class="brand-tagline">AI · 游戏 · 工具 · 圈子</span>
+    </div>
     <DeskQuickBar
       :office-pet-enabled="officePetEnabled"
       :palette="toolbarPalette"
@@ -331,5 +335,39 @@ onMounted(async () => {
 // 组件的自定义层级只在桌面内生效；右上角工具栏和挂到 body 的弹窗各保留原层级。
 .desk-widget-layer {
   isolation: isolate;
+}
+.desk-brand-badge {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(248, 250, 252, 0.9);
+  pointer-events: none;
+  user-select: none;
+
+  .brand-name {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+
+  .brand-tagline {
+    font-size: 11px;
+    opacity: 0.72;
+  }
+}
+
+@media (max-width: 900px) {
+  .desk-brand-badge {
+    display: none;
+  }
 }
 </style>

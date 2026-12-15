@@ -31,7 +31,7 @@ let active: AbortController | undefined;
 let navigationTimer: number | undefined;
 let handedOffFlow: string | null = null;
 
-/** 先接续既有主站认证，再以 /auth/me 复核精确主体；账号切换中不向酒馆转交。 */
+/** 先接续既有主站认证，再以 /auth/me 复核精确主体；账号切换中不向多人聊天室转交。 */
 async function currentMainSubject(signal: AbortSignal): Promise<string | null> {
   const session = UNIFIED_AUTH_ENABLED ? await ensurePrimarySession() : null;
   if (UNIFIED_AUTH_ENABLED ? !session : !hasAccessToken() && !getRefreshToken()) return null;
@@ -48,7 +48,7 @@ async function currentMainSubject(signal: AbortSignal): Promise<string | null> {
   }
 }
 
-/** 主站只交接无入场权的流程标记及真实主体，不读取或发送酒馆邀请凭据。 */
+/** 主站只交接无入场权的流程标记及真实主体，不读取或发送多人聊天室的邀请凭据。 */
 async function continueInvite(): Promise<void> {
   active?.abort();
   window.clearTimeout(navigationTimer);

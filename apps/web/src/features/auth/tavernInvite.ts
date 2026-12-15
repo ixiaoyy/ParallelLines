@@ -8,7 +8,7 @@ const captureVersion = shallowRef(0);
 let captureFailed = false;
 export const tavernInviteCaptureVersion = readonly(captureVersion);
 
-/** 主站只保存酒馆发出的无入场权流程标记；无效片段清除上一次流程。 */
+/** 主站只保存多人聊天室发出的无入场权流程标记；无效片段清除上一次流程。 */
 export function captureTavernInvite(hash: string): void {
   const flow = hash.slice(1);
   try {
@@ -37,7 +37,7 @@ export function restoreTavernInviteFlow(flow: string): void {
   window.sessionStorage.setItem(STORAGE_KEY, flow);
 }
 
-/** 返回酒馆前清掉当前主站标签内的流程标记。 */
+/** 返回多人聊天室前，清除当前主站标签页内的流程标记。 */
 export function clearTavernInviteFlow(): void {
   window.sessionStorage.removeItem(STORAGE_KEY);
 }

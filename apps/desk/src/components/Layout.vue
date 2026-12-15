@@ -282,6 +282,7 @@ export default defineComponent({
     TimestampConverter: defineAsyncComponent(() => import('@/parallellines/materials/TimestampConverter/index.vue')),
     JsonFormatter: defineAsyncComponent(() => import('@/parallellines/materials/JsonFormatter/index.vue')),
     HotBoard: defineAsyncComponent(() => import('@/parallellines/materials/HotBoard/index.vue')),
+    QuickPlayGames: defineAsyncComponent(() => import('@/parallellines/materials/QuickPlayGames/index.vue')),
     Search: defineAsyncComponent(() => import('@/materials/Search/index.vue')),
     Collection: defineAsyncComponent(() => import('@/materials/Collection/index.vue')),
     CountDown: defineAsyncComponent(() => import('@/materials/CountDown/index.vue')),

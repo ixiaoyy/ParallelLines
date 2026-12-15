@@ -5,7 +5,7 @@ import { ElColorPicker, ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import { uid } from '@/utils'
 import { getMainAccessToken } from '../../cloudSync'
-import { pendulumShortcut, popularSearchShortcuts, siteShortcuts, toolShortcuts } from '../../shortcutCatalog'
+import { clearRecentLinks, parseDirectUrl, readRecentLinks, recordRecentLink, type OmniResultEntry, pendulumShortcut, popularSearchShortcuts, siteShortcuts, toolShortcuts } from '../../shortcutCatalog'
 import { searchDeskEntries } from '../../deskEntrySearch'
 import { loadPublicSearchCatalog, publicSearchCatalog } from '../../publicShortcutCatalog'
 import { useAiSession } from './useAiSession'
@@ -351,6 +351,7 @@ export default defineComponent({
     }
 
     const selectEngine = (id: string) => {
+      explicitAi.value = id === 'ai'
       if (id !== 'ai' && !aiPending.value) aiResponseVisible.value = false
       activeMode.value = id
       showEngineMenu.value = false
@@ -358,6 +359,7 @@ export default defineComponent({
     }
 
     const handleEngineTabClick = (id: string) => {
+      explicitAi.value = id === 'ai'
       if (id !== 'ai' && !aiPending.value) aiResponseVisible.value = false
       const hadText = queryText.value.trim().length > 0
       const changed = activeMode.value !== id
@@ -373,6 +375,7 @@ export default defineComponent({
     const cycleEngine = () => {
       const idx = ENGINES.findIndex((e) => e.id === activeMode.value)
       const next = ENGINES[(idx + 1) % ENGINES.length]
+      explicitAi.value = next.id === 'ai'
       activeMode.value = next.id
     }
 
@@ -416,34 +419,86 @@ export default defineComponent({
     const quickVisible = ref(false)
     const weatherRequest = ref<ReturnType<typeof parseSearchWeather>>(null)
     const quickCopyLabel = ref('复制结果')
+    // 只有纯文本网址或键盘明确选中的入口才直达；截图、听写和明确的引擎选择继续走原提交链。
+    const directInput = computed(() => parseDirectUrl(queryText.value))
+    const recentLinks = ref(readRecentLinks())
+    const isInputFocused = ref(false)
+    const activeResultIndex = ref(-1)
+    const explicitAi = ref(false)
     const suggestionsDismissed = ref(false)
+    const showingRecentLinks = computed(() => isInputFocused.value && !hasQuery.value && !aiResponseVisible.value && canUseDirectResult.value)
+    const displayedResults = computed<OmniResultEntry[]>(() => {
+      if (showingRecentLinks.value) return recentLinks.value
+      const rows: OmniResultEntry[] = shortcutResults.value.map(entry => ({
+        title: entry.title, url: entry.url, source: entry.source === 'bookmark' ? 'bookmark' : entry.category,
+        badge: entry.source === 'bookmark' ? '我的书签' : '',
+      }))
+      if (directInput.value && canUseDirectResult.value) {
+        return [{ title: queryText.value.trim(), url: directInput.value, source: 'url', badge: '直达' },
+          ...rows.filter(entry => entry.url !== directInput.value)]
+      }
+      return rows
+    })
     const showEntryDropdown = computed(() =>
       !aiResponseVisible.value &&
       !quickVisible.value &&
       !weatherRequest.value &&
       !suggestionsDismissed.value &&
-      shortcutResults.value.length > 0
+      displayedResults.value.length > 0
     )
     const floatingPanelOpen = computed(() =>
       Boolean((quickVisible.value && quickAnswer.value) || weatherRequest.value || showEntryDropdown.value || aiResponseVisible.value)
     )
+    const handleInputFocus = () => {
+      isInputFocused.value = true
+      suggestionsDismissed.value = false
+      recentLinks.value = readRecentLinks()
+    }
+    const handleInputBlur = () => {
+      isInputFocused.value = false
+      activeResultIndex.value = -1
+    }
+    const handleResultClick = (entry: OmniResultEntry) => {
+      recentLinks.value = recordRecentLink(entry)
+    }
+    const handleClearRecent = () => {
+      clearRecentLinks()
+      recentLinks.value = []
+      activeResultIndex.value = -1
+    }
+    const dismissFloatingPanels = () => {
+      const hadOpen = floatingPanelOpen.value
+      suggestionsDismissed.value = true
+      activeResultIndex.value = -1
+      clearDirectResult()
+      if (!aiPending.value) aiResponseVisible.value = false
+      return hadOpen
+    }
+    const moveResultSelection = (delta: number) => {
+      suggestionsDismissed.value = false
+      const len = displayedResults.value.length
+      if (!len) {
+        activeResultIndex.value = -1
+        return
+      }
+      if (activeResultIndex.value < 0) {
+        activeResultIndex.value = delta > 0 ? 0 : len - 1
+      } else {
+        activeResultIndex.value = (activeResultIndex.value + delta + len) % len
+      }
+    }
+    const clearResultSelection = () => {
+      if (dismissFloatingPanels()) return
+      inputRef.value?.blur()
+    }
     const clearDirectResult = () => {
       quickVisible.value = false
       weatherRequest.value = null
       quickCopyLabel.value = '复制结果'
     }
-    const dismissFloatingPanels = () => {
-      const hadOpen = floatingPanelOpen.value
-      suggestionsDismissed.value = true
-      clearDirectResult()
-      if (!aiPending.value) aiResponseVisible.value = false
-      return hadOpen
-    }
-    const handleInputFocus = () => {
-      suggestionsDismissed.value = false
-    }
     watch(queryText, text => {
       clearDirectResult()
+      activeResultIndex.value = -1
       suggestionsDismissed.value = false
       if (!text) {
         hasSpeechDraft = false
@@ -568,11 +623,16 @@ export default defineComponent({
       if (event.isComposing) return
       // 打开登录弹窗时焦点会移到按钮，拦截同一次回车的默认点击。
       event.preventDefault()
-      handleSubmit()
-    }
-    const onSearchEscape = () => {
-      if (dismissFloatingPanels()) return
-      inputRef.value?.blur()
+      if (canUseDirectResult.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value) {
+        const entry = displayedResults.value[activeResultIndex.value] ??
+          (directInput.value ? displayedResults.value[0] : undefined)
+        if (entry) {
+          handleResultClick(entry)
+          window.open(entry.url, '_blank', 'noopener,noreferrer')
+          return
+        }
+      }
+      handleSubmit(undefined, explicitAi.value && canUseDirectResult.value)
     }
 
     const triggerShortcut = (item: AiShortcutItem) => {
@@ -610,6 +670,11 @@ export default defineComponent({
       if (!root || !(event.target instanceof Node) || root.contains(event.target)) return
       dismissFloatingPanels()
     }
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false
+      const tag = target.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+    }
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented) return
       if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -619,7 +684,16 @@ export default defineComponent({
           event.preventDefault()
           dismissFloatingPanels()
         }
+        return
       }
+      const isCmdK = (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k'
+      const isSlash = event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey
+      if (!isCmdK && !isSlash) return
+      if (isSlash && isEditableTarget(event.target)) return
+      if (document.querySelector('dialog[open], .widget-studio-backdrop')) return
+      event.preventDefault()
+      inputRef.value?.focus()
+      inputRef.value?.select()
     }
     onMounted(() => {
       void refreshImagePolicy()
@@ -682,12 +756,9 @@ export default defineComponent({
       toggleVoice,
       startVoice,
       queryText,
-      entryList,
+      entryList, displayedResults, showEntryDropdown, floatingPanelOpen, activeResultIndex, showingRecentLinks, handleInputFocus, handleInputBlur,
+      moveResultSelection, clearResultSelection, handleResultClick, handleClearRecent,
       shortcutResults,
-      showEntryDropdown,
-      floatingPanelOpen,
-      handleInputFocus,
-      onSearchEscape,
       exactEntry,
       quickAnswer,
       quickVisible,

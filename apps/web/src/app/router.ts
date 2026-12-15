@@ -650,7 +650,7 @@ router.beforeEach(async (to) => {
       return false;
     }
   }
-  // 挂载前清除片段；主站只接收无入场权的酒馆流程标记。
+  // 挂载前清除片段；主站只接收多人聊天室的流程标记，标记不授予入场权。
   if (to.name === "tavern-invite" && (to.hash || Object.keys(to.query).length)) {
     if (to.hash) captureTavernInvite(to.hash);
     if (window.location.pathname === to.path) {

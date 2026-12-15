@@ -1,4 +1,5 @@
 export type ShortcutCategory = 'games' | 'tools' | 'sites'
+export type OmniEntrySource = ShortcutCategory | 'bookmark' | 'url'
 
 export interface ShortcutEntry {
   title: string
@@ -9,6 +10,13 @@ export interface ShortcutEntry {
   category: ShortcutCategory
   keywords?: string
   aliases?: readonly string[]
+}
+
+export interface OmniResultEntry {
+  title: string
+  url: string
+  source: OmniEntrySource
+  badge: string
 }
 
 const mainSite = 'https://pingxingxian.space'
@@ -130,4 +138,126 @@ export function searchShortcuts(entries: ShortcutEntry[], query: string, matchUr
       : terms.some(term => title.includes(term)) ? 1 : 0
     return [{ entry, score }]
   }).sort((a, b) => b.score - a.score).map(({ entry }) => entry)
+}
+
+const DIRECT_DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?(?:\/[^\s]*)?$/i
+
+/** 识别用户直接输入的网址或域名（如 github.com、https://example.com），排除带空格的自然语言查询。 */
+export function parseDirectUrl(query: string): string | null {
+  const trimmed = query.trim()
+  if (!trimmed || /\s/.test(trimmed)) return null
+  if (/^https?:\/\//i.test(trimmed)) {
+    return shortcutUrl(trimmed)
+  }
+  if (DIRECT_DOMAIN_RE.test(trimmed)) {
+    return shortcutUrl('https://' + trimmed)
+  }
+  return null
+}
+
+/** 从工作台当前书签组件（含文件夹内条目）提取用户私人书签，供 Omni-bar 优先匹配。 */
+export function extractDesktopBookmarks(components: unknown[]): ShortcutEntry[] {
+  const results: ShortcutEntry[] = []
+  const collect = (items: unknown, folderName = '') => {
+    if (!Array.isArray(items)) return
+    for (const raw of items) {
+      const item = object(raw)
+      if (item.type === 'folder' && Array.isArray(item.children)) {
+        const name = typeof item.title === 'string' ? item.title.trim() : ''
+        collect(item.children, name)
+        continue
+      }
+      const title = typeof item.title === 'string' ? item.title.trim() : ''
+      const url = shortcutUrl(item.url)
+      if (!title || !url) continue
+      results.push({
+        title,
+        desc: folderName,
+        url,
+        icon: Array.from(title)[0] || '书',
+        color: typeof item.bgColor === 'string' && item.bgColor ? item.bgColor : '#2563eb',
+        category: 'sites',
+        keywords: folderName,
+      })
+    }
+  }
+  for (const comp of components) {
+    const entry = object(comp)
+    if (entry.material !== 'Bookmark') continue
+    collect(object(entry.componentSetting).bookmark)
+  }
+  return results
+}
+
+const RECENT_LINKS_STORAGE_KEY = 'pl_desk_recent_links_v1'
+const MAX_RECENT_LINKS = 5
+const VALID_RECENT_SOURCES = new Set<OmniEntrySource>(['url', 'bookmark', 'tools', 'games', 'sites'])
+
+const SOURCE_BADGES: Record<OmniEntrySource, string> = {
+  url: '直达',
+  bookmark: '书签',
+  tools: '工具',
+  games: '游戏',
+  sites: '站点',
+}
+
+/** 读取本浏览器最近通过工作台直达过的入口（仅存本地，不上传云端）。 */
+export function readRecentLinks(): OmniResultEntry[] {
+  try {
+    const raw = localStorage.getItem(RECENT_LINKS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const seen = new Set<string>()
+    const output: OmniResultEntry[] = []
+    for (const item of parsed) {
+      const obj = object(item)
+      const title = typeof obj.title === 'string' ? obj.title.trim() : ''
+      const url = shortcutUrl(obj.url)
+      if (!title || !url || seen.has(url)) continue
+      seen.add(url)
+      const source: OmniEntrySource =
+        typeof obj.source === 'string' && VALID_RECENT_SOURCES.has(obj.source as OmniEntrySource)
+          ? (obj.source as OmniEntrySource)
+          : 'sites'
+      output.push({ title: title.slice(0, 40), url, source, badge: SOURCE_BADGES[source] })
+      if (output.length >= MAX_RECENT_LINKS) break
+    }
+    return output
+  } catch {
+    return []
+  }
+}
+
+export function recordRecentLink(entry: {
+  title: string
+  url: string
+  source?: OmniEntrySource
+}): OmniResultEntry[] {
+  const url = shortcutUrl(entry.url)
+  const title = entry.title.trim().slice(0, 40)
+  if (!url || !title) return readRecentLinks()
+  const source: OmniEntrySource =
+    entry.source && VALID_RECENT_SOURCES.has(entry.source) ? entry.source : 'sites'
+  const next: OmniResultEntry[] = [
+    { title, url, source, badge: SOURCE_BADGES[source] },
+    ...readRecentLinks().filter((item) => item.url !== url),
+  ].slice(0, MAX_RECENT_LINKS)
+  try {
+    localStorage.setItem(
+      RECENT_LINKS_STORAGE_KEY,
+      JSON.stringify(next.map(({ title: t, url: u, source: s }) => ({ title: t, url: u, source: s })))
+    )
+  } catch {
+    // 禁用本地存储时静默降级。
+  }
+  return next
+}
+
+export function clearRecentLinks(): void {
+  try {
+    localStorage.removeItem(RECENT_LINKS_STORAGE_KEY)
+  } catch {
+    // ignore
+  }
 }

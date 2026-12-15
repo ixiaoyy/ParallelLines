@@ -87,7 +87,8 @@
     transition: background 0.14s ease;
 
     &:hover,
-    &:focus-visible {
+    &:focus-visible,
+    &.is-selected {
       background: var(--desk-theme-hover, rgba(255, 255, 255, 0.12));
     }
   }
@@ -688,3 +689,4 @@
   opacity: 0;
   transform: translateY(-6px);
 }
+.tool-search-results a.is-selected { outline: 2px solid currentColor; outline-offset: -2px; }

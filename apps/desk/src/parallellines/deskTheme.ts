@@ -30,6 +30,15 @@ const preset = (
 export const DEFAULT_DESK_PRESET =
   preset('default', '默认', 'dark', '#5185B8', DEFAULT_DESK_BACKGROUND, '#2D465A', '#F8FAFC', '#7DD3FC')
 
+// 已有渐变只属于壁纸；不扩大主题列表，也不更改字体、按钮或组件配色。
+export const DESK_BACKGROUND_PRESETS = [
+  { label: '极光深海', background: 'radial-gradient(ellipse at 20% 18%, rgba(56, 189, 248, 0.28), transparent 50%), radial-gradient(ellipse at 82% 22%, rgba(99, 102, 241, 0.26), transparent 48%), radial-gradient(ellipse at 50% 95%, rgba(20, 184, 166, 0.22), transparent 55%), linear-gradient(160deg, #0b1220 0%, #162238 52%, #132c33 100%)' },
+  { label: '北欧晨雾', background: 'radial-gradient(circle at 22% 20%, rgba(147, 197, 253, 0.35), transparent 48%), radial-gradient(circle at 80% 78%, rgba(167, 243, 208, 0.24), transparent 52%), linear-gradient(145deg, #1e293b 0%, #334155 55%, #1e3a5f 100%)' },
+  { label: '落日余晖', background: 'radial-gradient(circle at 78% 18%, rgba(251, 146, 60, 0.32), transparent 46%), radial-gradient(circle at 18% 82%, rgba(192, 132, 252, 0.24), transparent 52%), linear-gradient(155deg, #1c1917 0%, #3b2434 54%, #27272a 100%)' },
+  { label: '玉青林间', background: 'radial-gradient(circle at 25% 18%, rgba(52, 211, 153, 0.26), transparent 48%), radial-gradient(circle at 80% 80%, rgba(45, 212, 191, 0.2), transparent 50%), linear-gradient(155deg, #0c1f1a 0%, #16372f 52%, #1e293b 100%)' },
+  { label: '静谧石墨', background: 'radial-gradient(circle at 50% 0%, rgba(148, 163, 184, 0.16), transparent 52%), linear-gradient(180deg, #111827 0%, #18181b 100%)' },
+]
+
 export const DESK_THEME_PRESETS = [
   preset('cloud-paper', '云纸', 'light', '#B27B58', '#F3EDE3', '#FCF8F1', '#302921', '#9A492A'),
   preset('sea-salt', '海盐', 'light', '#6596C8', '#E4F0FB', '#F5F9FF', '#20394F', '#315EA5'),

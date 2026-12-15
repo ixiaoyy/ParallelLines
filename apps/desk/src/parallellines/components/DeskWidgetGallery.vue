@@ -109,6 +109,15 @@
                         <div class="preview-hot-row"><i class="r2">2</i><span>点击即可直达原话题讨论</span></div>
                         <div class="preview-hot-row"><i class="r3">3</i><span>支持每 5 分钟自动刷新与手动更新</span></div>
                       </div>
+                      <div v-else-if="selectedMaterial === 'QuickPlayGames'" class="preview-sample preview-hot-sample">
+                        <div class="preview-hot-tabs">
+                          <span class="active">摸鱼一局</span>
+                          <span>平行线精选</span>
+                        </div>
+                        <div class="preview-hot-row"><i class="r1">蛇</i><span>蛇蛇出洞 · 限时清空棋盘</span></div>
+                        <div class="preview-hot-row"><i class="r2">篮</i><span>飞翼灌篮 · 挑战连续进球</span></div>
+                        <div class="preview-hot-row"><i class="r3">将</i><span>将军战小兵 · 棋盘策略对弈</span></div>
+                      </div>
                       <component
                         :is="previewComponent"
                         v-else-if="previewComponent"
@@ -270,6 +279,43 @@
                           max="20"
                         >
                         <span class="unit-text">条</span>
+                      </div>
+                    </div>
+                  </template>
+
+                  <template v-else-if="selectedMaterial === 'QuickPlayGames'">
+                    <div class="prop-row">
+                      <span class="prop-label">游戏范围</span>
+                      <div class="segmented-control">
+                        <button
+                          type="button"
+                          class="seg-btn"
+                          :class="{ active: draft.componentSetting.scope !== 'original' }"
+                          @click="draft.componentSetting.scope = 'all'"
+                        >
+                          全部精选
+                        </button>
+                        <button
+                          type="button"
+                          class="seg-btn"
+                          :class="{ active: draft.componentSetting.scope === 'original' }"
+                          @click="draft.componentSetting.scope = 'original'"
+                        >
+                          站内直玩
+                        </button>
+                      </div>
+                    </div>
+                    <div class="prop-row">
+                      <span class="prop-label">展示数量</span>
+                      <div class="size-field">
+                        <input
+                          v-model.number="draft.componentSetting.maxItems"
+                          type="number"
+                          class="num-input"
+                          min="2"
+                          max="8"
+                        >
+                        <span class="unit-text">款</span>
                       </div>
                     </div>
                   </template>
@@ -552,6 +598,7 @@ const featured: CatalogWidget[] = [
   { material: 'TimestampConverter', name: '时间戳换算', icon: '时', iconColor: '#2563eb', w: 5, h: 8 },
   { material: 'JsonFormatter', name: 'JSON 格式化', icon: '{ }', iconColor: '#2563eb', w: 5, h: 8 },
   { material: 'HotBoard', name: '实时热榜', icon: '🔥', iconColor: '#ef4444', w: 5, h: 7 },
+  { material: 'QuickPlayGames', name: '摸鱼一局', icon: '🎮', iconColor: '#10b981', w: 5, h: 7 },
   { material: 'EventCountdown', name: '事件倒计时', icon: '⧗', iconColor: '#0ea5e9', w: 5, h: 6 },
   { material: 'SlackCountdown', name: '下班倒计时', icon: '⌛', iconColor: '#f59e0b', w: 5, h: 7 },
   { material: 'TodoList', name: '备忘清单', icon: '☑', iconColor: '#10b981', w: 5, h: 7 },

@@ -75,9 +75,9 @@
               : `在 ${currentEngine.label} 中搜索…`
           "
           @paste="onPasteImage"
-          @focus="handleInputFocus"
-          @keydown.esc.stop="onSearchEscape"
-          @keydown.enter.stop="onSearchEnter"
+          @focus="handleInputFocus" @blur="handleInputBlur"
+          @keydown.down.prevent.stop="moveResultSelection(1)" @keydown.up.prevent.stop="moveResultSelection(-1)"
+          @keydown.esc.stop="clearResultSelection" @keydown.enter.stop="onSearchEnter"
           @keydown.alt.right.prevent.stop="cycleEngine"
           @keydown.stop
         >
@@ -152,16 +152,17 @@
         <!-- 目录和本人书签只在页面内匹配，链接须由用户主动打开。 -->
         <div v-else-if="showEntryDropdown" class="shortcut-search-region">
           <ul ref="entryList" class="tool-search-results" aria-label="入口搜索结果">
-            <li v-for="entry in shortcutResults" :key="entry.url">
-              <a :href="entry.url" :title="entry.title" target="_blank" rel="noopener noreferrer" @click.stop>
+            <li v-for="(entry, index) in displayedResults" :key="entry.url">
+              <a :href="entry.url" :title="entry.title" target="_blank" rel="noopener noreferrer" :class="{ 'is-selected': index === activeResultIndex }" @mousedown.prevent @click.stop="handleResultClick(entry)">
                 <span class="shortcut-result-title">{{ entry.title }}</span>
                 <span class="shortcut-result-meta">
-                  <span v-if="entry.source === 'bookmark'" class="entry-source">我的书签</span>
+                  <span v-if="entry.badge" class="entry-source">{{ entry.badge }}</span>
                   <span aria-hidden="true">↗</span>
                 </span>
               </a>
             </li>
           </ul>
+          <button v-if="showingRecentLinks" type="button" class="catalog-search-note catalog-search-retry" @mousedown.prevent @click="handleClearRecent">清空最近访问</button>
         </div>
 
         <!-- AI 回答输出面板 -->

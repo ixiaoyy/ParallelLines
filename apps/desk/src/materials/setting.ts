@@ -19,6 +19,7 @@ import CircleHot from '@/parallellines/materials/CircleHot/setting'
 import TimestampConverter from '@/parallellines/materials/TimestampConverter/setting'
 import JsonFormatter from '@/parallellines/materials/JsonFormatter/setting'
 import HotBoard from '@/parallellines/materials/HotBoard/setting'
+import QuickPlayGames from '@/parallellines/materials/QuickPlayGames/setting'
 
 const Setting: Record<string, ComponentSetting> = {
   Empty,
@@ -35,6 +36,7 @@ const Setting: Record<string, ComponentSetting> = {
   TimestampConverter,
   JsonFormatter,
   HotBoard,
+  QuickPlayGames,
   Search,
   Collection,
   TodoList,

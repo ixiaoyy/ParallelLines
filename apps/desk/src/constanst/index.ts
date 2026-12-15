@@ -47,6 +47,11 @@ export const MATERIAL_LIST_MAP: Record<string, MaterialConstanst> = {
     text: '实时热榜',
     img: badgeSvg('实时热榜', '#ef4444')
   },
+  QuickPlayGames: {
+    label: 'QuickPlayGames',
+    text: '摸鱼一局',
+    img: badgeSvg('精选游戏', '#10b981')
+  },
   Search: {
     label: 'Search',
     text: '基础搜索栏',

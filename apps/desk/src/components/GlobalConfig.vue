@@ -10,6 +10,14 @@
     <WarnLock />
     <el-form ref="form" label-position="top">
       <el-form-item :label="$t('壁纸')">
+        <el-select
+          :model-value="backgroundPresets.find(preset => preset.background === state.formData.background)?.background"
+          :placeholder="$t('渐变壁纸')"
+          :aria-label="$t('渐变壁纸')"
+          @change="state.formData.background = $event"
+        >
+          <el-option v-for="preset in backgroundPresets" :key="preset.label" :label="$t(preset.label)" :value="preset.background" />
+        </el-select>
         <BackgroundSelector
           v-model:background="state.formData.background"
           is-full-screen
@@ -141,6 +149,7 @@
 
 <script lang="ts">
 import { defineComponent, ref, watch, reactive, defineAsyncComponent } from 'vue'
+import { DESK_BACKGROUND_PRESETS } from "@/parallellines/deskTheme"
 import WarnLock from '@/components/FormControl/WarnLock.vue'
 import Tips from '@/components/Tools/Tips.vue'
 import TextLoading from '@/components/Tools/TextLoading.vue'
@@ -231,6 +240,7 @@ export default defineComponent({
     }
 
     return {
+      backgroundPresets: DESK_BACKGROUND_PRESETS,
       close,
       submit,
       state,
