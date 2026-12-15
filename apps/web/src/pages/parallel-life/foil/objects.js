@@ -212,7 +212,7 @@ export function buildCard(scene,images,uniforms){
 }
 // 软袋的上下封边为独立网格。撕口前沿跟随拖动，已撕部分逐渐向上卷回。
 const bagVertex=`
-uniform float progress,burst,topPart,side;
+uniform float progress,burst,topPart,side,charge;
 varying vec2 vUv;
 varying vec3 vP;
 varying vec3 vN;
@@ -230,7 +230,8 @@ void main(){
  float bend=(.045+.215*bulge+crease*(.005+.021*pow(1.-press,3.)))*(1.-seal)+.009*seal;
  float x=(u-.5)*(3.28-.13*press)+.008*crease;
  float y=(v-.5)*4.92+.016*sin(5.*u+v*8.)+.012*seal*cos(u*219.)*sign(v-.5);
- float z=side*bend;
+ // 袋内鼓起时只推开中段锡箔，封口仍然对齐。
+ float z=side*(bend+.15*charge*dx*press);
  float dist=max(0.,progress-u);
  float torn=smoothstep(0.,.038,dist);
  if(topPart>.5){
@@ -248,7 +249,7 @@ void main(){
  gl_Position=projectionMatrix*p;
 }`;
 const bagFragment=shared+`
-uniform float progress,topPart;
+uniform float progress,topPart,charge;
 void main(){
  vec2 uv=vUv;
  vec3 N=normalize(cross(dFdx(vP),dFdy(vP)));
@@ -280,6 +281,8 @@ void main(){
  if(uv.x<.055 && seam<(.056-uv.x)*.32)c=vec3(.8,.08,.22);
  float glow=smoothstep(.0,.08,progress-uv.x)*band(seam,.026);
  vec3 goldLight=mix(vec3(1.,.86,.62),spectrum(uv.x*1.75+tm*.8)+.42,level*.5);
+ float leak=band(seam,.014)*(.22+.78*band(uv.x-.5-.26*sin(tm*5.),.18));
+ c+=charge*leak*goldLight;
  c=mix(c,goldLight,glow*.85);
  c+=glow*goldLight*.44;
  gl_FragColor=vec4(c,1.);

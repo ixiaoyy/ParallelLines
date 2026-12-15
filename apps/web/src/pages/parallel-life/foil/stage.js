@@ -7,6 +7,51 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),mix=T.MathUtils.lerp;
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t)};
 const pi=Math.PI;
+
+// 以秒为单位的独立动作节拍。只随机间隔和朝向，不重新抽款，也不随帧率改变强度。
+function packMotion(tier){
+  const rare=tier===2;
+  const resting={twist:0,jump:0,squash:0,charge:0};
+  if(tier===0)return ()=>resting;
+  let time=0, delay=rare ? .38 : .65, direction=1, weight=0;
+  // 每次发力都从静止开始并衰减回零，留出真正的停顿。
+  function shake(start,duration,cycles){
+    const t=clamp((time-start)/duration);
+    return Math.sin(t*cycles*2*pi)*smooth(t*7)*(1-smooth((t-.32)/.68));
+  }
+  function pulse(start,duration){
+    return Math.sin(pi*clamp((time-start)/duration))**2;
+  }
+  return (dt,active,still)=>{
+    // 抓住时冻结节拍并在约一百毫秒内收势；撕到一半松手也不会立刻弹跳。
+    weight=still?0:clamp(weight+(active?dt*5:-dt*10));
+    if(!active && !weight){time=0;delay=.65}
+    if(active&&!still){
+      if(delay>0)delay-=dt;
+      else time+=dt;
+      if(time>2.05){
+        time=0;
+        direction*=-1;
+        delay=(rare ? .45 : 1.2)+Math.random()*1.8;
+      }
+    }
+    const power=smooth(weight);
+    const sway=rare
+      ? .52*shake(0,.44,1.5)+shake(.74,.71,3)-.54*shake(1.56,.47,1.5)
+      : .62*shake(0,.78,2)+.4*shake(.94,.48,1);
+    // 隐藏款起跳前先压扁，腾空遵循抛物线，落地后二次小跳。
+    const t=clamp((time-.75)/.49);
+    const jump=rare?4*t*(1-t)+.32*pulse(1.34,.34):0;
+    const press=rare?pulse(.5,.32)+.79*pulse(1.17,.23)+.3*pulse(1.61,.21):0;
+    return {
+      twist:direction*sway*power,
+      jump:jump*power,
+      squash:press*power,
+      charge:power*(rare ? pulse(.35,1.14)+.44*pulse(1.52,.49) : .42*pulse(0,.87)),
+    };
+  };
+}
+
 // 在组件内挂载；恢复图鉴时只重播原作品，关闭时释放动画与 WebGL 资源。
 export async function mountFoil(root, work, phase, signal) {
   const $=selector=>root.querySelector(selector);
@@ -23,14 +68,14 @@ export async function mountFoil(root, work, phase, signal) {
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.1,60);
   stage.append(renderer.domElement);
-  const u={tm:{value:0},level:{value:2},progress:{value:0},burst:{value:0}};
+  const motion=packMotion(tier);
+  const u={tm:{value:0},level:{value:tier},progress:{value:0},burst:{value:0},charge:{value:0}};
   const bagCtrl=buildBag(scene,images,u),bag=bagCtrl.group,card=buildCard(scene,images,u);
-  const fx=effects(scene,card.group);
+  const fx=effects(scene,card.group,bag,tier===2&&work.mode==='cat');
   const model=card.group;
   const white=new T.DirectionalLight(0xfff7e5,4.8);white.position.set(4,5,6);
   const cool=new T.DirectionalLight(0xb3ecff,3);cool.position.set(-3,2,2);
   scene.add(white,cool,new T.HemisphereLight(0xfff8ee,0xffbacb,2.1));
-  u.level.value=tier;
   bagCtrl.setTheme(theme);
   card.update(theme,tier,makePrint(photo));
   let x=0,y=0,ax=0,ay=0,turn=0,opening=0,begin=0,last=0,elapsed=0,scale=1;
@@ -73,7 +118,7 @@ export async function mountFoil(root, work, phase, signal) {
   function open(){
     if(state!=="pack")return;
     if(!muted)wake();
-    if(reduced.matches){reveal();return}
+    if(reduced.matches){grip=null;reveal();return}
     oldPose={y:pose.y,size:baseSize};
     state="opening";phase(state);
     opening=performance.now();begin=progress;hit=false;grip=null;
@@ -94,7 +139,8 @@ export async function mountFoil(root, work, phase, signal) {
   function down(e){
     if(grip||state==='opening'||e.button!==0)return;
     const rail=e.currentTarget===tear;
-    if(!rail&&(Math.abs(e.clientX-width/2)>baseSize*(zoom?.75:.5)||Math.abs(e.clientY-stage.getBoundingClientRect().top-cy)>baseSize*.65))return;
+    const rect=stage.getBoundingClientRect();
+    if(!rail&&(Math.abs(e.clientX-rect.left-width/2)>baseSize*(zoom?.75:.5)||Math.abs(e.clientY-rect.top-cy)>baseSize*.65))return;
     if(!muted)wake();
     const extent=rail?tear.clientWidth-60:baseSize*.67;
     grip={id:e.pointerId,x:e.clientX,y:e.clientY,rail,extent,moved:0,ox:ax,oy:ay};
@@ -165,16 +211,21 @@ export async function mountFoil(root, work, phase, signal) {
       }
       if(t>1.36||still){scale=baseSize*pose.k/4.56;reveal();t=-1}
     }else if(state==='pack'&&!grip)progress=mix(progress,0,ease);
-    const ratio=state==='card'?1:0;
     const size=zoom?zoomSize:baseSize;
     const bagScale=pose.k*(state==='opening'?oldPose.size:baseSize)/5;
     const sCard=pose.k*size/4.56;
     u.progress.value=progress;u.burst.value=t<0?0:smooth(t/.44);
-    bag.visible=!ratio&&t<.74;
+    bag.visible=state!=='card'&&t<.74;
     const fall=smooth(t/.74);
-    bag.scale.setScalar(bagScale);
-    bag.position.set(0,(state==='opening'?oldPose.y:pose.y)+(.049*idle-6*fall)*bagScale,fall*1.65);
-    bag.rotation.set(ay+.035*idle-.48*fall,ax+.06*idle,-.069+.032*idle-.33*fall+.016*progress);
+    const {twist,jump,squash,charge}=motion(dt,state==='pack'&&!grip&&progress<.01,still);
+    const breath=(grip||state!=='pack')?0:idle;
+    u.charge.value=charge;
+    bag.scale.set(1+.047*squash-.021*jump,1-.067*squash+.022*jump,1+.32*charge).multiplyScalar(bagScale);
+    bag.position.set(.105*twist*bagScale,
+      (state==='opening'?oldPose.y:pose.y)+(.045*breath+.295*jump-.125*squash-6*fall)*bagScale,
+      fall*1.65+.085*charge);
+    bag.rotation.set(ay+.035*breath+.11*jump-.48*fall,ax+.06*breath+.225*twist,
+      -.045+.024*breath+.142*twist-.33*fall+.016*progress);
     if(state==='pack'){
       const bar=tear.clientWidth;
       tear.style.setProperty('--travel',progress*(bar-$('.foil-open b').offsetWidth-10)+'px');
@@ -198,8 +249,8 @@ export async function mountFoil(root, work, phase, signal) {
       model.position.set(0,pose.y+idle*.03*scale,0);
       model.rotation.set(ay+.036*idle,turn+ax+(still?0:Math.cos(elapsed*1.1)*.115),-.038+.021*idle);
     }else scale=sCard;
-    fx(elapsed,tier,t,progress,state==="card"||still,bag);
-    $('.foil-shade').style.opacity=String(1-.5*fall);
+    fx(elapsed,tier,t,progress,state==="card"||still,charge);
+    $('.foil-shade').style.opacity=String(1-.5*fall-.56*jump);
     renderer.render(scene,camera);
     if(!signal.aborted)animation=requestAnimationFrame(frame);
   }
