@@ -19,6 +19,7 @@ test("区分原图超限、代理拒绝与生成结果未知", async ({ page }, 
   const input = page.locator("dialog input");
   const alert = page.locator("dialog [role=alert]");
   const file = { name: "test.png", mimeType: "image/png" };
+  await expect(page.locator("dialog")).toContainText("原图上限：25 MiB · 5000 万像素");
   const limit = 25 * 1024 * 1024;
   await input.setInputFiles({ ...file, buffer: Buffer.alloc(limit + 1) });
   await expect(alert).toContainText("超过 25 MiB");

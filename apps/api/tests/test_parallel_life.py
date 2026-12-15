@@ -81,7 +81,7 @@ async def test_quote_render_replay(monkeypatch):
         calls.append(body)
         if body == {"quote": True}:
             return httpx.Response(200, json={"quota": 320})
-        if status == 504:
+        if status == 502:
             raise httpx.ReadTimeout("fixture")
         if status == 403:
             return httpx.Response(status, json={"error": {"code": "workspace_ai_account_unbound"}})
@@ -130,12 +130,14 @@ async def test_quote_render_replay(monkeypatch):
         assert calls[-1]["quota"] == 320 and set(calls[-1]) == {"prompt", "jpeg", "quota"}
         assert (await client.post(render, json=body)).status_code == 409
         assert len(calls) == 2
-        for status in (409, 402, 429, 403, 504, 413, 503):
+        for status in (409, 402, 429, 403, 502, 504, 413, 503):
             body["quote_id"] = (await client.post("/parallel-life/quote")).json()["data"][
                 "quote_id"
             ]
             failed = await client.post(render, json=body)
-            assert failed.status_code == (502 if status == 504 else status)
+            assert failed.status_code == status
+            if status in (502, 504):
+                assert failed.json()["code"] == "life_interrupted"
             if status == 403:
                 assert failed.json()["code"] == "workspace_ai_account_unbound"
             if status == 413:
@@ -145,4 +147,4 @@ async def test_quote_render_replay(monkeypatch):
             if status == 503:
                 assert failed.json()["code"] == "life_unavailable"
         assert broker.acquire.await_count == broker.release.await_count
-        assert len(calls) == 16
+        assert len(calls) == 18
