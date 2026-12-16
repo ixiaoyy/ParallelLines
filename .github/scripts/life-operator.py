@@ -377,7 +377,7 @@ def activate_image_only(incoming, receipt, model):
                 'operator_changed')
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
-        DEST = Path('/data/deployment') / ('newapi-image-' + receipt['version'])
+        DEST = Path('/data/deployment') / ('newapi-image-' + receipt['version'] + '-' + incoming.stem.removeprefix('pl-life-'))
         DEST.mkdir(mode=0o700)
         candidate = DEST / 'image.yaml'
         put(candidate, tool.overlay(ref))
@@ -391,9 +391,10 @@ def activate_image_only(incoming, receipt, model):
         host = ExistingHost()
         run('docker', 'load', '-i', str(incoming), timeout=165)
         image = host.inspect(ref)
-        require(image == receipt['image'] and
-                run('docker', 'run', '--rm', '--network', 'none', '--entrypoint', '/new-api', '-e', 'VERSION=',
-                    ref, '--version', timeout=35) == receipt['version'], 'compiled_image_mismatch')
+        # Docker 的容器镜像存储可返回 OCI 清单 ID 或配置 ID；二者均已记录在制品回执。
+        require(image in (receipt['image'], receipt['manifest']), 'loaded_image_mismatch')
+        require(run('docker', 'run', '--rm', '--network', 'none', '--entrypoint', '/new-api', '-e', 'VERSION=',
+                    ref, '--version', timeout=35) == receipt['version'], 'compiled_version_mismatch')
         target = dict(image=image, binary_sha256=receipt['binary_sha256'], revision=receipt['revision'],
                       version=receipt['version'], runtime_version=old['runtime_version'],
                       compose_hash=tool.config_hash(host.compose(':'.join(composed), 'config', '--hash', 'newapi')))

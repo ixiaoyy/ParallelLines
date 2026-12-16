@@ -2,5 +2,6 @@
   "tag": "v0.13.2-pkce.16-chat-astra63",
   "asset": "chat-astra63.oci.tar",
   "receipt_sha256": "384bb6416cc5a77bdfa68d231eadba0487c678c796c2fe612fd792b8bf225074",
-  "model": "gpt-6.3-astra"
+  "model": "gpt-6.3-astra",
+  "request": "oci-identity-retry"
 }

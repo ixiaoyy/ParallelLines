@@ -2,7 +2,7 @@ name: Parallel Life controlled release
 on:
   push:
     branches: [ops/life-inventory-20261215]
-    paths: [.github/life-operation]
+    paths: [.github/life-operation, .github/gateway-image-release.json]
 permissions:
   contents: read
 concurrency:
