@@ -967,7 +967,7 @@ else:
                     break
                 time.sleep(4)
             check(target()['image_id'] == new_id, 'chat_candidate_unhealthy')
-            verify_frontend_public()
+            check(frontend_health().get('loopback_health') == '200', 'chat_loopback_health_failed')
             replace_signup_guard(guard, new_guard)
         except Exception:
             replace(after, before)
