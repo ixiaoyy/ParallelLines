@@ -912,13 +912,19 @@ try:
 except ValueError:
     found = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'convert_to_responses_payload')
     print('converter_' + hashlib.sha256(ast.get_source_segment(source, found).encode()).hexdigest())
+    for line in ast.get_source_segment(source, found).splitlines():
+        if any(term in line for term in ('responses_payload', 'reasoning_effort', 'logprobs', 'return ')):
+            print(line)
 else:
     print('converter_compatible')
 '''
     checked = subprocess.run(['docker', 'exec', '-i', observed['id'], 'python', '-B', '-c',
                               "import sys; exec(compile(sys.stdin.buffer.read(), 'probe', 'exec'), {'__name__':'probe'})"],
                              input=probe, capture_output=True, timeout=15)
-    outcome = checked.stdout.decode().strip()
+    probe_lines = checked.stdout.decode().splitlines()
+    outcome = probe_lines[0] if probe_lines else ''
+    if re.fullmatch(r'converter_[0-9a-f]{64}', outcome):
+        print(json.dumps({'converter_shape': probe_lines[1:32]}), flush=True)
     check(checked.returncode == 0 and outcome == 'converter_compatible',
           outcome if re.fullmatch(r'converter_[0-9a-f]{64}', outcome) else 'responses_probe_failed')
     base_tag = image + '-base'
