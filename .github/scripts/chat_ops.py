@@ -735,7 +735,7 @@ def enable_personal(root, revision, observed, scope):
     return {'complete': True, 'enabled': True, 'changed': result['changed'], 'previous': result['before']}
 
 
-def main(operation, revision='', artifact_sha256='', model='', previous=''):
+def main(operation, revision='', artifact_sha256='', model='', previous='', package=''):
     """固定发布/单字段启用操作；写操作依赖已确认的 revision 和公开资产完整哈希。"""
     check(operation in ('inventory', 'preflight', 'prepare', 'deploy', 'enable-personal', 'frontend-status',
                         'frontend-health', 'deploy-frontend', 'deploy-gemini', 'deploy-responses'), 'unsupported_operation')
@@ -753,7 +753,7 @@ def main(operation, revision='', artifact_sha256='', model='', previous=''):
                 'signup_guard_current': guard.count(signup_guard_line(observed['image_id'])) == 1, **summary}
     check(re.fullmatch('[a-f0-9]{40}', revision or ''), 'chat_revision_required')
     if operation == 'deploy-responses':
-        return deploy_responses(revision, artifact_sha256, observed, model, previous)
+        return deploy_responses(revision, artifact_sha256, observed, model, previous, package)
     if operation in ('deploy-frontend', 'deploy-gemini'):
         return deploy_frontend(revision, artifact_sha256, observed, signup_guard_contents(),
                                gemini=operation == 'deploy-gemini')
@@ -797,27 +797,28 @@ def main(operation, revision='', artifact_sha256='', model='', previous=''):
 """沿用 Chat 单服务镜像、健康检查和开户保护，只发布模型兼容与原生授权。"""
 
 
-def deploy_responses(revision, checksum, observed, model, previous):
+def deploy_responses(revision, checksum, observed, model, previous, package):
     """从已审定的 Chat 提交取得补丁，不接受任意下载路径或命令。"""
     import fcntl
+    import base64
 
     check(re.fullmatch(r'[a-f0-9]{64}', checksum), 'invalid_payload_digest')
     check(all(re.fullmatch(r'gpt-[a-z0-9.-]+', v) for v in (model, previous)) and model != previous,
           'invalid_model_pair')
     # 网关必须先开放且使用标准定价，Chat 才能显示新模型。
-    with urllib.request.urlopen('https://api.pingxingxian.space/api/pricing', timeout=8) as response:
+    with urllib.request.urlopen('http://127.0.0.1:13000/api/pricing', timeout=8) as response:
         catalog = json.loads(response.read(4 * 1024 * 1024))['data']
     check(any(row['model_name'] == model and row.get('standard_pricing_state') == 'enabled' for row in catalog),
           'gateway_model_not_ready')
-    root = safe_path(Path('/data/deployment/parallellines-chat-responses') / revision)
+    root = safe_path(Path('/data/deployment/parallellines-chat-responses') / (revision + '-' + str(time.time_ns())))
     root.mkdir(parents=True, mode=0o700)
     names = ('openwebui-profile-overlay/Dockerfile.responses', 'openwebui-profile-overlay/apply_responses.py',
              'deploy/configure-openrouter-free-storage.py')
     combined = hashlib.sha256()
+    parts = json.loads(base64.b64decode(package, validate=True))
+    check(set(parts) == set(names), 'unexpected_responses_payload_files')
     for name in names:
-        url = 'https://raw.githubusercontent.com/ixiaoyy/parallellines-chat/' + revision + '/' + name
-        with urllib.request.urlopen(url, timeout=10) as response:
-            content = response.read(65537)
+        content = base64.b64decode(parts[name], validate=True)
         check(0 < len(content) <= 65536, 'unexpected_responses_payload_size')
         combined.update(content)
         (root / Path(name).name).write_bytes(content)
@@ -938,7 +939,7 @@ print(json.dumps(asyncio.run(asyncio.wait_for(main(),timeout=20))))
 if __name__ == '__main__':
     os.umask(0o077)
     try:
-        check(2 <= len(sys.argv) <= 6, 'invalid_arguments')
+        check(2 <= len(sys.argv) <= 7, 'invalid_arguments')
         print(json.dumps(main(*sys.argv[1:]), sort_keys=True))
     except Exception as error:
         safe_frontend_errors = {'data_mount_missing', 'runtime_image_changed', 'runtime_source_changed',

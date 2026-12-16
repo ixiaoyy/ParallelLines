@@ -69,7 +69,23 @@ jobs:
               models = os.environ['MODEL_PAIR'].split(',')
               if len(models) != 2 or not all(re.fullmatch(r'gpt-[a-z0-9.-]{1,70}', value) for value in models):
                   raise SystemExit('Reviewed model pair required')
+              import base64, hashlib, json, urllib.request
+              files = ('openwebui-profile-overlay/Dockerfile.responses','openwebui-profile-overlay/apply_responses.py',
+                       'deploy/configure-openrouter-free-storage.py')
+              total = hashlib.sha256()
+              package = {}
+              for name in files:
+                  url = 'https://raw.githubusercontent.com/ixiaoyy/parallellines-chat/'+revision+'/'+name
+                  with urllib.request.urlopen(url, timeout=20) as response:
+                      raw = response.read(65537)
+                  if not 0 < len(raw) <= 32768:
+                      raise SystemExit('Unexpected source length')
+                  total.update(raw)
+                  package[name]=base64.b64encode(raw).decode()
+              if total.hexdigest() != digest:
+                  raise SystemExit('Responses payload digest mismatch')
               args.extend(models)
+              args.append(base64.b64encode(json.dumps(package).encode()).decode())
           # 所有 argv 均经过固定枚举/hex 校验，不拼接任意 shell 或外部响应。
           script="set -eu\nsudo -n python3 -B - "+' '.join(args)+" <<'"+marker+"'\n"+source+'\n'+marker+'\n'
           with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:
