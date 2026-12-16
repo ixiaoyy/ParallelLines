@@ -95,7 +95,7 @@ class ChatOpsTests(unittest.TestCase):
 
     def test_workflow_is_chat_only_and_keeps_independent_read_channel(self):
         source = (Path(__file__).parents[1] / 'workflows/chat-ops.yml').read_text(encoding='utf-8')
-        self.assertIn('options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend]', source)
+        self.assertIn('options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend, prepare-responses, deploy-responses]', source)
         self.assertIn("format('chat-read-{0}', inputs.operation)", source)
         self.assertIn("'deploy-production'", source)
         self.assertIn('fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws', source)
@@ -103,6 +103,105 @@ class ChatOpsTests(unittest.TestCase):
         self.assertNotIn('refs/heads/ops/', source)
         self.assertNotIn('push:', source)
         self.assertNotIn('script_b64', source)
+
+    def test_responses_deploy_rejects_stale_base_before_docker_or_network(self):
+        namespace = dict(vars(ops))
+        path = Path(__file__).with_name('chat-responses-op.py')
+        exec(compile(path.read_bytes(), str(path), 'exec'), namespace)
+        revision = 'a' * 40
+        prepared_id = revision + '-1797400000000000000'
+        namespace['RESPONSES_ROOT'] = Path.cwd()
+        namespace['read_json'] = mock.Mock(return_value={
+            'revision': revision, 'image': 'parallellines-chat:responses-' + prepared_id,
+            'base_image': 'sha256:' + 'b' * 64, 'image_id': 'sha256:' + 'c' * 64,
+            'model': 'gpt-6.3-astra', 'previous': 'gpt-6.2-astra',
+        })
+        namespace['run'] = mock.Mock()
+        with self.assertRaisesRegex(ops.OperationError, 'responses_prepared_baseline_changed'):
+            namespace['deploy_responses'](prepared_id, {'image_id': 'sha256:' + 'd' * 64})
+        namespace['run'].assert_not_called()
+
+    def test_responses_readiness_uses_one_deadline_and_no_diagnostics(self):
+        namespace = dict(vars(ops))
+        path = Path(__file__).with_name('chat-responses-op.py')
+        exec(compile(path.read_bytes(), str(path), 'exec'), namespace)
+        image = 'sha256:' + 'a' * 64
+        namespace['time'] = SimpleNamespace(monotonic=lambda: 5, sleep=mock.Mock())
+        namespace['run'] = mock.Mock(side_effect=[json.dumps([image, True, state])
+                                                 for state in ('starting', 'healthy', 'healthy')])
+        namespace['public_chat_read'] = mock.Mock(side_effect=[OSError('connection refused'), b'OK'])
+        namespace['frontend_health'] = mock.Mock()
+        namespace['wait_responses_ready'](image)
+        self.assertEqual(namespace['run'].call_count, 3)
+        self.assertEqual([c.args[1:] for c in namespace['public_chat_read'].call_args_list],
+                         [('/health', 4096, 215), ('/health', 4096, 215)])
+        namespace['frontend_health'].assert_not_called()
+        namespace['time'].monotonic = mock.Mock(side_effect=[5, 215])
+        namespace['run'].reset_mock()
+        with self.assertRaisesRegex(ops.OperationError, 'chat_readiness_timeout'):
+            namespace['wait_responses_ready'](image)
+        namespace['run'].assert_not_called()
+
+    def test_responses_switch_failure_restores_overlay_and_confirms_old_service(self):
+        namespace = dict(vars(ops))
+        path = Path(__file__).with_name('chat-responses-op.py')
+        exec(compile(path.read_bytes(), str(path), 'exec'), namespace)
+        old, new = ('sha256:' + value * 64 for value in 'ab')
+        revision = 'c' * 40
+        prepared_id = revision + '-1797400000000000000'
+        guard = b'if True:\n' + ops.signup_guard_line(old)
+        image = 'parallellines-chat:responses-' + prepared_id
+        with tempfile.TemporaryDirectory() as directory:
+            host = Path(directory)
+            root = host / prepared_id
+            root.mkdir()
+            overlay = host / 'chat.json'
+            before = b'{"services":{"openwebui":{"image":"chat:old","environment":{"KEEP":"yes"}}}}\n'
+            overlay.write_bytes(before)
+            (root / 'configure-openrouter-free-storage.py').write_bytes(b'maintenance')
+            (root / 'prepared.json').write_text(json.dumps({
+                'revision': revision, 'base_image': old, 'image': image, 'image_id': new,
+                'model': 'gpt-6.3-astra', 'previous': 'gpt-6.2-astra',
+                'maintenance_sha256': ops.hashlib.sha256(b'maintenance').hexdigest(),
+            }))
+            observed = {'image': 'chat:old', 'image_id': old, 'working_dir': str(host),
+                        'env_files': [], 'config_files': [str(overlay)]}
+            applied = []
+
+            def command(args, **_):
+                if args[:3] == ['docker', 'image', 'inspect']:
+                    return new if args[-1] == image else old
+                if args[:2] == ['compose', 'config']:
+                    return overlay.read_text()
+                if args[:2] == ['compose', 'up']:
+                    applied.append(json.loads(overlay.read_text())['services']['openwebui']['image'])
+                    return ''
+                self.fail(f'unexpected deployment command: {args}')
+
+            namespace.update(RESPONSES_ROOT=host, SIGNUP_LOCK=host / 'lock', target=lambda: observed, run=command,
+                             os=SimpleNamespace(**{**vars(os), 'fchown': mock.Mock(), 'fchmod': mock.Mock()}),
+                             frontend_compose_command=lambda *_: ['compose'], frontend_traffic_input=lambda *_: '',
+                             signup_guard_contents=lambda: guard, replace_signup_guard=mock.Mock(),
+                             frontend_health=mock.Mock(return_value={'health': 'starting'}),
+                             public_chat_read=mock.Mock(return_value=b'OK'),
+                             wait_responses_ready=mock.Mock(side_effect=[ops.OperationError('chat_readiness_timeout'), None]))
+            price = io.BytesIO(b'{"data":[{"model_name":"gpt-6.3-astra","standard_pricing_state":"enabled"}]}')
+            with (
+                mock.patch.dict(sys.modules, {'fcntl': SimpleNamespace(LOCK_EX=2, LOCK_NB=4, flock=mock.Mock())}),
+                mock.patch.object(ops.urllib.request, 'urlopen', return_value=price),
+                mock.patch.object(ops.subprocess, 'run', return_value=SimpleNamespace(
+                    returncode=0, stdout=b'{"owner":"existing-operator"}\n'
+                )) as native,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                with self.assertRaisesRegex(ops.OperationError, 'chat_readiness_timeout'):
+                    namespace['deploy_responses'](prepared_id, observed)
+            self.assertEqual(applied, [image, 'chat:old'])
+            self.assertEqual(overlay.read_bytes(), before)
+            self.assertEqual(namespace['wait_responses_ready'].call_args_list, [mock.call(new), mock.call(old)])
+            namespace['frontend_health'].assert_called_once()
+            namespace['replace_signup_guard'].assert_not_called()
+            native.assert_called_once()
 
     def test_frontend_status_is_read_only_and_reports_existing_guard_drift(self):
         observed = {'name': ops.CONTAINER, 'image': 'chat:live', 'image_id': 'sha256:' + 'a' * 64,
