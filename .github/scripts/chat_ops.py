@@ -735,10 +735,10 @@ def enable_personal(root, revision, observed, scope):
     return {'complete': True, 'enabled': True, 'changed': result['changed'], 'previous': result['before']}
 
 
-def main(operation, revision='', artifact_sha256=''):
+def main(operation, revision='', artifact_sha256='', model='', previous=''):
     """固定发布/单字段启用操作；写操作依赖已确认的 revision 和公开资产完整哈希。"""
     check(operation in ('inventory', 'preflight', 'prepare', 'deploy', 'enable-personal', 'frontend-status',
-                        'frontend-health', 'deploy-frontend', 'deploy-gemini'), 'unsupported_operation')
+                        'frontend-health', 'deploy-frontend', 'deploy-gemini', 'deploy-responses'), 'unsupported_operation')
     if operation == 'frontend-health':
         return frontend_health()
     observed = target()
@@ -752,6 +752,8 @@ def main(operation, revision='', artifact_sha256=''):
                 'preflight': frontend_preflight_status(observed),
                 'signup_guard_current': guard.count(signup_guard_line(observed['image_id'])) == 1, **summary}
     check(re.fullmatch('[a-f0-9]{40}', revision or ''), 'chat_revision_required')
+    if operation == 'deploy-responses':
+        return deploy_responses(revision, artifact_sha256, observed, model, previous)
     if operation in ('deploy-frontend', 'deploy-gemini'):
         return deploy_frontend(revision, artifact_sha256, observed, signup_guard_contents(),
                                gemini=operation == 'deploy-gemini')
@@ -792,10 +794,151 @@ def main(operation, revision='', artifact_sha256=''):
     return {'complete': True, 'deployed': True, 'configuration_changed': False, 'data_changed_by_operator': False, 'model_requests': 0, **{**summary, 'image': scope['chat']['new_image']}}
 
 
+"""沿用 Chat 单服务镜像、健康检查和开户保护，只发布模型兼容与原生授权。"""
+
+
+def deploy_responses(revision, checksum, observed, model, previous):
+    """从已审定的 Chat 提交取得补丁，不接受任意下载路径或命令。"""
+    import fcntl
+
+    check(re.fullmatch(r'[a-f0-9]{64}', checksum), 'invalid_payload_digest')
+    check(all(re.fullmatch(r'gpt-[a-z0-9.-]+', v) for v in (model, previous)) and model != previous,
+          'invalid_model_pair')
+    # 网关必须先开放且使用标准定价，Chat 才能显示新模型。
+    with urllib.request.urlopen('https://api.pingxingxian.space/api/pricing', timeout=8) as response:
+        catalog = json.loads(response.read(4 * 1024 * 1024))['data']
+    check(any(row['model_name'] == model and row.get('standard_pricing_state') == 'enabled' for row in catalog),
+          'gateway_model_not_ready')
+    root = safe_path(Path('/data/deployment/parallellines-chat-responses') / revision)
+    root.mkdir(parents=True, mode=0o700)
+    names = ('openwebui-profile-overlay/Dockerfile.responses', 'openwebui-profile-overlay/apply_responses.py',
+             'deploy/configure-openrouter-free-storage.py')
+    combined = hashlib.sha256()
+    for name in names:
+        url = 'https://raw.githubusercontent.com/ixiaoyy/parallellines-chat/' + revision + '/' + name
+        with urllib.request.urlopen(url, timeout=10) as response:
+            content = response.read(65537)
+        check(0 < len(content) <= 65536, 'unexpected_responses_payload_size')
+        combined.update(content)
+        (root / Path(name).name).write_bytes(content)
+    check(combined.hexdigest() == checksum, 'responses_payload_digest_mismatch')
+    image = 'parallellines-chat:responses-' + revision
+    old_id = observed['image_id']
+    guard = signup_guard_contents()
+    check(guard.count(signup_guard_line(old_id)) == 1, 'signup_guard_not_current')
+    traffic_image = frontend_traffic_input(observed)
+    files = observed['config_files']
+    compose = frontend_compose_command(observed['working_dir'], observed['env_files'], files)
+
+    def command(args, limit=35):
+        return run(compose + args, timeout=limit, cwd=observed['working_dir'],
+                   env={**os.environ, 'CHAT_TRAFFIC_IMAGE': traffic_image})
+
+    path = safe_path(files[-1])
+    before = path.read_bytes()
+    check(json.loads(before) == {'services': {SERVICE: {'image': observed['image']}}}, 'chat_image_overlay_changed')
+    after = json.dumps({'services': {SERVICE: {'image': image}}}).encode() + b'\n'
+
+    def replace(expected, content):
+        check(path.read_bytes() == expected, 'chat_image_overlay_drift')
+        st = path.stat()
+        fd, tmp = tempfile.mkstemp(prefix='.responses-', dir=path.parent)
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                os.fchmod(stream.fileno(), stat.S_IMODE(st.st_mode))
+                os.fchown(stream.fileno(), st.st_uid, st.st_gid)
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            check(path.read_bytes() == expected, 'chat_image_overlay_drift')
+            os.replace(tmp, path)
+        finally:
+            if Path(tmp).exists():
+                Path(tmp).unlink()
+
+    code = r"""
+import asyncio,json,sys
+from open_webui.models.config import Config
+from open_webui.models.models import Models, ModelForm
+
+async def main():
+    action, old_id = sys.argv[1:]
+    old = await Models.get_model_by_id(old_id)
+    if old is None or not old.is_active or old.base_model_id is not None:
+        raise RuntimeError('legacy_model_missing')
+    if action == 'inspect':
+        for key in ('ui.default_models','ui.default_pinned_models','task.model','task.model.external'):
+            value=await Config.get(key)
+            if isinstance(value,str): value=value.split(',')
+            if isinstance(value,list) and old_id in [v.strip() for v in value if isinstance(v,str)]:
+                raise RuntimeError('legacy_model_is_configured_as_default')
+        return {'owner':old.user_id}
+    meta=old.meta.model_dump(exclude_unset=True)
+    if meta.get('hidden') is not True:
+        values=old.model_dump()
+        values['meta']={**meta,'hidden':True}
+        updated=await Models.update_model_by_id(old_id,ModelForm.model_validate(values),user_id=old.user_id)
+        if not updated or not updated.is_active or getattr(updated.meta,'hidden',None) is not True:
+            raise RuntimeError('legacy_visibility_not_confirmed')
+    return {'hidden':True}
+
+print(json.dumps(asyncio.run(asyncio.wait_for(main(),timeout=20))))
+"""
+
+    def native(program, args):
+        proc = subprocess.run(['docker', 'exec', '-e', 'ENABLE_DB_MIGRATIONS=false', '-e', 'FROM_INIT_PY=false',
+                               '-i', CONTAINER.lstrip('/'), 'python', '-B', '-', *args],
+                              input=program, capture_output=True, timeout=40)
+        check(proc.returncode == 0, 'native_model_' + args[0] + '_failed')
+        return json.loads(proc.stdout.splitlines()[-1])
+
+    owner = native(code.encode(), ['inspect', previous])['owner']
+    base_tag = image + '-base'
+    run(['docker', 'image', 'tag', old_id, base_tag])
+    run(['docker', 'build', '--pull=false', '--network=none', '--build-arg', 'CHAT_BASE_IMAGE=' + base_tag,
+         '--label', 'org.opencontainers.image.revision=' + revision, '-t', image,
+         '-f', root / 'Dockerfile.responses', root], timeout=220)
+    new_id = run(['docker', 'image', 'inspect', '-f', '{{.Id}}', image])
+    new_guard = guard.replace(signup_guard_line(old_id), signup_guard_line(new_id), 1)
+    compile(new_guard, str(SIGNUP_DISPATCH), 'exec')
+    backup = '/app/backend/data/astra-' + revision
+    journal = backup + '/before.json'
+    maintenance = (root / 'configure-openrouter-free-storage.py').read_bytes()
+    with safe_path(SIGNUP_LOCK).open('a+b') as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        check(target()['image_id'] == old_id and signup_guard_contents() == guard, 'chat_release_drift')
+        baseline = json.loads(command(['config', '--format', 'json']))
+        (root / 'overlay.before').write_bytes(before)
+        (root / 'dispatch.before').write_bytes(guard)
+        replace(before, after)
+        try:
+            baseline['services'][SERVICE]['image'] = image
+            check(json.loads(command(['config', '--format', 'json'])) == baseline, 'non_image_compose_change')
+            command(['up', '-d', '--no-deps', '--no-build', '--pull', 'never', SERVICE], 130)
+            for _ in range(48):
+                if run(['docker', 'inspect', '-f', '{{.State.Health.Status}}', CONTAINER.lstrip('/')]) == 'healthy':
+                    break
+                time.sleep(4)
+            check(target()['image_id'] == new_id, 'chat_candidate_unhealthy')
+            verify_frontend_public()
+            replace_signup_guard(guard, new_guard)
+        except Exception:
+            replace(after, before)
+            command(['up', '-d', '--no-deps', '--no-build', '--pull', 'never', SERVICE], 130)
+            if signup_guard_contents() == new_guard:
+                replace_signup_guard(new_guard, guard)
+            raise
+        run(['docker', 'exec', CONTAINER.lstrip('/'), 'mkdir', '-m', '700', backup])
+        result = native(maintenance, ['apply', journal, '--model', model, '--owner-user-id', owner])
+        check(result['ok'] and result['model'] == model, 'new_model_access_not_confirmed')
+        check(native(code.encode(), ['hide', previous])['hidden'], 'old_visibility_not_confirmed')
+    return {'deployed': True, 'image': image, 'model': model, 'previous_hidden': True, 'paid_requests': 0}
+
+
 if __name__ == '__main__':
     os.umask(0o077)
     try:
-        check(2 <= len(sys.argv) <= 4, 'invalid_arguments')
+        check(2 <= len(sys.argv) <= 6, 'invalid_arguments')
         print(json.dumps(main(*sys.argv[1:]), sort_keys=True))
     except Exception as error:
         safe_frontend_errors = {'data_mount_missing', 'runtime_image_changed', 'runtime_source_changed',
