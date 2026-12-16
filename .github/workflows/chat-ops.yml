@@ -8,14 +8,24 @@ on:
         type: choice
         required: true
         default: inventory
-        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend]
+        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend, prepare-responses, deploy-responses]
       chat_revision:
-        description: Reviewed full Chat commit SHA; required except inventory, frontend-status, and frontend-health
+        description: Reviewed Chat commit SHA for preparing Responses or an existing revision-based operation
         type: string
         required: false
         default: ''
       artifact_sha256:
-        description: Trusted public release archive SHA256; required for prepare/deploy/enable-personal/deploy-frontend
+        description: Trusted archive SHA256, or the combined source SHA256 for prepare-responses
+        type: string
+        required: false
+        default: ''
+      model_pair:
+        description: New and old model IDs separated by a comma; prepare-responses only
+        type: string
+        required: false
+        default: ''
+      prepared_id:
+        description: Exact ID returned by prepare-responses; deploy-responses only
         type: string
         required: false
         default: ''
@@ -25,7 +35,7 @@ permissions:
 
 concurrency:
   # 独立健康通道不等待发布锁；写操作沿现有生产发布互斥组串行。
-  group: ${{ (inputs.operation == 'inventory' || inputs.operation == 'preflight' || inputs.operation == 'frontend-status' || inputs.operation == 'frontend-health') && format('chat-read-{0}', inputs.operation) || 'deploy-production' }}
+  group: ${{ (inputs.operation == 'inventory' || inputs.operation == 'preflight' || inputs.operation == 'frontend-status' || inputs.operation == 'frontend-health') && format('chat-read-{0}', inputs.operation) || inputs.operation == 'prepare-responses' && 'chat-responses-prepare' || 'deploy-production' }}
   cancel-in-progress: false
 
 jobs:
@@ -43,22 +53,53 @@ jobs:
           OPERATION: ${{ inputs.operation }}
           CHAT_REVISION: ${{ inputs.chat_revision }}
           ARTIFACT_SHA256: ${{ inputs.artifact_sha256 }}
+          MODEL_PAIR: ${{ inputs.model_pair }}
+          PREPARED_ID: ${{ inputs.prepared_id }}
         run: |
           python3 - <<'PY'
-          import os,re,uuid
+          import base64,hashlib,json,os,re,urllib.request,uuid
           from pathlib import Path
           operation=os.environ['OPERATION']
           revision=os.environ.get('CHAT_REVISION','')
           digest=os.environ.get('ARTIFACT_SHA256','')
           revisionless = ('inventory','frontend-status','frontend-health')
           packaged = ('prepare','deploy','enable-personal','deploy-frontend')
-          if operation not in (*revisionless,'preflight',*packaged): raise SystemExit('Unsupported Chat operation')
-          if operation not in revisionless and not re.fullmatch('[a-f0-9]{40}',revision): raise SystemExit('Reviewed Chat revision required')
-          if operation in packaged and not re.fullmatch('[a-f0-9]{64}',digest): raise SystemExit('Trusted artifact digest required')
+          if operation not in (*revisionless,'preflight',*packaged,'prepare-responses','deploy-responses'): raise SystemExit('Unsupported Chat operation')
           source=Path('.github/scripts/chat_ops.py').read_text(encoding='utf-8')
+          if operation in ('prepare-responses','deploy-responses'):
+              # 只为 Responses 操作装配单独的维护模块，其他发布入口保持原样。
+              prefix, marker, _ = source.rpartition("\nif __name__ == '__main__':\n")
+              if not marker: raise SystemExit('Chat operation entry point not found')
+              module=Path('.github/scripts/chat-responses-op.py').read_text(encoding='utf-8')
+              source=prefix+'\n'+module+'\nresponses_entry(sys.argv[1:])\n'
+              if operation == 'deploy-responses':
+                  prepared=os.environ['PREPARED_ID']
+                  if not re.fullmatch('[a-f0-9]{40}-[0-9]{15,22}',prepared): raise SystemExit('Prepared image ID required')
+                  args=[operation,prepared]
+              else:
+                  models=os.environ['MODEL_PAIR'].split(',')
+                  if len(models)!=2 or not all(re.fullmatch(r'gpt-[a-z0-9.-]{1,70}',v) for v in models) or models[0]==models[1]:
+                      raise SystemExit('Reviewed model pair required')
+                  if not re.fullmatch('[a-f0-9]{40}',revision) or not re.fullmatch('[a-f0-9]{64}',digest):
+                      raise SystemExit('Reviewed revision and payload digest required')
+                  package={}
+                  total=hashlib.sha256()
+                  for name in ('openwebui-profile-overlay/Dockerfile.responses','openwebui-profile-overlay/apply_responses.py',
+                               'deploy/configure-openrouter-free-storage.py'):
+                      url='https://raw.githubusercontent.com/ixiaoyy/parallellines-chat/'+revision+'/'+name
+                      with urllib.request.urlopen(url,timeout=20) as response:
+                          raw=response.read(32769)
+                      if not 0 < len(raw) <= 32768: raise SystemExit('Unexpected Responses source size')
+                      total.update(raw)
+                      package[name]=base64.b64encode(raw).decode()
+                  if total.hexdigest()!=digest: raise SystemExit('Responses payload digest mismatch')
+                  args=[operation,revision,digest,*models,base64.b64encode(json.dumps(package).encode()).decode()]
+          else:
+              if operation not in revisionless and not re.fullmatch('[a-f0-9]{40}',revision): raise SystemExit('Reviewed Chat revision required')
+              if operation in packaged and not re.fullmatch('[a-f0-9]{64}',digest): raise SystemExit('Trusted artifact digest required')
+              args=[operation]+([revision] if operation not in revisionless else [])+([digest] if operation in packaged else [])
           if len(source.encode())>120000: raise SystemExit('Fixed operation exceeds transport bound')
           marker='PL_CHAT_'+uuid.uuid4().hex
-          args=[operation]+([revision] if operation not in revisionless else [])+([digest] if operation in packaged else [])
           # 所有 argv 均经过固定枚举/hex 校验，不拼接任意 shell 或外部响应。
           script="set -eu\nsudo -n python3 -B - "+' '.join(args)+" <<'"+marker+"'\n"+source+'\n'+marker+'\n'
           with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:
@@ -73,6 +114,6 @@ jobs:
           port: ${{ secrets.DEPLOY_PORT }}
           fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
           timeout: 30s
-          command_timeout: ${{ inputs.operation == 'prepare' && '15m' || (inputs.operation == 'deploy' || inputs.operation == 'deploy-frontend') && '20m' || '4m' }}
+          command_timeout: ${{ (inputs.operation == 'prepare' || inputs.operation == 'prepare-responses') && '15m' || (inputs.operation == 'deploy' || inputs.operation == 'deploy-frontend' || inputs.operation == 'deploy-responses') && '20m' || '4m' }}
           script_stop: false
           script: ${{ steps.payload.outputs.script }}
