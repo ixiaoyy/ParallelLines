@@ -21,10 +21,41 @@ jobs:
         run: |
           set -euo pipefail
           case "$(cat .github/life-operation)" in
-            stage-portrait|switch-portrait|health|rollback) ;;
+            stage-portrait|switch-portrait|health|rollback|image-only) ;;
             *) exit 1 ;;
           esac
           python3 -m py_compile .github/scripts/life-operator.py
+      - name: Obtain the versioned image and corresponding source
+        run: |
+          set -euo pipefail
+          if [ "$(cat .github/life-operation)" != image-only ]; then exit 0; fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64, hashlib, json, os, re, subprocess
+          cfg = json.loads(Path('.github/gateway-image-release.json').read_bytes())
+          tag, asset, sha, model = (cfg[k] for k in ('tag','asset','receipt_sha256','model'))
+          for value in (tag, asset, model):
+              assert re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9.-]{0,100}', value)
+          assert re.fullmatch('[0-9a-f]{64}', sha)
+          temp = Path(os.environ['RUNNER_TEMP'])
+          base = 'https://github.com/ixiaoyy/parallellines-new-api/releases/download/' + tag
+          def fetch(name, dst):
+              subprocess.run(['curl','-fsSL','--max-time','140','--retry','2',base+'/'+name,'-o',str(dst)],check=True)
+          def digest(path):
+              with path.open('rb') as f:
+                  return hashlib.file_digest(f,'sha256').hexdigest()
+          receipt = temp / 'gateway-build.json'
+          fetch('build.json', receipt)
+          assert digest(receipt) == sha
+          record = json.loads(receipt.read_bytes())
+          assert record['version'] == tag
+          fetch(asset, temp / 'life.tar')
+          assert digest(temp / 'life.tar') == record['archive_sha256']
+          fetch('new-api-'+tag+'-corresponding-source.tar.gz', temp / 'gateway-source.tar.gz')
+          assert digest(temp / 'gateway-source.tar.gz') == record['source_sha256']
+          (temp / 'gateway-build.b64').write_bytes(base64.b64encode(receipt.read_bytes()))
+          (temp / 'gateway-model').write_text(model)
+          PY
       - name: Obtain the verified portrait image
         run: |
           set -euo pipefail
@@ -51,6 +82,14 @@ jobs:
           opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
           target="/tmp/pl-life-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar"
           mode="$(cat .github/life-operation)"
+          if [ "$mode" = image-only ]; then
+            receipt="$(cat "$RUNNER_TEMP/gateway-build.b64")"
+            model="$(cat "$RUNNER_TEMP/gateway-model")"
+            [[ "$receipt" =~ ^[A-Za-z0-9+/=]+$ && "$model" =~ ^[a-z0-9.-]+$ ]]
+            timeout 670 scp -P "$PORT" "${opts[@]}" "$RUNNER_TEMP/life.tar" "$DEPLOY_USER@$DEPLOY_HOST:$target"
+            timeout 540 ssh -T -p "$PORT" "${opts[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n python3 -B - image-only $target $receipt $model" < .github/scripts/life-operator.py
+            exit 0
+          fi
           if [ "$mode" != stage-portrait ]; then
             timeout 540 ssh -T -p "$PORT" "${opts[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n python3 -B - $mode" < .github/scripts/life-operator.py
             exit 0
