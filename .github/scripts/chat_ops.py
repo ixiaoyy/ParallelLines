@@ -823,7 +823,7 @@ def deploy_responses(revision, checksum, observed, model, previous, package):
         combined.update(content)
         (root / Path(name).name).write_bytes(content)
     check(combined.hexdigest() == checksum, 'responses_payload_digest_mismatch')
-    image = 'parallellines-chat:responses-' + revision
+    image = 'parallellines-chat:responses-' + root.name
     old_id = observed['image_id']
     guard = signup_guard_contents()
     check(guard.count(signup_guard_line(old_id)) == 1, 'signup_guard_not_current')
@@ -905,11 +905,32 @@ print(json.dumps(asyncio.run(asyncio.wait_for(main(),timeout=20))))
         return json.loads(proc.stdout.splitlines()[-1])
 
     owner = native(code.encode(), ['inspect', previous])['owner']
+    probe = (root / 'apply_responses.py').read_bytes() + b'''
+source = Path('/app/backend/open_webui/routers/openai.py').read_text(encoding='utf-8')
+try:
+    compile(patch(source), 'openai.py', 'exec')
+except ValueError:
+    found = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'convert_to_responses_payload')
+    print('converter_' + hashlib.sha256(ast.get_source_segment(source, found).encode()).hexdigest())
+else:
+    print('converter_compatible')
+'''
+    checked = subprocess.run(['docker', 'exec', '-i', observed['id'], 'python', '-B', '-c',
+                              "import sys; exec(compile(sys.stdin.buffer.read(), 'probe', 'exec'), {'__name__':'probe'})"],
+                             input=probe, capture_output=True, timeout=15)
+    outcome = checked.stdout.decode().strip()
+    check(checked.returncode == 0 and outcome == 'converter_compatible',
+          outcome if re.fullmatch(r'converter_[0-9a-f]{64}', outcome) else 'responses_probe_failed')
     base_tag = image + '-base'
     run(['docker', 'image', 'tag', old_id, base_tag])
-    run(['docker', 'build', '--pull=false', '--network=none', '--build-arg', 'CHAT_BASE_IMAGE=' + base_tag,
-         '--label', 'org.opencontainers.image.revision=' + revision, '-t', image,
-         '-f', root / 'Dockerfile.responses', root], timeout=220)
+    build = subprocess.run(['docker', 'build', '--pull=false', '--network=none', '--build-arg', 'CHAT_BASE_IMAGE=' + base_tag,
+                            '--label', 'org.opencontainers.image.revision=' + revision, '-t', image,
+                            '-f', root / 'Dockerfile.responses', root], capture_output=True, timeout=220)
+    failure = build.stderr.decode(errors='replace').lower()
+    check(build.returncode == 0, 'responses_build_' + next((code for pattern, code in (
+        ('permission denied', 'permission_denied'), ('pull access denied', 'base_unavailable'),
+        ('no space left', 'no_space'), ('converter differs', 'converter_drift'),
+    ) if pattern in failure), 'failed'))
     new_id = run(['docker', 'image', 'inspect', '-f', '{{.Id}}', image])
     new_guard = guard.replace(signup_guard_line(old_id), signup_guard_line(new_id), 1)
     compile(new_guard, str(SIGNUP_DISPATCH), 'exec')
