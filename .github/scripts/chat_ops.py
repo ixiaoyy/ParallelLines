@@ -835,10 +835,21 @@ def deploy_responses(revision, checksum, observed, model, previous, package):
         return run(compose + args, timeout=limit, cwd=observed['working_dir'],
                    env={**os.environ, 'CHAT_TRAFFIC_IMAGE': traffic_image})
 
-    path = safe_path(files[-1])
-    before = path.read_bytes()
-    check(json.loads(before) == {'services': {SERVICE: {'image': observed['image']}}}, 'chat_image_overlay_changed')
-    after = json.dumps({'services': {SERVICE: {'image': image}}}).encode() + b'\n'
+    # 最后一层可能是独立的网络或运行配置；只替换声明当前镜像的 JSON 层。
+    for filename in reversed(files):
+        path = safe_path(filename)
+        before = path.read_bytes()
+        try:
+            merged = json.loads(before)
+        except (UnicodeError, json.JSONDecodeError):
+            continue
+        service = merged.get('services', {}).get(SERVICE, {}) if isinstance(merged, dict) else {}
+        if service.get('image') == observed['image']:
+            break
+    else:
+        raise OperationError('chat_image_json_overlay_not_found')
+    service['image'] = image
+    after = json.dumps(merged, indent=2, ensure_ascii=False).encode() + b'\n'
 
     def replace(expected, content):
         check(path.read_bytes() == expected, 'chat_image_overlay_drift')
