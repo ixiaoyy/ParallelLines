@@ -944,7 +944,15 @@ else:
     journal = backup + '/before.json'
     maintenance = (root / 'configure-openrouter-free-storage.py').read_bytes()
     with safe_path(SIGNUP_LOCK).open('a+b') as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # 开户定时任务可能正在运行；等待它正常释放锁，超时不碰生产配置。
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                check(time.monotonic() < deadline, 'signup_runner_busy')
+                time.sleep(2)
         check(target()['image_id'] == old_id and signup_guard_contents() == guard, 'chat_release_drift')
         baseline = json.loads(command(['config', '--format', 'json']))
         (root / 'overlay.before').write_bytes(before)
