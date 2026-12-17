@@ -1784,6 +1784,7 @@ export interface components {
     ModelPolicy: {
       default_model: string;
       models: Array<string>;
+      todo_draft_enabled?: boolean;
       vision_models?: Array<string>;
     };
     ModerationActionResponse: {
@@ -2490,6 +2491,13 @@ export interface components {
       name: string;
       slug: string;
       topic_count: number;
+    };
+    TodoDraft: {
+      items: Array<components["schemas"]["TodoItem"]>;
+    };
+    TodoItem: {
+      content: string;
+      date: string | null;
     };
     TokenPair: {
       access_token: string;
@@ -3801,6 +3809,9 @@ export interface paths {
     };
     "/api/v1/workspace/ai/stream": {
       post: { response: unknown; operationId: "stream_answer_api_v1_workspace_ai_stream_post" };
+    };
+    "/api/v1/workspace/ai/todo-draft": {
+      post: { response: components["schemas"]["TodoDraft"]; operationId: "todo_draft_api_v1_workspace_ai_todo_draft_post" };
     };
     "/api/v1/workspace/config": {
       get: { response: components["schemas"]["ApiResponse_WorkspaceConfigSnapshot_"]; operationId: "get_workspace_config_api_v1_workspace_config_get" };

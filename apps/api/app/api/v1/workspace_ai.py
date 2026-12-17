@@ -5,6 +5,7 @@ import re
 import secrets
 import time
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
@@ -33,6 +34,7 @@ from app.services.workspace_ai import (
     unavailable,
 )
 from app.services.workspace_ai_image import MAX_VISION_BODY_BYTES, normalize_workspace_image
+from app.services.workspace_ai_todo import TodoDraft, TodoInput, generate_todo_draft, todo_prompt
 
 Session = Annotated[AsyncSession, Depends(get_session, scope="function")]
 router = APIRouter(prefix="/workspace/ai", tags=["workspace"])
@@ -62,6 +64,7 @@ class ModelPolicy(BaseModel):
     default_model: str
     models: list[str]
     vision_models: list[str] = Field(default_factory=list)
+    todo_draft_enabled: bool = False
 
 
 def _prompt_schema() -> dict:
@@ -104,6 +107,7 @@ async def model_policy(
         policy = await broker.models(client)
         if not settings.workspace_ai_vision_enabled:
             policy["vision_models"] = []
+        policy["todo_draft_enabled"] = settings.workspace_ai_todo_enabled
         return policy
 
 
@@ -155,6 +159,47 @@ async def _upstream_status(response: httpx.Response) -> AppError:
     return unavailable()
 
 
+async def _workspace_claims(session: AsyncSession, settings: SettingsDep, token: str) -> dict:
+    """从当前主站会话获取票据声明，禁止客户端自选消费账户。"""
+    login = await resolve_main_bearer_session(session, settings, token)
+    auth = decode_token(token, settings=settings)
+    expires = auth.get("exp")
+    if type(expires) is not int or expires <= time.time():
+        raise AppError("workspace_ai_session_invalid", "请重新登录主站。", status_code=401)
+    return {"sub": str(login.user.id), "sid": auth["sid"], "exp": expires}
+
+
+def _chat_payload(model: str, messages: list[dict]) -> bytes:
+    """生成计费网关的唯一请求正文，票据与实际发送字节一致。"""
+    return json.dumps({
+        "model": model, "stream": True, "stream_options": {"include_usage": True},
+        "messages": messages, "max_completion_tokens": 2048,
+    }, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+@asynccontextmanager
+async def _gateway_stream(
+    broker: WorkspaceAi, claims: dict, wire: bytes,
+) -> AsyncIterator[httpx.Response]:
+    """单次兑换签名票据，校验上游状态和媒体类型；调用方负责释放账号占用。"""
+    async with asyncio.timeout(STREAM_SECONDS), broker.client() as client:
+        ticket = await broker.issue(claims, wire)
+        async with client.stream(
+            "POST", broker.url + "/workspace-ai/internal/v1/chat/completions",
+            content=wire,
+            headers={
+                "Authorization": f"Bearer {broker.secret}",
+                "X-Workspace-AI-Ticket": ticket, "Content-Type": "application/json",
+                "Accept": "text/event-stream", "Accept-Encoding": "identity",
+            },
+        ) as upstream:
+            if upstream.status_code != 200:
+                raise await _upstream_status(upstream)
+            if upstream.headers.get("content-type", "").split(";", 1)[0] != "text/event-stream":
+                raise unavailable()
+            yield upstream
+
+
 @router.post(
     "/stream",
     response_class=StreamingResponse,
@@ -167,12 +212,62 @@ async def _upstream_status(response: httpx.Response) -> AppError:
 )
 async def stream_answer(request: Request, settings: SettingsDep, session: Session, token: TokenDep):
     """接收文字和已获配置许可的单张图片，不重试付费调用。"""
-    login = await resolve_main_bearer_session(session, settings, token)
-    auth = decode_token(token, settings=settings)
-    expires = auth.get("exp")
-    if type(expires) is not int or expires <= time.time():
-        raise AppError("workspace_ai_session_invalid", "请重新登录主站。", status_code=401)
-    return await _stream_answer(request, settings, str(login.user.id), auth["sid"], expires)
+    claims = await _workspace_claims(session, settings, token)
+    return await _stream_answer(request, settings, claims["sub"], claims["sid"], claims["exp"])
+
+
+@router.post(
+    "/todo-draft", response_model=TodoDraft,
+    openapi_extra={"requestBody": {"required": True, "content": {
+        "application/json": {"schema": TodoInput.model_json_schema()},
+    }}},
+)
+async def todo_draft(
+    request: Request, response: Response, settings: SettingsDep, session: Session, token: TokenDep,
+) -> TodoDraft:
+    """解析用户主动提交的文字，仅返回预览，不读取、写入或同步用户待办。"""
+    if not settings.workspace_ai_todo_enabled:
+        raise AppError("workspace_ai_todo_disabled", "待办解析尚未开放。", status_code=503)
+    response.headers["Cache-Control"] = "private, no-store"
+    body = await _json_body(request, 16 * 1024)
+    try:
+        data = TodoInput.model_validate_json(body)
+    except ValidationError:
+        raise AppError(
+            "workspace_ai_invalid_prompt", "请检查文字和日期。", status_code=422,
+        ) from None
+    claims = await _workspace_claims(session, settings, token)
+    # 非流式响应会一直等待生成完成，先归还只读登录查询占用的数据库连接。
+    await session.close()
+    prompt = todo_prompt(data)
+    broker = WorkspaceAi(settings)
+    async with broker.client() as client:
+        policy = await broker.models(client)
+    model = policy["default_model"]
+    owner = secrets.token_urlsafe(18)
+    attempted = False
+
+    async def complete(text: str) -> str:
+        """即使模型适配层发起第二次尝试，也不再签发票据或扣费。"""
+        nonlocal attempted
+        if attempted or await request.is_disconnected():
+            raise AppError("workspace_ai_interrupted", "本次解析已停止。", status_code=502)
+        attempted = True
+        wire = _chat_payload(model, [{"role": "user", "content": text}])
+        async with _gateway_stream(broker, claims, wire) as upstream:
+            return "".join([part async for part in reviewed_reply(upstream, require_stop=True)])
+
+    await broker.acquire(claims["sub"], owner)
+    try:
+        # 草稿没有中间响应，给外层代理留出超时前返回可识别错误的时间。
+        async with asyncio.timeout(45):
+            return await generate_todo_draft(prompt, model, complete)
+    except (httpx.HTTPError, TimeoutError):
+        raise AppError(
+            "workspace_ai_interrupted", "解析中断，未自动重试。", status_code=502,
+        ) from None
+    finally:
+        await broker.release(claims["sub"], owner)
 
 
 @router.post("/resume-review", response_class=StreamingResponse)
@@ -289,10 +384,7 @@ async def _stream_answer(
                 {"type": "text", "text": prompt},
                 {"type": "image_url", "image_url": {"url": normalized}},
             ]})
-        wire = json.dumps({
-            "model": model, "stream": True, "stream_options": {"include_usage": True},
-            "messages": messages, "max_completion_tokens": 2048,
-        }, ensure_ascii=False, separators=(",", ":")).encode()
+        wire = _chat_payload(model, messages)
         if len(wire) > (MAX_VISION_BODY_BYTES if image is not None else text_limit):
             raise AppError("workspace_ai_request_too_large", "请求超过大小上限。", status_code=413)
     except BaseException:
@@ -301,26 +393,12 @@ async def _stream_answer(
 
     async def events() -> AsyncIterator[str]:
         try:
-            async with asyncio.timeout(STREAM_SECONDS), broker.client() as client:
-                ticket = await broker.issue({"sub": sub, "sid": sid, "exp": expires}, wire)
-                async with client.stream(
-                    "POST", broker.url + "/workspace-ai/internal/v1/chat/completions",
-                    content=wire,
-                    headers={
-                        "Authorization": f"Bearer {broker.secret}",
-                        "X-Workspace-AI-Ticket": ticket, "Content-Type": "application/json",
-                        "Accept": "text/event-stream", "Accept-Encoding": "identity",
-                    },
-                ) as upstream:
-                    if upstream.status_code != 200:
-                        raise await _upstream_status(upstream)
-                    media = upstream.headers.get("content-type", "").split(";", 1)[0]
-                    if media != "text/event-stream":
-                        raise unavailable()
-                    yield _event("model", {"id": model})
-                    async for safe in reviewed_reply(upstream):
-                        yield _event("delta", {"text": safe})
-                    yield _event("done", {})
+            claims = {"sub": sub, "sid": sid, "exp": expires}
+            async with _gateway_stream(broker, claims, wire) as upstream:
+                yield _event("model", {"id": model})
+                async for safe in reviewed_reply(upstream):
+                    yield _event("delta", {"text": safe})
+                yield _event("done", {})
         except AppError as exc:
             yield _event("error", {"code": exc.code, "message": exc.message})
         except (httpx.HTTPError, TimeoutError):

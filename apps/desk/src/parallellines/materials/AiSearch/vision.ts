@@ -3,14 +3,19 @@ import { getApiBase } from '../../cloudSync'
 const MAX_WIRE_IMAGE = 256 * 1024
 const MAX_SIDE = 1600
 
-export async function visionIsAvailable(token: string, signal: AbortSignal): Promise<boolean> {
+/** 读取当前账号可用的工作台能力；不在本地保存或跨账号复用策略。 */
+export async function workspaceAiPolicy(token: string, signal: AbortSignal) {
   const response = await fetch(getApiBase() + '/workspace/ai/models', {
     headers: { Authorization: 'Bearer ' + token },
     cache: 'no-store',
     redirect: 'error',
     signal,
   })
-  const data = response.ok ? await response.json() : null
+  return response.ok ? await response.json() : null
+}
+
+export async function visionIsAvailable(token: string, signal: AbortSignal): Promise<boolean> {
+  const data = await workspaceAiPolicy(token, signal)
   const models = data?.models
   const vision = data?.vision_models
   const validId = (id: unknown) => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,79}$/.test(id)

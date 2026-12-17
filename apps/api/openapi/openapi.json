@@ -8952,6 +8952,11 @@
             "title": "Models",
             "type": "array"
           },
+          "todo_draft_enabled": {
+            "default": false,
+            "title": "Todo Draft Enabled",
+            "type": "boolean"
+          },
           "vision_models": {
             "items": {
               "type": "string"
@@ -13184,6 +13189,52 @@
           "topic_count"
         ],
         "title": "TagResponse",
+        "type": "object"
+      },
+      "TodoDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TodoItem"
+            },
+            "maxItems": 10,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TodoDraft",
+        "type": "object"
+      },
+      "TodoItem": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          }
+        },
+        "required": [
+          "date",
+          "content"
+        ],
+        "title": "TodoItem",
         "type": "object"
       },
       "TokenPair": {
@@ -30715,6 +30766,73 @@
           }
         ],
         "summary": "Stream Answer",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/ai/todo-draft": {
+      "post": {
+        "description": "解析用户主动提交的文字，仅返回预览，不读取、写入或同步用户待办。",
+        "operationId": "todo_draft_api_v1_workspace_ai_todo_draft_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "local_date": {
+                    "format": "date",
+                    "title": "Local Date",
+                    "type": "string"
+                  },
+                  "selected_date": {
+                    "format": "date",
+                    "title": "Selected Date",
+                    "type": "string"
+                  },
+                  "text": {
+                    "minLength": 1,
+                    "title": "Text",
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "pattern": "^[A-Za-z0-9._+/:-]{1,80}$",
+                    "title": "Timezone",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text",
+                  "local_date",
+                  "selected_date",
+                  "timezone"
+                ],
+                "title": "TodoInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoDraft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Todo Draft",
         "tags": [
           "workspace"
         ]

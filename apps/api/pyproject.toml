@@ -20,6 +20,7 @@ dependencies = [
   "python-multipart>=0.0.20",
   "pillow>=11.0.0",
   "alibabacloud-dypnsapi20170525>=3.0.0",
+  "pydantic-ai-slim==2.82.0",
 ]
 
 [dependency-groups]

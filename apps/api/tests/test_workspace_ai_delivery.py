@@ -26,10 +26,11 @@ def isolated_ai(monkeypatch):
     application.include_router(workspace_ai.router)
     observed = SimpleNamespace(
         wires=[], status=200, error_code=None, releases=0, vision=False,
-        issued=0,
+        issued=0, todo=False, text="Here is a small example.", finish=None,
     )
     application.dependency_overrides[get_settings] = lambda: Settings(
         workspace_ai_vision_enabled=observed.vision,
+        workspace_ai_todo_enabled=observed.todo,
     )
     application.dependency_overrides[workspace_ai.get_session] = lambda: None
 
@@ -49,7 +50,9 @@ def isolated_ai(monkeypatch):
         observed.wires.append(json.loads(request.content))
         if observed.status != 200:
             return httpx.Response(observed.status, json={"error": {"code": observed.error_code}})
-        delta = {"choices": [{"index": 0, "delta": {"content": "Here is a small example."}}]}
+        delta = {"choices": [{
+            "index": 0, "delta": {"content": observed.text}, "finish_reason": observed.finish,
+        }]}
         return httpx.Response(
             200, headers={"Content-Type": "text/event-stream"},
             content=f"data: {json.dumps(delta)}\n\ndata: [DONE]\n\n",
@@ -84,6 +87,46 @@ def isolated_ai(monkeypatch):
 
     monkeypatch.setattr(workspace_ai, "WorkspaceAi", Broker)
     return application, observed
+
+
+@pytest.mark.asyncio
+async def test_todo_draft_requires_opt_in_and_one_reviewed_answer(isolated_ai):
+    """复用真实 Agent 与解析链，网关只回模拟帧；异常和截断都不得重发。"""
+    application, observed = isolated_ai
+    application.dependency_overrides[workspace_ai.get_session] = lambda: AsyncMock()
+    body = {
+        "text": "明天开会，后天交稿", "local_date": "2026-12-31",
+        "selected_date": "2026-12-28", "timezone": "Asia/Shanghai",
+    }
+    path = "/workspace/ai/todo-draft"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=application), base_url="http://isolated.invalid",
+        headers={"Authorization": "Bearer fixture"},
+    ) as client:
+        assert (await client.post(path, json=body)).status_code == 503
+        observed.todo = True
+        assert (await client.post(path, json={**body, "previous": {}})).status_code == 422
+        assert (await client.post(path, json={**body, "text": "字" * 2800})).status_code == 413
+        assert not observed.wires
+        expected = {"items": [
+            {"date": "2027-01-01", "content": "开会"},
+            {"date": "2027-01-02", "content": "交稿"},
+        ]}
+        observed.text = json.dumps(expected)
+        observed.finish = "stop"
+        response = await client.post(path, json=body)
+        assert response.status_code == 200 and response.json() == expected
+        assert response.headers["cache-control"] == "private, no-store"
+        wire, = observed.wires
+        message, = wire["messages"]
+        assert message["role"] == "user" and body["local_date"] in message["content"]
+        assert "tools" not in wire and "response_format" not in wire
+        observed.finish = "length"
+        assert (await client.post(path, json=body)).status_code == 502
+        observed.finish = "stop"
+        observed.text = '{"items":[{"date":"2027-02-29","content":"开会"}]}'
+        assert (await client.post(path, json=body)).status_code == 502
+        assert observed.issued == observed.releases == len(observed.wires) == 3
 
 
 @pytest.mark.asyncio

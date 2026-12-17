@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     workspace_ai_gateway_url: str | None = None
     workspace_ai_service_secret: SecretStr | None = None
     workspace_ai_vision_enabled: bool = False
+    # 待办解析单独启用；不影响手动待办或原有问答。
+    workspace_ai_todo_enabled: bool = False
     account_projection_enabled: bool = False
     # 只为开始时间后创建并完成验证的账号登记开户和一次性赠额；不改变历史任务。
     unified_signup_starts_at: datetime | None = None

@@ -167,10 +167,13 @@ def _review_error() -> AppError:
     return AppError("workspace_ai_invalid_reply", "模型返回了不可用的回复。", status_code=502)
 
 
-async def _upstream_frames(response: httpx.Response) -> AsyncIterator[str]:
-    """从有界 UTF-8 SSE 帧提取正文；不向浏览器透传上游 JSON、日志或推理字段。"""
+async def _upstream_frames(
+    response: httpx.Response, *, require_stop: bool = False,
+) -> AsyncIterator[str]:
+    """提取有界正文；结构化草稿必须正常结束，普通问答仍允许已截断的可读文字。"""
     pending = bytearray()
     size = 0
+    stopped = False
     has_text = False
     async for chunk in response.aiter_bytes(chunk_size=1024):
         pending.extend(chunk)
@@ -190,7 +193,7 @@ async def _upstream_frames(response: httpx.Response) -> AsyncIterator[str]:
                 raise _review_error()
             data = line[5:].strip()
             if data == b"[DONE]":
-                if not has_text:
+                if not has_text or (require_stop and not stopped):
                     raise _review_error()
                 return
             try:
@@ -208,6 +211,11 @@ async def _upstream_frames(response: httpx.Response) -> AsyncIterator[str]:
                     raise AppError("ai_content_blocked", "内容未通过审核。", status_code=422)
                 if finish_reason not in {None, "stop", "length"}:
                     raise ValueError
+                if require_stop:
+                    # 不能把截断后恰好能解析的 JSON 当成完整清单。
+                    if stopped or finish_reason == "length":
+                        raise ValueError
+                    stopped = finish_reason == "stop"
                 delta = choice["delta"]
                 if not isinstance(delta, dict):
                     raise ValueError
@@ -242,10 +250,12 @@ async def _upstream_frames(response: httpx.Response) -> AsyncIterator[str]:
     raise _review_error()
 
 
-async def reviewed_reply(response: httpx.Response) -> AsyncIterator[str]:
+async def reviewed_reply(
+    response: httpx.Response, *, require_stop: bool = False,
+) -> AsyncIterator[str]:
     """增量审核文字，未完成的回答永不释放待审尾部。"""
     review = ai_content_policy().stream()
-    async for text in _upstream_frames(response):
+    async for text in _upstream_frames(response, require_stop=require_stop):
         for offset in range(0, len(text), 512):
             if approved := review.feed(text[offset:offset + 512]):
                 yield approved
