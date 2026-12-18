@@ -1,0 +1,32 @@
+# Install only after certificate and private onboarding are ready.
+server {
+    listen 443 ssl;
+    server_name stats.pingxingxian.space;
+    ssl_certificate /etc/letsencrypt/live/stats.pingxingxian.space/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/stats.pingxingxian.space/privkey.pem;
+
+    resolver 127.0.0.11 valid=30s ipv6=off;
+    set $umami pingx-umami:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-PingX-Client-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header Referer "";
+
+    location = /pingx.js {
+        alias /etc/nginx/sites.d/assets/pingx.js;
+        default_type application/javascript;
+        add_header Cache-Control "public, max-age=300";
+        access_log off;
+    }
+
+    location = /api/send {
+        access_log off;
+        client_max_body_size 16k;
+        proxy_pass http://$umami;
+    }
+
+    location / {
+        proxy_pass http://$umami;
+    }
+}

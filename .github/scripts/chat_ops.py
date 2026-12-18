@@ -19,9 +19,6 @@ ROOT = Path('/data/deployment/parallellines-chat-personal')
 FRONTEND_ROOT = Path('/data/deployment/parallellines-chat-frontend')
 SIGNUP_DISPATCH = Path('/data/deployment/parallellines-signup-9bf37916/dispatch')
 SIGNUP_LOCK = Path('/run/parallellines-account-projection.lock')
-TRAFFIC_OVERLAY = Path('/data/deployment/chat-traffic-45567458328.RxX2MBqv/traffic-analytics-chat.overlay.yaml')
-TRAFFIC_IMAGE = 'parallellines-chat:traffic-45567458328-5d07658'
-TRAFFIC_IMAGE_ID = 'sha256:23d4a5e0ba3523ed04d8920862b37e024e7f83301aed2a670160905a40133ca4'
 PROJECT = 'pl-official-candidate-20261030'
 SERVICE = 'openwebui'
 CONTAINER = '/pl-official-candidate-20261030-openwebui-1'
@@ -309,19 +306,6 @@ def enable_frontend_json_compose(utils):
     return json_document
 
 
-def frontend_traffic_input(observed):
-    """复用此前发布记录中唯一的流量镜像插值；不读取或恢复任何秘密。"""
-    import yaml
-    check(observed['config_files'].count(str(TRAFFIC_OVERLAY)) == 1, 'frontend_traffic_overlay_missing')
-    prior = yaml.safe_load(safe_path(TRAFFIC_OVERLAY).read_text(encoding='utf-8'))
-    check(prior == {'services': {SERVICE: {
-        'image': '${CHAT_TRAFFIC_IMAGE:?Set the reviewed current-base traffic-loader image}'}}},
-          'frontend_traffic_overlay_changed')
-    check(run(['docker', 'image', 'inspect', '--format', '{{.Id}}', TRAFFIC_IMAGE]) == TRAFFIC_IMAGE_ID,
-          'frontend_traffic_image_changed')
-    return TRAFFIC_IMAGE
-
-
 def frontend_compose_command(working_dir, env_files, config_files):
     command = ['docker', 'compose', '--project-name', PROJECT, '--project-directory', safe_path(working_dir)]
     for env in env_files:
@@ -433,8 +417,7 @@ def managed_frontend(module, scope, guard_before, expected_public):
 
         def compose(self, *args):
             command = frontend_compose_command(self.s['working_dir'], self.s['env_files'], self.s['compose_files'])
-            env = {**os.environ, 'CHAT_TRAFFIC_IMAGE': self.s['compose_traffic_image']}
-            return run(command + list(args), timeout=240, cwd=safe_path(self.s['working_dir']), env=env)
+            return run(command + list(args), timeout=240, cwd=safe_path(self.s['working_dir']))
 
         def build(self):
             context, self.candidate_image_id = super().build()
@@ -495,7 +478,6 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
     check(re.fullmatch(r'[a-f0-9]{64}', archive_sha or ''), 'artifact_digest_required')
     # 正式发布不再代做首次迁移时的一次性镜像对账；不匹配时保证不下载、更不切换。
     check(guard_before.count(signup_guard_line(observed['image_id'])) == 1, 'signup_guard_not_current')
-    traffic_image = frontend_traffic_input(observed)
     parent = safe_path(FRONTEND_ROOT)
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     check(not parent.stat().st_mode & 0o077, 'unsafe_release_parent')
@@ -530,7 +512,6 @@ def deploy_frontend(revision, archive_sha, observed, guard_before):
     actual = source_hashes(observed['id'], protected)
     scope = chat_scope(root, revision, observed, deployer, actual, record['frontend_manifest_sha256'], 'home')
     scope['chat']['new_image'] += '-' + attempt
-    scope['chat']['compose_traffic_image'] = traffic_image
     target_text = safe_path(scope['chat']['target_compose']).read_text(encoding='utf-8')
     # 当前生产以专属 JSON 覆盖层替换 image。保留原 build 和其他覆盖层的定义。
     deployer.base.utils.service_hash(target_text, SERVICE)
@@ -611,10 +592,9 @@ def frontend_compose_status(observed):
 def frontend_preflight_status(observed):
     """使用实际 Compose 命令做只读预检；只返回错误分类，不展开变量或密钥。"""
     mount = subprocess.run(['findmnt', '-n', '-o', 'TARGET', '/data'], capture_output=True, text=True, timeout=15)
-    image = frontend_traffic_input(observed)
     command = frontend_compose_command(observed['working_dir'], observed['env_files'], observed['config_files'])
     config = subprocess.run(command + ['config', '--quiet'], cwd=safe_path(observed['working_dir']),
-                            env={**os.environ, 'CHAT_TRAFFIC_IMAGE': image}, capture_output=True, text=True, timeout=30)
+                            capture_output=True, text=True, timeout=30)
     errors = config.stderr.lower()
     # 只提取 Compose 报告的变量标识，不输出匹配行、变量值或最终 Compose。
     missing = sorted(set(re.findall(r'required variable ([A-Z][A-Z0-9_]{1,63}) (?:is missing|is not set)',
@@ -791,7 +771,7 @@ if __name__ == '__main__':
         safe_frontend_errors = {'data_mount_missing', 'runtime_image_changed', 'runtime_source_changed',
                                 'readiness_failed', 'compose_image_changed', 'subprocess_failed',
                                 'frontend_release_chain_changed', 'frontend_release_manifests_changed',
-                                'frontend_traffic_loader_changed', 'public_frontend_context_only',
+                                'frontend_umami_loader_changed', 'public_frontend_context_only',
                                 'frontend_artifact_changed'}
         code = str(error) if (isinstance(error, OperationError) and re.fullmatch(r'[a-z0-9_]{1,120}', str(error))
                               or str(error) in safe_frontend_errors) else type(error).__name__

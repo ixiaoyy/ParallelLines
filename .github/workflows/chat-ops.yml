@@ -8,11 +8,19 @@ on:
         type: choice
         required: true
         default: inventory
-        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend, prepare-responses, deploy-responses]
+        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend, prepare-responses, deploy-responses, deploy-components]
       chat_revision:
         description: Reviewed Chat commit SHA for preparing Responses or an existing revision-based operation
         type: string
         required: false
+        default: ''
+      source_push_run:
+        description: Chat main workflow run ID for automatic component releases
+        type: string
+        default: ''
+      backend_digest:
+        description: Immutable Chat backend image digest from the same push
+        type: string
         default: ''
       artifact_sha256:
         description: Trusted archive SHA256, or the combined source SHA256 for prepare-responses
@@ -47,6 +55,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Require the current Chat main-push identity for automatic deployment
+        if: inputs.source_push_run != ''
+        env:
+          RUN_ID: ${{ inputs.source_push_run }}
+          REVISION: ${{ inputs.chat_revision }}
+          OPERATION: ${{ inputs.operation }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$OPERATION" == deploy-components && "$RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$REVISION" =~ ^[a-f0-9]{40}$ ]]
+          # 延迟到达的旧任务、非 main、手动候选或其他仓库的运行不能替换生产前端。
+          curl --fail --silent --show-error --connect-timeout 5 --max-time 18 \
+            'https://api.github.com/repos/ixiaoyy/parallellines-chat/actions/workflows/build-release-bundle.yml/runs?branch=main&event=push&per_page=1' |
+            jq -e --arg run "$RUN_ID" --arg sha "$REVISION" '
+              .workflow_runs[0] | select((.id | tostring) == $run and .head_sha == $sha and
+                .head_branch == "main" and .event == "push" and .head_repository.full_name == "ixiaoyy/parallellines-chat" and
+                (.status != "completed" or .conclusion == "success"))' >/dev/null
       - name: Prepare only the fixed reviewed Chat operation
         id: payload
         env:
@@ -55,6 +81,8 @@ jobs:
           ARTIFACT_SHA256: ${{ inputs.artifact_sha256 }}
           MODEL_PAIR: ${{ inputs.model_pair }}
           PREPARED_ID: ${{ inputs.prepared_id }}
+          SOURCE_PUSH_RUN: ${{ inputs.source_push_run }}
+          BACKEND_DIGEST: ${{ inputs.backend_digest }}
         run: |
           python3 - <<'PY'
           import base64,hashlib,json,os,re,urllib.request,uuid
@@ -64,9 +92,32 @@ jobs:
           digest=os.environ.get('ARTIFACT_SHA256','')
           revisionless = ('inventory','frontend-status','frontend-health')
           packaged = ('prepare','deploy','enable-personal','deploy-frontend')
-          if operation not in (*revisionless,'preflight',*packaged,'prepare-responses','deploy-responses'): raise SystemExit('Unsupported Chat operation')
+          if operation not in (*revisionless,'preflight',*packaged,'prepare-responses','deploy-responses','deploy-components'): raise SystemExit('Unsupported Chat operation')
           source=Path('.github/scripts/chat_ops.py').read_text(encoding='utf-8')
-          if operation in ('prepare-responses','deploy-responses'):
+          if operation in ('deploy-frontend','deploy-components'):
+              marker="\nif __name__ == '__main__':\n"
+              prefix, sep, suffix = source.rpartition(marker)
+              module = Path('.github/scripts/chat_static_release.py').read_text(encoding='utf-8').partition(marker)[0]
+              if not sep: raise SystemExit('Unexpected Chat frontend entry')
+              # 手动入口也必须识别已经拆出的实例，避免更新一个已被挂载遮住的旧网页。
+              source = prefix + '\n' + module + '\n' + '''
+          legacy_frontend = deploy_frontend
+          def deploy_frontend(revision, digest, observed, guard):
+              if (UI / 'live').exists():
+                  return deploy_static(globals(), revision, digest)
+              return legacy_frontend(revision, digest, observed, guard)
+          ''' + marker + suffix
+          if operation == 'deploy-components':
+              backend = os.environ['BACKEND_DIGEST']
+              if not os.environ['SOURCE_PUSH_RUN'] or not re.fullmatch('[a-f0-9]{40}',revision):
+                  raise SystemExit('Missing verified Chat push')
+              if backend and not re.fullmatch('sha256:[a-f0-9]{64}',backend): raise SystemExit('Invalid image digest')
+              if digest and not re.fullmatch('[a-f0-9]{64}',digest): raise SystemExit('Invalid frontend digest')
+              health = Path('.github/scripts/chat-responses-op.py').read_text(encoding='utf-8')
+              release = Path('.github/scripts/chat_component_release.py').read_text(encoding='utf-8')
+              source = prefix+'\n'+module+'\n'+health+'\n'+release+'\ncomponent_entry(globals(), *sys.argv[1:])\n'
+              args = [revision, backend or '-', digest or '-']
+          elif operation in ('prepare-responses','deploy-responses'):
               # 只为 Responses 操作装配单独的维护模块，其他发布入口保持原样。
               prefix, marker, _ = source.rpartition("\nif __name__ == '__main__':\n")
               if not marker: raise SystemExit('Chat operation entry point not found')
@@ -114,6 +165,6 @@ jobs:
           port: ${{ secrets.DEPLOY_PORT }}
           fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
           timeout: 30s
-          command_timeout: ${{ (inputs.operation == 'prepare' || inputs.operation == 'prepare-responses') && '15m' || (inputs.operation == 'deploy' || inputs.operation == 'deploy-frontend' || inputs.operation == 'deploy-responses') && '20m' || '4m' }}
+          command_timeout: ${{ inputs.operation == 'deploy-components' && '27m' || (inputs.operation == 'prepare' || inputs.operation == 'prepare-responses') && '15m' || (inputs.operation == 'deploy' || inputs.operation == 'deploy-frontend' || inputs.operation == 'deploy-responses') && '20m' || '4m' }}
           script_stop: false
           script: ${{ steps.payload.outputs.script }}

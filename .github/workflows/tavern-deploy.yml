@@ -1,0 +1,202 @@
+name: Tavern CI deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      entertainment_ref:
+        description: Branch or full commit SHA in ixiaoyy/parallellines-entertainment
+        type: string
+        required: false
+        default: main
+      deploy_element:
+        description: Build and atomically publish Element Web static overlay
+        type: boolean
+        required: false
+        default: true
+      deploy_synapse_invites:
+        description: Update Synapse tavern_invites.py module when changed
+        type: boolean
+        required: false
+        default: true
+      source_push_run:
+        description: Source Tavern workflow run ID (automatic publish only)
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  scope:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      matrix: ${{ steps.scope.outputs.matrix }}
+    steps:
+      - name: Verify the source and select independent component jobs
+        id: scope
+        env:
+          SOURCE_RUN: ${{ inputs.source_push_run }}
+          SOURCE_REF: ${{ inputs.entertainment_ref }}
+          DEPLOY_ELEMENT: ${{ inputs.deploy_element }}
+          DEPLOY_SYNAPSE: ${{ inputs.deploy_synapse_invites }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$SOURCE_RUN" ]]; then
+            [[ "$SOURCE_RUN" =~ ^[1-9][0-9]{0,19}$ && "$SOURCE_REF" =~ ^[a-f0-9]{40}$ ]]
+            [[ "$DEPLOY_ELEMENT" == true || "$DEPLOY_SYNAPSE" == true ]]
+            # 只接受源仓最新 main push；手动候选、PR 和落后的重新运行不能自动投产。
+            curl --fail --silent --show-error --connect-timeout 5 --max-time 18 \
+              --header 'Accept: application/vnd.github+json' \
+              'https://api.github.com/repos/ixiaoyy/parallellines-entertainment/actions/workflows/element-overlay.yml/runs?branch=main&event=push&per_page=1' \
+              | jq -e --arg run "$SOURCE_RUN" --arg sha "$SOURCE_REF" '
+                .workflow_runs[0] | select((.id | tostring) == $run and .head_sha == $sha and
+                  .head_branch == "main" and .event == "push" and
+                  .head_repository.full_name == "ixiaoyy/parallellines-entertainment" and
+                  (.status != "completed" or .conclusion == "success"))' >/dev/null
+            matrix=$(jq -nc --argjson f "$DEPLOY_ELEMENT" --argjson b "$DEPLOY_SYNAPSE" '
+              {include: ([if $f then {component:"Element",element:true,invites:false} else empty end,
+                          if $b then {component:"Synapse invites",element:false,invites:true} else empty end])}')
+          else
+            # 保留原手动操作的组合与顺序；自动发布的两部分独立，不因某个构建失败而取消另一项。
+            matrix=$(jq -nc --argjson f "$DEPLOY_ELEMENT" --argjson b "$DEPLOY_SYNAPSE" \
+              '{include:[{component:"manual",element:$f,invites:$b}]}')
+          fi
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
+    name: Deploy ${{ matrix.component }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout ParallelLines deploy script
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout parallellines-entertainment
+        uses: actions/checkout@v4
+        with:
+          repository: ixiaoyy/parallellines-entertainment
+          ref: ${{ inputs.entertainment_ref }}
+          path: entertainment
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Resolve pinned Element upstream revision
+        if: matrix.element
+        id: lock
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          lock = json.loads(Path("entertainment/upstream.lock.json").read_text(encoding="utf-8"))
+          rev = lock["components"]["element"]["revision"]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"upstream_revision={rev}\n")
+          PY
+
+      - name: Checkout pinned upstream Element Web
+        if: matrix.element
+        uses: actions/checkout@v4
+        with:
+          repository: element-hq/element-web
+          ref: ${{ steps.lock.outputs.upstream_revision }}
+          path: upstream-element
+          persist-credentials: false
+
+      - name: Setup pnpm
+        if: matrix.element
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.14.0'
+          package_json_file: upstream-element/package.json
+          run_install: false
+
+      - name: Setup Node.js
+        if: matrix.element
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: pnpm
+          cache-dependency-path: upstream-element/pnpm-lock.yaml
+
+      - name: Install upstream Element dependencies
+        if: matrix.element
+        working-directory: upstream-element
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and verify Element overlay static cohort
+        if: matrix.element
+        env:
+          SOURCE_RUN: ${{ inputs.source_push_run }}
+        run: |
+          VITE_UMAMI_ANALYTICS_ENABLED=${{ vars.VITE_UMAMI_ANALYTICS_ENABLED == 'true' && 'true' || 'false' }} \
+            bash entertainment/element-web-overlay/build.sh upstream-element
+          args=(.)
+          if [[ -n "$SOURCE_RUN" ]]; then
+            # 自动发布只传本批次前端和版本化角色图，不覆盖独立配置。
+            args=(index.html bundles media/tavern-characters)
+          fi
+          tar -C upstream-element/apps/web/webapp --exclude='*.map' -czf "$RUNNER_TEMP/tavern-element-web.tar.gz" "${args[@]}"
+
+      - name: Transfer and atomically deploy to production
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_ELEMENT: ${{ matrix.element }}
+          DEPLOY_SYNAPSE: ${{ matrix.invites }}
+          SOURCE_RUN: ${{ inputs.source_push_run }}
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          known_hosts="$(mktemp)"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          chmod 600 "$key"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          PORT="${DEPLOY_PORT:-22}"
+          ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" > "$known_hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$known_hosts" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
+
+          SSH_OPTS=(-p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
+          SCP_OPTS=(-P "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
+          # 同一推送的两个任务使用不同上传目录，互不覆盖或清理对方文件。
+          REMOTE_DIR="/tmp/tavern-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${DEPLOY_ELEMENT}-${DEPLOY_SYNAPSE}"
+
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$REMOTE_DIR' && chmod 700 '$REMOTE_DIR'"
+          ARGS=()
+          if [ "$DEPLOY_ELEMENT" = "true" ]; then
+            scp "${SCP_OPTS[@]}" "$RUNNER_TEMP/tavern-element-web.tar.gz" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/tavern-element-web.tar.gz"
+            ARGS+=(--element-tar "$REMOTE_DIR/tavern-element-web.tar.gz")
+            if [[ -n "$SOURCE_RUN" ]]; then
+              ARGS+=(--static-release "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+            fi
+          fi
+          if [ "$DEPLOY_SYNAPSE" = "true" ]; then
+            scp "${SCP_OPTS[@]}" "entertainment/synapse-modules/tavern_invites.py" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/tavern_invites.py"
+            ARGS+=(--synapse-invites "$REMOTE_DIR/tavern_invites.py")
+          fi
+
+          if [ "${#ARGS[@]}" -eq 0 ]; then
+            echo "Nothing selected to deploy."
+            exit 0
+          fi
+
+          ssh -T "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "sudo -n python3 -B - ${ARGS[*]} ; rc=\$?; rm -rf '$REMOTE_DIR'; exit \$rc" \
+            < .github/scripts/tavern_ci_deploy.py

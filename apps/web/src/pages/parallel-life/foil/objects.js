@@ -98,17 +98,20 @@ void main(){
  float inner=rounded(pos-vec2(0.,.45),vec2(1.275),.035);
  bool photo=part==1.;
  bool front=part==0.;
+ bool back=part==2.;
  if(!photo && edge>0.)discard;
  if(front && inner<0.)discard;
  vec3 base=texture2D(artwork,uv).rgb;
  float y=lum(base);
  vec3 N=normalize(vN);
  vec3 V=normalize(-vP);
+ float emboss=0.;
  if(!photo){
    vec2 t=vec2(.002,.00133);
    vec2 dh=vec2(lum(texture2D(artwork,uv+vec2(t.x,0)).rgb)-lum(texture2D(artwork,uv-vec2(t.x,0)).rgb),
                 lum(texture2D(artwork,uv+vec2(0,t.y)).rgb)-lum(texture2D(artwork,uv-vec2(0,t.y)).rgb));
-   N=normalize(N-vec3(dh*.56,0.));
+   emboss=clamp(length(dh)*5.2,0.,1.);
+   N=normalize(N-vec3(dh*(back?.88:.56),0.));
  }
  vec3 r=reflect(-V,N);
  vec2 q=(uv-.5)*vec2(1.,photo?1.:1.5);
@@ -121,21 +124,35 @@ void main(){
  float vignette=smoothstep(.16,.62,length(q));
  float tilt=smoothstep(.04,.38,1.-abs(dot(V,N)));
  float metal=photo?0.:smoothstep(.018,.22,abs(base.r-base.b));
+ // 卡背区分哑光丝绒与烫金压纹：深底克制泛白，高光金线与浮雕强扫光。
+ float foilZone=back?clamp(smoothstep(.26,.78,y)*.72+emboss*.65+metal*.35,0.,1.):1.;
  // 画芯正视时保护主体通透，倾斜晃动时全息斜扫过卡面；外框维持饱满金属光泽。
- float coat=photo?(.04+.58*vignette+.32*tilt*(.45+.55*vignette)):(.38+.46*metal);
+ float coat=photo?(.04+.58*vignette+.32*tilt*(.45+.55*vignette)):(back?(.12+.76*foilZone):(.38+.46*metal));
  if(front && uv.y<.24 && abs(q.x)<.34)coat*=.2;
  float a=coat*strength*stripe;
  if(photo&&level<1.5) a*=max(vignette,tilt*.45);
  vec3 color=base*(.96+.04*N.z);
  color=mix(color,hue*.94+base*.25,a*(photo?.68:.78));
  color+=a*(.12+.14*fine);
- float glint=light(r)*(photo?(.042+.065*tilt):.25+metal*.32);
+ if(back){
+   // 倾角显影全息星盘暗纹：正视隐匿，倾斜晃动时折射浮现。
+   vec2 bp=(uv-vec2(.5,.696))*vec2(1.,1.5);
+   float br=length(bp);
+   float ba=atan(bp.y,bp.x);
+   float rings=.5+.5*cos(br*125.-tm*.9);
+   float rays=.5+.5*cos(ba*24.+br*9.);
+   float wm=smoothstep(.2,.68,br)*(1.-smoothstep(.65,.92,br))*pow(rings,5.)*(.45+.55*rays);
+   float wmVis=tilt*(.22+.36*max(level,.65))*stripe;
+   color+=hue*wm*wmVis*(.55+level*.35);
+ }
+ float glint=light(r)*(photo?(.042+.065*tilt):(back?(.09+foilZone*.48):(.25+metal*.32)));
  color+=glint*vec3(1.,.94,.87);
  vec2 cell=uv*vec2(94.,photo?94.:141.);
  float seed=rand(floor(cell));
  float spark=pow(max(0.,sin(seed*64.+tm*2.6+r.x*18.+r.y*10.)),22.);
- float sparkMask=photo?(.28+.72*max(vignette,tilt)):1.;
- color+=vec3(.96,.95,1.)*strength*spark*sparkMask*step(.76,seed)*smoothstep(.43,.9,y)
+ float sparkMask=photo?(.28+.72*max(vignette,tilt)):(back?(.35+.65*foilZone):1.);
+ float sparkThresh=level>1.5?.68:.76;
+ color+=vec3(.96,.95,1.)*strength*spark*sparkMask*step(sparkThresh,seed)*smoothstep(back?.22:.43,.9,y)
      *(1.-smoothstep(.035,.26,length(fract(cell)-.5)));
  if(!photo){
    float line=1.-smoothstep(.008,.022,abs(edge+.021));
@@ -196,13 +213,13 @@ export function buildCard(scene,images,uniforms){
  function foil(part){return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:cardShader,uniforms:{
    ...uniforms,part:{value:part},artwork:{value:null}
  }})}
- function update(theme,tier,art){
+ function update(theme,tier,art,photoImage){
    const replace=(obj,map)=>{
      const old=obj.material.uniforms.artwork;
      if(old.value!==map){old.value?.dispose();old.value=map}
    };
    const frontTex=theme.useArtwork?printFrame(images[1].image,theme,tier,false):createFrameTexture(theme,tier);
-   const backTex=theme.useArtwork?printFrame(images[0].image,theme,tier,true):createBackTexture(theme,tier);
+   const backTex=theme.useArtwork?printFrame(images[0].image,theme,tier,true):createBackTexture(theme,tier,photoImage);
    replace(front,frontTex);
    replace(back,backTex);
    replace(photo,art);

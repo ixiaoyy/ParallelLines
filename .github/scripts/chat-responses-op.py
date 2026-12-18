@@ -96,13 +96,11 @@ def deploy_responses(prepared_id, observed):
           'gateway_model_not_ready')
     guard = signup_guard_contents()
     check(guard.count(signup_guard_line(old_id)) == 1, 'signup_guard_not_current')
-    traffic_image = frontend_traffic_input(observed)
     files = observed['config_files']
     compose = frontend_compose_command(observed['working_dir'], observed['env_files'], files)
 
     def command(args, limit=35):
-        return run(compose + args, timeout=limit, cwd=observed['working_dir'],
-                   env={**os.environ, 'CHAT_TRAFFIC_IMAGE': traffic_image})
+        return run(compose + args, timeout=limit, cwd=observed['working_dir'])
 
     # 最后一层可能是独立的网络或运行配置；只替换声明当前镜像的 JSON 层。
     for filename in reversed(files):

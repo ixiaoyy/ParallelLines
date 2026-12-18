@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import SHANGHAI_TZ, utcnow
 from app.models.background_job import BackgroundJob, BackgroundJobLog
+from app.services.afei_life import STEP as AFEI_STEP
 
 BackgroundJobHandler = Callable[
     [AsyncSession, dict[str, object]], Awaitable[dict[str, object] | None]
@@ -267,8 +268,9 @@ class BackgroundJobService:
     ) -> list[BackgroundJob]:
         run_time = _queue_timestamp(now or utcnow())
         jobs: list[BackgroundJob] = []
-        # 论坛自动任务已停止调度，只保留站点仍需的上传与会话清理。
+        # 阿废与维护任务复用时间桶去重；不恢复任何论坛自动任务。
         schedules = (
+            ("afei_life_tick", int(AFEI_STEP.total_seconds())),
             ("cleanup_expired_uploads", background_upload_cleanup_interval_seconds),
             ("cleanup_expired_sessions", background_session_cleanup_interval_seconds),
         )

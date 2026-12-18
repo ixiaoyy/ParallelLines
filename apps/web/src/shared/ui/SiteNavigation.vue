@@ -2,7 +2,7 @@
 import { uiText } from "@/shared/i18n/locale";
 import { useRoute } from "vue-router";
 
-import { IS_FORUM_SITE, SITE_LINKS } from "@/shared/site/links";
+import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
 
 withDefaults(defineProps<{ tone?: "default" | "catalog" }>(), { tone: "default" });
 // 产品间使用完整地址，论坛构建中的游戏入口不能误指向当前论坛首页。
@@ -20,6 +20,8 @@ const route = useRoute();
     <a :href="SITE_LINKS.tools" :class="{ 'is-active': route.name === 'tools' }" :aria-current="route.name === 'tools' ? 'page' : undefined">{{ uiText("工具") }}</a>
     <span aria-hidden="true">|</span>
     <a :href="SITE_LINKS.chat">{{ uiText("聊天") }}</a>
+    <span aria-hidden="true">|</span>
+    <a :href="IS_SUBDOMAIN_SITE ? SITE_LINKS.dongjing : '/dongjing'">{{ uiText("什么动静") }}</a>
   </nav>
 </template>
 
@@ -30,4 +32,5 @@ const route = useRoute();
 .site-navigation a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .site-navigation a.is-active { font-weight: 700; }
 .site-navigation--catalog { color: #3adeff; font-family: var(--catalog-font); }
+.site-navigation { flex-wrap: wrap; justify-content: center; }
 </style>

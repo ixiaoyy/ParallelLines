@@ -1,8 +1,8 @@
 <template>
   <div v-if="!dismissed" class="life-slot" @mousedown.stop @touchstart.stop @click.stop>
     <div class="life-promo">
-      <a :href="parallelLifeUrl" target="_blank" rel="noopener noreferrer" aria-label="平行人生 · 探索照片闪卡"
-        title="这包好像有点不一样……拆开看看另一个世界的你。">
+      <a :href="parallelLifeUrl" target="_blank" rel="noopener noreferrer" aria-label="平行人生 · 幻想卡包与照片卡包"
+        title="拆开幻想卡包，无需照片。也可以用照片变身。">
         <span class="pack" aria-hidden="true">
           <span class="paw"><i /></span>
           <img src="@/assets/life-pack.webp" width="52" height="78" alt="" decoding="async" />
@@ -10,7 +10,7 @@
         <span class="caption">
           <strong>平行人生 <span aria-hidden="true">↗</span></strong>
           <span class="hook">{{ prompts[index] }}</span>
-          <span class="invitation">这包好像有点不一样……<br />拆开看看另一个世界的你。</span>
+          <span class="invitation">幻想卡包无需照片。<br />也可以用照片变身。</span>
         </span>
       </a>
       <button type="button" aria-label="关闭平行人生推广" title="关闭推广，保留顶部闪卡入口" @click="dismiss">×</button>
@@ -23,7 +23,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { parallelLifeUrl } from '../shortcutCatalog'
 
 const hideKey = 'pl:desk:life-promo-dismissed'
-const prompts = ['如果你变成猫，会是什么样子？', '你见过 80 岁的自己吗？', '如果你家猫变成人呢？', '和小时候的自己拍张合照吧。', '今天，你会抽到隐藏款吗？']
+const prompts = ['不用照片，也能拆人生盲盒。', '你的灵魂动物是什么？', '画下昨晚没做完的梦。', '如果你变成猫，会是什么样子？', '今天，你会抽到隐藏款吗？']
 const index = ref(0)
 const dismissed = ref(false)
 let timer: number | undefined

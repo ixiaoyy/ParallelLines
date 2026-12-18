@@ -18,13 +18,13 @@ def publish(runner):
         before_conf = gateway_effective_digest(runner, gateway)
         before_persistent = gateway_persistent_digest(runner, gateway)
         before_marker = snapshot_gateway_sites_marker()
-        if before_conf is not None:
-            check(previous is not None and before_conf in
-                  (previous.get('conf_sha256'), previous.get('pending_conf_sha256')),
-                  'unknown_existing_module_gateway_layer')
+        registered_hashes = (previous.get('conf_sha256'), previous.get('pending_conf_sha256')) if previous else ()
+        adopted_wechat = None
+        if before_conf is not None and before_conf not in registered_hashes:
+            adopted_wechat = reviewed_wechat_gateway_preimage(previous, before_conf, persistent_mounted)
         if before_persistent is not None:
-            check(previous is not None and before_persistent in
-                  (previous.get('conf_sha256'), previous.get('pending_conf_sha256')),
+            check(before_persistent in registered_hashes or
+                  (adopted_wechat is not None and digest(adopted_wechat) == before_persistent),
                   'unknown_existing_module_persistent_gateway_conf')
         desired = {'element': 'pl-entertainment-element', 'synapse': 'pl-entertainment-synapse'}
         ready = all(EDGE_NETWORK in item['networks'] and desired[item['service']] in
@@ -37,14 +37,18 @@ def publish(runner):
         directory.mkdir(mode=0o700, exist_ok=True)
         active = owned(directory / 'active.conf')
         before_source = None
+        current_source = b''
         if before_conf is not None:
-            previous_source = gateway_source_for(before_conf)
+            current_source = adopted_wechat if adopted_wechat is not None else gateway_source_for(before_conf).read_bytes()
             before_source = owned(directory / ('before-' + before_conf + '.conf'))
             if before_source.exists():
                 check(digest(before_source.read_bytes()) == before_conf, 'owned_gateway_backup_changed')
             else:
-                write_gateway_artifact(before_source, previous_source.read_bytes())
-        content = gateway_fragment()
+                write_gateway_artifact(before_source, current_source)
+        elif previous and previous.get('conf_sha256'):
+            # 持久挂载暂不可用时从已登记前像保留 WeChat，不重新推断路由。
+            current_source = gateway_source_for(previous['conf_sha256']).read_bytes()
+        content = gateway_fragment(keep_wechat=WECHAT_GATEWAY_LOCATION in current_source)
         next_conf = digest(content)
         next_source = owned(directory / 'candidate.conf')
         write_gateway_artifact(next_source, content)
@@ -101,6 +105,12 @@ def publish(runner):
                     check(transition and attempt < 4, str(error))
                     time.sleep(0.4)
             check(result is not None, 'module_public_health_not_confirmed')
+            # 只验收本次发布新增的公开别名；旧版健康和续期入口不依赖这个地址。
+            suffix = '/config.' + DOMAINS[0] + '.json?cachebuster=1'
+            alias = request_status('https://' + DOMAINS[0] + suffix, expected_json=True)
+            expected = json.loads(owned(ROOT / 'config/element.json').read_text())
+            check(alias == expected, 'public_element_host_config_mismatch')
+            result['public_element_host_config_matches'] = True
             assert_gateway_unchanged(runner, gateway, baseline, protected)
             write_gateway_artifact(active, content)
             receipt.update(status='published', conf_sha256=next_conf, public_entry=True,

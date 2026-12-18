@@ -172,6 +172,32 @@ class SpamPreventionService:
             ],
         )
 
+    async def enforce_dongjing(
+        self, request: Request, actor: User | None, *, inbox: bool = False
+    ) -> None:
+        """沿用站点时间窗和屏蔽规则；栏目互动与投稿举报分开计数，IP 不参与票权。"""
+        if actor:
+            await self._enforce_user_write_state(actor)
+        # 网关覆写的真实地址优先，避免将转发链里客户端自填的首段当作限流身份。
+        ip = request.headers.get("x-real-ip") or request_ip(request)
+        await self._enforce_screened_ip(ip, current_user=actor)
+        group = "dongjing:inbox" if inbox else "dongjing:read"
+        limit = self.settings.rate_limit_flag_ip if inbox else 120
+        policies = [self._policy(group + ":ip", "ip", ip, limit)]
+        if actor and inbox:
+            policies.append(
+                self._policy(group + ":user", "user", actor.id, self.settings.rate_limit_flag_user)
+            )
+        await self._enforce_rate_limits(request, actor=actor, policies=policies)
+
+    async def enforce_feedback(self, request: Request) -> None:
+        """匿名反馈只按来源地址限制，每个站点限流窗口 5 次，不占投稿或举报额度。"""
+        ip = request.headers.get("x-real-ip") or request_ip(request)
+        await self._enforce_screened_ip(ip)
+        await self._enforce_rate_limits(
+            request, actor=None, policies=[self._policy("feedback:ip", "ip", ip, 5)]
+        )
+
     async def enforce_flag(self, request: Request | None, *, current_user: User) -> None:
         await self._enforce_user_write_state(current_user)
         await self._enforce_screened_ip(request_ip(request), current_user=current_user)

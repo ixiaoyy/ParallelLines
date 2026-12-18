@@ -56,7 +56,14 @@ onUnmounted(() => session.abort());
   background:#ffe0e9 url("./foil/room.webp") center / 100% 100% no-repeat;
   @media (max-width:600px) { background-image:url("./foil/portrait.webp"); }
   &:not([data-group="cat"],[data-group="dog"],[data-group="animal"],[data-group="plush"],[data-group="brick"],[data-group="spirit"],[data-group="elf"],[data-group="android"]) {
-    background:radial-gradient(ellipse at 50% 42%, #fff7ed, #d2e6fa 64%, #dbcffb); color:#343758;
+    background:radial-gradient(ellipse at 50% 42%, #2c2358 0%, #15122e 58%, #0a0818 100%); color:#f2edff;
+    header small { color:#c7bee6; }
+    button:not(.life-primary):not(.foil-open) {
+      background:rgba(255,255,255,.12); color:#f5f2ff; border:1px solid rgba(255,255,255,.22);
+      backdrop-filter:blur(10px); box-shadow:0 6px 18px rgba(4,3,14,.35);
+      &:hover:not(:disabled) { background:rgba(255,255,255,.2); color:#fff; }
+    }
+    .foil-shade { background:radial-gradient(ellipse,rgba(148,118,255,.35),transparent 70%); }
   }
   header,footer {z-index:2; display:flex; align-items:center; gap:10px; justify-content:center;}
   header {justify-content:space-between; padding:16px; text-align:center;}

@@ -92,14 +92,14 @@ jobs:
         if: steps.target.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          # 自动发布保留目标 CI 的身份与校验结果，但发布范围以各组件运行前像为准。
+          # 核对提交身份和路径范围，按各组件实际发布版本计算差异，不把范围标记当作测试结果。
           if ! python3 .github/scripts/deploy_artifacts.py resolve-deploy \
               --source "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" \
               --release-state "$RUNNER_TEMP/parallellines-release-state.json" --github-output "$GITHUB_OUTPUT"; then
             echo "::error::Release pending. Resolve the reported baseline/check issue or authorize the existing manual full-stack Deploy for this revision."
             exit 1
           fi
-      - name: Download the checked CI Web image
+      - name: Download the CI Web image
         id: download_web
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && github.event_name == 'workflow_run'
         continue-on-error: true
@@ -109,7 +109,7 @@ jobs:
           path: ${{ runner.temp }}/parallellines-web-image
           github-token: ${{ github.token }}
           run-id: ${{ env.SOURCE_RUN_ID }}
-      - name: Download the checked CI Forum Web image
+      - name: Download the CI Forum Web image
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && github.event_name == 'workflow_run'
         continue-on-error: true
         uses: actions/download-artifact@v4
@@ -139,7 +139,9 @@ jobs:
             fi
           fi
       - uses: docker/setup-buildx-action@v3
-        if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
+        if: >-
+          steps.target.outputs.ready == 'true' && (github.event_name == 'workflow_dispatch' ||
+          steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
       # 手动入口保留原源码构建能力；自动链路缺产物直接失败，绝不悄悄重建。
       - name: Build Web once for an explicit manual deployment
         if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
@@ -150,7 +152,7 @@ jobs:
           build-args: |
             VITE_API_BASE_URL=/api/v1
             VITE_UNIFIED_AUTH_ENABLED=${{ vars.VITE_UNIFIED_AUTH_ENABLED || 'false' }}
-            VITE_TRAFFIC_ANALYTICS_ENABLED=${{ vars.VITE_TRAFFIC_ANALYTICS_ENABLED || 'false' }}
+            VITE_UMAMI_ANALYTICS_ENABLED=${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
             SOURCE_REVISION=${{ env.DEPLOY_SHA }}
           tags: |
             parallellines-web:${{ env.DEPLOY_SHA }}
@@ -167,7 +169,7 @@ jobs:
           build-args: |
             VITE_API_BASE_URL=/api/v1
             VITE_UNIFIED_AUTH_ENABLED=${{ vars.VITE_UNIFIED_AUTH_ENABLED || 'false' }}
-            VITE_TRAFFIC_ANALYTICS_ENABLED=${{ vars.VITE_TRAFFIC_ANALYTICS_ENABLED || 'false' }}
+            VITE_UMAMI_ANALYTICS_ENABLED=${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
             SOURCE_REVISION=${{ env.DEPLOY_SHA }}
           tags: |
             parallellines-forum-web:${{ env.DEPLOY_SHA }}
@@ -186,6 +188,42 @@ jobs:
             exit 1
           fi
 
+      - name: Build the shared API and worker image once on the runner
+        if: steps.target.outputs.ready == 'true' && (steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
+        timeout-minutes: 25
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/api
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          labels: org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
+          tags: parallellines-backend:${{ env.DEPLOY_SHA }}
+          cache-from: type=gha,scope=main-backend
+          cache-to: type=gha,mode=max,scope=main-backend
+      - name: Transfer the exact backend image before taking the release lock
+        if: steps.target.outputs.ready == 'true' && (steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
+        timeout-minutes: 21
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          key=$(mktemp); known=$(mktemp)
+          trap 'rm -f "$key" "$known"' EXIT
+          docker save "parallellines-backend:$DEPLOY_SHA" | gzip -1 > "$RUNNER_TEMP/backend.tar.gz"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$known" 2>/dev/null
+          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          sha=$(sha256sum "$RUNNER_TEMP/backend.tar.gz" | cut -d' ' -f1)
+          # 流式接收到主机私有临时文件，归档验同后仅加载版本标签，不改运行服务。
+          timeout 1200 ssh -T -p "$port" -i "$key" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "set -eu; a=\$(mktemp); trap 'rm -f \"\$a\"' EXIT; cat > \"\$a\"; \
+            echo '$sha  '\"\$a\" | sha256sum -c -; sudo -n docker load -i \"\$a\"" < "$RUNNER_TEMP/backend.tar.gz"
       - name: Measure anonymous homepage before main deployment
         if: >-
           steps.target.outputs.ready == 'true' &&
@@ -351,29 +389,39 @@ jobs:
                 ;;
             esac
 
+            if [ "$DEPLOY_JOB" = deploy-backend ] || [ "$DEPLOY_JOB" = deploy-full-stack ]; then
+              # 保留 Compose 原服务名、挂载、迁移及健康顺序；不在生产机安装依赖。
+              image="parallellines-backend:$DEPLOY_REVISION"
+              test "$(sudo docker inspect --type image --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$DEPLOY_REVISION"
+              services="api worker"
+              # 只核对相同构建上下文和默认镜像命名；运行配置只在内存中读取，不打印。
+              $COMPOSE $COMPOSE_FILES config --format json | python3 -c '
+            import json, sys
+            cfg = json.load(sys.stdin)
+            if cfg["name"] != "parallellines":
+                raise SystemExit("unexpected backend compose project")
+            for name in sys.argv[1:]:
+                item = cfg["services"][name]
+                build = item["build"]
+                if (item.get("image") or build["context"] != "/opt/parallellines/apps/api"
+                        or build.get("dockerfile", "Dockerfile") != "Dockerfile"
+                        or build != cfg["services"]["api"]["build"]):
+                    raise SystemExit("unexpected backend build contract: " + name)
+            ' $services
+              for service in $services; do
+                sudo docker tag "$image" "parallellines-$service:latest"
+              done
+            fi
             case "$DEPLOY_JOB" in
               deploy-full-stack)
-                if [ "$TRAFFIC_ENABLED" = true ]; then
-                  $COMPOSE $COMPOSE_FILES build api worker traffic-worker nginx
-                else
-                  $COMPOSE $COMPOSE_FILES build api worker nginx
-                fi
+                $COMPOSE $COMPOSE_FILES build nginx
                 $COMPOSE $COMPOSE_FILES up -d --no-build
                 PHASE="compose full deploy"
                 ;;
               deploy-backend)
-                # 只构建并更新后端服务。API 完成迁移且健康后才启动新 worker。
-                if [ "$TRAFFIC_ENABLED" = true ]; then
-                  $COMPOSE $COMPOSE_FILES build api worker traffic-worker
-                else
-                  $COMPOSE $COMPOSE_FILES build api worker
-                fi
+                # API 完成迁移且健康后才启动同一版本的 worker。
                 $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 240 api
-                if [ "$TRAFFIC_ENABLED" = true ]; then
-                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 90 worker traffic-worker
-                else
-                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 90 worker
-                fi
+                $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 90 worker
                 $COMPOSE $COMPOSE_FILES exec -T nginx nginx -s reload
                 PHASE="backend deploy"
                 ;;

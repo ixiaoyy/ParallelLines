@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>A special gift for you, Merry Christmas!</title>
+    <script type="module" crossorigin src="/games/wish-tree/assets/index-DKkTk70L.js"></script>
+    <link rel="stylesheet" crossorigin href="/games/wish-tree/assets/index-W4YjgJcV.css">
+  </head>
+  <body>
+    <audio
+      id="bgm"
+      data-src="/games/wish-tree/static/music/Christmas_List.m4a"
+      preload="none"
+      loop
+    ></audio>
+    <div id="root"></div>
+    <script>
+      // Attempt autoplay; retry on first user interaction if blocked by policy.
+      (function () {
+        var audio = document.getElementById("bgm");
+        if (!audio) return;
+        audio.volume = 0.2;
+        var tryPlay = function () {
+          if (!audio.hasAttribute("src")) audio.src = audio.dataset.src;
+          var p = audio.play();
+          if (p && typeof p.catch === "function") {
+            p.catch(function () {});
+          }
+        };
+        window.addEventListener("wish-tree-ready", tryPlay, { once: true });
+        window.addEventListener("pointerdown", tryPlay, { once: true });
+        window.addEventListener("keydown", tryPlay, { once: true });
+      })();
+    </script>
+  </body>
+</html>

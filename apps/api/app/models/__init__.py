@@ -1,8 +1,8 @@
 from app.db.base import Base
 from app.db.schema_comments import apply_schema_comments
 from app.models.admin import SiteSetting
+from app.models.afei import AfeiEvent, AfeiInteraction, AfeiProgress, AfeiWorld
 from app.models.ai import AiTopicSummary
-from app.models.analytics import SiteVisit
 from app.models.background_job import BackgroundJob, BackgroundJobLog
 from app.models.backup import BackupArtifact
 from app.models.badge import BadgeDefinition, UserBadge, UserTrustLevelEvent
@@ -22,9 +22,11 @@ from app.models.daily_report import (
     DailyReportPromptVersion,
     DailyReportSession,
 )
+from app.models.dongjing import DongjingInbox, DongjingItem, DongjingReaction, DongjingReader
 from app.models.draft import Draft
 from app.models.email import EmailDeliveryEvent, InboundEmail, UserEmailPreference
 from app.models.event import CalendarEvent, EventRsvp
+from app.models.feedback import SiteFeedback
 from app.models.forum import (
     Board,
     BoardInvitation,
@@ -63,7 +65,6 @@ from app.models.push import PushSubscription
 from app.models.search import SearchDocument, SearchLog
 from app.models.social import PrivateMessageParticipant, UserRelationship
 from app.models.space import SpaceJournalComment, SpaceJournalEntry, SpaceLedgerEntry, SpaceSetting
-from app.models.traffic import TrafficDailyVisitor, TrafficEvent, TrafficVisitor
 from app.models.upload import Upload
 from app.models.user import (
     EmailVerificationCode,
@@ -83,6 +84,14 @@ __all__ = [
     "WishTreeItem",
     "WishTreeLight",
     "AuditLog",
+    "AfeiEvent",
+    "AfeiInteraction",
+    "AfeiProgress",
+    "AfeiWorld",
+    "DongjingInbox",
+    "DongjingItem",
+    "DongjingReaction",
+    "DongjingReader",
     "AiTopicSummary",
     "AiAssessmentDimension",
     "AiAssessmentHumanReview",
@@ -140,7 +149,7 @@ __all__ = [
     "SearchDocument",
     "SearchLog",
     "SiteSetting",
-    "SiteVisit",
+    "SiteFeedback",
     "SpaceJournalComment",
     "SpaceJournalEntry",
     "SpaceLedgerEntry",
@@ -150,9 +159,6 @@ __all__ = [
     "Topic",
     "TopicRead",
     "TopicView",
-    "TrafficDailyVisitor",
-    "TrafficEvent",
-    "TrafficVisitor",
     "Upload",
     "User",
     "UserBadge",

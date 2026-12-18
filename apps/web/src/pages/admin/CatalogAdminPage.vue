@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
+import { IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
 import { currentLocale, uiText } from "@/shared/i18n/locale";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onUnmounted, reactive, ref } from "vue";
@@ -21,29 +22,19 @@ import type {
 } from "@/features/catalog/adminModel";
 import { fetchAdminCatalogSubmissions, fetchAdminSubmissionCover, reviewCatalogSubmission } from "@/features/catalog/submissionsApi";
 import type { AdminCatalogSubmission } from "@/features/catalog/submissionsModel";
-import { formatMetric, sourceNameLabel, sourceTypeLabel } from "@/features/analytics/model";
 import { useLogout } from "@/features/auth/queries";
-import { useAnalyticsOverview } from "@/features/analytics/queries";
 import { uploadFile } from "@/features/uploads/api";
 import { queryKeys } from "@/shared/api/queryKeys";
 import { resolveApiAssetUrl } from "@/shared/api/client";
 import UiButton from "@/shared/ui/Button.vue";
 
-type AdminTab = "traffic" | "review" | "catalog";
+type AdminTab = "review" | "catalog";
 type EditorKind = "category" | "project";
 
-const activeTab = ref<AdminTab>("traffic");
+const activeTab = ref<AdminTab>("review");
 const router = useRouter();
 const logout = useLogout();
 const queryClient = useQueryClient();
-const today = new Date();
-const thirtyDaysAgo = new Date(today);
-thirtyDaysAgo.setDate(today.getDate() - 29);
-const startDate = ref(toDateInput(thirtyDaysAgo));
-const endDate = ref(toDateInput(today));
-const dateRange = computed(() => ({ startDate: startDate.value, endDate: endDate.value }));
-const rangeIsValid = computed(() => Boolean(startDate.value && endDate.value && startDate.value <= endDate.value));
-const trafficQuery = useAnalyticsOverview(dateRange, computed(() => activeTab.value === "traffic" && rangeIsValid.value));
 const catalogQuery = useQuery({
   queryKey: queryKeys.adminCatalog,
   queryFn: fetchAdminCatalog,
@@ -121,8 +112,6 @@ const isSaving = ref(false);
 const visibilityPendingKey = ref("");
 const fileInput = ref<HTMLInputElement | null>(null);
 
-const sourceRows = computed(() => trafficQuery.data.value?.traffic_sources ?? []);
-const entryRows = computed(() => trafficQuery.data.value?.entry_pages ?? []);
 const activeDraft = computed(() => editorKind.value === "category" ? categoryDraft : projectDraft);
 const editorTitle = computed(() => {
   if (editorKind.value === "category") return editingId.value ? "编辑分类" : "新增分类";
@@ -138,20 +127,6 @@ async function leaveAdmin(): Promise<void> {
   } catch (failure) {
     message.error(uiText(failure instanceof Error ? failure.message : "远端未注销，请重试。"));
   }
-}
-
-// 按浏览器本地日期生成统计区间，避免 UTC 时区造成日期偏移。
-function toDateInput(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-// 选择最近 N 天的访问数据；结束日期始终使用浏览器本地当天。
-function selectRecentDays(days: number): void {
-  const end = new Date();
-  const start = new Date(end);
-  start.setDate(end.getDate() - days + 1);
-  startDate.value = toDateInput(start);
-  endDate.value = toDateInput(end);
 }
 
 // 清理上一次编辑的上传与错误状态，不改变目录中的已保存记录。
@@ -375,71 +350,22 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
       <div>
         <p class="catalog-admin__eyebrow">{{ uiText("平行线后台") }}</p>
         <h1>{{ uiText("站点管理") }}</h1>
-        <p>{{ uiText("查看访问情况，审核投稿，维护公开目录的分类和项目。") }}</p>
+        <p>{{ uiText("审核投稿，维护公开目录的分类和项目。") }}</p>
       </div>
       <div class="catalog-admin__header-actions">
         <LanguageSwitcher />
+        <a class="catalog-admin__visit" :href="IS_SUBDOMAIN_SITE ? SITE_LINKS.main + 'admin/dongjing' : '/admin/dongjing'">{{ uiText("什么动静管理") }}</a>
         <RouterLink class="catalog-admin__visit" to="/">{{ uiText("查看网站") }}<span aria-hidden="true">↗</span></RouterLink>
         <button type="button" class="catalog-admin__logout" @click="leaveAdmin">{{ uiText("退出登录") }}</button>
       </div>
     </header>
 
     <nav class="catalog-admin__tabs" :aria-label="uiText('后台功能')">
-      <button type="button" :class="{ 'is-active': activeTab === 'traffic' }" :aria-pressed="activeTab === 'traffic'" @click="activeTab = 'traffic'">{{ uiText("流量统计") }}</button>
       <button type="button" :class="{ 'is-active': activeTab === 'review' }" :aria-pressed="activeTab === 'review'" @click="activeTab = 'review'">{{ uiText("投稿审核") }}</button>
       <button type="button" :class="{ 'is-active': activeTab === 'catalog' }" :aria-pressed="activeTab === 'catalog'" @click="activeTab = 'catalog'">{{ uiText("目录管理") }}</button>
     </nav>
 
-    <section v-if="activeTab === 'traffic'" class="catalog-admin__section" aria-labelledby="traffic-heading">
-      <div class="catalog-admin__section-head">
-        <div><h2 id="traffic-heading">{{ uiText("流量统计") }}</h2><p>{{ uiText("按日期查看公开站的访问量、来源和入口页。") }}</p></div>
-        <div class="catalog-admin__presets" :aria-label="uiText('常用时间范围')">
-          <button v-for="days in [7, 30, 90]" :key="days" type="button" @click="selectRecentDays(days)">{{ uiText("最近 {days} 天", { days }) }}</button>
-        </div>
-      </div>
-      <div class="catalog-admin__filters">
-        <label>{{ uiText("开始日期") }}<input v-model="startDate" type="date" :max="endDate" required /></label>
-        <label>{{ uiText("结束日期") }}<input v-model="endDate" type="date" :min="startDate" required /></label>
-        <UiButton tone="subtle" :disabled="trafficQuery.isFetching.value || !rangeIsValid" @click="trafficQuery.refetch()">{{ uiText("刷新") }}</UiButton>
-      </div>
-      <div v-if="trafficQuery.isPending.value" class="catalog-admin__state" role="status">{{ uiText("正在读取统计数据…") }}</div>
-      <div v-else-if="trafficQuery.isError.value" class="catalog-admin__state">
-        <UiButton tone="subtle" @click="trafficQuery.refetch()">{{ uiText("重新加载") }}</UiButton>
-      </div>
-      <template v-else-if="trafficQuery.data.value">
-        <dl class="catalog-admin__metrics">
-          <div><dt>{{ uiText("访问量 PV") }}</dt><dd>{{ formatMetric(trafficQuery.data.value.totals.page_views) }}</dd></div>
-          <div><dt>{{ uiText("独立访客 UV") }}</dt><dd>{{ formatMetric(trafficQuery.data.value.totals.unique_visitors) }}</dd></div>
-          <div><dt>{{ uiText("外部引流") }}</dt><dd>{{ formatMetric(trafficQuery.data.value.totals.external_referrals) }}</dd></div>
-        </dl>
-        <div class="catalog-admin__tables">
-          <section aria-labelledby="sources-heading">
-            <h3 id="sources-heading">{{ uiText("访问来源") }}</h3>
-            <div class="catalog-admin__table-scroll"><table>
-              <thead><tr><th scope="col">{{ uiText("来源") }}</th><th scope="col">{{ uiText("访问次数") }}</th><th scope="col">{{ uiText("访客") }}</th></tr></thead>
-              <tbody><tr v-for="source in sourceRows" :key="`${source.source_type}:${source.source_name}`">
-                <td><strong>{{ sourceNameLabel(source.source_name) }}</strong><small>{{ sourceTypeLabel(source.source_type) }}</small></td>
-                <td>{{ formatMetric(source.visit_count) }}</td><td>{{ formatMetric(source.unique_visitors) }}</td>
-              </tr></tbody>
-            </table></div>
-            <p v-if="!sourceRows.length" class="catalog-admin__empty">{{ uiText("当前范围内暂无访问来源。") }}</p>
-          </section>
-          <section aria-labelledby="entries-heading">
-            <h3 id="entries-heading">{{ uiText("入口页面") }}</h3>
-            <div class="catalog-admin__table-scroll"><table>
-              <thead><tr><th scope="col">{{ uiText("页面") }}</th><th scope="col">{{ uiText("访问次数") }}</th><th scope="col">{{ uiText("访客") }}</th></tr></thead>
-              <tbody><tr v-for="entry in entryRows" :key="entry.path">
-                <td><strong>{{ entry.title || entry.path }}</strong><small>{{ entry.path }}</small></td>
-                <td>{{ formatMetric(entry.visit_count) }}</td><td>{{ formatMetric(entry.unique_visitors) }}</td>
-              </tr></tbody>
-            </table></div>
-            <p v-if="!entryRows.length" class="catalog-admin__empty">{{ uiText("当前范围内暂无入口页数据。") }}</p>
-          </section>
-        </div>
-      </template>
-    </section>
-
-    <section v-else-if="activeTab === 'review'" class="catalog-admin__section" aria-labelledby="review-heading">
+    <section v-if="activeTab === 'review'" class="catalog-admin__section" aria-labelledby="review-heading">
       <div class="catalog-admin__section-head">
         <div><h2 id="review-heading">{{ uiText("投稿审核") }}</h2><p>{{ uiText("查看游客提交的项目，审核通过后加入公开目录。") }}</p></div>
         <UiButton tone="subtle" :disabled="submissionsQuery.isFetching.value || Boolean(reviewPendingId)" @click="submissionsQuery.refetch()">{{ uiText("刷新") }}</UiButton>

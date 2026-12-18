@@ -55,6 +55,23 @@ GATEWAY_INCLUDE_CONTAINER = '/etc/nginx/conf.d/zz-gateway-sites.conf'
 GATEWAY_SITES_VERIFY = Path('/opt/parallellines/deploy/nginx/sites.d/verify-gateway-sites.mjs')
 GATEWAY_SITES_MARKER = Path('/opt/parallellines/.deployment/gateway-sites-enabled')
 GATEWAY_REQUIRED_ROUTE = GATEWAY_CONF_NAME + '=' + ','.join(DOMAINS)
+WECHAT_GATEWAY_BEFORE = Path('/data/services/pingx-wechat-production/gateway-before.conf')
+MATRIX_ADMIN_LOCATION = b'    location ~ ^/_synapse/admin(?:/|$) { return 404; }\n'
+# WeChat 已在持久网关中新增独立入口；Tavern 发布不得重写或删除这段路由。
+WECHAT_GATEWAY_LOCATION = b'''    # pingx-wechat-binding-live
+    location ~ ^/_pingx/wechat/v1(?:/|$) {
+        set $pl_wechat_binding pingx-wechat-binding-live:3086;
+        access_log off;
+        client_max_body_size 8k;
+        proxy_pass http://$pl_wechat_binding$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 45s;
+    }
+'''
 LEGACY_NATIVE_SOURCE_SHA = '005694547821f42e5778ab7819970e3f113599d3c57cd47e6bcb4732f8184335'
 LEGACY_RUNTIME_BACKUP = ROOT / 'runtime/operations.before-persistent-sites-1abefac5.py'
 TOOLS_DIRECTORY = Path('/opt/parallellines-tools/ops')

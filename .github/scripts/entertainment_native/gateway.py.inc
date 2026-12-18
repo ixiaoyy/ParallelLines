@@ -284,18 +284,34 @@ def gateway_public_context(runner, values):
     return gateway
 
 
-def gateway_fragment():
+def gateway_with_wechat(content):
+    """用唯一的 Matrix 管理接口规则定位 WeChat 已发布的固定附加段。"""
+    check(content.count(MATRIX_ADMIN_LOCATION) == 1 and
+          WECHAT_GATEWAY_LOCATION not in content, 'wechat_gateway_insert_anchor_changed')
+    return content.replace(MATRIX_ADMIN_LOCATION, WECHAT_GATEWAY_LOCATION + MATRIX_ADMIN_LOCATION, 1)
+
+
+def gateway_fragment(*, keep_wechat=False):
     """只生成两个域的原生代理；Matrix 原始 URI、查询串、认证与长轮询均透传。"""
-    return ('''# parallellines-entertainment-owned matrix-element
+    content = ('''# parallellines-entertainment-owned matrix-element
 map $http_upgrade $pl_entertainment_connection {
     default upgrade;
     '' close;
 }
-# Element Web v1.12.35 startup chunks. Review the URLs when changing the pinned image.
-# Only the document requests these hints, not config.json, scripts or Matrix APIs.
+# 只给首页预连 Matrix；脚本预加载随实际 Element 构建生成，不在网关写死版本。
 map $uri $pl_tavern_startup_links {
     default "";
-    / "<https://matrix.pingxingxian.space>; rel=preconnect; crossorigin, </bundles/9a7a6d372e635e95bef7/2051.js>; rel=preload; as=script, </bundles/9a7a6d372e635e95bef7/4246.js>; rel=preload; as=script";
+    / "<https://matrix.pingxingxian.space>; rel=preconnect; crossorigin";
+}
+# 仅无参数首页提前读取原生发现必用的公开 versions。回调不加预读，客户端仍按原路径校验。
+map $request_uri $pl_tavern_entry_links {
+    default $pl_tavern_startup_links;
+    / "$pl_tavern_startup_links, <https://matrix.pingxingxian.space/_matrix/client/versions>; rel=preload; as=fetch; crossorigin=anonymous";
+}
+# Element 会同时查域名配置与通用配置；两个地址复用同一份配置并保留查询串。
+map $uri $pl_tavern_element_uri {
+    default $request_uri;
+    /config.tavern.pingxingxian.space.json /config.json$is_args$args;
 }
 server {
     listen 80;
@@ -317,9 +333,9 @@ server {
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $pl_entertainment_element pl-entertainment-element:80;
     access_log off;
-    add_header Link $pl_tavern_startup_links;
+    add_header Link $pl_tavern_entry_links;
     location / {
-        proxy_pass http://$pl_entertainment_element$request_uri;
+        proxy_pass http://$pl_entertainment_element$pl_tavern_element_uri;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
@@ -366,6 +382,21 @@ server {
     location / { return 404; }
 }
 ''').encode()
+    return gateway_with_wechat(content) if keep_wechat else content
+
+
+def reviewed_wechat_gateway_preimage(previous, exposed_hash, persistent_mounted):
+    """仅认可 WeChat 发布保存的原始前像加固定单段；其他网关偏移仍拒绝。"""
+    check(persistent_mounted and previous is not None and previous.get('status') == 'published'
+          and previous.get('loaded_state_uncertain') is not True, 'unknown_existing_module_gateway_layer')
+    check(not any(path.is_symlink() for path in (WECHAT_GATEWAY_BEFORE, *WECHAT_GATEWAY_BEFORE.parents))
+          and WECHAT_GATEWAY_BEFORE.is_file() and WECHAT_GATEWAY_BEFORE.stat().st_uid == 0
+          and 0 < WECHAT_GATEWAY_BEFORE.stat().st_size <= 64 * 1024, 'unverified_wechat_gateway_backup')
+    before = WECHAT_GATEWAY_BEFORE.read_bytes()
+    check(digest(before) == previous.get('conf_sha256'), 'wechat_gateway_backup_not_registered')
+    candidate = gateway_with_wechat(before)
+    check(digest(candidate) == exposed_hash, 'unknown_existing_module_gateway_layer')
+    return candidate
 
 
 EDGE_CONFIGURATION = b'''services:
@@ -382,8 +413,6 @@ networks:
     external: true
     name: pl-official-candidate-20261030_default
 '''
-
-
 # 同机生产显式启用；只给 Synapse 的身份桥和模型网关加解析映射，沿用原 Compose 路径及 HTTPS。
 SYNAPSE_ORIGIN_EDGE_CONFIGURATION = EDGE_CONFIGURATION.replace(
     b'  synapse:\n',

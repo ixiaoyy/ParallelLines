@@ -71,6 +71,19 @@ const init = () => {
 
 init()
 
+if (import.meta.env.VITE_UMAMI_ANALYTICS_ENABLED === 'true' && location.origin === 'https://pingxingxian.space') {
+  const scheduleAnalytics = () => {
+    const script = document.createElement('script')
+    script.dataset.pingxEntry = 'desk'
+    script.src = 'https://stats.pingxingxian.space/pingx.js'
+    script.async = true
+    script.referrerPolicy = 'no-referrer'
+    document.head.append(script)
+  }
+  if (document.readyState === 'complete') scheduleAnalytics()
+  else window.addEventListener('load', scheduleAnalytics, { once: true })
+}
+
 // 移动端禁用右键菜单与长按选中
 if ('ontouchstart' in window) {
   document.documentElement.style.setProperty('--user-select', 'none')

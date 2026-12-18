@@ -1,19 +1,27 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
-  AppstoreOutlined, CalendarOutlined, HeartFilled, PictureOutlined, PlusOutlined, SmileOutlined, SwapOutlined,
+  AppstoreOutlined, CalendarOutlined, CameraOutlined, HeartFilled, PictureOutlined, PlusOutlined,
+  SwapOutlined, ThunderboltOutlined,
 } from "@ant-design/icons-vue";
 import { useCurrentUser } from "@/features/auth/queries";
+import { fantasyById, fantasyPlays } from "@/features/parallel-life/fantasy";
 import { SITE_LINKS } from "@/shared/site/links";
 import { apiSessionRevision } from "@/shared/api/client";
 import { dailyEntry, entries, readWork } from "./album";
-import { byId, categories, custom, daily, plays, portrait, resumeRecipe, surprise, today, type Entry, type Play, type Work } from "./plays";
+import { byId, categories, custom, daily, plays, resumeRecipe, surprise, today, type Entry, type Play, type Work } from "./plays";
 import LifeStudio from "./LifeStudio.vue";
 import "./life.scss";
 
 const me = useCurrentUser();
 const owner = computed(() => me.data.value?.id ?? "");
 const category = ref(0);
+const photos = ref(false);
+const instant = fantasyPlays.filter(play => play.kind === "instant");
+const fantasyGroups = [
+  { title: "凭直觉选", items: fantasyPlays.filter(p => p.kind === "quiz" || p.kind === "portrait") },
+  { title: "亲手创造", items: fantasyPlays.filter(p => p.kind === "build" || p.kind === "write") },
+];
 const inAlbum = ref(false);
 const favorites = ref(false);
 const items = ref<Entry[]>([]);
@@ -75,8 +83,11 @@ function openRecipe() {
   }
   const params = new URLSearchParams(location.hash.slice(1));
   const play = byId.get(params.get("play") ?? "");
-  if (play === daily && !studio.value) void choose(daily);
-  else if (play && !studio.value) studio.value = { play, params };
+  if (!play || studio.value) return;
+  // 从登录和圈子返回后，关闭弹窗仍停在正确的卡包，绝不把幻想身份转成照片玩法。
+  photos.value = !fantasyById.has(play.id);
+  if (play === daily || play.id === "fortune") void choose(play);
+  else studio.value = { play, params };
 }
 onMounted(() => {
   openRecipe();
@@ -104,10 +115,10 @@ async function view(entry: Entry) {
 
 /** 当天已生成则优先展示成片，不重复询价或出图。 */
 async function choose(play: Play) {
-  if (play === daily && owner.value) {
+  if ((play.id === "daily" || play.id === "fortune") && owner.value) {
     const version = revision;
     try {
-      const previous = await dailyEntry(owner.value, today());
+      const previous = await dailyEntry(owner.value, play.id, today());
       if (revision !== version || studio.value) return;
       if (previous) return void view(previous);
     } catch {
@@ -130,39 +141,65 @@ async function choose(play: Play) {
           <button :aria-pressed="!inAlbum" @click="inAlbum = false"><AppstoreOutlined /> 探索</button>
           <button :aria-pressed="inAlbum" @click="inAlbum = true"><PictureOutlined /> 我的图鉴</button>
         </nav>
-        <button class="life-primary" @click="choose(surprise)"><SwapOutlined /> 随机穿越</button>
       </div>
     </header>
 
     <div class="life-wrap life-body">
       <p v-if="notice" role="alert">{{ notice }}</p>
       <template v-if="!inAlbum">
-        <div class="life-toolbar">
-          <div class="life-filters">
-            <button v-for="(label, index) of categories" :key="label" :aria-pressed="category === index"
-              @click="category = index">{{ label }}</button>
-          </div>
-        </div>
-        <div class="life-shortcuts">
-          <button :disabled="loading" @click="choose(daily)">
-            <CalendarOutlined /><span>每日穿越<small>每天遇见一个新身份</small></span>
+        <div class="life-packs" role="group" aria-label="选择卡包">
+          <button :aria-pressed="!photos" @click="photos = false">
+            <ThunderboltOutlined /><span>幻想卡包<small>无需照片</small></span>
           </button>
-          <button class="life-guess" @click="choose(portrait)">
-            <SmileOutlined /><span>猜猜我的长相<small>不上传照片，答题揭晓画像</small></span>
-          </button>
-          <button @click="choose(custom)">
-            <PlusOutlined /><span>自定义假如<small>写下你自己的奇遇</small></span>
+          <button :aria-pressed="photos" @click="photos = true">
+            <CameraOutlined /><span>照片卡包<small>需要照片</small></span>
           </button>
         </div>
-        <section v-for="group in visible" :key="group.id" class="life-group">
-          <h2>{{ group.title }}</h2>
-          <div class="life-list">
-            <button v-for="play in group.plays" :key="play.id" @click="choose(play)">
-              <span aria-hidden="true">{{ play.icon }}</span>
-              <span>{{ play.title }}<small v-if="play.input !== '单人照'">{{ play.input }}</small></span>
+        <template v-if="!photos">
+          <div class="life-instant">
+            <button v-for="play in instant" :key="play.id" @click="choose(play)">
+              <span aria-hidden="true" class="life-pack-art"><i>{{ play.icon }}</i></span>
+              <span><span>{{ play.title }}</span><small>{{ play.hint }}</small></span>
             </button>
           </div>
-        </section>
+          <section v-for="group in fantasyGroups" :key="group.title" class="life-group">
+            <h2>{{ group.title }}</h2>
+            <div class="life-list fantasy-list" :class="{ three: group.items.length === 3 }">
+              <button v-for="play in group.items" :key="play.id" @click="choose(play)">
+                <span aria-hidden="true">{{ play.icon }}</span>
+                <span><span>{{ play.title }}</span><small>{{ play.hint }}</small></span>
+              </button>
+            </div>
+          </section>
+        </template>
+        <template v-else>
+          <div class="life-toolbar">
+            <div class="life-filters">
+              <button v-for="(label, index) of categories" :key="label" :aria-pressed="category === index"
+                @click="category = index">{{ label }}</button>
+            </div>
+          </div>
+          <div class="life-shortcuts">
+            <button @click="choose(surprise)">
+              <SwapOutlined /><span><span>随机穿越</span><small>用照片抽取神秘身份</small></span>
+            </button>
+            <button :disabled="loading" @click="choose(daily)">
+              <CalendarOutlined /><span><span>每日穿越</span><small>每天遇见一个新身份</small></span>
+            </button>
+            <button @click="choose(custom)">
+              <PlusOutlined /><span><span>自定义假如</span><small>写下你自己的奇遇</small></span>
+            </button>
+          </div>
+          <section v-for="group in visible" :key="group.id" class="life-group">
+            <h2>{{ group.title }}</h2>
+            <div class="life-list">
+              <button v-for="play in group.plays" :key="play.id" @click="choose(play)">
+                <span aria-hidden="true">{{ play.icon }}</span>
+                <span>{{ play.title }}<small v-if="play.input !== '单人照'">{{ play.input }}</small></span>
+              </button>
+            </div>
+          </section>
+        </template>
       </template>
       <template v-else>
         <div class="life-toolbar">
@@ -185,7 +222,10 @@ async function choose(play: Play) {
                 <img :src="item.thumb" alt="" loading="lazy" decoding="async" />
                 <HeartFilled v-if="item.favorite" class="life-liked" />
               </div>
-              <span>{{ item.card?.name || byId.get(item.mode)?.title }} · {{ item.day.slice(5) }}</span>
+              <span>
+                {{ item.card?.name || byId.get(item.mode)?.title }} · {{ item.day.slice(5) }}
+                <small v-if="item.card && fantasyById.has(item.mode)">{{ byId.get(item.mode)?.title }}</small>
+              </span>
             </button>
           </div>
           <button v-if="more" :disabled="loading" class="life-secondary life-more" @click="load(true)">更多作品</button>

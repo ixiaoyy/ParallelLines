@@ -43,7 +43,7 @@
   </div>
 </template>
 <script lang="ts" setup>
-import { ref, shallowRef, watch, computed, h, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, shallowRef, watch, computed, h, onMounted, onUnmounted, defineAsyncComponent, provide } from 'vue'
 import Layout from '@/components/Layout.vue'
 import GooeyMenu from '@/components/GooeyMenu.vue'
 import BackgroundImage from '@/components/Global/BackgroundImage.vue'
@@ -66,6 +66,7 @@ import { resolvePublicToolPin } from '@/parallellines/publicToolPin'
 import DeskPublicToolPin from '@/parallellines/components/DeskPublicToolPin.vue'
 import DeskQuickBar from '@/parallellines/components/DeskQuickBar.vue'
 import { startCloudSync } from '@/parallellines/cloudSync'
+import { createTodoHandoff, todoHandoffKey } from '@/parallellines/todoHandoff'
 import { DEFAULT_DESK_PRESET, deskPalette, type DeskThemeSetting } from '@/parallellines/deskTheme'
 
 const BaseConfig = defineAsyncComponent(() => import('@/components/BaseConfig.vue'))
@@ -74,6 +75,7 @@ const AuxiliaryConfig = defineAsyncComponent(() => import('@/components/Auxiliar
 const DeskWidgetGallery = defineAsyncComponent(() => import('@/parallellines/components/DeskWidgetGallery.vue'))
 const DeskOfficePet = defineAsyncComponent(() => import('@/parallellines/components/DeskOfficePet.vue'))
 const store = useStore()
+provide(todoHandoffKey, createTodoHandoff(store))
 const global = computed(() => store.global)
 // undefined 表示没有预览，null 则明确预览未被修改的原背景。
 const themePreview = ref<DeskThemeSetting | null | undefined>(undefined)

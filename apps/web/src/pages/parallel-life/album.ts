@@ -47,9 +47,9 @@ export async function entries(owner: string, favorites: boolean, after?: Entry):
   return rows;
 }
 
-/** 当天原作按账号和日期精确检索，不能受分页或收藏筛选影响。 */
-export function dailyEntry(owner: string, day: string): Promise<Entry | undefined> {
-  return access(false, tx => tx.objectStore("entries").index("daily").get([owner, "daily", day, ""]));
+/** 当天原作按账号、玩法和日期精确检索，今日命运与照片每日穿越各自复看。 */
+export function dailyEntry(owner: string, mode: "daily" | "fortune", day: string): Promise<Entry | undefined> {
+  return access(false, tx => tx.objectStore("entries").index("daily").get([owner, mode, day, ""]));
 }
 
 /** 用户点开后才读取大图，失效记录不能当作可用照片。 */
@@ -73,7 +73,11 @@ export async function save(work: Work) {
   const thumb = await compress(file, 300);
   await access(true, tx => {
     tx.objectStore("photos").put(file, [work.owner, work.id]);
-    return tx.objectStore("entries").put({ ...meta, card: toRaw(meta.card), starred: Number(meta.favorite), thumb });
+    // 续写选项可能来自响应式作品，和身份一样要去掉 Vue 代理才能被浏览器克隆。
+    return tx.objectStore("entries").put({
+      ...meta, card: toRaw(meta.card), ...(meta.choices ? { choices: toRaw(meta.choices) } : {}),
+      starred: Number(meta.favorite), thumb,
+    });
   });
 }
 

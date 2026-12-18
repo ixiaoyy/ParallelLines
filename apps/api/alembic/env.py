@@ -43,7 +43,6 @@ from app.models import (  # noqa: F401
     SearchDocument,
     SearchLog,
     SiteSetting,
-    SiteVisit,
     SpamAction,
     Tag,
     Topic,
@@ -74,6 +73,13 @@ config.set_main_option("sqlalchemy.url", settings.database_url)
 target_metadata = Base.metadata
 
 
+def include_schema_object(obj, name, type_, reflected, compare_to):
+    """旧访问表只保留历史，不让 autogenerate 将移除 ORM 误判为需要删表。"""
+    if type_ == "table" and reflected and compare_to is None:
+        return name not in {"site_visits", "traffic_events", "traffic_visitors", "traffic_daily_visitors"}
+    return True
+
+
 def run_migrations_offline() -> None:
     context.configure(
         url=settings.database_url,
@@ -86,7 +92,7 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata, include_object=include_schema_object)
     # Alembic's default version_num is VARCHAR(32). Our descriptive revision IDs
     # are longer, and MySQL enforces the length strictly.
     context.get_context()._version.c.version_num.type.length = 128

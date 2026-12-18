@@ -42,6 +42,8 @@
               @click="extractScreenshotText">{{ hasOcrText ? '重新取字' : '图转文字' }}</button>
             <button type="button" class="media-btn" :disabled="aiPending || listening"
               @click="convertScreenshot">{{ screenshotTable ? '查看表格' : '转表格' }}</button>
+            <TodoDraftDialog :source="screenshotForTodo"
+              :disabled="aiPending || listening || preparingImage" />
           </div>
           <label v-if="!ocrBusy && hasOcrText" class="ocr-label">
             图片文字 · 可编辑

@@ -432,7 +432,7 @@ function accountStatusClass(status: string): string {
           <header class="form-section-heading">
             <div>
               <h3 id="account-permissions-title">{{ uiText("账号权限") }}</h3>
-              <p>{{ uiText("账号归类用于真人访问统计；角色和状态决定访问与管理范围。") }}</p>
+              <p>{{ uiText("角色和状态决定访问与管理范围。") }}</p>
             </div>
           </header>
           <div class="editor-fields editor-fields--account">

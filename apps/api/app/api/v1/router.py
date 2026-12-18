@@ -3,8 +3,8 @@ from fastapi import APIRouter
 from app.api.seo import api_seo_router
 from app.api.v1 import (
     admin,
+    afei,
     ai,
-    analytics,
     api_docs,
     auth,
     auth_chat_sso,
@@ -12,9 +12,11 @@ from app.api.v1 import (
     boards,
     catalog,
     daily_reports,
+    dongjing,
     drafts,
     email,
     events,
+    feedback,
     health,
     integrations,
     interactions,
@@ -30,7 +32,6 @@ from app.api.v1 import (
     space,
     tags,
     topics,
-    traffic,
     uploads,
     users,
     wish_tree,
@@ -40,6 +41,7 @@ from app.api.v1 import (
 
 api_router = APIRouter()
 api_router.include_router(health.router)
+api_router.include_router(afei.router)
 api_router.include_router(api_docs.router)
 api_router.include_router(auth.router)
 api_router.include_router(auth_chat_sso.router)
@@ -49,6 +51,10 @@ api_router.include_router(events.router)
 api_router.include_router(boards.router)
 api_router.include_router(catalog.router)
 api_router.include_router(catalog.admin_router)
+api_router.include_router(dongjing.router)
+api_router.include_router(dongjing.admin_router)
+api_router.include_router(feedback.router)
+api_router.include_router(feedback.admin_router)
 api_router.include_router(topics.router)
 api_router.include_router(users.router)
 api_router.include_router(posts.router)
@@ -65,10 +71,7 @@ api_router.include_router(uploads.router)
 api_router.include_router(admin.router)
 api_router.include_router(ai.router)
 api_router.include_router(daily_reports.router)
-api_router.include_router(analytics.router)
 api_router.include_router(site.router)
-api_router.include_router(traffic.router)
-api_router.include_router(traffic.admin_router)
 api_router.include_router(space.router)
 api_router.include_router(wish_tree.router)
 api_router.include_router(workspace.router)

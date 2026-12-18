@@ -77,7 +77,7 @@ export async function mountFoil(root, work, phase, signal) {
   const cool=new T.DirectionalLight(0xb3ecff,3);cool.position.set(-3,2,2);
   scene.add(white,cool,new T.HemisphereLight(0xfff8ee,0xffbacb,2.1));
   bagCtrl.setTheme(theme);
-  card.update(theme,tier,makePrint(photo));
+  card.update(theme,tier,makePrint(photo),photo);
   let x=0,y=0,ax=0,ay=0,turn=0,opening=0,begin=0,last=0,elapsed=0,scale=1;
   let height,width,cy,baseSize,zoomSize,pose,oldPose,tearNoise=0,hit=false;
   const canvas=renderer.domElement;

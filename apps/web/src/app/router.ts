@@ -98,10 +98,21 @@ export const router = createRouter({
       },
     },
     ...(!IS_SUBDOMAIN_SITE ? [{
+      // 阅读与审核只在主站使用该站账号和本机进度。
+      path: "/dongjing",
+      name: "dongjing",
+      component: () => import("@/pages/dongjing/DongjingPage.vue"),
+      meta: { seo: { title: "什么动静 · {siteTitle}", description: "看神回复，翻各地趣闻。", robots: NOINDEX_ROBOTS } },
+    }, {
+      path: "/admin/dongjing",
+      name: "admin-dongjing",
+      component: () => import("@/pages/dongjing/DongjingAdminPage.vue"),
+      meta: { requiredAccess: "admin" as const, seo: { title: "什么动静管理", description: "管理期刊和投稿", robots: NOINDEX_ROBOTS } },
+    }, {
       path: "/parallel-life",
       name: "parallel-life",
       component: () => import("@/pages/parallel-life/ParallelLifePage.vue"),
-      meta: { seo: { title: "平行人生 · {siteTitle}", description: "用一张照片探索另一个世界的自己。", robots: NOINDEX_ROBOTS } },
+      meta: { seo: { title: "平行人生 · {siteTitle}", description: "拆开幻想卡包，或用照片探索另一个世界的自己。", robots: NOINDEX_ROBOTS } },
     }, {
       path: "/game-library-transfer",
       name: "game-library-transfer",
@@ -133,6 +144,26 @@ export const router = createRouter({
         },
       },
     },
+    {
+      path: "/play/afei",
+      name: "play-afei",
+      component: () => import("@/pages/play/AfeiPage.vue"),
+      meta: {
+        seo: {
+          title: "阿废的出租屋 · {siteTitle}",
+          description: "来看看阿废今天又在忙什么。",
+          canonicalPath: "/play/afei",
+          robots: NOINDEX_ROBOTS,
+        },
+      },
+    },
+    // 单机存档仅在开发环境显式打开，不作为公共接口故障的降级路径。
+    ...(import.meta.env.DEV ? [{
+      path: "/play/afei/local",
+      name: "play-afei-local",
+      component: () => import("@/features/play/afei/AfeiRoom.vue"),
+      meta: { seo: { title: "阿废 · 单机试玩", description: "浏览器本地存档，不影响公共房间。", robots: NOINDEX_ROBOTS } },
+    }] : []),
     // 新小游戏独立按需加载，目录入口仍复用首页和既有统计。
     {
       path: "/play/snake-escape",
@@ -471,7 +502,7 @@ export const router = createRouter({
         requiredAccess: "admin",
         seo: {
           title: "全系统分析 · {siteTitle}",
-          description: "查看各站综合流量、分站访问、来源渠道、回访表现与主站用户增长。",
+          description: "在 Umami 查看各站访问情况。",
           canonicalPath: "/admin/analytics",
           robots: NOINDEX_ROBOTS,
         },
@@ -600,8 +631,8 @@ export const router = createRouter({
       meta: {
         requiredAccess: "admin",
         seo: {
-          title: "目录管理与访问统计 · {siteTitle}",
-          description: "管理平行线项目目录并查看访问统计。",
+          title: "目录管理 · {siteTitle}",
+          description: "管理平行线项目目录。",
           canonicalPath: "/admin",
           robots: "noindex,nofollow",
         },

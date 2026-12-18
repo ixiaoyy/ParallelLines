@@ -154,77 +154,94 @@ export interface components {
       role?: "user" | "moderator" | "admin" | null;
       status?: "pending_verification" | "active" | "silenced" | "suspended" | "deleted" | null;
     };
-    AnalyticsEntryPageResponse: {
-      path: string;
-      title?: string | null;
-      unique_visitors: number;
-      visit_count: number;
+    AfeiAccount: {
+      arrears: number;
+      cat_story: string;
+      expense: number;
+      income: number;
+      interview: string | null;
+      job: string;
+      paid_today: boolean;
+      rent: number;
+      rent_in_days: number;
+      shifts: number;
+      startup_stage: number;
+      study_sessions: number;
+      wage: number;
+      worked_minutes: number;
     };
-    AnalyticsMetricPoint: {
-      dau?: number;
-      day: string;
-      flags?: number;
-      likes?: number;
-      page_views?: number;
-      posts?: number;
-      registrations?: number;
-      topics?: number;
-      unique_visitors?: number;
+    AfeiChatReply: {
+      mode: "simulation";
+      persona_version: string;
+      source: components["schemas"]["AfeiChatSource"] | null;
+      text: string;
+      topic: "diary" | "today" | "yesterday" | "cat" | "job" | "wallet" | "personal" | "book" | "privacy" | "casual";
     };
-    AnalyticsOverviewResponse: {
-      end_date: string;
-      entry_pages?: Array<components["schemas"]["AnalyticsEntryPageResponse"]>;
-      series: Array<components["schemas"]["AnalyticsMetricPoint"]>;
-      start_date: string;
-      top_boards: Array<components["schemas"]["AnalyticsTopBoardResponse"]>;
-      top_topics: Array<components["schemas"]["AnalyticsTopTopicResponse"]>;
-      top_users: Array<components["schemas"]["AnalyticsTopUserResponse"]>;
-      totals: components["schemas"]["AnalyticsTotalsResponse"];
-      traffic_sources?: Array<components["schemas"]["AnalyticsTrafficSourceResponse"]>;
+    AfeiChatRequest: {
+      message: string;
+      previous_topic?: "diary" | "today" | "yesterday" | "cat" | "job" | "wallet" | "personal" | "book" | "privacy" | "casual" | null;
     };
-    AnalyticsTopBoardResponse: {
-      id: string;
-      name: string;
-      post_count: number;
-      slug: string;
-      topic_count: number;
+    AfeiChatSource: {
+      description: string;
+      kind: "world" | "event" | "participation";
+      occurred_at: string;
+      record_id?: number | null;
     };
-    AnalyticsTopTopicResponse: {
-      board_slug: string;
-      id: string;
-      like_count: number;
-      reply_count: number;
-      slug: string;
-      title: string;
-      view_count: number;
+    AfeiEntry: {
+      action: string;
+      content: string;
+      cost?: number | null;
+      effects: {
+      [key: string]: number;
     };
-    AnalyticsTopUserResponse: {
-      id: string;
-      points_balance: number;
-      post_count: number;
-      topic_count: number;
-      username: string;
+      expires_at?: string | null;
+      id: number;
+      occurred_at: string;
     };
-    AnalyticsTotalsResponse: {
-      anonymous_visitors: number;
-      authenticated_member_visitors: number;
-      dau: number;
-      external_referrals: number;
-      flags: number;
-      likes: number;
-      mau: number;
-      operator_visitors: number;
-      page_views: number;
-      posts: number;
-      registrations: number;
-      topics: number;
-      unique_visitors: number;
+    AfeiMe: {
+      active_days: number;
+      daily_limit: number;
+      interaction_count: number;
+      quota_date: string;
+      remaining: number;
     };
-    AnalyticsTrafficSourceResponse: {
-      source_name: string;
-      source_type: string;
-      unique_visitors: number;
-      visit_count: number;
+    AfeiPage: {
+      items: Array<components["schemas"]["AfeiEntry"]>;
+      next_cursor: number | null;
+    };
+    AfeiRequest: {
+      action_type: "feed_noodles" | "feed_fruit" | "encourage" | "play" | "study" | "exercise" | "work" | "sleep" | "feast" | "book" | "startup";
+      request_id: string;
+    };
+    AfeiResult: {
+      me: components["schemas"]["AfeiMe"];
+      receipt: components["schemas"]["AfeiEntry"];
+      replayed: boolean;
+      world: components["schemas"]["AfeiSnapshot"];
+    };
+    AfeiSnapshot: {
+      account: components["schemas"]["AfeiAccount"];
+      action_ends_at: string | null;
+      action_line: string;
+      action_started_at: string;
+      age_days: number;
+      attributes: {
+      [key: string]: number;
+    };
+      balance: number;
+      cat_stage: number;
+      current_action: string;
+      last_tick_at: string;
+      latest_event_id: number;
+      occupation: string;
+      recovering: boolean;
+      server_time: string;
+      version: number;
+    };
+    AfeiUpdate: {
+      server_time: string;
+      version: number;
+      world: components["schemas"]["AfeiSnapshot"] | null;
     };
     ApiKeyCreateRequest: {
       expires_at?: string | null;
@@ -270,7 +287,19 @@ export interface components {
     ApiResponse_AdminUserResponse_: {
       [key: string]: unknown;
     };
-    ApiResponse_AnalyticsOverviewResponse_: {
+    ApiResponse_AfeiChatReply_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiMe_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiPage_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiResult_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiUpdate_: {
       [key: string]: unknown;
     };
     ApiResponse_ApiKeyCreateResponse_: {
@@ -345,9 +374,6 @@ export interface components {
     ApiResponse_DailyReportSessionResponse_: {
       [key: string]: unknown;
     };
-    ApiResponse_DataExplorerReportResponse_: {
-      [key: string]: unknown;
-    };
     ApiResponse_dict_str__bool__: {
       [key: string]: unknown;
     };
@@ -355,6 +381,12 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_dict_str__str__: {
+      [key: string]: unknown;
+    };
+    ApiResponse_DjFeed_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_DjManage_: {
       [key: string]: unknown;
     };
     ApiResponse_DraftResponse_: {
@@ -397,6 +429,12 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_FableSpaceSsoTicketResponse_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_FeedbackInbox_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_FeedbackItem_: {
       [key: string]: unknown;
     };
     ApiResponse_FlagResponse_: {
@@ -462,7 +500,10 @@ export interface components {
     ApiResponse_list_DailyReportResponse__: {
       [key: string]: unknown;
     };
-    ApiResponse_list_DataExplorerReportSummary__: {
+    ApiResponse_list_DjLink__: {
+      [key: string]: unknown;
+    };
+    ApiResponse_list_DjMail__: {
       [key: string]: unknown;
     };
     ApiResponse_list_DraftResponse__: {
@@ -478,6 +519,9 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_list_FableSpaceAdminAccessRow__: {
+      [key: string]: unknown;
+    };
+    ApiResponse_list_FantasyQuestion__: {
       [key: string]: unknown;
     };
     ApiResponse_list_FlagResponse__: {
@@ -639,9 +683,6 @@ export interface components {
     ApiResponse_SiteSettingResponse_: {
       [key: string]: unknown;
     };
-    ApiResponse_SiteVisitRecordResponse_: {
-      [key: string]: unknown;
-    };
     ApiResponse_SpaceJournalCommentPage_: {
       [key: string]: unknown;
     };
@@ -663,6 +704,9 @@ export interface components {
     ApiResponse_SpaceSettingResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_str_: {
+      [key: string]: unknown;
+    };
     ApiResponse_TokenPair_: {
       [key: string]: unknown;
     };
@@ -682,12 +726,6 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_TopicResponse_: {
-      [key: string]: unknown;
-    };
-    ApiResponse_TrafficAcceptedResponse_: {
-      [key: string]: unknown;
-    };
-    ApiResponse_TrafficOverviewResponse_: {
       [key: string]: unknown;
     };
     ApiResponse_TwoFactorRecoveryCodesResponse_: {
@@ -951,6 +989,18 @@ export interface components {
       parent_board_slug?: string | null;
       post_template?: string | null;
       required_tags?: Array<string>;
+    };
+    Body_draft_api_v1_admin_dongjing_draft_post: {
+      data: string;
+      image?: string | null;
+    };
+    Body_send_feedback_api_v1_feedback_post: {
+      data: string;
+      image?: string | null;
+    };
+    Body_submit_api_v1_dongjing_submit_post: {
+      data: string;
+      image?: string | null;
     };
     Body_submit_catalog_project_api_v1_catalog_submissions_post: {
       author_name?: string | null;
@@ -1247,20 +1297,116 @@ export interface components {
       tomorrow_plan?: Array<string>;
       work_date: string;
     };
-    DataExplorerReportResponse: {
-      columns?: Array<string>;
-      description: string;
+    DjAdminItem: {
+      answer: string;
+      attribution: string;
+      context: string;
+      cut: number;
+      favorites: number;
       id: string;
-      name: string;
-      rows?: Array<{
-      [key: string]: unknown;
+      issue: number;
+      kind: string;
+      permission: string;
+      position: number;
+      prompt: string;
+      reads: number;
+      redacted: boolean;
+      source: string;
+      status: string;
+      title: string;
+      updated_at: string;
+      votes: number;
+    };
+    DjChoice: {
+      action: "wear" | "remove" | "reject";
+      badge: string;
+    };
+    DjFeed: {
+      account_id: string | null;
+      badges: {
+      [key: string]: number;
+    };
+      claim: {
+      [key: string]: number;
+    } | null;
+      guest_retired: boolean;
+      issue: number | null;
+      issues: Array<components["schemas"]["DjIssue"]>;
+      items: Array<components["schemas"]["DjItem"]>;
+      reactions: {
+      [key: string]: components["schemas"]["DjState"];
+    };
+      trails: {
+      [key: string]: Array<{
+      [key: string]: string | number;
     }>;
     };
-    DataExplorerReportSummary: {
-      columns?: Array<string>;
-      description: string;
+      wearing: string;
+    };
+    DjIssue: {
+      average: number | null;
+      issue: number;
+      rated: number;
+      revealed: number;
+      total: number;
+    };
+    DjItem: {
+      answer: string;
+      attribution: string;
+      context: string;
+      cut: number;
       id: string;
-      name: string;
+      issue: number;
+      kind: string;
+      position: number;
+      prompt: string;
+      source: string;
+      title: string;
+      updated_at: string;
+    };
+    DjLink: {
+      id: string;
+      issue: number;
+      title: string;
+    };
+    DjMail: {
+      created_at: string;
+      has_image?: boolean;
+      id: string;
+      item_id: string | null;
+      kind: string;
+      note: string;
+      reason: string;
+      source: string;
+      status: string;
+    };
+    DjManage: {
+      inbox: Array<components["schemas"]["DjMail"]>;
+      items: Array<components["schemas"]["DjAdminItem"]>;
+    };
+    DjPublish: {
+      status: "published" | "hidden";
+      version: string;
+    };
+    DjReaction: {
+      action: "reveal" | "score" | "favorite";
+      favorite?: boolean | null;
+      item_id: string;
+      score?: number | null;
+    };
+    DjReport: {
+      item_id: string;
+      reason: string;
+    };
+    DjReview: {
+      reason: string;
+      status: "approved" | "rejected" | "supplement" | "resolved";
+    };
+    DjState: {
+      counts?: Array<number> | null;
+      favorite?: boolean;
+      revealed?: boolean;
+      score?: number | null;
     };
     DraftResponse: {
       created_at: string;
@@ -1503,6 +1649,33 @@ export interface components {
       locale: string;
       role: string;
       username: string;
+    };
+    FantasyQuestion: {
+      options: Array<string>;
+      title: string;
+    };
+    FeedbackInbox: {
+      items: Array<components["schemas"]["FeedbackItem"]>;
+      next_cursor: string | null;
+    };
+    FeedbackItem: {
+      content: string;
+      created_at: string;
+      email: string | null;
+      handler_id: string | null;
+      has_image: boolean;
+      id: string;
+      kind: "bug" | "suggestion" | "other";
+      note: string;
+      page: "desk" | "games" | "circle" | "tools" | "chat" | "tavern" | "api" | "dongjing" | "life" | "wish" | "account" | "main" | null;
+      status: "pending" | "processing" | "resolved";
+      updated_at: string;
+      version: number;
+    };
+    FeedbackUpdate: {
+      note: string;
+      status: "pending" | "processing" | "resolved";
+      version: number;
     };
     FlagCreateRequest: {
       detail?: string | null;
@@ -2286,14 +2459,6 @@ export interface components {
     SiteSettingUpdateRequest: {
       value: unknown;
     };
-    SiteVisitCreateRequest: {
-      path: string;
-      referrer?: string | null;
-      title?: string | null;
-    };
-    SiteVisitRecordResponse: {
-      recorded: boolean;
-    };
     SpaceChecklistItem: {
       done?: boolean;
       id: string;
@@ -2634,87 +2799,6 @@ export interface components {
       post_ids: Array<string>;
       title: string;
     };
-    TrafficAcceptedResponse: {
-      accepted: number;
-    };
-    TrafficAction: {
-      count: number;
-      event_name: "page_view" | "game_open" | "tool_download" | "tool_copy";
-      path: string;
-      site_key: "games" | "forum" | "tools" | "chat" | "api";
-      unique_visitors: number;
-    };
-    TrafficMetrics: {
-      actions?: number | null;
-      ephemeral_visitors?: number | null;
-      new_visitors?: number | null;
-      page_views?: number | null;
-      returning_visitors?: number | null;
-      shared_unique_visitors?: number | null;
-      site_only_visitors?: number | null;
-      unique_visitors?: number | null;
-    };
-    TrafficOverviewResponse: {
-      cache_seconds?: number;
-      collection_started_at?: string | null;
-      data_through?: string | null;
-      enabled: boolean;
-      end_date: string;
-      generated_at: string;
-      last_ingested_at?: string | null;
-      previous?: components["schemas"]["TrafficMetrics"];
-      queue: components["schemas"]["TrafficQueueStatus"];
-      retention?: components["schemas"]["TrafficRetention"];
-      series?: Array<components["schemas"]["TrafficPoint"]>;
-      site_key: "all" | "games" | "forum" | "tools" | "chat" | "api";
-      sites?: Array<components["schemas"]["TrafficSite"]>;
-      start_date: string;
-      status: "disabled" | "not_connected" | "ready";
-      timezone?: "Asia/Shanghai";
-      top_actions?: Array<components["schemas"]["TrafficAction"]>;
-      top_pages?: Array<components["schemas"]["TrafficPage"]>;
-      totals?: components["schemas"]["TrafficMetrics"];
-      traffic_sources?: Array<components["schemas"]["TrafficSource"]>;
-    };
-    TrafficPage: {
-      page_views: number;
-      path: string;
-      site_key: "games" | "forum" | "tools" | "chat" | "api";
-      unique_visitors: number;
-    };
-    TrafficPoint: {
-      day: string;
-      page_views: number;
-      shared_unique_visitors: number;
-      unique_visitors: number;
-    };
-    TrafficQueueStatus: {
-      dropped_events?: number | null;
-      pending?: number | null;
-      status: "disabled" | "ok" | "full" | "unavailable";
-    };
-    TrafficRetention: {
-      cohort_end?: string | null;
-      cohort_start?: string | null;
-      eligible_visitors?: number;
-      rate?: number | null;
-      returned_visitors?: number;
-    };
-    TrafficSite: {
-      actions?: number | null;
-      last_received_at?: string | null;
-      name: string;
-      page_views?: number | null;
-      site_key: "games" | "forum" | "tools" | "chat" | "api";
-      status: "disabled" | "not_connected" | "no_activity" | "collecting" | "stale";
-      unique_visitors?: number | null;
-    };
-    TrafficSource: {
-      page_views: number;
-      source_name: string;
-      source_type: string;
-      unique_visitors: number;
-    };
     TwoFactorDisableRequest: {
       code: string;
       password: string;
@@ -3047,21 +3131,6 @@ export interface components {
 }
 
 export interface paths {
-    "/api/v1/admin/analytics": {
-      get: { response: components["schemas"]["ApiResponse_AnalyticsOverviewResponse_"]; operationId: "analytics_overview_api_v1_admin_analytics_get" };
-    };
-    "/api/v1/admin/analytics/reports": {
-      get: { response: components["schemas"]["ApiResponse_list_DataExplorerReportSummary__"]; operationId: "list_data_explorer_reports_api_v1_admin_analytics_reports_get" };
-    };
-    "/api/v1/admin/analytics/reports/{report_id}": {
-      get: { response: components["schemas"]["ApiResponse_DataExplorerReportResponse_"]; operationId: "run_data_explorer_report_api_v1_admin_analytics_reports__report_id__get" };
-    };
-    "/api/v1/admin/analytics/reports/{report_id}/export.csv": {
-      get: { response: unknown; operationId: "export_data_explorer_report_api_v1_admin_analytics_reports__report_id__export_csv_get" };
-    };
-    "/api/v1/admin/analytics/traffic": {
-      get: { response: components["schemas"]["ApiResponse_TrafficOverviewResponse_"]; operationId: "traffic_overview_api_v1_admin_analytics_traffic_get" };
-    };
     "/api/v1/admin/api-keys": {
       get: { response: components["schemas"]["ApiResponse_list_ApiKeyResponse__"]; operationId: "list_api_keys_api_v1_admin_api_keys_get" };
       post: { response: components["schemas"]["ApiResponse_ApiKeyCreateResponse_"]; operationId: "create_api_key_api_v1_admin_api_keys_post" };
@@ -3119,6 +3188,21 @@ export interface paths {
     "/api/v1/admin/catalog/submissions/{submission_id}/review": {
       post: { response: components["schemas"]["ApiResponse_AdminCatalogSubmissionResponse_"]; operationId: "review_catalog_submission_api_v1_admin_catalog_submissions__submission_id__review_post" };
     };
+    "/api/v1/admin/dongjing": {
+      get: { response: components["schemas"]["ApiResponse_DjManage_"]; operationId: "manage_api_v1_admin_dongjing_get" };
+    };
+    "/api/v1/admin/dongjing/draft": {
+      post: { response: components["schemas"]["ApiResponse_str_"]; operationId: "draft_api_v1_admin_dongjing_draft_post" };
+    };
+    "/api/v1/admin/dongjing/images/{key_id}": {
+      get: { response: unknown; operationId: "preview_api_v1_admin_dongjing_images__key_id__get" };
+    };
+    "/api/v1/admin/dongjing/publish/{item_id}": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "publish_api_v1_admin_dongjing_publish__item_id__post" };
+    };
+    "/api/v1/admin/dongjing/review/{mail_id}": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "review_api_v1_admin_dongjing_review__mail_id__post" };
+    };
     "/api/v1/admin/email-logs": {
       get: { response: components["schemas"]["ApiResponse_list_AdminEmailLogResponse__"]; operationId: "list_email_logs_api_v1_admin_email_logs_get" };
     };
@@ -3143,6 +3227,15 @@ export interface paths {
     "/api/v1/admin/fablespace/access-grants/{user_id}": {
       delete: { response: components["schemas"]["ApiResponse_FableSpaceAdminAccessRow_"]; operationId: "revoke_fablespace_access_api_v1_admin_fablespace_access_grants__user_id__delete" };
       put: { response: components["schemas"]["ApiResponse_FableSpaceAdminAccessRow_"]; operationId: "grant_or_update_fablespace_access_api_v1_admin_fablespace_access_grants__user_id__put" };
+    };
+    "/api/v1/admin/feedback": {
+      get: { response: components["schemas"]["ApiResponse_FeedbackInbox_"]; operationId: "list_feedback_api_v1_admin_feedback_get" };
+    };
+    "/api/v1/admin/feedback/{item_id}": {
+      put: { response: components["schemas"]["ApiResponse_FeedbackItem_"]; operationId: "handle_feedback_api_v1_admin_feedback__item_id__put" };
+    };
+    "/api/v1/admin/feedback/{item_id}/image": {
+      get: { response: unknown; operationId: "read_feedback_image_api_v1_admin_feedback__item_id__image_get" };
     };
     "/api/v1/admin/frontier-news/collect": {
       post: { response: components["schemas"]["ApiResponse_FrontierNewsCollectResponse_"]; operationId: "collect_all_frontier_news_api_v1_admin_frontier_news_collect_post" };
@@ -3217,6 +3310,24 @@ export interface paths {
     };
     "/api/v1/admin/webhooks/{webhook_id}/disable": {
       post: { response: components["schemas"]["ApiResponse_WebhookEndpointResponse_"]; operationId: "disable_webhook_api_v1_admin_webhooks__webhook_id__disable_post" };
+    };
+    "/api/v1/afei/chat": {
+      post: { response: components["schemas"]["ApiResponse_AfeiChatReply_"]; operationId: "chat_api_v1_afei_chat_post" };
+    };
+    "/api/v1/afei/events": {
+      get: { response: components["schemas"]["ApiResponse_AfeiPage_"]; operationId: "events_api_v1_afei_events_get" };
+    };
+    "/api/v1/afei/interactions": {
+      post: { response: components["schemas"]["ApiResponse_AfeiResult_"]; operationId: "interact_api_v1_afei_interactions_post" };
+    };
+    "/api/v1/afei/me": {
+      get: { response: components["schemas"]["ApiResponse_AfeiMe_"]; operationId: "me_api_v1_afei_me_get" };
+    };
+    "/api/v1/afei/me/interactions": {
+      get: { response: components["schemas"]["ApiResponse_AfeiPage_"]; operationId: "mine_api_v1_afei_me_interactions_get" };
+    };
+    "/api/v1/afei/world": {
+      get: { response: components["schemas"]["ApiResponse_AfeiUpdate_"]; operationId: "world_api_v1_afei_world_get" };
     };
     "/api/v1/ai/moderation-advice": {
       post: { response: components["schemas"]["ApiResponse_ModerationAdviceResponse_"]; operationId: "moderation_ai_advice_api_v1_ai_moderation_advice_post" };
@@ -3428,6 +3539,36 @@ export interface paths {
     "/api/v1/docs/public": {
       get: { response: components["schemas"]["ApiResponse_PublicApiDocsResponse_"]; operationId: "public_api_docs_api_v1_docs_public_get" };
     };
+    "/api/v1/dongjing": {
+      get: { response: components["schemas"]["ApiResponse_DjFeed_"]; operationId: "feed_api_v1_dongjing_get" };
+    };
+    "/api/v1/dongjing/badge": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "choose_api_v1_dongjing_badge_post" };
+    };
+    "/api/v1/dongjing/claim": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "claim_api_v1_dongjing_claim_post" };
+    };
+    "/api/v1/dongjing/favorites": {
+      get: { response: components["schemas"]["ApiResponse_list_DjLink__"]; operationId: "favorites_api_v1_dongjing_favorites_get" };
+    };
+    "/api/v1/dongjing/items/{item_id}/image": {
+      get: { response: unknown; operationId: "image_api_v1_dongjing_items__item_id__image_get" };
+    };
+    "/api/v1/dongjing/mine": {
+      get: { response: components["schemas"]["ApiResponse_list_DjMail__"]; operationId: "mine_api_v1_dongjing_mine_get" };
+    };
+    "/api/v1/dongjing/react": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "react_api_v1_dongjing_react_post" };
+    };
+    "/api/v1/dongjing/report": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "report_api_v1_dongjing_report_post" };
+    };
+    "/api/v1/dongjing/submit": {
+      post: { response: components["schemas"]["ApiResponse_str_"]; operationId: "submit_api_v1_dongjing_submit_post" };
+    };
+    "/api/v1/dongjing/withdraw/{mail_id}": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "withdraw_api_v1_dongjing_withdraw__mail_id__post" };
+    };
     "/api/v1/drafts": {
       delete: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "delete_draft_api_v1_drafts_delete" };
       get: { response: components["schemas"]["ApiResponse_list_DraftResponse__"]; operationId: "list_drafts_api_v1_drafts_get" };
@@ -3461,6 +3602,9 @@ export interface paths {
     };
     "/api/v1/events/calendar.ics": {
       get: { response: unknown; operationId: "calendar_ics_api_v1_events_calendar_ics_get" };
+    };
+    "/api/v1/feedback": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "send_feedback_api_v1_feedback_post" };
     };
     "/api/v1/healthz": {
       get: { response: components["schemas"]["ApiResponse_dict_str__str__"]; operationId: "healthz_api_v1_healthz_get" };
@@ -3565,6 +3709,9 @@ export interface paths {
     "/api/v1/notifications/stream": {
       get: { response: unknown; operationId: "stream_notifications_api_v1_notifications_stream_get" };
     };
+    "/api/v1/parallel-life/fantasy/questions": {
+      get: { response: components["schemas"]["ApiResponse_list_FantasyQuestion__"]; operationId: "fantasy_questions_api_v1_parallel_life_fantasy_questions_get" };
+    };
     "/api/v1/parallel-life/portrait/questions": {
       get: { response: components["schemas"]["ApiResponse_PortraitDeck_"]; operationId: "questions_api_v1_parallel_life_portrait_questions_get" };
     };
@@ -3605,12 +3752,6 @@ export interface paths {
     };
     "/api/v1/site/settings": {
       get: { response: components["schemas"]["ApiResponse_PublicSiteSettingsResponse_"]; operationId: "public_site_settings_api_v1_site_settings_get" };
-    };
-    "/api/v1/site/traffic": {
-      post: { response: unknown; operationId: "collect_traffic_api_v1_site_traffic_post" };
-    };
-    "/api/v1/site/visits": {
-      post: { response: unknown; operationId: "record_site_visit_api_v1_site_visits_post" };
     };
     "/api/v1/space/feed": {
       get: { response: components["schemas"]["ApiResponse_list_SpaceJournalItemResponse__"]; operationId: "list_public_space_feed_api_v1_space_feed_get" };

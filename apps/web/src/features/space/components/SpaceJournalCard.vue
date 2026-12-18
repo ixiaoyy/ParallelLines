@@ -16,6 +16,7 @@ import { computed, nextTick, ref, toRaw, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import { compactNumber, relativeTime } from "@/shared/lib/format";
+import { fantasyById } from "@/features/parallel-life/fantasy";
 import UiAvatar from "@/shared/ui/Avatar.vue";
 import { useMomentDrafts, type CommentPosition } from "../momentDrafts";
 import MomentComments from "./MomentComments.vue";
@@ -97,6 +98,12 @@ const journalDate = computed(() => {
 const lifeLink = computed(() => props.entry.tags?.includes("平行人生") && props.entry.media_urls.length
   ? props.entry.content.match(/\n(https:\/\/pingxingxian\.space\/parallel-life#play=[a-z]+(?:&(?:universe|idea|scene)=[\w%+.*~-]+)*)$/)?.[1]
   : undefined);
+// 只解析上面已限定的站内链接；幻想同款从原玩法开局，不要求读者上传照片。
+const lifeAction = computed(() => {
+  const mode = lifeLink.value?.split("#play=")[1]?.split("&")[0] ?? "";
+  if (mode === "portrait") return "也来猜猜我的长相";
+  return fantasyById.has(mode) ? "玩同款 · 无需照片" : "用我的照片穿越同款";
+});
 const contentRef = ref<HTMLParagraphElement | null>(null);
 const draftSession = useMomentDrafts();
 // 首次渲染就恢复前一版正文的高度和全文入口，避免浏览器完成后退定位后又因测量多出一行。
@@ -329,7 +336,7 @@ function handleChecklistClick(item: SpaceChecklistItem) {
         class="space-journal-card__content"
         :class="{ 'is-folded': !showFullText }"
       >{{ lifeLink ? entry.content.slice(0, -lifeLink.length - 1) : entry.content }}</p>
-      <a v-if="lifeLink" class="space-read-more" :href="lifeLink" target="_blank" rel="noopener noreferrer">{{ lifeLink.endsWith("#play=portrait") ? "也来猜猜我的长相 ↗" : "用我的照片穿越同款 ↗" }}</a>
+      <a v-if="lifeLink" class="space-read-more" :href="lifeLink" target="_blank" rel="noopener noreferrer">{{ lifeAction }} ↗</a>
       <button
         v-if="overflows || showFullText"
         class="space-read-more"

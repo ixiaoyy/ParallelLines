@@ -1,0 +1,41 @@
+name: pingx-umami
+# Standalone project: no shared app credentials, volumes or published database port.
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0
+    restart: unless-stopped
+    init: true
+    environment:
+      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD:?set URL-safe password}@db:5432/umami
+      APP_SECRET: ${UMAMI_APP_SECRET:?generate a unique random value}
+      DISABLE_TELEMETRY: "1"
+      CLIENT_IP_HEADER: x-pingx-client-ip
+    ports:
+      - "127.0.0.1:${UMAMI_PORT:-3030}:3000"
+    networks:
+      default: {}
+      gateway:
+        aliases: [pingx-umami]
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${UMAMI_DB_PASSWORD:?set URL-safe password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U umami -d umami"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - umami-db:/var/lib/postgresql/data
+volumes:
+  umami-db:
+networks:
+  gateway:
+    external: true
+    name: ${UMAMI_GATEWAY_NETWORK:?set the existing PingX gateway network}
