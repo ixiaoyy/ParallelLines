@@ -11,6 +11,8 @@ RUN --mount=type=cache,id=parallellines-pnpm-11,target=/pnpm/store \
     pnpm install --filter @parallellines/web... --frozen-lockfile --store-dir=/pnpm/store
 
 COPY apps/web apps/web
+# 与主站和圈子共用的许愿树逻辑也参与游戏站编译；运行镜像仍只含 dist-games。
+COPY apps/wish-tree/utils/music.ts apps/wish-tree/utils/inviteIdentity.ts apps/wish-tree/utils/
 ARG VITE_API_BASE_URL=/api/v1
 ARG VITE_STATIC_ASSET_BASE_URL=https://img.pingxingxian.space/static/web
 ARG VITE_PUBLIC_GAMES_URL=https://games.pingxingxian.space/

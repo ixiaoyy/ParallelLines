@@ -186,7 +186,7 @@ async def test_scheduler_no_longer_enqueues_due_daily_reading_slots(
     scheduled_at = datetime(2026, 8, 12, 0, 15, tzinfo=UTC)
     session = _CommitSessionDouble()
     service = BackgroundJobService(cast(AsyncSession, session))
-    enqueue = AsyncMock(return_value=SimpleNamespace(id="reading-slot-1"))
+    enqueue = AsyncMock(return_value=SimpleNamespace(id="afei-tick"))
     monkeypatch.setattr(service, "enqueue", enqueue)
 
     jobs = await service.enqueue_due_scheduled_jobs(
@@ -195,9 +195,13 @@ async def test_scheduler_no_longer_enqueues_due_daily_reading_slots(
         now=scheduled_at,
     )
 
-    assert jobs == []
+    # 关闭两项清理后，仍应调度阿废；不得夹带已停用的论坛阅读任务。
+    assert jobs == [enqueue.return_value]
     assert session.commit_count == 1
-    enqueue.assert_not_awaited()
+    enqueue.assert_awaited_once()
+    assert enqueue.await_args.args == ("afei_life_tick",)
+    assert enqueue.await_args.kwargs["queue"] == "maintenance"
+    assert enqueue.await_args.kwargs["payload"]["bucket"] == scheduled_at.isoformat()
 
 
 def test_daily_reading_slots_become_due_separately() -> None:

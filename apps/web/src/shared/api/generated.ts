@@ -154,6 +154,95 @@ export interface components {
       role?: "user" | "moderator" | "admin" | null;
       status?: "pending_verification" | "active" | "silenced" | "suspended" | "deleted" | null;
     };
+    AfeiAccount: {
+      arrears: number;
+      cat_story: string;
+      expense: number;
+      income: number;
+      interview: string | null;
+      job: string;
+      paid_today: boolean;
+      rent: number;
+      rent_in_days: number;
+      shifts: number;
+      startup_stage: number;
+      study_sessions: number;
+      wage: number;
+      worked_minutes: number;
+    };
+    AfeiChatReply: {
+      mode: "simulation";
+      persona_version: string;
+      source: components["schemas"]["AfeiChatSource"] | null;
+      text: string;
+      topic: "diary" | "today" | "yesterday" | "cat" | "job" | "wallet" | "personal" | "book" | "privacy" | "casual";
+    };
+    AfeiChatRequest: {
+      message: string;
+      previous_topic?: "diary" | "today" | "yesterday" | "cat" | "job" | "wallet" | "personal" | "book" | "privacy" | "casual" | null;
+    };
+    AfeiChatSource: {
+      description: string;
+      kind: "world" | "event" | "participation";
+      occurred_at: string;
+      record_id?: number | null;
+    };
+    AfeiEntry: {
+      action: string;
+      content: string;
+      cost?: number | null;
+      effects: {
+      [key: string]: number;
+    };
+      expires_at?: string | null;
+      id: number;
+      occurred_at: string;
+    };
+    AfeiMe: {
+      active_days: number;
+      daily_limit: number;
+      interaction_count: number;
+      quota_date: string;
+      remaining: number;
+    };
+    AfeiPage: {
+      items: Array<components["schemas"]["AfeiEntry"]>;
+      next_cursor: number | null;
+    };
+    AfeiRequest: {
+      action_type: "feed_noodles" | "feed_fruit" | "encourage" | "play" | "study" | "exercise" | "work" | "sleep" | "feast" | "book" | "startup";
+      request_id: string;
+    };
+    AfeiResult: {
+      me: components["schemas"]["AfeiMe"];
+      receipt: components["schemas"]["AfeiEntry"];
+      replayed: boolean;
+      world: components["schemas"]["AfeiSnapshot"];
+    };
+    AfeiSnapshot: {
+      account: components["schemas"]["AfeiAccount"];
+      action_ends_at: string | null;
+      action_line: string;
+      action_started_at: string;
+      age_days: number;
+      attributes: {
+      [key: string]: number;
+    };
+      balance: number;
+      cat_stage: number;
+      current_action: string;
+      last_tick_at: string;
+      latest_event_id: number;
+      occupation: string;
+      recovering: boolean;
+      server_time: string;
+      version: number;
+    };
+    AfeiUpdate: {
+      server_time: string;
+      version: number;
+      world: components["schemas"]["AfeiSnapshot"] | null;
+    };
     AnalyticsEntryPageResponse: {
       path: string;
       title?: string | null;
@@ -268,6 +357,21 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_AdminUserResponse_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiChatReply_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiMe_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiPage_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiResult_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiUpdate_: {
       [key: string]: unknown;
     };
     ApiResponse_AnalyticsOverviewResponse_: {
@@ -3224,6 +3328,24 @@ export interface paths {
     };
     "/api/v1/admin/webhooks/{webhook_id}/disable": {
       post: { response: components["schemas"]["ApiResponse_WebhookEndpointResponse_"]; operationId: "disable_webhook_api_v1_admin_webhooks__webhook_id__disable_post" };
+    };
+    "/api/v1/afei/chat": {
+      post: { response: components["schemas"]["ApiResponse_AfeiChatReply_"]; operationId: "chat_api_v1_afei_chat_post" };
+    };
+    "/api/v1/afei/events": {
+      get: { response: components["schemas"]["ApiResponse_AfeiPage_"]; operationId: "events_api_v1_afei_events_get" };
+    };
+    "/api/v1/afei/interactions": {
+      post: { response: components["schemas"]["ApiResponse_AfeiResult_"]; operationId: "interact_api_v1_afei_interactions_post" };
+    };
+    "/api/v1/afei/me": {
+      get: { response: components["schemas"]["ApiResponse_AfeiMe_"]; operationId: "me_api_v1_afei_me_get" };
+    };
+    "/api/v1/afei/me/interactions": {
+      get: { response: components["schemas"]["ApiResponse_AfeiPage_"]; operationId: "mine_api_v1_afei_me_interactions_get" };
+    };
+    "/api/v1/afei/world": {
+      get: { response: components["schemas"]["ApiResponse_AfeiUpdate_"]; operationId: "world_api_v1_afei_world_get" };
     };
     "/api/v1/ai/moderation-advice": {
       post: { response: components["schemas"]["ApiResponse_ModerationAdviceResponse_"]; operationId: "moderation_ai_advice_api_v1_ai_moderation_advice_post" };

@@ -993,6 +993,529 @@
         "title": "AdminUserUpdateRequest",
         "type": "object"
       },
+      "AfeiAccount": {
+        "description": "金额均为虚拟分，周收支从上次房租结算日算起。",
+        "properties": {
+          "arrears": {
+            "title": "Arrears",
+            "type": "integer"
+          },
+          "cat_story": {
+            "title": "Cat Story",
+            "type": "string"
+          },
+          "expense": {
+            "title": "Expense",
+            "type": "integer"
+          },
+          "income": {
+            "title": "Income",
+            "type": "integer"
+          },
+          "interview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interview"
+          },
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "paid_today": {
+            "title": "Paid Today",
+            "type": "boolean"
+          },
+          "rent": {
+            "title": "Rent",
+            "type": "integer"
+          },
+          "rent_in_days": {
+            "title": "Rent In Days",
+            "type": "integer"
+          },
+          "shifts": {
+            "title": "Shifts",
+            "type": "integer"
+          },
+          "startup_stage": {
+            "title": "Startup Stage",
+            "type": "integer"
+          },
+          "study_sessions": {
+            "title": "Study Sessions",
+            "type": "integer"
+          },
+          "wage": {
+            "title": "Wage",
+            "type": "integer"
+          },
+          "worked_minutes": {
+            "title": "Worked Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job",
+          "wage",
+          "interview",
+          "shifts",
+          "worked_minutes",
+          "paid_today",
+          "study_sessions",
+          "startup_stage",
+          "income",
+          "expense",
+          "rent",
+          "rent_in_days",
+          "arrears",
+          "cat_story"
+        ],
+        "title": "AfeiAccount",
+        "type": "object"
+      },
+      "AfeiChatReply": {
+        "properties": {
+          "mode": {
+            "const": "simulation",
+            "title": "Mode",
+            "type": "string"
+          },
+          "persona_version": {
+            "title": "Persona Version",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AfeiChatSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "topic": {
+            "enum": [
+              "diary",
+              "today",
+              "yesterday",
+              "cat",
+              "job",
+              "wallet",
+              "personal",
+              "book",
+              "privacy",
+              "casual"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "persona_version",
+          "topic",
+          "text",
+          "source"
+        ],
+        "title": "AfeiChatReply",
+        "type": "object"
+      },
+      "AfeiChatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "previous_topic": {
+            "anyOf": [
+              {
+                "enum": [
+                  "diary",
+                  "today",
+                  "yesterday",
+                  "cat",
+                  "job",
+                  "wallet",
+                  "personal",
+                  "book",
+                  "privacy",
+                  "casual"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Topic"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "AfeiChatRequest",
+        "type": "object"
+      },
+      "AfeiChatSource": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "world",
+              "event",
+              "participation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          }
+        },
+        "required": [
+          "kind",
+          "description",
+          "occurred_at"
+        ],
+        "title": "AfeiChatSource",
+        "type": "object"
+      },
+      "AfeiEntry": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "effects": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Effects",
+            "type": "object"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "content",
+          "effects",
+          "occurred_at"
+        ],
+        "title": "AfeiEntry",
+        "type": "object"
+      },
+      "AfeiMe": {
+        "properties": {
+          "active_days": {
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "daily_limit": {
+            "title": "Daily Limit",
+            "type": "integer"
+          },
+          "interaction_count": {
+            "title": "Interaction Count",
+            "type": "integer"
+          },
+          "quota_date": {
+            "format": "date",
+            "title": "Quota Date",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "quota_date",
+          "remaining",
+          "daily_limit",
+          "active_days",
+          "interaction_count"
+        ],
+        "title": "AfeiMe",
+        "type": "object"
+      },
+      "AfeiPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AfeiEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "AfeiPage",
+        "type": "object"
+      },
+      "AfeiRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action_type": {
+            "enum": [
+              "feed_noodles",
+              "feed_fruit",
+              "encourage",
+              "play",
+              "study",
+              "exercise",
+              "work",
+              "sleep",
+              "feast",
+              "book",
+              "startup"
+            ],
+            "title": "Action Type",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "action_type"
+        ],
+        "title": "AfeiRequest",
+        "type": "object"
+      },
+      "AfeiResult": {
+        "properties": {
+          "me": {
+            "$ref": "#/components/schemas/AfeiMe"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/AfeiEntry"
+          },
+          "replayed": {
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "world": {
+            "$ref": "#/components/schemas/AfeiSnapshot"
+          }
+        },
+        "required": [
+          "world",
+          "me",
+          "receipt",
+          "replayed"
+        ],
+        "title": "AfeiResult",
+        "type": "object"
+      },
+      "AfeiSnapshot": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AfeiAccount"
+          },
+          "action_ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Ends At"
+          },
+          "action_line": {
+            "title": "Action Line",
+            "type": "string"
+          },
+          "action_started_at": {
+            "format": "date-time",
+            "title": "Action Started At",
+            "type": "string"
+          },
+          "age_days": {
+            "title": "Age Days",
+            "type": "integer"
+          },
+          "attributes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Attributes",
+            "type": "object"
+          },
+          "balance": {
+            "title": "Balance",
+            "type": "integer"
+          },
+          "cat_stage": {
+            "title": "Cat Stage",
+            "type": "integer"
+          },
+          "current_action": {
+            "title": "Current Action",
+            "type": "string"
+          },
+          "last_tick_at": {
+            "format": "date-time",
+            "title": "Last Tick At",
+            "type": "string"
+          },
+          "latest_event_id": {
+            "title": "Latest Event Id",
+            "type": "integer"
+          },
+          "occupation": {
+            "title": "Occupation",
+            "type": "string"
+          },
+          "recovering": {
+            "title": "Recovering",
+            "type": "boolean"
+          },
+          "server_time": {
+            "format": "date-time",
+            "title": "Server Time",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "server_time",
+          "age_days",
+          "attributes",
+          "balance",
+          "occupation",
+          "account",
+          "current_action",
+          "action_line",
+          "last_tick_at",
+          "recovering",
+          "action_started_at",
+          "action_ends_at",
+          "cat_stage",
+          "latest_event_id"
+        ],
+        "title": "AfeiSnapshot",
+        "type": "object"
+      },
+      "AfeiUpdate": {
+        "properties": {
+          "server_time": {
+            "format": "date-time",
+            "title": "Server Time",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "world": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AfeiSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "server_time",
+          "world"
+        ],
+        "title": "AfeiUpdate",
+        "type": "object"
+      },
       "AnalyticsEntryPageResponse": {
         "properties": {
           "path": {
@@ -1578,6 +2101,26 @@
         "type": "object"
       },
       "ApiResponse_AdminUserResponse_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_AfeiChatReply_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_AfeiMe_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_AfeiPage_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_AfeiResult_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_AfeiUpdate_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -20027,6 +20570,322 @@
         "summary": "Disable Webhook",
         "tags": [
           "integrations"
+        ]
+      }
+    },
+    "/api/v1/afei/chat": {
+      "post": {
+        "description": "登录后的模拟试聊；只读游戏记录，不扣点也不保存聊天内容。",
+        "operationId": "chat_api_v1_afei_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AfeiChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiChatReply_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Chat",
+        "tags": [
+          "afei"
+        ]
+      }
+    },
+    "/api/v1/afei/events": {
+      "get": {
+        "description": "公共日记按版本向前翻页。",
+        "operationId": "events_api_v1_afei_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ledger",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ledger",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events",
+        "tags": [
+          "afei"
+        ]
+      }
+    },
+    "/api/v1/afei/interactions": {
+      "post": {
+        "description": "按请求号防重。限流在拿锁前，缓存更新在提交之后。",
+        "operationId": "interact_api_v1_afei_interactions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AfeiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Interact",
+        "tags": [
+          "afei"
+        ]
+      }
+    },
+    "/api/v1/afei/me": {
+      "get": {
+        "description": "查询本账号北京时间当日可用额度。",
+        "operationId": "me_api_v1_afei_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiMe_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Me",
+        "tags": [
+          "afei"
+        ]
+      }
+    },
+    "/api/v1/afei/me/interactions": {
+      "get": {
+        "description": "只返回当前登录者自己的干预记录。",
+        "operationId": "mine_api_v1_afei_me_interactions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Mine",
+        "tags": [
+          "afei"
+        ]
+      }
+    },
+    "/api/v1/afei/world": {
+      "get": {
+        "description": "公开状态；传入上次版本可省略未改变的快照。",
+        "operationId": "world_api_v1_afei_world_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiUpdate_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "World",
+        "tags": [
+          "afei"
         ]
       }
     },
