@@ -1,0 +1,141 @@
+name: Tavern CI deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      entertainment_ref:
+        description: Branch or full commit SHA in ixiaoyy/parallellines-entertainment
+        type: string
+        required: false
+        default: main
+      deploy_element:
+        description: Build and atomically publish Element Web static overlay
+        type: boolean
+        required: false
+        default: true
+      deploy_synapse_invites:
+        description: Update Synapse tavern_invites.py module when changed
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout ParallelLines deploy script
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout parallellines-entertainment
+        uses: actions/checkout@v4
+        with:
+          repository: ixiaoyy/parallellines-entertainment
+          ref: ${{ inputs.entertainment_ref }}
+          path: entertainment
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Resolve pinned Element upstream revision
+        if: inputs.deploy_element == true
+        id: lock
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          lock = json.loads(Path("entertainment/upstream.lock.json").read_text(encoding="utf-8"))
+          rev = lock["components"]["element_web"]["commit"]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"upstream_revision={rev}\n")
+          PY
+
+      - name: Checkout pinned upstream Element Web
+        if: inputs.deploy_element == true
+        uses: actions/checkout@v4
+        with:
+          repository: element-hq/element-web
+          ref: ${{ steps.lock.outputs.upstream_revision }}
+          path: upstream-element
+          persist-credentials: false
+
+      - name: Setup pnpm
+        if: inputs.deploy_element == true
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.14.0'
+          package_json_file: upstream-element/package.json
+          run_install: false
+
+      - name: Setup Node.js
+        if: inputs.deploy_element == true
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: pnpm
+          cache-dependency-path: upstream-element/pnpm-lock.yaml
+
+      - name: Install upstream Element dependencies
+        if: inputs.deploy_element == true
+        working-directory: upstream-element
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and verify Element overlay static cohort
+        if: inputs.deploy_element == true
+        run: |
+          bash entertainment/element-web-overlay/build.sh upstream-element
+          tar -C upstream-element/apps/web/webapp --exclude='*.map' -czf "$RUNNER_TEMP/tavern-element-web.tar.gz" .
+
+      - name: Transfer and atomically deploy to production
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_ELEMENT: ${{ inputs.deploy_element }}
+          DEPLOY_SYNAPSE: ${{ inputs.deploy_synapse_invites }}
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          known_hosts="$(mktemp)"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          chmod 600 "$key"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          PORT="${DEPLOY_PORT:-22}"
+          ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" > "$known_hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$known_hosts" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
+
+          SSH_OPTS=(-p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
+          SCP_OPTS=(-P "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
+          REMOTE_DIR="/tmp/tavern-ci-${GITHUB_RUN_ID}"
+
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$REMOTE_DIR' && chmod 700 '$REMOTE_DIR'"
+          ARGS=()
+          if [ "$DEPLOY_ELEMENT" = "true" ]; then
+            scp "${SCP_OPTS[@]}" "$RUNNER_TEMP/tavern-element-web.tar.gz" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/tavern-element-web.tar.gz"
+            ARGS+=(--element-tar "$REMOTE_DIR/tavern-element-web.tar.gz")
+          fi
+          if [ "$DEPLOY_SYNAPSE" = "true" ]; then
+            scp "${SCP_OPTS[@]}" "entertainment/synapse-modules/tavern_invites.py" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/tavern_invites.py"
+            ARGS+=(--synapse-invites "$REMOTE_DIR/tavern_invites.py")
+          fi
+
+          if [ "${#ARGS[@]}" -eq 0 ]; then
+            echo "Nothing selected to deploy."
+            exit 0
+          fi
+
+          ssh -T "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "sudo -n python3 -B - ${ARGS[*]} ; rc=\$?; rm -rf '$REMOTE_DIR'; exit \$rc" \
+            < .github/scripts/tavern_ci_deploy.py
