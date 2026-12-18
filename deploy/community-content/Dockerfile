@@ -6,6 +6,7 @@ COPY app/core/community_content.py /app/app/core/community_content.py
 COPY app/services/community_schedule.py /app/app/services/community_schedule.py
 COPY app/services/scheduled_content.py /app/app/services/scheduled_content.py
 COPY app/services/overseas_content.py /app/app/services/overseas_content.py
+COPY app/services/account_commands.py /app/app/services/account_commands.py
 COPY app/services/living_forum.py /app/app/services/living_forum.py
 COPY app/services/daily_reading.py /app/app/services/daily_reading.py
 COPY app/services/daily_reading_provider.py /app/app/services/daily_reading_provider.py
