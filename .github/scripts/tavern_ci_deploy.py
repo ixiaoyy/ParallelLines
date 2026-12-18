@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -55,21 +57,28 @@ def curl_origin(host: str, path: str, *, method: str = "GET", headers=()):
     return int(code.decode("ascii", "ignore") or "0"), body
 
 
-def atomic_switch_element_index(index_bytes: bytes) -> None:
+def atomic_switch_element_index(index_bytes: bytes, *, before: bytes | None = None) -> None:
+    """切换静态入口；自动发布和恢复必须匹配本次读取的前像。"""
     expected = sha256_bytes(index_bytes)
     script = r"""
 set -eu
 expected=$1
+before=$2
 tmp=$(mktemp /app/.tavern-index.XXXXXXXX)
 trap 'rm -f "$tmp"' EXIT
 cat > "$tmp"
 chmod 644 "$tmp"
 seen=$(sha256sum "$tmp" | awk '{print $1}')
 [ "$seen" = "$expected" ]
+if [ -n "$before" ]; then
+  current=$(sha256sum /app/index.html)
+  [ "${current%% *}" = "$before" ]
+fi
 mv -f "$tmp" /app/index.html
 trap - EXIT
 """
-    run(["docker", "exec", "-i", "--user", "0:0", ELEMENT_CONTAINER, "sh", "-c", script, "switch-index", expected],
+    run(["docker", "exec", "-i", "--user", "0:0", ELEMENT_CONTAINER, "sh", "-c", script, "switch-index", expected,
+         sha256_bytes(before) if before is not None else ""],
         input_bytes=index_bytes, timeout=30)
 
 
@@ -115,6 +124,150 @@ def deploy_element(tarball: Path) -> dict:
         "after_sha256": sha256_bytes(new_index),
         "restarted": False,
     }
+
+
+def static_release_root(release: str) -> Path:
+    """每次自动运行单独留回退前像，沿用清理任务识别的登记目录。"""
+    if not re.fullmatch(r"[1-9][0-9]{0,19}-[1-9][0-9]{0,5}", release):
+        raise ValueError("invalid Element release ID")
+    return ROOT / "runtime" / f"ci-element-auto-{release}"
+
+
+def prepare_static_assets(tarball: Path, stage: Path) -> tuple[bytes, str, dict, dict]:
+    """只接收新入口、同批脚本样式和版本化角色图；返回独立清单供生产核对。"""
+    if not 0 < tarball.stat().st_size <= 128 * 1024 * 1024:
+        raise ValueError("invalid Element archive size")
+    with tarfile.open(tarball, "r:gz") as archive:
+        members = {}
+        total = 0
+        for entry in archive:
+            parts = entry.name.split("/")
+            if (not (entry.isdir() or entry.isfile()) or entry.name in members or
+                any(not re.fullmatch(r"[A-Za-z0-9_@~-][A-Za-z0-9_@.~-]*", part) for part in parts) or
+                parts[0] not in {"index.html", "bundles", "media"}):
+                raise ValueError("invalid Element archive entry")
+            members[entry.name] = entry
+            total += entry.size
+            if total > 128 * 1024 * 1024 or len(members) > 2048:
+                raise ValueError("Element archive exceeds publication bounds")
+        archive.extractall(stage, members=members.values(), filter="data")
+    index = (stage / "index.html").read_bytes()
+    groups = set(re.findall(rb"bundles/([a-f0-9]{20})/", index))
+    if not (0 < len(index) < 65536 and len(groups) == 1):
+        raise ValueError("invalid Element index bundle references")
+    group, = (item.decode("ascii") for item in groups)
+    files, media = {}, {}
+    for name, entry in members.items():
+        if not entry.isfile() or name == "index.html":
+            continue
+        if name.startswith(f"bundles/{group}/") and not name.endswith((".map", ".pem", ".key")):
+            target = files
+        elif re.fullmatch(r"media/tavern-characters/v[1-9][0-9]*/[A-Za-z0-9_-]+\.(png|webp)", name):
+            target = media
+        else:
+            raise ValueError("unexpected Element asset")
+        with (stage / name).open("rb") as source:
+            target[name] = hashlib.file_digest(source, "sha256").hexdigest()
+    required = {f"bundles/{group}/{name}" for name in ("bundle.js", "bundle.css")}
+    if not required <= files.keys() or not media:
+        raise ValueError("incomplete Element static cohort")
+    return index, group, files, media
+
+
+def install_static_assets(stage: Path, group: str, files: dict, media: dict, runtime: dict) -> None:
+    """完整批次先入容器临时目录；已存在的路径只能验同，不原地覆盖。"""
+    docker = runtime["docker"]
+    temporary = docker("mktemp", "-d", "/tmp/tavern-ci-assets.XXXXXXXX").decode().strip()
+    if not re.fullmatch(r"/tmp/tavern-ci-assets\.[A-Za-z0-9]{8}", temporary):
+        raise ValueError("unsafe Element asset staging directory")
+    sums = "".join(f"{digest}  {name}\n" for name, digest in sorted((files | media).items())).encode()
+    install = r"""
+set -eu
+cd "$1"
+sha256sum -c - >/dev/null
+test -d /app/bundles && test ! -L /app/bundles
+test -d /app/media && test ! -L /app/media
+test ! -L /app/media/tavern-characters
+mkdir -p /app/media/tavern-characters
+shift
+for path; do
+    test ! -L "/app/$path"
+    if [ ! -e "/app/$path" ]; then
+        mv -T "$path" "/app/$path"
+    fi
+done
+"""
+    versions = sorted({name.rsplit("/", 1)[0] for name in media})
+    try:
+        run(["docker", "cp", str(stage) + "/.", f"{ELEMENT_CONTAINER}:{temporary}"], timeout=90)
+        docker("sh", "-c", install, "install-element", temporary, f"bundles/{group}", *versions, data=sums, timeout=60)
+        docker("sh", "-c", "cd /app && sha256sum -c - >/dev/null", data=sums, timeout=60)
+    finally:
+        docker("rm", "-rf", "--", temporary, timeout=20)
+
+
+def deploy_static_element(tarball: Path, release: str) -> dict:
+    """自动发布只改前端，登记上一个可用批次并在源站核对失败时回退。"""
+    output = static_release_root(release)
+    runtime = runpy.run_path(str(ROOT / "runtime/tavern-release-cleanup/cleanup.py"))
+    docker = runtime["docker"]
+    with tempfile.TemporaryDirectory(prefix="tavern-static-ci-") as stage, runtime["release_lock"]():
+        index, group, files, media = prepare_static_assets(tarball, Path(stage))
+        before = docker("cat", "/app/index.html")
+        if curl_origin("tavern.pingxingxian.space", "/") != (200, before):
+            raise RuntimeError("Element origin differs from the current container")
+        previous = runtime["find_release"](runtime["registry"](), sha256_bytes(before))
+        checks = "".join(f"{digest}  {name}\n" for name, digest in previous.files).encode()
+        docker("sh", "-c", "cd /app && sha256sum -c - >/dev/null", data=checks, timeout=60)
+        if before == index:
+            return {"deployed": False, "unchanged": True, "bundle": group, "restarted": False}
+        if previous.group == group:
+            raise RuntimeError("changed Element entry must reference a new bundle for automatic release")
+        # 先保全前像并核对新批次，再切换入口；准备失败不会影响在线用户。
+        output.mkdir(mode=0o700)
+        (output / "artifacts").mkdir(mode=0o700)
+        (output / "element").mkdir(mode=0o700)
+        (output / "artifacts/element.json").write_text(json.dumps({"index.html": sha256_bytes(index), "files": files}))
+        (output / "element/index.before").write_bytes(before)
+        (output / "element/index.after").write_bytes(index)
+        install_static_assets(Path(stage), group, files, media, runtime)
+        receipt = output / "element/transition.json"
+        record = {"status": "active", "before": sha256_bytes(before), "after": sha256_bytes(index)}
+        pending = receipt.with_suffix(".prepared")
+        pending.write_text(json.dumps(record))
+        try:
+            atomic_switch_element_index(index, before=before)
+            if curl_origin("tavern.pingxingxian.space", "/") != (200, index):
+                raise RuntimeError("new Element origin entry was not verified")
+            os.replace(pending, receipt)
+        except Exception:
+            if docker("cat", "/app/index.html") == index:
+                atomic_switch_element_index(before, before=index)
+                if curl_origin("tavern.pingxingxian.space", "/") != (200, before):
+                    raise RuntimeError("Element rollback health check failed") from None
+            raise
+    return {"deployed": True, "bundle": group, "rollback_directory": str(output),
+            "index_sha256": record["after"], "restarted": False}
+
+
+def rollback_static_element(release: str) -> dict:
+    """只恢复当前这批发布的已登记前像；后续发布已切换时拒绝覆盖。"""
+    output = static_release_root(release) / "element"
+    runtime = runpy.run_path(str(ROOT / "runtime/tavern-release-cleanup/cleanup.py"))
+    with runtime["release_lock"]():
+        current = runtime["docker"]("cat", "/app/index.html")
+        entry = runtime["load_release"](output)
+        if entry is None or sha256_bytes(current) != entry.after:
+            raise RuntimeError("the selected Element release is no longer active")
+        before = runtime["read"](output / "index.before")
+        previous = runtime["find_release"](runtime["registry"](), entry.before)
+        runtime["verify_active"](entry, previous)
+        atomic_switch_element_index(before, before=current)
+        if curl_origin("tavern.pingxingxian.space", "/") != (200, before):
+            atomic_switch_element_index(current, before=before)
+            raise RuntimeError("Element rollback did not pass origin validation")
+        # 历史登记保留，当前入口的摘要决定运行版本，不删除任何批次或快照。
+        return {"restored": previous.group, "restarted": False}
 
 
 def write_synapse_module(content: bytes) -> None:
@@ -185,11 +338,23 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--element-tar", type=Path, default=None)
     parser.add_argument("--synapse-invites", type=Path, default=None)
+    parser.add_argument("--static-release", default=None, help="GitHub run-attempt; automatic Element only")
+    parser.add_argument("--rollback-static", default=None, help="restore the prior entry of this GitHub run-attempt")
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise RuntimeError("root_required")
     result = {}
-    if args.element_tar is not None:
+    if args.rollback_static is not None:
+        if args.element_tar is not None or args.synapse_invites is not None or args.static_release is not None:
+            parser.error("Element rollback must run on its own")
+        os.umask(0o077)
+        result["element"] = rollback_static_element(args.rollback_static)
+    elif args.static_release is not None:
+        if args.element_tar is None or args.synapse_invites is not None:
+            parser.error("automatic release accepts only the Element archive")
+        os.umask(0o077)
+        result["element"] = deploy_static_element(args.element_tar, args.static_release)
+    elif args.element_tar is not None:
         result["element"] = deploy_element(args.element_tar)
     if args.synapse_invites is not None:
         result["synapse_invites"] = deploy_synapse_invites(args.synapse_invites)

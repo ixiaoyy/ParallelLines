@@ -18,6 +18,11 @@ on:
         type: boolean
         required: false
         default: true
+      source_push_run:
+        description: Source Element workflow run ID (automatic static releases only)
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -38,6 +43,28 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
+
+      - name: Authorize the automatic static release source
+        if: inputs.source_push_run != ''
+        env:
+          SOURCE_RUN: ${{ inputs.source_push_run }}
+          SOURCE_REF: ${{ inputs.entertainment_ref }}
+          DEPLOY_ELEMENT: ${{ inputs.deploy_element }}
+          DEPLOY_SYNAPSE: ${{ inputs.deploy_synapse_invites }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]{0,19}$ && "$SOURCE_REF" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$DEPLOY_ELEMENT" == true && "$DEPLOY_SYNAPSE" == false ]]
+          # 只接受源仓最新一次前端 main push；手动候选、PR 和落后的重新运行不能自动投产。
+          curl --fail --silent --show-error --connect-timeout 5 --max-time 18 \
+            --header 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/ixiaoyy/parallellines-entertainment/actions/workflows/element-overlay.yml/runs?branch=main&event=push&per_page=1' \
+            | jq -e --arg run "$SOURCE_RUN" --arg sha "$SOURCE_REF" '
+              .workflow_runs[0] | select((.id | tostring) == $run and .head_sha == $sha and
+                .head_branch == "main" and .event == "push" and
+                .head_repository.full_name == "ixiaoyy/parallellines-entertainment" and
+                (.status != "completed" or .conclusion == "success"))' >/dev/null
 
       - name: Checkout parallellines-entertainment
         uses: actions/checkout@v4
@@ -93,9 +120,16 @@ jobs:
 
       - name: Build and verify Element overlay static cohort
         if: inputs.deploy_element == true
+        env:
+          SOURCE_RUN: ${{ inputs.source_push_run }}
         run: |
           bash entertainment/element-web-overlay/build.sh upstream-element
-          tar -C upstream-element/apps/web/webapp --exclude='*.map' -czf "$RUNNER_TEMP/tavern-element-web.tar.gz" .
+          args=(.)
+          if [[ -n "$SOURCE_RUN" ]]; then
+            # 自动发布只传本批次前端和版本化角色图，不覆盖独立配置。
+            args=(index.html bundles media/tavern-characters)
+          fi
+          tar -C upstream-element/apps/web/webapp --exclude='*.map' -czf "$RUNNER_TEMP/tavern-element-web.tar.gz" "${args[@]}"
 
       - name: Transfer and atomically deploy to production
         env:
@@ -105,6 +139,7 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_ELEMENT: ${{ inputs.deploy_element }}
           DEPLOY_SYNAPSE: ${{ inputs.deploy_synapse_invites }}
+          SOURCE_RUN: ${{ inputs.source_push_run }}
         run: |
           set -euo pipefail
           key="$(mktemp)"
@@ -125,6 +160,9 @@ jobs:
           if [ "$DEPLOY_ELEMENT" = "true" ]; then
             scp "${SCP_OPTS[@]}" "$RUNNER_TEMP/tavern-element-web.tar.gz" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/tavern-element-web.tar.gz"
             ARGS+=(--element-tar "$REMOTE_DIR/tavern-element-web.tar.gz")
+            if [[ -n "$SOURCE_RUN" ]]; then
+              ARGS+=(--static-release "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+            fi
           fi
           if [ "$DEPLOY_SYNAPSE" = "true" ]; then
             scp "${SCP_OPTS[@]}" "entertainment/synapse-modules/tavern_invites.py" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/tavern_invites.py"
