@@ -14,7 +14,7 @@ import { getSpeechRecognition } from './speechInput'
 import ScreenshotTableDialog from './ScreenshotTableDialog.vue'
 import { isScreenshotTablePrompt } from './screenshotTable'
 import { useSearchScreenshot } from './useSearchScreenshot'
-import ScreenshotTodoHandoff from './ScreenshotTodoHandoff.vue'
+import TodoDraftDialog from '@/materials/TodoList/TodoDraftDialog.vue'
 import { getQuickAnswer } from './quickAnswers'
 import { parseSearchWeather } from './searchWeather'
 import SearchWeatherResult from './SearchWeatherResult.vue'
@@ -33,7 +33,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ElColorPicker, ScreenshotTableDialog, SearchWeatherResult, ScreenshotTodoHandoff },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, SearchWeatherResult, TodoDraftDialog },
   props: {
     element: {
       type: Object,

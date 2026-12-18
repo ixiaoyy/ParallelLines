@@ -42,10 +42,10 @@ export function useTodoScreenshot(currentAccount: () => boolean) {
     return true
   }
 
-  /** 搜索框已识别的文字只作可编辑原文，接收时不重新取字。 */
+  /** 先接收原图；已有识别文字时直接填入，不重新取字。 */
   function acceptScreenshot(source: ScreenshotTodoSource): boolean {
-    if (!source.recognized.trim() || !attach(source.file)) return false
-    recognized.value = source.recognized
+    if (!attach(source.file)) return false
+    recognized.value = source.recognized?.trim() || null
     return true
   }
 

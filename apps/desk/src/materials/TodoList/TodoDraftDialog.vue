@@ -1,14 +1,16 @@
 <template>
-  <button v-if="enabled" type="button" class="ai-add" aria-haspopup="dialog"
-    @pointerdown.stop @click.stop="openDraft()">AI 添加</button>
-  <dialog ref="panel" class="draft-dialog" aria-label="一句话添加待办"
+  <button v-if="entryAvailable" type="button" :class="source ? 'screenshot-todo' : 'ai-add'"
+    aria-haspopup="dialog" :disabled="disabled" @pointerdown.stop @click.stop="openDraft">
+    {{ source ? '整理为待办' : 'AI 添加' }}
+  </button>
+  <dialog ref="panel" class="draft-dialog" :aria-label="source ? '截图整理为待办' : '一句话添加待办'"
     @close="reset" @cancel="reset" @pointerdown.stop @click.stop @keydown.stop>
     <header>
-      <strong>{{ rows.length ? '确认待办清单' : '一句话添加待办' }}</strong>
+      <strong>{{ rows.length ? '确认待办清单' : source ? '截图整理为待办' : '一句话添加待办' }}</strong>
       <button type="button" aria-label="关闭" class="close" @click="close">×</button>
     </header>
     <div v-if="!rows.length" class="entry" @paste.stop="!pending && pasteScreenshot($event)">
-      <label>把要做的事写在一起，最多 10 条
+      <label v-if="!source || !preview">把要做的事写在一起，最多 10 条
         <textarea ref="input" v-model="text" :rows="preview ? 2 : 4" :disabled="pending"
           placeholder="明早十点开会，下午三点交设计稿，后天交电费" />
       </label>
@@ -36,12 +38,19 @@
       </div>
       <p v-if="imageError" role="alert" class="warning">{{ imageError }}</p>
       <label v-if="recognized !== null" class="extracted">截图文字 · 请核对后再生成
-        <textarea v-model="recognized" rows="4" :disabled="pending" />
+        <textarea ref="extracted" v-model="recognized" rows="4" :disabled="pending" />
       </label>
-      <p>未注明日期时，添加到 {{ date }}。时间只写入正文，不设置提醒。</p>
+      <p>未注明日期时，添加到 {{ defaultDate }}。时间只写入正文，不设置提醒。</p>
       <p>生成时发送上方文字、日期和时区，消耗账号额度。截图和已有待办不上传。</p>
     </div>
     <template v-else>
+      <label v-if="source && (targets.length > 1 || !destination)" class="target">
+        保存到
+        <select :value="destination ? destinationId : ''" :disabled="!targets.length" @change="chooseDestination">
+          <option value="" disabled>{{ targets.length ? '请选择待办卡片' : '没有可用的待办卡片' }}</option>
+          <option v-for="target in targets" :key="target.id" :value="target.id">{{ target.label }}</option>
+        </select>
+      </label>
       <div class="ordering">
         <span>仅添加勾选项到本机</span>
         <button v-if="rows.length > 1" type="button" @click="orderByTime">按时间排 · 今天优先</button>
@@ -52,9 +61,9 @@
           <input v-model="row.content" type="text" :disabled="!row.selected" :aria-label="'第 ' + (i + 1) + ' 条内容'" />
           <input v-model="row.date" type="date" :disabled="!row.selected" :aria-label="'第 ' + (i + 1) + ' 条日期'" />
           <div class="row-tools">
-            <button v-if="!timerActive" type="button" :aria-pressed="focus === row" :disabled="!row.selected"
+            <button v-if="destination && !destination.timerActive" type="button" :aria-pressed="focus === row" :disabled="!row.selected"
               :aria-label="'添加后专注第 ' + (i + 1) + ' 条'" @click="focus = focus === row ? undefined : row">
-              {{ focus === row ? '已选专注' : '添加后专注' }} · {{ minutes }} 分钟
+              {{ focus === row ? '已选专注' : '添加后专注' }} · {{ destination.minutes }} 分钟
             </button>
             <template v-if="rows.length > 1">
               <button type="button" class="move up" :disabled="i === 0" :aria-label="'上移第 ' + (i + 1) + ' 条'"
@@ -65,7 +74,7 @@
           </div>
         </div>
       </div>
-      <p v-if="timerActive">保留当前计时，新增待办不会中断它。</p>
+      <p v-if="destination?.timerActive">保留当前计时，新增待办不会中断它。</p>
     </template>
     <p v-if="firstIssue >= 0" role="status" class="warning">
       第 {{ firstIssue + 1 }} 条：{{ issues[firstIssue] }}，请修改或取消勾选。
@@ -75,10 +84,11 @@
       <button v-if="rows.length" type="button" @click="editSource">改原文</button>
       <button type="button" @click="close">取消</button>
       <button v-if="rows.length" type="button" class="primary"
-        :disabled="!selected.length || firstIssue >= 0" @click="confirm">
+        :disabled="!destination || !selected.length || firstIssue >= 0" @click="confirm">
         {{ focus ? '添加并专注' : '确认添加' }}（{{ selected.length }}）
       </button>
-      <button v-else type="button" class="primary" :disabled="pending || !prompt" @click="generate">
+      <button v-else type="button" class="primary"
+        :disabled="pending || !prompt || (source && !targets.length)" @click="generate">
         {{ pending ? '正在整理…' : '生成待办' }}
       </button>
     </footer>
@@ -88,21 +98,20 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onUnmounted, ref, watch } from 'vue'
 import { cloudSyncState, getMainAccessToken } from '@/parallellines/cloudSync'
-import { todoHandoffKey, type ScreenshotTodoSource } from '@/parallellines/todoHandoff'
+import { todoHandoffKey, type ScreenshotTodoSource, type TodoDestination } from '@/parallellines/todoHandoff'
 import { workspaceAiPolicy } from '@/parallellines/materials/AiSearch/vision'
-import { browserCalendar, draftIssues, requestTodoDraft, sortDraft, type DraftRow, type TodoMap } from './todoDraft'
+import { browserCalendar, draftIssues, requestTodoDraft, sortDraft, type DraftRow } from './todoDraft'
 import { useTodoScreenshot } from './useTodoScreenshot'
 
 const props = defineProps<{
   handoffId?: string
-  date: string
-  existing: TodoMap
-  timerActive: boolean
-  minutes: number
-  save: (items: DraftRow[], focus?: DraftRow) => boolean
+  card?: TodoDestination
+  source?: () => ScreenshotTodoSource | undefined
+  disabled?: boolean
 }>()
 const panel = ref<HTMLDialogElement>()
 const input = ref<HTMLTextAreaElement>()
+const extracted = ref<HTMLTextAreaElement>()
 const list = ref<HTMLDivElement>()
 const text = ref('')
 const rows = ref<DraftRow[]>([])
@@ -117,18 +126,31 @@ const prompt = computed(() => {
   return [text.value.trim(), recognized.value?.trim()].filter(Boolean).join('\n')
 })
 const selected = computed(() => rows.value.filter(row => row.selected))
-const issues = computed(() => draftIssues(rows.value, props.existing))
+const handoff = inject(todoHandoffKey)
+const targets = computed(() => handoff?.targets.value ?? [])
+const destinationId = ref('')
+const destination = computed(() => props.card ?? handoff?.destination(destinationId.value))
+const handoffDate = ref('')
+const defaultDate = computed(() => props.card?.date ?? handoffDate.value)
+const issues = computed(() => draftIssues(rows.value, destination.value?.existing ?? {}))
 const firstIssue = computed(() => issues.value.findIndex(Boolean))
 const error = ref('')
 const enabled = ref(false)
+const entryAvailable = computed(() => props.source ? targets.value.length > 0 && !!props.source() : enabled.value)
 const pending = ref(false)
 let owner: string | null = null
 let active: AbortController | undefined
 
 // 取消勾选或计时已启动时撤销本次专注选择，重新勾选不自动恢复。
-watch(() => [focus.value?.selected, props.timerActive], () => {
-  if (!focus.value?.selected || props.timerActive) focus.value = undefined
+watch(() => [focus.value?.selected, destination.value?.timerActive], () => {
+  if (!focus.value?.selected || destination.value?.timerActive || !destination.value) focus.value = undefined
 })
+watch(destinationId, () => { focus.value = undefined; error.value = '' })
+
+/** 只更新保存目标，不重新识别、不重新生成，不继承上一个卡片的专注选择。 */
+function chooseDestination(event: Event) {
+  destinationId.value = (event.target as HTMLSelectElement).value
+}
 
 /** 排序只改变当前预览；已选择的专注对象随行移动，不按旧下标猜测。 */
 function orderByTime() {
@@ -151,12 +173,14 @@ function editSource() {
   rows.value = []
   focus.value = undefined
   error.value = ''
-  void nextTick(() => input.value?.focus())
+  void nextTick(() => (input.value ?? extracted.value)?.focus())
 }
 
 /** 草稿只在当前弹窗生效，放弃后不恢复、不自动重发。 */
 function reset() {
   clearScreenshot()
+  if (props.source) owner = null
+  destinationId.value = handoffDate.value = ''
   focus.value = undefined
   active?.abort()
   active = undefined
@@ -175,6 +199,8 @@ function close() {
 watch(() => cloudSyncState.userId, async (userId, _, onCleanup) => {
   close()
   enabled.value = false
+  // 搜索入口复用卡片已经确认的能力，不为这次转交额外读取策略。
+  if (props.source) return
   owner = userId ? getMainAccessToken() : null
   if (!owner) return
   const request = new AbortController()
@@ -195,7 +221,7 @@ watch(() => cloudSyncState.userId, async (userId, _, onCleanup) => {
 
 /** 退出、切换账号或从页面缓存返回后，旧账号不能继续查看或提交预览。 */
 function currentAccount() {
-  if (enabled.value && owner && getMainAccessToken() === owner && cloudSyncState.userId) return true
+  if ((props.source || enabled.value) && owner && getMainAccessToken() === owner && cloudSyncState.userId) return true
   close()
   enabled.value = false
   return false
@@ -203,9 +229,10 @@ function currentAccount() {
 
 window.addEventListener('storage', currentAccount)
 window.addEventListener('pageshow', currentAccount)
-const handoff = inject(todoHandoffKey)
 watch([enabled, () => props.handoffId], ([allowed, id], _, onCleanup) => {
-  if (allowed && id && handoff) onCleanup(handoff.register(id, openDraft))
+  if (allowed && id && handoff) {
+    onCleanup(handoff.register(id, () => owner === getMainAccessToken() && cloudSyncState.userId ? props.card : undefined))
+  }
 }, { flush: 'sync' })
 onUnmounted(() => {
   reset()
@@ -213,25 +240,33 @@ onUnmounted(() => {
   window.removeEventListener('pageshow', currentAccount)
 })
 
-/** 用户主动打开时才接收识别文字；只填入草稿，不请求模型或覆盖已打开的草稿。 */
-function openDraft(source?: ScreenshotTodoSource): boolean {
-  if (!currentAccount() || !panel.value || panel.value.open) return false
-  if (source && !acceptScreenshot(source)) return false
+/** 显式点「整理为待办」只启动本机取字；原文核对前不发任何模型请求。 */
+function openDraft() {
+  if (!panel.value || panel.value.open || props.disabled) return
+  const source = props.source?.()
+  if (props.source) {
+    if (!source || !targets.value.length) return
+    owner = getMainAccessToken()
+    // 没有唯一目标时，默认日期用今天，避免等用户选卡后擅自改动已经生成的日期。
+    destinationId.value = targets.value.length === 1 ? targets.value[0].id : ''
+    handoffDate.value = destination.value?.date ?? browserCalendar(new Date()).local_date
+  }
+  if (!currentAccount() || (source && !acceptScreenshot(source))) return
   panel.value.showModal()
-  input.value?.focus()
-  return true
+  if (source && recognized.value === null) void readScreenshot()
+  else void nextTick(() => (input.value ?? extracted.value)?.focus())
 }
 
 /** 一次点击对应一次解析。超时保留原文，同一账号可决定是否重新生成。 */
 async function generate() {
-  if (pending.value || !prompt.value || !currentAccount() || !owner) return
+  if (pending.value || !prompt.value || !currentAccount() || !owner || (props.source && !targets.value.length)) return
   pending.value = true
   error.value = ''
   const request = new AbortController()
   active = request
   const timer = window.setTimeout(() => request.abort(), 65000)
   try {
-    const result = await requestTodoDraft(owner, prompt.value, props.date, request.signal)
+    const result = await requestTodoDraft(owner, prompt.value, defaultDate.value, request.signal)
     if (request === active && currentAccount()) rows.value = result
   } catch (reason) {
     if (request !== active || !currentAccount()) return
@@ -249,8 +284,9 @@ async function generate() {
 /** 确认不再请求模型；重新检查用户选择和最新的本地清单。 */
 function confirm() {
   if (!currentAccount() || !selected.value.length || firstIssue.value >= 0) return
-  if (!props.save(selected.value, focus.value)) {
-    error.value = '待办组件已改变，请关闭后重新打开。'
+  const target = props.card ?? handoff?.destination(destinationId.value)
+  if (!target?.save(selected.value, focus.value)) {
+    error.value = props.source ? '待办卡片已改变，请重新选择。' : '待办组件已改变，请关闭后重新打开。'
     return
   }
   close()
@@ -258,6 +294,20 @@ function confirm() {
 </script>
 
 <style scoped lang="scss">
+.screenshot-todo {
+  min-height: 30px;
+  border: 1px solid rgb(255 255 255 / .20);
+  border-radius: 7px;
+  padding: 3px 8px;
+  background: transparent;
+  color: var(--desk-theme-text, #f8fafc);
+  font: inherit;
+  cursor: pointer;
+  &:hover:not(:disabled) { background: rgb(95 151 245 / .19); }
+  &:focus-visible { outline: 2px solid #80bcff; outline-offset: 2px; }
+  &:disabled { opacity: .62; cursor: default; }
+  @media (pointer: coarse) { min-height: 44px; }
+}
 .ai-add {
   flex: none;
   height: 42px;
@@ -300,7 +350,7 @@ function confirm() {
     &.primary { background: #2563eb; color: white; }
     &.close { background: transparent; font-size: 24px; margin-right: -10px; }
   }
-  input, textarea {
+  input, textarea, select {
     color: inherit; background: #0d182a; border: 1px solid #465977;
     padding: 10px; border-radius: 8px; font: inherit; min-width: 0;
     width: 100%; box-sizing: border-box; min-height: 44px;
@@ -341,6 +391,14 @@ function confirm() {
     img.zoom { max-width: none; }
   }
   .extracted { display: block; margin-top: 12px; }
+  .target {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    white-space: nowrap;
+    select { flex: 1; }
+  }
   .ordering { justify-content: space-between; padding-bottom: 6px; }
   .list { max-height: 55dvh; border-block: 1px solid #314258; }
   .draft-row {

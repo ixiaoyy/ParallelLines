@@ -42,7 +42,7 @@
               @click="extractScreenshotText">{{ hasOcrText ? '重新取字' : '图转文字' }}</button>
             <button type="button" class="media-btn" :disabled="aiPending || listening"
               @click="convertScreenshot">{{ screenshotTable ? '查看表格' : '转表格' }}</button>
-            <ScreenshotTodoHandoff v-if="hasOcrText" :source="screenshotForTodo"
+            <TodoDraftDialog :source="screenshotForTodo"
               :disabled="aiPending || listening || preparingImage" />
           </div>
           <label v-if="!ocrBusy && hasOcrText" class="ocr-label">

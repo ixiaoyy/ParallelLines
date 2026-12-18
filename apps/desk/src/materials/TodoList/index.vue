@@ -58,11 +58,7 @@
         v-if="element.i !== 'preview-only'"
         :key="element.i"
         :handoff-id="isAction ? undefined : element.i"
-        :date="date"
-        :existing="safeTodoMap"
-        :timer-active="focusState.active"
-        :minutes="focusState.durationMinutes"
-        :save="saveDraft"
+        :card="{ date, existing: safeTodoMap, timerActive: focusState.active, minutes: focusState.durationMinutes, save: saveDraft }"
       />
     </div>
 

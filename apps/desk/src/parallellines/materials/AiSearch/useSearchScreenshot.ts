@@ -121,12 +121,11 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
     return true
   }
 
-  /** 只交接当前账号已提取的截图文字；不附带搜索词、书签或会话内容。 */
+  /** 交接当前账号的截图及已有识别文字；不附带搜索词、书签或会话内容。 */
   function screenshotForTodo(): ScreenshotTodoSource | undefined {
     const file = screenshotFile.value
-    const recognized = ocrText.value.trim()
-    if (file && hasOcrText.value && recognized && ocrOwner && ocrOwner === getMainAccessToken()) {
-      return { file, recognized }
+    if (file && ocrOwner && ocrOwner === getMainAccessToken()) {
+      return { file, recognized: hasOcrText.value ? ocrText.value.trim() : undefined }
     }
   }
 
