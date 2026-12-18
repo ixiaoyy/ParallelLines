@@ -315,10 +315,12 @@ function close() {
 </script>
 
 <template>
+  <!-- 撕包时手指或鼠标可能滑到遮罩上，闪卡展示期间忽略遮罩点击，保留 Esc 和主动退出。 -->
   <dialog ref="dialog" class="life-studio" :class="{ compact: !photo && !result, unwrapping: showingFoil,
     'portrait-dialog': isPortrait, 'fantasy-dialog': fantasy && !isPortrait && !result }"
-    :aria-label="title" @cancel.prevent="close" @click.self="close">
-    <LifeFoil v-if="showingFoil && result" :work="result" @done="showingFoil = false"
+    :aria-label="title" @cancel.prevent="close" @click.self="!showingFoil && close()">
+    <!-- 短拖不能选中爪印，否则再次拖动会触发浏览器的文字拖放并取消撕包手势。 -->
+    <LifeFoil v-if="showingFoil && result" :work="result" @selectstart.prevent @done="showingFoil = false"
       @failed="showingFoil = false; message = '当前设备无法展示 3D 闪卡，已保留成片。'" />
     <section v-else>
       <button class="life-close" aria-label="关闭" :disabled="!!pending" @click="close"><CloseOutlined /></button>
