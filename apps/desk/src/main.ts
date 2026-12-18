@@ -73,7 +73,10 @@ init()
 
 if (import.meta.env.VITE_UMAMI_ANALYTICS_ENABLED === 'true' && location.origin === 'https://pingxingxian.space') {
   const scheduleAnalytics = () => {
+    // 只在工作台公开入口加载一次，页面跳转后不向统计域请求脚本。
+    if (!/^\/(?:desk\/?)?$/.test(location.pathname) || document.getElementById('pl-umami-loader')) return
     const script = document.createElement('script')
+    script.id = 'pl-umami-loader'
     script.dataset.pingxEntry = 'desk'
     script.src = 'https://stats.pingxingxian.space/pingx.js'
     script.async = true

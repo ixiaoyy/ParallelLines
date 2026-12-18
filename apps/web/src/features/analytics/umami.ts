@@ -11,8 +11,10 @@ export function installUmami(): void {
       /^\/(?:$|(?:games|play)(?:\/|$))/.test(pathname);
   };
   const load = () => {
-    if (!publicPage()) return;
+    // 多个入口共用同一统计站点，空闲回调执行时只安装一次采集脚本。
+    if (!publicPage() || document.getElementById("pl-umami-loader")) return;
     const script = document.createElement("script");
+    script.id = "pl-umami-loader";
     script.dataset.pingxEntry = location.hostname === "forum.pingxingxian.space" ? "forum" : "games";
     script.src = `${UMAMI_ANALYTICS_URL}/pingx.js`;
     script.async = true;

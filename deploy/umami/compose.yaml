@@ -6,7 +6,8 @@ services:
     restart: unless-stopped
     init: true
     environment:
-      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD:?set URL-safe password}@db:5432/umami
+      # 网关网络也有名为 db 的主站服务；只通过统计私网的专用别名连接 PostgreSQL。
+      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD:?set URL-safe password}@pingx-umami-postgres:5432/umami
       APP_SECRET: ${UMAMI_APP_SECRET:?generate a unique random value}
       DISABLE_TELEMETRY: "1"
       CLIENT_IP_HEADER: x-pingx-client-ip
@@ -33,6 +34,9 @@ services:
       retries: 15
     volumes:
       - umami-db:/var/lib/postgresql/data
+    networks:
+      default:
+        aliases: [pingx-umami-postgres]
 volumes:
   umami-db:
 networks:

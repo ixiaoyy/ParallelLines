@@ -166,6 +166,8 @@ jobs:
         if: matrix.element
         env:
           SOURCE_RUN: ${{ inputs.source_push_run }}
+          # 正式包在主站构建，不能只给娱乐仓库的手动候选传统计开关。
+          VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
         run: |
           bash entertainment/element-web-overlay/build.sh upstream-element
           args=(.)
