@@ -7,6 +7,7 @@ import { spaceText } from "./space";
 import { seoText } from "./seo";
 import { toolsText } from "./tools";
 import { analyticsText } from "./analytics";
+import { dongjingText } from "./dongjing";
 
 // 按界面领域维护词条；业务内容继续由原 API 和作者提供，不进入此表。
-export const EN_UI_TEXT: Record<string, string> = { ...commonText, ...catalogText, ...adminText, ...accountText, ...forumText, ...spaceText, ...seoText, ...toolsText, ...analyticsText };
+export const EN_UI_TEXT: Record<string, string> = { ...dongjingText, ...commonText, ...catalogText, ...adminText, ...accountText, ...forumText, ...spaceText, ...seoText, ...toolsText, ...analyticsText };

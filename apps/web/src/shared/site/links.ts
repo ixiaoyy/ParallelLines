@@ -1,6 +1,7 @@
 // 各产品使用固定入口；论坛与独立游戏构建复用原业务源码，不把账号令牌带到其他站点。
 export const SITE_LINKS = {
   main: "https://pingxingxian.space/",
+  dongjing: "https://pingxingxian.space/dongjing",
   games: import.meta.env.VITE_PUBLIC_GAMES_URL || "https://pingxingxian.space/",
   forum: "https://forum.pingxingxian.space/",
   tools: "https://tools.pingxingxian.space/",

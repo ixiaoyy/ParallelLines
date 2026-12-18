@@ -1681,6 +1681,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_DjFeed_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_DjManage_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_DraftResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -2113,6 +2121,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_list_DjLink__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_list_DjMail__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_list_DraftResponse__": {
         "additionalProperties": true,
         "type": "object"
@@ -2226,6 +2242,10 @@
         "type": "object"
       },
       "ApiResponse_list_WebhookEndpointResponse__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_str_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -3525,6 +3545,56 @@
           }
         },
         "title": "BoardSettingsUpdateRequest",
+        "type": "object"
+      },
+      "Body_draft_api_v1_admin_dongjing_draft_post": {
+        "properties": {
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "Body_draft_api_v1_admin_dongjing_draft_post",
+        "type": "object"
+      },
+      "Body_submit_api_v1_dongjing_submit_post": {
+        "properties": {
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "Body_submit_api_v1_dongjing_submit_post",
         "type": "object"
       },
       "Body_submit_catalog_project_api_v1_catalog_submissions_post": {
@@ -5596,6 +5666,618 @@
           "description"
         ],
         "title": "DataExplorerReportSummary",
+        "type": "object"
+      },
+      "DjAdminItem": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "attribution": {
+            "title": "Attribution",
+            "type": "string"
+          },
+          "context": {
+            "title": "Context",
+            "type": "string"
+          },
+          "cut": {
+            "title": "Cut",
+            "type": "integer"
+          },
+          "favorites": {
+            "title": "Favorites",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "permission": {
+            "title": "Permission",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "reads": {
+            "title": "Reads",
+            "type": "integer"
+          },
+          "redacted": {
+            "title": "Redacted",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "votes": {
+            "title": "Votes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "issue",
+          "position",
+          "kind",
+          "title",
+          "context",
+          "answer",
+          "prompt",
+          "cut",
+          "source",
+          "attribution",
+          "updated_at",
+          "status",
+          "permission",
+          "redacted",
+          "reads",
+          "favorites",
+          "votes"
+        ],
+        "title": "DjAdminItem",
+        "type": "object"
+      },
+      "DjChoice": {
+        "properties": {
+          "action": {
+            "enum": [
+              "wear",
+              "remove",
+              "reject"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "badge": {
+            "maxLength": 24,
+            "minLength": 1,
+            "title": "Badge",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "badge"
+        ],
+        "title": "DjChoice",
+        "type": "object"
+      },
+      "DjFeed": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "badges": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Badges",
+            "type": "object"
+          },
+          "claim": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim"
+          },
+          "guest_retired": {
+            "title": "Guest Retired",
+            "type": "boolean"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/DjIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DjItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reactions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DjState"
+            },
+            "title": "Reactions",
+            "type": "object"
+          },
+          "trails": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "title": "Trails",
+            "type": "object"
+          },
+          "wearing": {
+            "title": "Wearing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "issues",
+          "issue",
+          "items",
+          "reactions",
+          "badges",
+          "trails",
+          "wearing",
+          "guest_retired",
+          "claim"
+        ],
+        "title": "DjFeed",
+        "type": "object"
+      },
+      "DjIssue": {
+        "properties": {
+          "average": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "integer"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "integer"
+          },
+          "revealed": {
+            "title": "Revealed",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "issue",
+          "total",
+          "revealed",
+          "rated",
+          "average"
+        ],
+        "title": "DjIssue",
+        "type": "object"
+      },
+      "DjItem": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "attribution": {
+            "title": "Attribution",
+            "type": "string"
+          },
+          "context": {
+            "title": "Context",
+            "type": "string"
+          },
+          "cut": {
+            "title": "Cut",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "issue",
+          "position",
+          "kind",
+          "title",
+          "context",
+          "answer",
+          "prompt",
+          "cut",
+          "source",
+          "attribution",
+          "updated_at"
+        ],
+        "title": "DjItem",
+        "type": "object"
+      },
+      "DjLink": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "issue",
+          "title"
+        ],
+        "title": "DjLink",
+        "type": "object"
+      },
+      "DjMail": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "has_image": {
+            "default": false,
+            "title": "Has Image",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item_id",
+          "kind",
+          "status",
+          "source",
+          "note",
+          "reason",
+          "created_at"
+        ],
+        "title": "DjMail",
+        "type": "object"
+      },
+      "DjManage": {
+        "properties": {
+          "inbox": {
+            "items": {
+              "$ref": "#/components/schemas/DjMail"
+            },
+            "title": "Inbox",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DjAdminItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "inbox"
+        ],
+        "title": "DjManage",
+        "type": "object"
+      },
+      "DjPublish": {
+        "properties": {
+          "status": {
+            "enum": [
+              "published",
+              "hidden"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "format": "date-time",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version"
+        ],
+        "title": "DjPublish",
+        "type": "object"
+      },
+      "DjReaction": {
+        "properties": {
+          "action": {
+            "enum": [
+              "reveal",
+              "score",
+              "favorite"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "favorite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favorite"
+          },
+          "item_id": {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "required": [
+          "item_id",
+          "action"
+        ],
+        "title": "DjReaction",
+        "type": "object"
+      },
+      "DjReport": {
+        "properties": {
+          "item_id": {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "reason"
+        ],
+        "title": "DjReport",
+        "type": "object"
+      },
+      "DjReview": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "rejected",
+              "supplement",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "reason"
+        ],
+        "title": "DjReview",
+        "type": "object"
+      },
+      "DjState": {
+        "properties": {
+          "counts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counts"
+          },
+          "favorite": {
+            "default": false,
+            "title": "Favorite",
+            "type": "boolean"
+          },
+          "revealed": {
+            "default": false,
+            "title": "Revealed",
+            "type": "boolean"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "title": "DjState",
         "type": "object"
       },
       "DraftResponse": {
@@ -18182,6 +18864,274 @@
         ]
       }
     },
+    "/api/v1/admin/dongjing": {
+      "get": {
+        "description": "管理员查看编排、收件与真实汇总。",
+        "operationId": "manage_api_v1_admin_dongjing_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DjManage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Manage",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/dongjing/draft": {
+      "post": {
+        "description": "新建或修改未公开稿件。",
+        "operationId": "draft_api_v1_admin_dongjing_draft_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,17}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_draft_api_v1_admin_dongjing_draft_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_str_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Draft",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/dongjing/images/{key_id}": {
+      "get": {
+        "description": "管理专用图片预览，不跳转到 CDN。",
+        "operationId": "preview_api_v1_admin_dongjing_images__key_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Key Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mail",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mail",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Preview",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/dongjing/publish/{item_id}": {
+      "post": {
+        "description": "发布或下架指定版本。",
+        "operationId": "publish_api_v1_admin_dongjing_publish__item_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DjPublish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Publish",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/dongjing/review/{mail_id}": {
+      "post": {
+        "description": "处理投稿或举报，采纳后仍需单独发布。",
+        "operationId": "review_api_v1_admin_dongjing_review__mail_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mail_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Mail Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DjReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Review",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/email-logs": {
       "get": {
         "operationId": "list_email_logs_api_v1_admin_email_logs_get",
@@ -23327,6 +24277,519 @@
         "summary": "Public Api Docs",
         "tags": [
           "docs"
+        ]
+      }
+    },
+    "/api/v1/dongjing": {
+      "get": {
+        "description": "默认最近一期；登录时返回认领摘要，不能查看访客原始记录。",
+        "operationId": "feed_api_v1_dongjing_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "issue",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Issue"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dongjing-Visitor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Dongjing-Visitor",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DjFeed_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Feed",
+        "tags": [
+          "dongjing"
+        ]
+      }
+    },
+    "/api/v1/dongjing/badge": {
+      "post": {
+        "description": "佩戴、摘下或拒绝一个已解锁称号。",
+        "operationId": "choose_api_v1_dongjing_badge_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dongjing-Visitor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Dongjing-Visitor",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DjChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Choose",
+        "tags": [
+          "dongjing"
+        ]
+      }
+    },
+    "/api/v1/dongjing/claim": {
+      "post": {
+        "description": "显式合并当前设备记录，账号冲突票优先。",
+        "operationId": "claim_api_v1_dongjing_claim_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dongjing-Visitor",
+            "required": true,
+            "schema": {
+              "title": "X-Dongjing-Visitor",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Claim",
+        "tags": [
+          "dongjing"
+        ]
+      }
+    },
+    "/api/v1/dongjing/favorites": {
+      "get": {
+        "description": "仅获取当前身份可回看的收藏。",
+        "operationId": "favorites_api_v1_dongjing_favorites_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dongjing-Visitor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Dongjing-Visitor",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_DjLink__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Favorites",
+        "tags": [
+          "dongjing"
+        ]
+      }
+    },
+    "/api/v1/dongjing/items/{item_id}/image": {
+      "get": {
+        "description": "每次查看都核对发布状态，不生成永久公开地址。",
+        "operationId": "image_api_v1_dongjing_items__item_id__image_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Image",
+        "tags": [
+          "dongjing"
+        ]
+      }
+    },
+    "/api/v1/dongjing/mine": {
+      "get": {
+        "description": "只返回自己提交的稿件与处理结果。",
+        "operationId": "mine_api_v1_dongjing_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_DjMail__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Mine",
+        "tags": [
+          "dongjing"
+        ]
+      }
+    },
+    "/api/v1/dongjing/react": {
+      "post": {
+        "description": "首次投票记入称号进度，改分只更新现有一票。",
+        "operationId": "react_api_v1_dongjing_react_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dongjing-Visitor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Dongjing-Visitor",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DjReaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "React",
+        "tags": [
+          "dongjing"
+        ]
+      }
+    },
+    "/api/v1/dongjing/report": {
+      "post": {
+        "description": "举报公开条目，匿名举报不需要提供个人联系方式。",
+        "operationId": "report_api_v1_dongjing_report_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DjReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Report",
+        "tags": [
+          "dongjing"
+        ]
+      }
+    },
+    "/api/v1/dongjing/submit": {
+      "post": {
+        "description": "登录用户提交原帖链接或脱敏单图，传 replace_id 时仅能补本人待补件。",
+        "operationId": "submit_api_v1_dongjing_submit_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "replace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,17}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Replace Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_submit_api_v1_dongjing_submit_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_str_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Submit",
+        "tags": [
+          "dongjing"
+        ]
+      }
+    },
+    "/api/v1/dongjing/withdraw/{mail_id}": {
+      "post": {
+        "description": "投稿者可立即停止自己供稿的展示。",
+        "operationId": "withdraw_api_v1_dongjing_withdraw__mail_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mail_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Mail Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Withdraw",
+        "tags": [
+          "dongjing"
         ]
       }
     },

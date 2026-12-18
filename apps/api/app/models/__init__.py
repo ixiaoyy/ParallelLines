@@ -22,6 +22,7 @@ from app.models.daily_report import (
     DailyReportPromptVersion,
     DailyReportSession,
 )
+from app.models.dongjing import DongjingInbox, DongjingItem, DongjingReaction, DongjingReader
 from app.models.draft import Draft
 from app.models.email import EmailDeliveryEvent, InboundEmail, UserEmailPreference
 from app.models.event import CalendarEvent, EventRsvp
@@ -83,6 +84,10 @@ __all__ = [
     "WishTreeItem",
     "WishTreeLight",
     "AuditLog",
+    "DongjingInbox",
+    "DongjingItem",
+    "DongjingReaction",
+    "DongjingReader",
     "AiTopicSummary",
     "AiAssessmentDimension",
     "AiAssessmentHumanReview",

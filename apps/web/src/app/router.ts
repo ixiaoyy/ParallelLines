@@ -98,6 +98,17 @@ export const router = createRouter({
       },
     },
     ...(!IS_SUBDOMAIN_SITE ? [{
+      // 阅读与审核只在主站使用该站账号和本机进度。
+      path: "/dongjing",
+      name: "dongjing",
+      component: () => import("@/pages/dongjing/DongjingPage.vue"),
+      meta: { seo: { title: "什么动静 · {siteTitle}", description: "看神回复，翻各地趣闻。", robots: NOINDEX_ROBOTS } },
+    }, {
+      path: "/admin/dongjing",
+      name: "admin-dongjing",
+      component: () => import("@/pages/dongjing/DongjingAdminPage.vue"),
+      meta: { requiredAccess: "admin" as const, seo: { title: "什么动静管理", description: "管理期刊和投稿", robots: NOINDEX_ROBOTS } },
+    }, {
       path: "/parallel-life",
       name: "parallel-life",
       component: () => import("@/pages/parallel-life/ParallelLifePage.vue"),

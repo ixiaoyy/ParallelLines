@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
+import { IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
 import { currentLocale, uiText } from "@/shared/i18n/locale";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onUnmounted, reactive, ref } from "vue";
@@ -379,6 +380,7 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
       </div>
       <div class="catalog-admin__header-actions">
         <LanguageSwitcher />
+        <a class="catalog-admin__visit" :href="IS_SUBDOMAIN_SITE ? SITE_LINKS.main + 'admin/dongjing' : '/admin/dongjing'">{{ uiText("什么动静管理") }}</a>
         <RouterLink class="catalog-admin__visit" to="/">{{ uiText("查看网站") }}<span aria-hidden="true">↗</span></RouterLink>
         <button type="button" class="catalog-admin__logout" @click="leaveAdmin">{{ uiText("退出登录") }}</button>
       </div>

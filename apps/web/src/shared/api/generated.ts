@@ -357,6 +357,12 @@ export interface components {
     ApiResponse_dict_str__str__: {
       [key: string]: unknown;
     };
+    ApiResponse_DjFeed_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_DjManage_: {
+      [key: string]: unknown;
+    };
     ApiResponse_DraftResponse_: {
       [key: string]: unknown;
     };
@@ -463,6 +469,12 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_list_DataExplorerReportSummary__: {
+      [key: string]: unknown;
+    };
+    ApiResponse_list_DjLink__: {
+      [key: string]: unknown;
+    };
+    ApiResponse_list_DjMail__: {
       [key: string]: unknown;
     };
     ApiResponse_list_DraftResponse__: {
@@ -664,6 +676,9 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_SpaceSettingResponse_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_str_: {
       [key: string]: unknown;
     };
     ApiResponse_TokenPair_: {
@@ -954,6 +969,14 @@ export interface components {
       parent_board_slug?: string | null;
       post_template?: string | null;
       required_tags?: Array<string>;
+    };
+    Body_draft_api_v1_admin_dongjing_draft_post: {
+      data: string;
+      image?: string | null;
+    };
+    Body_submit_api_v1_dongjing_submit_post: {
+      data: string;
+      image?: string | null;
     };
     Body_submit_catalog_project_api_v1_catalog_submissions_post: {
       author_name?: string | null;
@@ -1264,6 +1287,117 @@ export interface components {
       description: string;
       id: string;
       name: string;
+    };
+    DjAdminItem: {
+      answer: string;
+      attribution: string;
+      context: string;
+      cut: number;
+      favorites: number;
+      id: string;
+      issue: number;
+      kind: string;
+      permission: string;
+      position: number;
+      prompt: string;
+      reads: number;
+      redacted: boolean;
+      source: string;
+      status: string;
+      title: string;
+      updated_at: string;
+      votes: number;
+    };
+    DjChoice: {
+      action: "wear" | "remove" | "reject";
+      badge: string;
+    };
+    DjFeed: {
+      account_id: string | null;
+      badges: {
+      [key: string]: number;
+    };
+      claim: {
+      [key: string]: number;
+    } | null;
+      guest_retired: boolean;
+      issue: number | null;
+      issues: Array<components["schemas"]["DjIssue"]>;
+      items: Array<components["schemas"]["DjItem"]>;
+      reactions: {
+      [key: string]: components["schemas"]["DjState"];
+    };
+      trails: {
+      [key: string]: Array<{
+      [key: string]: string | number;
+    }>;
+    };
+      wearing: string;
+    };
+    DjIssue: {
+      average: number | null;
+      issue: number;
+      rated: number;
+      revealed: number;
+      total: number;
+    };
+    DjItem: {
+      answer: string;
+      attribution: string;
+      context: string;
+      cut: number;
+      id: string;
+      issue: number;
+      kind: string;
+      position: number;
+      prompt: string;
+      source: string;
+      title: string;
+      updated_at: string;
+    };
+    DjLink: {
+      id: string;
+      issue: number;
+      title: string;
+    };
+    DjMail: {
+      created_at: string;
+      has_image?: boolean;
+      id: string;
+      item_id: string | null;
+      kind: string;
+      note: string;
+      reason: string;
+      source: string;
+      status: string;
+    };
+    DjManage: {
+      inbox: Array<components["schemas"]["DjMail"]>;
+      items: Array<components["schemas"]["DjAdminItem"]>;
+    };
+    DjPublish: {
+      status: "published" | "hidden";
+      version: string;
+    };
+    DjReaction: {
+      action: "reveal" | "score" | "favorite";
+      favorite?: boolean | null;
+      item_id: string;
+      score?: number | null;
+    };
+    DjReport: {
+      item_id: string;
+      reason: string;
+    };
+    DjReview: {
+      reason: string;
+      status: "approved" | "rejected" | "supplement" | "resolved";
+    };
+    DjState: {
+      counts?: Array<number> | null;
+      favorite?: boolean;
+      revealed?: boolean;
+      score?: number | null;
     };
     DraftResponse: {
       created_at: string;
@@ -3126,6 +3260,21 @@ export interface paths {
     "/api/v1/admin/catalog/submissions/{submission_id}/review": {
       post: { response: components["schemas"]["ApiResponse_AdminCatalogSubmissionResponse_"]; operationId: "review_catalog_submission_api_v1_admin_catalog_submissions__submission_id__review_post" };
     };
+    "/api/v1/admin/dongjing": {
+      get: { response: components["schemas"]["ApiResponse_DjManage_"]; operationId: "manage_api_v1_admin_dongjing_get" };
+    };
+    "/api/v1/admin/dongjing/draft": {
+      post: { response: components["schemas"]["ApiResponse_str_"]; operationId: "draft_api_v1_admin_dongjing_draft_post" };
+    };
+    "/api/v1/admin/dongjing/images/{key_id}": {
+      get: { response: unknown; operationId: "preview_api_v1_admin_dongjing_images__key_id__get" };
+    };
+    "/api/v1/admin/dongjing/publish/{item_id}": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "publish_api_v1_admin_dongjing_publish__item_id__post" };
+    };
+    "/api/v1/admin/dongjing/review/{mail_id}": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "review_api_v1_admin_dongjing_review__mail_id__post" };
+    };
     "/api/v1/admin/email-logs": {
       get: { response: components["schemas"]["ApiResponse_list_AdminEmailLogResponse__"]; operationId: "list_email_logs_api_v1_admin_email_logs_get" };
     };
@@ -3434,6 +3583,36 @@ export interface paths {
     };
     "/api/v1/docs/public": {
       get: { response: components["schemas"]["ApiResponse_PublicApiDocsResponse_"]; operationId: "public_api_docs_api_v1_docs_public_get" };
+    };
+    "/api/v1/dongjing": {
+      get: { response: components["schemas"]["ApiResponse_DjFeed_"]; operationId: "feed_api_v1_dongjing_get" };
+    };
+    "/api/v1/dongjing/badge": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "choose_api_v1_dongjing_badge_post" };
+    };
+    "/api/v1/dongjing/claim": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "claim_api_v1_dongjing_claim_post" };
+    };
+    "/api/v1/dongjing/favorites": {
+      get: { response: components["schemas"]["ApiResponse_list_DjLink__"]; operationId: "favorites_api_v1_dongjing_favorites_get" };
+    };
+    "/api/v1/dongjing/items/{item_id}/image": {
+      get: { response: unknown; operationId: "image_api_v1_dongjing_items__item_id__image_get" };
+    };
+    "/api/v1/dongjing/mine": {
+      get: { response: components["schemas"]["ApiResponse_list_DjMail__"]; operationId: "mine_api_v1_dongjing_mine_get" };
+    };
+    "/api/v1/dongjing/react": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "react_api_v1_dongjing_react_post" };
+    };
+    "/api/v1/dongjing/report": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "report_api_v1_dongjing_report_post" };
+    };
+    "/api/v1/dongjing/submit": {
+      post: { response: components["schemas"]["ApiResponse_str_"]; operationId: "submit_api_v1_dongjing_submit_post" };
+    };
+    "/api/v1/dongjing/withdraw/{mail_id}": {
+      post: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "withdraw_api_v1_dongjing_withdraw__mail_id__post" };
     };
     "/api/v1/drafts": {
       delete: { response: components["schemas"]["ApiResponse_bool_"]; operationId: "delete_draft_api_v1_drafts_delete" };
