@@ -1,0 +1,76 @@
+.view { position: absolute; inset: 0; overflow: hidden; }
+.pane {
+  position: absolute;
+  inset: 7.3% auto auto 26.8%;
+  width: 11%;
+  height: 32.4%;
+  background-size: 909.09% 308.64%;
+  background-position: 69.3% 10.8%;
+  pointer-events: none;
+}
+.room {
+  position: relative;
+  height: 100%;
+  aspect-ratio: 16/9;
+  img { width: 100%; height: 100%; display: block; pointer-events: none; }
+}
+.spot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  span {
+    opacity: 0;
+    background: var(--ink);
+    padding: 4px 8px;
+    font-size: 14px;
+    box-shadow: 0 0 0 2px var(--mint);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  &:focus-visible span, .hints & span { opacity: 1; }
+}
+@media (hover:hover) {
+  .spot:hover span { opacity: 1; }
+}
+.actor {
+  position: absolute;
+  bottom: 14%;
+  width: 23%;
+  aspect-ratio: 1;
+  translate: -50%;
+  transition: left 1.6s linear, bottom .45s;
+  filter: drop-shadow(0 5px 1px #30152f70);
+  &.bed { bottom: 35%; width: 19%; transition-duration: .5s; }
+  span {
+    position: absolute;
+    inset-inline: 0;
+    height: 100%;
+    background: url("./poses.webp") no-repeat;
+    background-size: 400% 400%;
+    image-rendering: pixelated;
+    transform-origin: 50% 90%;
+    animation: breathe 2.6s steps(6) infinite alternate;
+  }
+  .p1, .p10, .p13 { animation: hop .32s steps(5) infinite alternate; }
+  .p4, .p3 { animation-duration: 3s; }
+  .p5, .p6, .p7, .p8, .p15 { animation: nod .8s steps(4) infinite alternate; }
+  .p9, .p14 { animation: compress .55s steps(5) infinite alternate; }
+  .p11, .p12 { animation: shiver .14s steps(2) infinite alternate; }
+}
+@keyframes breathe { to { transform: scale(1.024, .96); } }
+@keyframes hop { to { transform: translateY(-8%) rotate(-5deg); } }
+@keyframes nod { to { transform: rotate(2deg) scaleY(.97); } }
+@keyframes compress { to { transform: scale(1.09, .82); } }
+@keyframes shiver { to { transform: translateX(1.2%); } }
+
+@media (max-aspect-ratio: 4/3) {
+  .view { overflow-x: auto; scrollbar-width: none; }
+  .room { margin: auto; }
+  .actor { width: min(23%, 60vw); }
+}
+@media (max-aspect-ratio: 1/1) {
+  .view { inset: 15% 0 12%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .actor, .actor span { transition: none; animation: none; }
+}

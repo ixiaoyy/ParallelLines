@@ -1,6 +1,7 @@
 from app.db.base import Base
 from app.db.schema_comments import apply_schema_comments
 from app.models.admin import SiteSetting
+from app.models.afei import AfeiEvent, AfeiInteraction, AfeiProgress, AfeiWorld
 from app.models.ai import AiTopicSummary
 from app.models.analytics import SiteVisit
 from app.models.background_job import BackgroundJob, BackgroundJobLog
@@ -83,6 +84,10 @@ __all__ = [
     "WishTreeItem",
     "WishTreeLight",
     "AuditLog",
+    "AfeiEvent",
+    "AfeiInteraction",
+    "AfeiProgress",
+    "AfeiWorld",
     "AiTopicSummary",
     "AiAssessmentDimension",
     "AiAssessmentHumanReview",

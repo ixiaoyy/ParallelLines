@@ -120,7 +120,10 @@ async def test_scheduled_jobs_are_idempotent_per_time_bucket() -> None:
 
         assert {job.id for job in first} == {job.id for job in second}
         job_count = await session.scalar(select(func.count(BackgroundJob.id)))
-        assert job_count == 2
+        assert {job.task_name for job in first} == {
+            "cleanup_expired_uploads", "cleanup_expired_sessions", "afei_life_tick"
+        }
+        assert job_count == 3
 
     await engine.dispose()
 
