@@ -19,7 +19,7 @@ on:
         required: false
         default: true
       source_push_run:
-        description: Source Element workflow run ID (automatic static releases only)
+        description: Source Tavern workflow run ID (automatic publish only)
         type: string
         required: false
         default: ''
@@ -32,8 +32,51 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  scope:
     if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      matrix: ${{ steps.scope.outputs.matrix }}
+    steps:
+      - name: Verify the source and select independent component jobs
+        id: scope
+        env:
+          SOURCE_RUN: ${{ inputs.source_push_run }}
+          SOURCE_REF: ${{ inputs.entertainment_ref }}
+          DEPLOY_ELEMENT: ${{ inputs.deploy_element }}
+          DEPLOY_SYNAPSE: ${{ inputs.deploy_synapse_invites }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$SOURCE_RUN" ]]; then
+            [[ "$SOURCE_RUN" =~ ^[1-9][0-9]{0,19}$ && "$SOURCE_REF" =~ ^[a-f0-9]{40}$ ]]
+            [[ "$DEPLOY_ELEMENT" == true || "$DEPLOY_SYNAPSE" == true ]]
+            # 只接受源仓最新 main push；手动候选、PR 和落后的重新运行不能自动投产。
+            curl --fail --silent --show-error --connect-timeout 5 --max-time 18 \
+              --header 'Accept: application/vnd.github+json' \
+              'https://api.github.com/repos/ixiaoyy/parallellines-entertainment/actions/workflows/element-overlay.yml/runs?branch=main&event=push&per_page=1' \
+              | jq -e --arg run "$SOURCE_RUN" --arg sha "$SOURCE_REF" '
+                .workflow_runs[0] | select((.id | tostring) == $run and .head_sha == $sha and
+                  .head_branch == "main" and .event == "push" and
+                  .head_repository.full_name == "ixiaoyy/parallellines-entertainment" and
+                  (.status != "completed" or .conclusion == "success"))' >/dev/null
+            matrix=$(jq -nc --argjson f "$DEPLOY_ELEMENT" --argjson b "$DEPLOY_SYNAPSE" '
+              {include: ([if $f then {component:"Element",element:true,invites:false} else empty end,
+                          if $b then {component:"Synapse invites",element:false,invites:true} else empty end])}')
+          else
+            # 保留原手动操作的组合与顺序；自动发布的两部分独立，不因某个构建失败而取消另一项。
+            matrix=$(jq -nc --argjson f "$DEPLOY_ELEMENT" --argjson b "$DEPLOY_SYNAPSE" \
+              '{include:[{component:"manual",element:$f,invites:$b}]}')
+          fi
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
+    name: Deploy ${{ matrix.component }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -43,28 +86,6 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
-
-      - name: Authorize the automatic static release source
-        if: inputs.source_push_run != ''
-        env:
-          SOURCE_RUN: ${{ inputs.source_push_run }}
-          SOURCE_REF: ${{ inputs.entertainment_ref }}
-          DEPLOY_ELEMENT: ${{ inputs.deploy_element }}
-          DEPLOY_SYNAPSE: ${{ inputs.deploy_synapse_invites }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]{0,19}$ && "$SOURCE_REF" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$DEPLOY_ELEMENT" == true && "$DEPLOY_SYNAPSE" == false ]]
-          # 只接受源仓最新一次前端 main push；手动候选、PR 和落后的重新运行不能自动投产。
-          curl --fail --silent --show-error --connect-timeout 5 --max-time 18 \
-            --header 'Accept: application/vnd.github+json' \
-            'https://api.github.com/repos/ixiaoyy/parallellines-entertainment/actions/workflows/element-overlay.yml/runs?branch=main&event=push&per_page=1' \
-            | jq -e --arg run "$SOURCE_RUN" --arg sha "$SOURCE_REF" '
-              .workflow_runs[0] | select((.id | tostring) == $run and .head_sha == $sha and
-                .head_branch == "main" and .event == "push" and
-                .head_repository.full_name == "ixiaoyy/parallellines-entertainment" and
-                (.status != "completed" or .conclusion == "success"))' >/dev/null
 
       - name: Checkout parallellines-entertainment
         uses: actions/checkout@v4
@@ -76,7 +97,7 @@ jobs:
           fetch-depth: 1
 
       - name: Resolve pinned Element upstream revision
-        if: inputs.deploy_element == true
+        if: matrix.element
         id: lock
         run: |
           python3 - <<'PY'
@@ -89,7 +110,7 @@ jobs:
           PY
 
       - name: Checkout pinned upstream Element Web
-        if: inputs.deploy_element == true
+        if: matrix.element
         uses: actions/checkout@v4
         with:
           repository: element-hq/element-web
@@ -98,7 +119,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        if: inputs.deploy_element == true
+        if: matrix.element
         uses: pnpm/action-setup@v4
         with:
           version: '12.14.0'
@@ -106,7 +127,7 @@ jobs:
           run_install: false
 
       - name: Setup Node.js
-        if: inputs.deploy_element == true
+        if: matrix.element
         uses: actions/setup-node@v4
         with:
           node-version: '22.22.0'
@@ -114,12 +135,12 @@ jobs:
           cache-dependency-path: upstream-element/pnpm-lock.yaml
 
       - name: Install upstream Element dependencies
-        if: inputs.deploy_element == true
+        if: matrix.element
         working-directory: upstream-element
         run: pnpm install --frozen-lockfile
 
       - name: Build and verify Element overlay static cohort
-        if: inputs.deploy_element == true
+        if: matrix.element
         env:
           SOURCE_RUN: ${{ inputs.source_push_run }}
         run: |
@@ -137,8 +158,8 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_ELEMENT: ${{ inputs.deploy_element }}
-          DEPLOY_SYNAPSE: ${{ inputs.deploy_synapse_invites }}
+          DEPLOY_ELEMENT: ${{ matrix.element }}
+          DEPLOY_SYNAPSE: ${{ matrix.invites }}
           SOURCE_RUN: ${{ inputs.source_push_run }}
         run: |
           set -euo pipefail
@@ -153,7 +174,8 @@ jobs:
 
           SSH_OPTS=(-p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
           SCP_OPTS=(-P "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
-          REMOTE_DIR="/tmp/tavern-ci-${GITHUB_RUN_ID}"
+          # 同一推送的两个任务使用不同上传目录，互不覆盖或清理对方文件。
+          REMOTE_DIR="/tmp/tavern-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${DEPLOY_ELEMENT}-${DEPLOY_SYNAPSE}"
 
           ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$REMOTE_DIR' && chmod 700 '$REMOTE_DIR'"
           ARGS=()

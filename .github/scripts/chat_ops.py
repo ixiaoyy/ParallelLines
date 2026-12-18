@@ -122,7 +122,9 @@ def target():
     value['config_files'] = [str(safe_path(path)) for path in value['config_files'].split(',') if path]
     value['env_files'] = [str(safe_path(path)) for path in (value['env_files'] or '').split(',') if path]
     safe_path(value['working_dir'])
-    check(0 < len(value['config_files']) <= 8 and len(value['env_files']) <= 8, 'chat_compose_metadata_limit')
+    # 仅追加已核对的外置网页覆盖时容许第九层；不放开其他服务及环境文件上限。
+    extra = value['config_files'][-1:] == ['/data/services/parallellines-chat/ops/external-web.overlay.yaml']
+    check(0 < len(value['config_files']) <= 8 + int(extra) and len(value['env_files']) <= 8, 'chat_compose_metadata_limit')
     return value
 
 

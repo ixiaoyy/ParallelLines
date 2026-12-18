@@ -9,7 +9,8 @@
         "deploy.yml",
         "build-ai-rollback.yml",
         "community-ops.yml",
-        "desk-ops.yml"
+        "desk-ops.yml",
+        "gateway-web.yml"
       ],
       "scripts": [
         "community_ops.py",
@@ -41,17 +42,22 @@
       ],
       "scripts": [
         "chat_ops.py",
-        "test_chat_ops.py"
+        "test_chat_ops.py",
+        "chat-responses-op.py",
+        "chat_static_release.py",
+        "chat_component_release.py"
       ]
     },
     "entertainment": {
       "workflows": [
-        "entertainment-ops.yml"
+        "entertainment-ops.yml",
+        "tavern-deploy.yml"
       ],
       "scripts": [
         "entertainment_ops.py",
         "entertainment_sso.py",
-        "tavern_release_ops.py"
+        "tavern_release_ops.py",
+        "tavern_ci_deploy.py"
       ]
     },
     "unified": {

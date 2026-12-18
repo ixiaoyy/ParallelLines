@@ -1,0 +1,131 @@
+name: Publish New API components
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact New API main revision
+        required: true
+        type: string
+      digest:
+        description: SHA-256 of web.tar.gz
+        default: ''
+        type: string
+      receipt_sha:
+        description: SHA-256 of the image build receipt
+        default: ''
+        type: string
+      source_run:
+        description: Gateway components push run
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      REV: ${{ inputs.revision }}
+      SHA: ${{ inputs.digest }}
+      RECEIPT: ${{ inputs.receipt_sha }}
+      SOURCE_RUN: ${{ inputs.source_run }}
+    steps:
+      - name: Verify the latest producer and exact component inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REV" =~ ^[0-9a-f]{40}$ && "$SOURCE_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ -n "$SHA" || -n "$RECEIPT" ]]
+          [[ -z "$SHA" || "$SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ -z "$RECEIPT" || "$RECEIPT" =~ ^[0-9a-f]{64}$ ]]
+          repo=ixiaoyy/parallellines-new-api
+          api="https://api.github.com/repos/$repo"
+          curl -fsS --connect-timeout 5 --max-time 20 "$api/actions/workflows/gateway.yml/runs?branch=main&event=push&per_page=1" |
+            jq -e --arg id "$SOURCE_RUN" --arg rev "$REV" --arg repo "$repo" '
+              .workflow_runs[0] | (.id|tostring) == $id and .head_sha == $rev and
+              .head_repository.full_name == $repo and .event == "push" and .head_branch == "main" and
+              (.status == "in_progress" or .conclusion == "success")' >/dev/null
+          # 禁止把混合发布的 UI 越过后端直接切换。
+          curl -fsS --connect-timeout 5 --max-time 20 "$api/releases/tags/gateway-$REV" -o "$RUNNER_TEMP/release.json"
+          jq -e --arg web "$SHA" --arg receipt "$RECEIPT" '
+            .draft == false and all(.assets[]; .state == "uploaded") and
+            ([.assets[].name] | sort) == (["source.tar.gz","SHA256SUMS"] +
+              (if $web == "" then [] else ["web.tar.gz"] end) +
+              (if $receipt == "" then [] else ["build.json","gateway.oci.tar"] end) | sort) and
+            ($web == "" or any(.assets[]; .name == "web.tar.gz" and .digest == ("sha256:" + $web))) and
+            ($receipt == "" or any(.assets[]; .name == "build.json" and .digest == ("sha256:" + $receipt)))' \
+            "$RUNNER_TEMP/release.json" >/dev/null
+      - uses: actions/checkout@v4
+        if: inputs.receipt_sha != ''
+        with:
+          # 沿用 Astra 已发布的镜像切换、备份和恢复动作，不使用源仓传入的运维代码。
+          ref: 05fca593188dcfe552cd5b13460dc8e806ca8a7c
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Verify matching image, source and binary receipt
+        if: inputs.receipt_sha != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          base="https://github.com/ixiaoyy/parallellines-new-api/releases/download/gateway-$REV"
+          for file in build.json source.tar.gz gateway.oci.tar; do
+            curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 180 "$base/$file" -o "$file"
+          done
+          echo "$RECEIPT  build.json" | sha256sum -c -
+          test "$(stat -c %s build.json)" -le 8192
+          jq -e --arg revision "$REV" '.revision == $revision and .version == ("v0.13.2-pkce.16-split-" + $revision)
+            and (.source_sha256 | test("^[0-9a-f]{64}$")) and (.archive_sha256 | test("^[0-9a-f]{64}$"))' build.json >/dev/null
+          echo "$(jq -r .source_sha256 build.json)  source.tar.gz" | sha256sum -c -
+          echo "$(jq -r .archive_sha256 build.json)  gateway.oci.tar" | sha256sum -c -
+      - name: Activate only the verified gateway image under the existing service lock
+        if: inputs.receipt_sha != ''
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"; known="$(mktemp)"
+          trap 'rm -f "$key" "$known"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          port="${DEPLOY_PORT:-22}"
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$known" 2>/dev/null
+          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known")
+          remote="$DEPLOY_USER@$DEPLOY_HOST"
+          # 只允许在首次只读挂载和镜像签收完成后自动更新；绝不自动改 Compose 挂载。
+          timeout 30 ssh -T -p "$port" "${opts[@]}" "$remote" \
+            "sudo -n python3 -B -c 'import runpy; runpy.run_path(\"/data/services/parallellines-new-api/ops/release-web.py\")[\"container\"]()'"
+          incoming="/tmp/pl-life-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar"
+          receipt=$(base64 -w0 "$RUNNER_TEMP/build.json")
+          [[ "$receipt" =~ ^[A-Za-z0-9+/=]+$ ]]
+          timeout 670 scp -P "$port" "${opts[@]}" "$RUNNER_TEMP/gateway.oci.tar" "$remote:$incoming"
+          timeout 540 ssh -T -p "$port" "${opts[@]}" "$remote" \
+            "sudo -n python3 -B - image-only $incoming $receipt gpt-6.3-astra" < .github/scripts/life-operator.py
+      - name: Switch only the mounted website with the installed release operator
+        if: inputs.digest != ''
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
+          timeout: 30s
+          command_timeout: 8m
+          envs: REV,SHA
+          script: |
+            set -eu
+            scratch=$(mktemp -d)
+            trap 'rm -f "$scratch/web.tar.gz"; rmdir "$scratch"' EXIT
+            curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 150 --max-filesize 134217728 \
+              "https://github.com/ixiaoyy/parallellines-new-api/releases/download/gateway-$REV/web.tar.gz" -o "$scratch/web.tar.gz"
+            sudo -n python3 -B /data/services/parallellines-new-api/ops/release-web.py publish "$REV" \
+              --archive "$scratch/web.tar.gz" --sha256 "$SHA"

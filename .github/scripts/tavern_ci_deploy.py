@@ -193,6 +193,9 @@ shift
 for path; do
     test ! -L "/app/$path"
     if [ ! -e "/app/$path" ]; then
+        # 回退回执保持私有权限；这里仅放开经清单校验、即将发布的静态资源。
+        find "$path" -type d -exec chmod 0755 {} +
+        find "$path" -type f -exec chmod 0644 {} +
         mv -T "$path" "/app/$path"
     fi
 done
@@ -204,6 +207,15 @@ done
         docker("sh", "-c", "cd /app && sha256sum -c - >/dev/null", data=sums, timeout=60)
     finally:
         docker("rm", "-rf", "--", temporary, timeout=20)
+
+
+def verify_element_origin_assets(group: str, files: dict) -> None:
+    """用实际 Web 进程的 HTTP 响应核对入口资源，不以 root 能读文件代替。"""
+    for name in ("bundle.js", "bundle.css"):
+        path = f"bundles/{group}/{name}"
+        code, content = curl_origin("tavern.pingxingxian.space", "/" + path)
+        if code != 200 or sha256_bytes(content) != files.get(path):
+            raise RuntimeError(f"Element origin asset check failed: {name} HTTP {code}")
 
 
 def deploy_static_element(tarball: Path, release: str) -> dict:
@@ -219,6 +231,7 @@ def deploy_static_element(tarball: Path, release: str) -> dict:
         previous = runtime["find_release"](runtime["registry"](), sha256_bytes(before))
         checks = "".join(f"{digest}  {name}\n" for name, digest in previous.files).encode()
         docker("sh", "-c", "cd /app && sha256sum -c - >/dev/null", data=checks, timeout=60)
+        verify_element_origin_assets(previous.group, dict(previous.files))
         if before == index:
             return {"deployed": False, "unchanged": True, "bundle": group, "restarted": False}
         if previous.group == group:
@@ -231,6 +244,7 @@ def deploy_static_element(tarball: Path, release: str) -> dict:
         (output / "element/index.before").write_bytes(before)
         (output / "element/index.after").write_bytes(index)
         install_static_assets(Path(stage), group, files, media, runtime)
+        verify_element_origin_assets(group, files)
         receipt = output / "element/transition.json"
         record = {"status": "active", "before": sha256_bytes(before), "after": sha256_bytes(index)}
         pending = receipt.with_suffix(".prepared")
@@ -262,6 +276,7 @@ def rollback_static_element(release: str) -> dict:
         before = runtime["read"](output / "index.before")
         previous = runtime["find_release"](runtime["registry"](), entry.before)
         runtime["verify_active"](entry, previous)
+        verify_element_origin_assets(previous.group, dict(previous.files))
         atomic_switch_element_index(before, before=current)
         if curl_origin("tavern.pingxingxian.space", "/") != (200, before):
             atomic_switch_element_index(current, before=before)
