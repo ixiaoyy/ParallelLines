@@ -57,7 +57,8 @@
         "entertainment_ops.py",
         "entertainment_sso.py",
         "tavern_release_ops.py",
-        "tavern_ci_deploy.py"
+        "tavern_ci_deploy.py",
+        "wechat_release.py"
       ]
     },
     "unified": {

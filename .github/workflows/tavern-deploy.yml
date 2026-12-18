@@ -18,6 +18,10 @@ on:
         type: boolean
         required: false
         default: true
+      deploy_wechat:
+        description: Publish the multi-user WeChat bridge only
+        type: boolean
+        default: false
       source_push_run:
         description: Source Tavern workflow run ID (automatic publish only)
         type: string
@@ -45,13 +49,14 @@ jobs:
           SOURCE_RUN: ${{ inputs.source_push_run }}
           SOURCE_REF: ${{ inputs.entertainment_ref }}
           DEPLOY_ELEMENT: ${{ inputs.deploy_element }}
+          DEPLOY_WECHAT: ${{ inputs.deploy_wechat }}
           DEPLOY_SYNAPSE: ${{ inputs.deploy_synapse_invites }}
         shell: bash
         run: |
           set -euo pipefail
           if [[ -n "$SOURCE_RUN" ]]; then
             [[ "$SOURCE_RUN" =~ ^[1-9][0-9]{0,19}$ && "$SOURCE_REF" =~ ^[a-f0-9]{40}$ ]]
-            [[ "$DEPLOY_ELEMENT" == true || "$DEPLOY_SYNAPSE" == true ]]
+            [[ "$DEPLOY_ELEMENT" == true || "$DEPLOY_SYNAPSE" == true || "$DEPLOY_WECHAT" == true ]]
             # 只接受源仓最新 main push；手动候选、PR 和落后的重新运行不能自动投产。
             curl --fail --silent --show-error --connect-timeout 5 --max-time 18 \
               --header 'Accept: application/vnd.github+json' \
@@ -61,10 +66,12 @@ jobs:
                   .head_branch == "main" and .event == "push" and
                   .head_repository.full_name == "ixiaoyy/parallellines-entertainment" and
                   (.status != "completed" or .conclusion == "success"))' >/dev/null
-            matrix=$(jq -nc --argjson f "$DEPLOY_ELEMENT" --argjson b "$DEPLOY_SYNAPSE" '
+            matrix=$(jq -nc --argjson f "$DEPLOY_ELEMENT" --argjson b "$DEPLOY_SYNAPSE" --argjson w "$DEPLOY_WECHAT" '
               {include: ([if $f then {component:"Element",element:true,invites:false} else empty end,
-                          if $b then {component:"Synapse modules",element:false,invites:true} else empty end])}')
+                          if $b then {component:"Synapse modules",element:false,invites:true} else empty end,
+                          if $w then {component:"WeChat v4",element:false,invites:false,wechat:true} else empty end])}')
           else
+            [[ "$DEPLOY_WECHAT" == false ]]
             # 保留原手动操作的组合与顺序；自动发布的两部分独立，不因某个构建失败而取消另一项。
             matrix=$(jq -nc --argjson f "$DEPLOY_ELEMENT" --argjson b "$DEPLOY_SYNAPSE" \
               '{include:[{component:"manual",element:$f,invites:$b}]}')
@@ -96,6 +103,22 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - uses: actions/setup-node@v4
+        if: matrix.wechat
+        with:
+          node-version: '24.23.0'
+      - name: Package the multi-user bridge and its native Linux dependencies once
+        if: matrix.wechat
+        working-directory: entertainment/wechat-bridge
+        run: |
+          set -euo pipefail
+          npm ci --omit=dev --no-audit --no-fund
+          node -e "require('@vector-im/matrix-bot-sdk'); require('qrcode')"
+          mkdir "$RUNNER_TEMP/app"
+          cp -a node_modules package.json package-lock.json "$RUNNER_TEMP/app/"
+          find . -maxdepth 1 -name '*.mjs' ! -name '*.test.mjs' -type f -exec cp {} "$RUNNER_TEMP/app/" \;
+          cp "$GITHUB_WORKSPACE/.github/scripts/wechat_release.py" "$RUNNER_TEMP/"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/binding.tgz" app wechat_release.py
       - name: Resolve pinned Element upstream revision
         if: matrix.element
         id: lock
@@ -159,6 +182,7 @@ jobs:
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_ELEMENT: ${{ matrix.element }}
+          WECHAT: ${{ matrix.wechat || false }}
           DEPLOY_SYNAPSE: ${{ matrix.invites }}
           SOURCE_RUN: ${{ inputs.source_push_run }}
         run: |
@@ -174,6 +198,18 @@ jobs:
 
           SSH_OPTS=(-p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
           SCP_OPTS=(-P "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts")
+          if [[ "$WECHAT" == true ]]; then
+            revision=$(git -C entertainment rev-parse HEAD)
+            [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+            slot="ci-$revision-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            dir="/data/services/pingx-wechat-production/releases/$slot"
+            checksum=$(sha256sum "$RUNNER_TEMP/binding.tgz" | cut -d' ' -f1)
+            timeout 800 ssh -T "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "set -eu; a=\$(mktemp); \
+              trap 'rm -f \"\$a\"' EXIT; cat > \"\$a\"; echo '$checksum  '\"\$a\" | sha256sum -c -; \
+              sudo -n mkdir -m 700 '$dir'; sudo -n tar --no-same-owner -xzf \"\$a\" -C '$dir'; \
+              sudo -n systemd-run --quiet --wait --unit=wechat-$slot python3 -B '$dir/wechat_release.py'" < "$RUNNER_TEMP/binding.tgz"
+            exit 0
+          fi
           # 同一推送的两个任务使用不同上传目录，互不覆盖或清理对方文件。
           REMOTE_DIR="/tmp/tavern-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${DEPLOY_ELEMENT}-${DEPLOY_SYNAPSE}"
 
