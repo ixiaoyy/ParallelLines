@@ -47,12 +47,13 @@ export function isUnifiedSsoContinuation(value: unknown, origin: string): boolea
   return new URL(target, origin).pathname === "/auth/unified";
 }
 
-/** 工作台、简历和聊天由网关接入，登录后整页回跳，不交给主站 SPA 路由。 */
+/** 工作台、简历、聊天和独立圣诞树由网关/静态页接入，登录后整页回跳，不交给主站 SPA 路由。 */
 export function needsFullAuthNavigation(value: string, origin: string): boolean {
   const pathname = decodedPath(value, origin);
   return pathname === "/desk/" || pathname === "/desk"
     || pathname === "/resume" || pathname.startsWith("/resume/")
-    || pathname === "/chat" || pathname.startsWith("/chat/") || pathname === "/auth/chat";
+    || pathname === "/chat" || pathname.startsWith("/chat/") || pathname === "/auth/chat"
+    || pathname === "/christmas-tree" || pathname.startsWith("/christmas-tree/");
 }
 
 /** A validated OP interaction is the only login continuation that hides the forum shell. */
