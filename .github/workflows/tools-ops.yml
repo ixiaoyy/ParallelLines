@@ -34,6 +34,11 @@ on:
         type: string
         required: false
         default: ''
+      source_tools_run:
+        description: Toolbox main-push workflow run ID for a Tools-only rollout
+        type: string
+        required: false
+        default: ''
       tools_only:
         description: Keep the existing gateway and renewal configuration unchanged; switch only Tools
         type: boolean
@@ -96,6 +101,26 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
+      - name: Verify the current Toolbox main push for automatic release
+        if: inputs.source_tools_run != ''
+        shell: bash
+        env:
+          RUN_ID: ${{ inputs.source_tools_run }}
+          OPERATION: ${{ inputs.operation }}
+          TOOLS_ONLY: ${{ inputs.tools_only }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$OPERATION" == deploy && "$TOOLS_ONLY" == true &&
+             "$RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$TAG" =~ ^site-[a-f0-9]{40}$ ]]
+          # 自动任务只认最新的源仓 main 构建；手动验收与回退入口不变。
+          curl --fail --silent --show-error --connect-timeout 5 --max-time 18 \
+            'https://api.github.com/repos/ixiaoyy/parallel-lines-tools/actions/workflows/release-site.yml/runs?branch=main&event=push&per_page=1' |
+            jq -e --arg run "$RUN_ID" --arg sha "${TAG#site-}" '
+              .workflow_runs[0] | select((.id | tostring) == $run and .head_sha == $sha and
+                .head_branch == "main" and .event == "push" and
+                .head_repository.full_name == "ixiaoyy/parallel-lines-tools" and
+                (.status != "completed" or .conclusion == "success"))' >/dev/null
       - name: Prepare the reviewed explicit operation
         id: payload
         shell: bash
