@@ -10,10 +10,12 @@
         "build-ai-rollback.yml",
         "community-ops.yml",
         "desk-ops.yml",
-        "gateway-web.yml"
+        "gateway-web.yml",
+        "component-images.yml"
       ],
       "scripts": [
         "community_ops.py",
+        "component_release.py",
         "deploy_artifacts.py",
         "measure_desk_home.sh",
         "plan_desk_release.py",
