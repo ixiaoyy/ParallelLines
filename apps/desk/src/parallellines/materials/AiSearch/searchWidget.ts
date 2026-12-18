@@ -12,7 +12,9 @@ import { useAiSession } from './useAiSession'
 import { prepareVisionImage, visionIsAvailable } from './vision'
 import { getSpeechRecognition } from './speechInput'
 import ScreenshotTableDialog from './ScreenshotTableDialog.vue'
-import { isScreenshotTablePrompt, type ScreenshotTable } from './screenshotTable'
+import { isScreenshotTablePrompt } from './screenshotTable'
+import { useSearchScreenshot } from './useSearchScreenshot'
+import ScreenshotTodoHandoff from './ScreenshotTodoHandoff.vue'
 import { getQuickAnswer } from './quickAnswers'
 import { parseSearchWeather } from './searchWeather'
 import SearchWeatherResult from './SearchWeatherResult.vue'
@@ -31,7 +33,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ElColorPicker, ScreenshotTableDialog, SearchWeatherResult },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, SearchWeatherResult, ScreenshotTodoHandoff },
   props: {
     element: {
       type: Object,
@@ -115,21 +117,20 @@ export default defineComponent({
       finally { window.clearTimeout(timeout) }
     }
 
-    const imagePicker = ref<HTMLInputElement>()
-    const ocrText = ref('')
-    const hasOcrText = ref(false)
-    const screenshotFile = ref<File>()
-    const imagePreview = ref('')
     const voiceDraft = ref<string | null>(null)
-    const screenshotTable = ref<ScreenshotTable>()
-    const tableOpen = ref(false)
+    const showVoiceHelp = ref(false)
+    const listening = ref(false)
+    const {
+      imagePicker, ocrText, hasOcrText, screenshotFile, imagePreview, screenshotTable, tableOpen, ocrBusy, mediaStatus,
+      clearOcr, clearOcrForToken, extractScreenshotText, convertScreenshot, onImageFile, onPasteImage, screenshotForTodo,
+    } = useSearchScreenshot(
+      () => aiPending.value || listening.value,
+      () => props.element?.i === 'preview-only',
+      () => { showVoiceHelp.value = false },
+    )
     // 当已有附件时，取字/转表格必须点明确的动作，不因搜索问题猜测要改图。
     const tablePrompt = computed(() => !screenshotFile.value && isScreenshotTablePrompt(queryText.value)
       && /截图|图片|screenshot|image/i.test(queryText.value))
-    const ocrBusy = ref(false)
-    const mediaStatus = ref('')
-    const showVoiceHelp = ref(false)
-    const listening = ref(false)
     // 只上报默认静态快捷区的基线高度；输入下拉、AI 回答、附件草稿等临时状态绝不触发布局重算。
     if (props.element?.i === 'pl-ai-search') {
       useResizeObserver(searchContent, () => {
@@ -141,107 +142,8 @@ export default defineComponent({
       })
     }
     let hasSpeechDraft = false
-    let ocrRequest: AbortController | null = null
-    let ocrOwner: string | null | undefined
     let speechTimer: ReturnType<typeof setTimeout> | undefined
     let recognition: InstanceType<NonNullable<ReturnType<typeof getSpeechRecognition>>> | null = null
-
-    const clearOcr = () => {
-      ocrRequest?.abort()
-      ocrRequest = null
-      ocrOwner = undefined
-      ocrBusy.value = false
-      ocrText.value = ''
-      hasOcrText.value = false
-      if (imagePreview.value) URL.revokeObjectURL(imagePreview.value)
-      imagePreview.value = ''
-      screenshotFile.value = undefined
-      screenshotTable.value = undefined
-      tableOpen.value = false
-      mediaStatus.value = ''
-    }
-
-    const recognizeImage = async (file: File, asTable: boolean) => {
-      const request = new AbortController()
-      ocrRequest = request
-      ocrBusy.value = true
-      mediaStatus.value = ''
-      showVoiceHelp.value = false
-      const storageToken = getMainAccessToken()
-      const timer = window.setTimeout(() => request.abort(), 45_000)
-      try {
-        const ocr = await import('./localOcr')
-        const result = asTable
-          ? await ocr.recognizeScreenshotTable(file, request.signal)
-          : await ocr.recognizeScreenshot(file, request.signal)
-        if (ocrRequest !== request || storageToken !== getMainAccessToken() || request.signal.aborted) return
-        if (typeof result !== 'string') {
-          screenshotTable.value = result
-          tableOpen.value = true
-          return
-        }
-        if (!result) {
-          mediaStatus.value = '图片里没识别到文字'
-          return
-        }
-        ocrText.value = result
-        hasOcrText.value = true
-      } catch (error) {
-        if (ocrRequest !== request) return
-        mediaStatus.value = error instanceof Error && error.message === 'ocr_image_too_large'
-          ? '图片尺寸太大，请裁剪后再试'
-          : '图片文字识别失败，请换张清晰的截图重试'
-      } finally {
-        window.clearTimeout(timer)
-        if (ocrRequest === request) {
-          if (request.signal.aborted) mediaStatus.value = '图片识别超时，可以重试'
-          ocrRequest = null
-          ocrBusy.value = false
-        }
-      }
-    }
-    const readImage = (file: File) => {
-      if (aiPending.value || listening.value || ocrBusy.value || props.element?.i === 'preview-only') return
-      if (!['image/png', 'image/jpeg', 'image/webp', 'image/bmp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
-        mediaStatus.value = '支持 PNG、JPG、WebP、BMP，单张不超过 8 MB'
-        return
-      }
-      clearOcr()
-      screenshotFile.value = file
-      ocrOwner = getMainAccessToken()
-      imagePreview.value = URL.createObjectURL(file)
-    }
-
-    const extractScreenshotText = () => {
-      if (aiPending.value || listening.value || ocrBusy.value) return
-      if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) clearOcr()
-      if (screenshotFile.value) void recognizeImage(screenshotFile.value, false)
-    }
-
-    const convertScreenshot = () => {
-      if (aiPending.value || listening.value || ocrBusy.value) return
-      if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) clearOcr()
-      if (!screenshotFile.value) {
-        mediaStatus.value = '请先在搜索框粘贴截图，或点击「添加图片」选图'
-        return
-      }
-      if (screenshotTable.value) tableOpen.value = true
-      else void recognizeImage(screenshotFile.value, true)
-    }
-
-    const onImageFile = (event: Event) => {
-      const picker = event.target as HTMLInputElement
-      const file = picker.files?.[0]
-      picker.value = ''
-      if (file) void readImage(file)
-    }
-    const onPasteImage = (event: ClipboardEvent) => {
-      const image = Array.from(event.clipboardData?.items ?? [])
-        .find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
-      if (!image || event.clipboardData?.getData('text/plain') || props.element?.i === 'preview-only') return
-      event.preventDefault()
-      void readImage(image)
-    }
 
     const cancelVoice = () => {
       const current = recognition
@@ -403,9 +305,7 @@ export default defineComponent({
       discardVoiceDraft,
       cancelVoice,
       clearOcr,
-      clearOcrForToken: (token) => {
-        if (ocrOwner !== undefined && ocrOwner !== token) clearOcr()
-      },
+      clearOcrForToken,
       clearSpeechDraftFlag: () => { hasSpeechDraft = false }
     })
 
@@ -548,8 +448,7 @@ export default defineComponent({
         mediaStatus.value = '请先选择填入听写结果，或丢弃草稿。'
         return
       }
-      if (ocrOwner !== undefined && ocrOwner !== getMainAccessToken()) {
-        clearOcr()
+      if (clearOcrForToken(getMainAccessToken())) {
         mediaStatus.value = '登录状态已变化，请重新添加截图'
         return
       }
@@ -739,6 +638,7 @@ export default defineComponent({
       discardVoiceDraft,
       useVoiceDraft,
       extractScreenshotText,
+      screenshotForTodo,
       ocrBusy,
       ocrText,
       hasOcrText,

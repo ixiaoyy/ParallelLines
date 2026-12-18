@@ -57,8 +57,11 @@
       <TodoDraftDialog
         v-if="element.i !== 'preview-only'"
         :key="element.i"
+        :handoff-id="isAction ? undefined : element.i"
         :date="date"
         :existing="safeTodoMap"
+        :timer-active="focusState.active"
+        :minutes="focusState.durationMinutes"
         :save="saveDraft"
       />
     </div>
@@ -530,14 +533,23 @@ export default defineComponent({
       }
     }
 
-    /** 仅向发起预览的当前卡片追加；组件已移除或动作弹窗已换目标时不写。 */
-    const saveDraft = (items: DraftRow[]) => {
+    /** 仅向发起预览的当前卡片追加；专注必须由用户单选，不替换已有的计时。 */
+    const saveDraft = (items: DraftRow[], focus?: DraftRow) => {
       const current = props.isAction ? store.actionElement
         : (props.element.position === 1 ? store.list : store.affix).find(item => item.i === props.element.i)
       if (current !== props.element || !items.length) return false
+      if (focus && (focusState.active || !items.includes(focus))) return false
       prependTodos(items)
-      date.value = items[0].date
-      ElNotification({ title: '已添加 ' + items.length + ' 条待办', type: 'success' })
+      date.value = (focus ?? items[0]).date
+      if (focus) {
+        // 新事项分日置顶，只有该日前面已勾选的行占用当前任务的索引。
+        const index = items.filter(item => item.date === focus.date).indexOf(focus)
+        startFocusForTask(index, focus.content.trim())
+      }
+      ElNotification({
+        title: '已添加 ' + items.length + ' 条待办' + (focus ? '，专注已开始' : ''),
+        type: 'success',
+      })
       return true
     }
 
