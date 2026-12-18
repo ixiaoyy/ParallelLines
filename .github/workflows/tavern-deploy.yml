@@ -56,7 +56,7 @@ jobs:
           import json, os
           from pathlib import Path
           lock = json.loads(Path("entertainment/upstream.lock.json").read_text(encoding="utf-8"))
-          rev = lock["components"]["element_web"]["commit"]
+          rev = lock["components"]["element"]["revision"]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"upstream_revision={rev}\n")
           PY
