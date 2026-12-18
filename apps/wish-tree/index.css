@@ -34,7 +34,7 @@ canvas[data-hover-gift="true"] { cursor: pointer; }
 .tree-photo-preview > p { margin: 8px 0; overflow-wrap: anywhere; }
 .tree-photo-preview .tree-share-actions { flex-wrap: wrap; gap: 6px; }
 .tree-photo-preview .tree-photo-picker { border: 1px solid #928774; border-radius: 5px; padding: 6px 10px; }
-.tree-share-primary {background:#315849;color:white}
+.tree-share-primary,.tree-share-dialog a.tree-share-primary {background:#315849;color:white;text-decoration:none}
 .tree-share-dialog a {text-decoration:underline;color:#315849}
 .tree-share-dialog [role=alert] {color:#923846}
 .tree-night-error {max-width:215px;color:#fff2d8;background:#482828;font-size:12px;padding:7px}.tree-night-error button{text-decoration:underline}
