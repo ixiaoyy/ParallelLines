@@ -12,8 +12,17 @@ on:
       source_run:
         type: string
         required: true
+      reuse_run:
+        description: Prior failed delivery run with a successful build (requires reuse_sha256)
+        type: string
+        default: ''
+      reuse_sha256:
+        description: Original SHA-256 of image.tar.gz (not the artifact ZIP)
+        type: string
+        default: ''
 
 permissions:
+  actions: read
   contents: read
 concurrency:
   group: service-${{ inputs.component }}
@@ -29,11 +38,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     outputs:
-      digest: ${{ steps.package.outputs.digest }}
+      digest: ${{ inputs.reuse_sha256 || steps.package.outputs.digest }}
       repo: ${{ steps.source.outputs.repo }}
     steps:
       - name: Pin the current public source workflow
         id: source
+        env:
+          API_TOKEN: ${{ github.token }}
+          PRIOR: ${{ inputs.reuse_run }}
+          DIGEST: ${{ inputs.reuse_sha256 }}
         run: |
           set -euo pipefail
           [[ "$REV" =~ ^[0-9a-f]{40}$ && "$RUN" =~ ^[1-9][0-9]{0,19}$ ]]
@@ -44,20 +57,33 @@ jobs:
             *) exit 1 ;;
           esac
           printf 'repo=%s\n' "$repo" >> "$GITHUB_OUTPUT"
-          curl -fsS --connect-timeout 6 --max-time 25 "https://api.github.com/repos/ixiaoyy/$repo/actions/workflows/component-main.yml/runs?branch=main&event=push&per_page=1" |
+          curl -fsS -H "Authorization: Bearer $API_TOKEN" --connect-timeout 6 --max-time 25 "https://api.github.com/repos/ixiaoyy/$repo/actions/workflows/component-main.yml/runs?branch=main&event=push&per_page=1" |
             jq -e --arg id "$RUN" --arg sha "$REV" --arg repo "ixiaoyy/$repo" '
               .workflow_runs[0] | select((.id|tostring)==$id and .head_sha==$sha and .head_repository.full_name==$repo
               and .event=="push" and .head_branch=="main" and (.status!="completed" or .conclusion=="success"))' >/dev/null
+          # 只复用本仓 main 同一工作流的成功构建；来源或摘要不符直接停止。
+          if [[ -n "$PRIOR" || -n "$DIGEST" ]]; then
+            [[ "$PRIOR" =~ ^[1-9][0-9]{0,19}$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+            api="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR"
+            get() { curl -fsS -H "Authorization: Bearer $API_TOKEN" --connect-timeout 6 --max-time 25 "$1"; }
+            get "$api" | jq -e '.path==".github/workflows/component-images.yml" and .event=="workflow_dispatch" and
+              .head_branch=="main" and .conclusion=="failure" and .head_repository.full_name=="ixiaoyy/ParallelLines"' >/dev/null
+            get "$api/jobs" | jq -e 'any(.jobs[]; .name=="build" and .conclusion=="success")' >/dev/null
+            get "$api/artifacts" | jq -e --arg name "image-$KIND-$REV" '
+              [.artifacts[] | select(.name==$name and .expired==false)] | length==1' >/dev/null
+          fi
       - uses: actions/checkout@v4
+        if: inputs.reuse_run == ''
         with:
           repository: ixiaoyy/${{ steps.source.outputs.repo }}
           ref: ${{ inputs.revision }}
           persist-credentials: false
       - uses: actions/setup-node@v4
-        if: env.KIND == 'resume'
+        if: inputs.reuse_run == '' && env.KIND == 'resume'
         with:
           node-version: '22.14.0'
       - name: Build the selected service on GitHub
+        if: inputs.reuse_run == ''
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$REV"
@@ -73,10 +99,12 @@ jobs:
           docker save "$IMAGE" | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
       - name: Record delivery identity
         id: package
+        if: inputs.reuse_run == ''
         run: |
           set -euo pipefail
           echo "digest=$(sha256sum "$RUNNER_TEMP/image.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: inputs.reuse_run == ''
         with:
           path: ${{ runner.temp }}/image.tar.gz
           name: image-${{ inputs.component }}-${{ inputs.revision }}
@@ -93,10 +121,13 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run || github.run_id }}
           name: image-${{ inputs.component }}-${{ inputs.revision }}
           path: ${{ runner.temp }}
       - name: Deliver only this image to its fixed Compose service
         env:
+          API_TOKEN: ${{ github.token }}
           REPO: ${{ needs.build.outputs.repo }}
           SHA: ${{ needs.build.outputs.digest }}
           HOST: ${{ secrets.DEPLOY_HOST }}
@@ -106,7 +137,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$REV" =~ ^[0-9a-f]{40}$ && "$KIND" =~ ^(roles|issuer|resume)$ && "$SHA" =~ ^[a-f0-9]{64}$ ]]
-          curl -fsS --connect-timeout 6 --max-time 25 "https://api.github.com/repos/ixiaoyy/$REPO/actions/workflows/component-main.yml/runs?branch=main&event=push&per_page=1" |
+          curl -fsS -H "Authorization: Bearer $API_TOKEN" --connect-timeout 6 --max-time 25 "https://api.github.com/repos/ixiaoyy/$REPO/actions/workflows/component-main.yml/runs?branch=main&event=push&per_page=1" |
             jq -e --arg id "$RUN" --arg sha "$REV" '.workflow_runs[0] | select((.id|tostring)==$id and .head_sha==$sha and .conclusion=="success")' >/dev/null
           key=$(mktemp); known=$(mktemp)
           trap 'rm -f "$key" "$known"' EXIT
