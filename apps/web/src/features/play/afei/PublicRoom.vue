@@ -22,7 +22,6 @@ const stage = ref<InstanceType<typeof RoomStage>>();
 const panel = ref<HTMLDialogElement>();
 const layer = ref<"状态" | "日记" | "账本" | "我的参与" | "共同养成" | "聊两句">("状态");
 const AfeiChatPanel = defineAsyncComponent(() => import("./AfeiChatPanel.vue"));
-const chatPreview = import.meta.env.DEV;
 const chatOpened = ref(false);
 const account = computed(() => world.value?.account);
 const venture = ["尚未筹备","已写计划","试营业完成，需留足房租和 40 元周转金"];
@@ -153,7 +152,7 @@ onUnmounted(() => clearTimeout(idle));
 /** 公开日记和个人历史分别分页，打开时取最新记录。 */
 function open(section: typeof layer.value) {
   layer.value = section;
-  // 试聊仅在开发页面显示，首次打开时加载；同页切换面板不丢会话。
+  // 试聊首次打开时加载；同页切换面板不丢会话。
   if (section === "聊两句") chatOpened.value = true;
   if (section === "日记" || section === "账本" || section === "我的参与") {
     diaryVersion.value = world.value?.latest_event_id ?? 0;
@@ -247,7 +246,7 @@ watch(uid, () => {
         <button @click="choose('encourage')"><Icon :icon="faSeedling" />{{ me ? "干预 " + me.remaining + "/" + me.daily_limit : "共养" }}</button>
         <button @click="open('账本')"><Icon :icon="faWallet" />账本</button>
         <button @click="open('日记')"><Icon :icon="faBook" />日记</button>
-        <button v-if="chatPreview" @click="open('聊两句')"><Icon :icon="faComments" />聊两句</button>
+        <button @click="open('聊两句')"><Icon :icon="faComments" />聊两句</button>
       </footer>
     </section>
     <dialog ref="panel" :class="{ 'chat-dialog': layer === '聊两句' }"
@@ -321,7 +320,7 @@ watch(uid, () => {
           </button>
           <p v-else-if="!list.length">还没有记录。</p>
         </template>
-        <AfeiChatPanel v-if="chatPreview && chatOpened" v-show="layer === '聊两句'" :user-id="uid" />
+        <AfeiChatPanel v-if="chatOpened" v-show="layer === '聊两句'" :user-id="uid" />
         <p v-if="layer !== '聊两句' && (error || !world)">{{ error || "同步中…" }}</p>
       </article>
     </dialog>

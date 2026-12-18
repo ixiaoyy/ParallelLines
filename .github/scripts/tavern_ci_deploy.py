@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CI 受控发布 Tavern Element 静态叠加层与 Synapse 邀请模块（含备份、健康核验与自动回退）。"""
+"""CI 受控发布 Tavern Element 静态叠加层与 Synapse 模块（含备份、健康核验与自动回退）。"""
 
 import argparse
 import hashlib
@@ -19,7 +19,7 @@ import time
 ROOT = Path("/data/services/parallellines-entertainment")
 ELEMENT_CONTAINER = "parallellines-entertainment-element-1"
 SYNAPSE_CONTAINER = "parallellines-entertainment-synapse-1"
-SYNAPSE_MODULE = ROOT / "data/synapse/tavern_invites.py"
+SYNAPSE_DIR = ROOT / "data/synapse"
 ROLLBACK_DIR = ROOT / "runtime/ci-tavern-rollback"
 
 
@@ -285,13 +285,14 @@ def rollback_static_element(release: str) -> dict:
         return {"restored": previous.group, "restarted": False}
 
 
-def write_synapse_module(content: bytes) -> None:
-    tmp = SYNAPSE_MODULE.parent / f".tavern_invites.{os.getpid()}.tmp"
+def write_synapse_module(target: Path, content: bytes) -> None:
+    """只替换指定模块，保留其他模块、运行配置与密钥。"""
+    tmp = SYNAPSE_DIR / f".{target.name}.{os.getpid()}.tmp"
     try:
         tmp.write_bytes(content)
         os.chmod(tmp, 0o644)
         os.chown(tmp, 0, 0)
-        os.replace(tmp, SYNAPSE_MODULE)
+        os.replace(tmp, target)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -313,40 +314,64 @@ def wait_synapse_ready() -> None:
     raise RuntimeError("synapse_health_timeout")
 
 
-def deploy_synapse_invites(module_file: Path) -> dict:
-    new_bytes = module_file.read_bytes()
-    if not SYNAPSE_MODULE.is_file():
-        raise RuntimeError("existing_synapse_invite_module_missing")
-    old_bytes = SYNAPSE_MODULE.read_bytes()
-    if old_bytes == new_bytes:
-        return {"deployed": False, "unchanged": True, "sha256": sha256_bytes(old_bytes)}
+def check_modules():
+    """从本机入口确认三个处理器均已装载，只验证未认证响应，不创建账号或邀请。"""
+    wait_synapse_ready()
+    for path, status in (("/_parallellines/tavern-account-provision/v1", 404),
+                         ("/_synapse/client/tavern-flux/v1/roles", 401),
+                         ("/_synapse/client/tavern-invites/v1/redeem", 401)):
+        result = run(["curl", "--silent", "--show-error", "--connect-timeout", "3", "--max-time", "8",
+                      "-H", "Content-Type: application/json", "-H", "Origin: https://tavern.pingxingxian.space",
+                      "-d", "{}", "-w", "\n%{http_code}", "http://127.0.0.1:13102" + path], timeout=10)
+        body, _, code = result.stdout.rpartition(b"\n")
+        if int(code) != status or (status == 404 and json.loads(body) != {"error": "not_found"}):
+            raise RuntimeError("synapse_module_route_failed:" + path)
 
-    ROLLBACK_DIR.mkdir(parents=True, exist_ok=True)
-    os.chmod(ROLLBACK_DIR, 0o700)
-    backup_path = ROLLBACK_DIR / "tavern_invites.before.py"
-    backup_path.write_bytes(old_bytes)
-    os.chmod(backup_path, 0o600)
 
-    write_synapse_module(new_bytes)
+def deploy_modules(module_file: Path, siblings: bool) -> dict:
+    """自动发布核对整组，手动旧入口只更新邀请模块；同一进程只重启一次。"""
+    names = ["tavern_invites.py"]
+    if siblings:
+        names.extend(["tavern_flux.py", "tavern_account_provision.py"])
+    old, changes = {}, {}
+    for name in names:
+        target = SYNAPSE_DIR / name
+        incoming = module_file.with_name(name) if siblings else module_file
+        if target.is_symlink() or incoming.is_symlink() or not target.is_file() or not incoming.is_file():
+            raise RuntimeError("invalid_synapse_module:" + name)
+        old[target] = target.read_bytes()
+        new = incoming.read_bytes()
+        # 旧账号安装回执记录 CRLF 原件；仅换行差异不改写、不重启。
+        if old[target].replace(b"\r\n", b"\n") != new.replace(b"\r\n", b"\n"):
+            compile(new, name, "exec")
+            changes[target] = new
+    check_modules()
+    if not changes:
+        return {"unchanged": names, "restarted": False}
+    backup = ROLLBACK_DIR / f"modules-{time.time_ns()}"
+    backup.mkdir(mode=0o700, parents=True)
+    for target in changes:
+        (backup / target.name).write_bytes(old[target])
+    started = False
     try:
-        run([
-            "docker", "exec", "--user", "991:991", SYNAPSE_CONTAINER,
-            "python", "-B", "-c",
-            'from data.tavern_invites import TavernInvites; assert TavernInvites.__name__ == "TavernInvites"',
-        ], timeout=35)
+        for target, content in changes.items():
+            write_synapse_module(target, content)
+        run(["docker", "exec", "--user", "991:991", SYNAPSE_CONTAINER, "python", "-B", "-c",
+             "from data.tavern_invites import TavernInvites; from data.tavern_flux import TavernFlux; "
+             "from data.tavern_account_provision import TavernAccountProvision"], timeout=65)
+        started = True
         run(["docker", "restart", SYNAPSE_CONTAINER], timeout=90)
-        wait_synapse_ready()
+        check_modules()
+        if any(p.read_bytes() != v for p, v in changes.items()):
+            raise RuntimeError("synapse_module_changed")
     except Exception:
-        write_synapse_module(old_bytes)
-        run(["docker", "restart", SYNAPSE_CONTAINER], timeout=90, check=False)
+        for target in changes:
+            write_synapse_module(target, old[target])
+        if started:
+            run(["docker", "restart", SYNAPSE_CONTAINER], timeout=90)
+        check_modules()
         raise
-
-    return {
-        "deployed": True,
-        "before_sha256": sha256_bytes(old_bytes),
-        "after_sha256": sha256_bytes(new_bytes),
-        "restarted": True,
-    }
+    return {"modules": [p.name for p in changes], "backup": backup.name, "restarted": True}
 
 
 def main() -> int:
@@ -355,6 +380,7 @@ def main() -> int:
     parser.add_argument("--synapse-invites", type=Path, default=None)
     parser.add_argument("--static-release", default=None, help="GitHub run-attempt; automatic Element only")
     parser.add_argument("--rollback-static", default=None, help="restore the prior entry of this GitHub run-attempt")
+    parser.add_argument("--with-siblings", action="store_true")
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise RuntimeError("root_required")
@@ -372,7 +398,7 @@ def main() -> int:
     elif args.element_tar is not None:
         result["element"] = deploy_element(args.element_tar)
     if args.synapse_invites is not None:
-        result["synapse_invites"] = deploy_synapse_invites(args.synapse_invites)
+        result["synapse_invites"] = deploy_modules(args.synapse_invites, args.with_siblings)
     print(json.dumps(result, sort_keys=True))
     return 0
 

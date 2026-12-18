@@ -42,11 +42,12 @@ def client(url: str) -> Redis:
     )
 
 
-async def limit(url: str, uid: str) -> None:
-    """每账号每分钟最多 30 个写请求，含无效操作与重试。"""
+async def limit(url: str, uid: str, *, chat: bool = False) -> None:
+    """共养互动与试聊分别按账号限频，每个窗口最多 30 次。"""
+    prefix = "afei:chat:limit" if chat else "afei:limit"
     try:
         async with asyncio.timeout(2):
-            count = await client(url).eval(LIMIT, 1, f"afei:limit:{uid}")
+            count = await client(url).eval(LIMIT, 1, f"{prefix}:{uid}")
     except (RedisError, TimeoutError, ValueError) as exc:
         raise AppError("afei_busy", "暂时无法互动，请稍后重试。", status_code=503) from exc
     if count > 30:

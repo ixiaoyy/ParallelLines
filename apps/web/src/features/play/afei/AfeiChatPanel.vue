@@ -59,8 +59,8 @@ async function send(text = draft.value) {
     if (request !== controller || checkSession()) return;
     failure.value = error instanceof ApiError && error.status === 401
       ? "登录失效，请重新登录。"
-      : error instanceof ApiError && error.code === "afei_chat_preview_only"
-        ? error.message
+      : error instanceof ApiError && error.status === 429
+        ? "聊得太快了，过会儿再来。"
         : "这句没聊成，原话还在，可以再发一次。";
   } finally {
     if (request === controller) {

@@ -19,6 +19,7 @@ from app.api.v1 import parallel_life as api
 from app.api.v1.dependencies import get_current_user
 from app.core.exceptions import AppError
 from app.db.session import get_session
+from app.services.life_fantasy import QUESTIONS, FantasyInput, fantasy_prompt
 from app.services.parallel_life import PRESETS, LifeInput, prepare_life
 from app.services.portrait import BANK, PortraitInput, portrait_deck, portrait_prompt
 from app.services.workspace_ai_policy import WorkspaceAiPolicy
@@ -247,6 +248,70 @@ async def test_quote_render_replay(monkeypatch):
         assert (await client.post(render, json=payload)).status_code == 200
         assert "慢热" in calls[-1]["prompt"]
         assert broker.acquire.await_count == broker.release.await_count
+
+        # 幻想卡共用文生图通道，但不可借用画像、照片或其他幻想玩法的报价。
+        monkeypatch.setattr("app.services.life_fantasy.ai_content_policy", lambda: policy)
+        assert (await client.post(url + "&fantasy=blind")).status_code == 422
+        modes = ["blind", "fortune", "dream", "soul", "alternate", "rebirth", "ideal", "guardian"]
+        for mode in modes:
+            inputs = {"mode": mode}
+            if mode in QUESTIONS:
+                deck = await client.get("/parallel-life/fantasy/questions?mode=" + mode)
+                rows = deck.json()["data"]
+                assert len(rows) == 3 and "no-store" in deck.headers["cache-control"]
+                inputs["choices"] = [row["options"][0] for row in rows]
+            if mode == "dream":
+                inputs["idea"] = "长出翅膀的书店"
+            quote = await client.post("/parallel-life/quote?fantasy=" + mode)
+            inputs["quote_id"] = quote.json()["data"]["quote_id"]
+            before = len(calls)
+            if mode == "blind":
+                for other in [body, payload, {"mode": "fortune"}]:
+                    mixed = dict(other, quote_id=inputs["quote_id"])
+                    assert (await client.post(render, json=mixed)).status_code == 409
+            for bad in [{"image": body["image"]}, {"choices": ["伪造"]}, {"idea": "测试拦截"}]:
+                assert (await client.post(render, json={**inputs, **bad})).status_code == 422
+            assert len(calls) == before
+            reply = await client.post(render, json=inputs)
+            assert reply.status_code == 200
+            assert (await client.post(render, json=inputs)).status_code == 409
+            assert len(calls) == before + 1 and set(calls[-1]) == {"prompt", "quota"}
+            assert (reply.json()["data"]["card"] is None) == (mode == "dream")
+        assert broker.acquire.await_count == broker.release.await_count
+
+
+def test_fantasy_stories():
+    """身份、画面和续集相互对应；答题选项不透传，今日命运跨日续写不换人。"""
+    cases = {
+        "blind": ({}, "奇幻生活"),
+        "fortune": ({}, "今日幸运物"),
+        "dream": ({"idea": "我住在星星里"}, "我住在星星里"),
+        "soul": ({"choices": ["钻进灌木探路", "挂门口给人指路", "你在等谁"]}, "海獭"),
+        "alternate": ({"choices": ["第一个下车", "一首没写完的歌", "在天台放场电影"]}, "造梦导演"),
+        "rebirth": ({"choices": ["海底王城", "翼人", "折叠空间"]}, "遗迹探险家"),
+        "ideal": ({"choices": ["海边白屋", "花艺师", "深夜独自看星星"]}, "花艺师"),
+        "guardian": ({"choices": ["风", "秋天", "月光银"]}, "云羽龙"),
+    }
+    for mode, (fields, marker) in cases.items():
+        data = FantasyInput(mode=mode, quote_id="a" * 32, **fields)
+        prompt, card = fantasy_prompt(data, "101", "2026-12-17")
+        assert marker in prompt and len(prompt.encode()) < 8192
+        if mode in ("soul", "alternate"):
+            assert not any(value in prompt for value in data.choices)
+        else:
+            assert all(value in prompt for value in data.choices)
+        if mode == "fortune":
+            assert fantasy_prompt(data, "101", "2026-12-17")[1] == card
+            assert fantasy_prompt(data, "101", "2026-12-18")[1] != card
+        if card:
+            assert len(set(card.next_scenes)) == 2 and card.name in prompt
+        if mode in ("fortune", "blind"):
+            data.universe = card.universe
+        if mode == "blind":
+            assert fantasy_prompt(data, "102", "2026-12-17")[1] == card
+        data.scene = "乘纸船穿过云海"
+        sequel, again = fantasy_prompt(data, "101", "2026-12-18")
+        assert again == card and data.scene in sequel and "续集" in sequel
 
 
 def test_portrait_deck_and_direction():

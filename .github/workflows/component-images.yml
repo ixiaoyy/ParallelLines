@@ -1,0 +1,156 @@
+name: Publish independent service
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        type: choice
+        options: [roles, issuer, resume]
+        required: true
+      revision:
+        type: string
+        required: true
+      source_run:
+        type: string
+        required: true
+      reuse_run:
+        description: Prior failed delivery run with a successful build (requires reuse_sha256)
+        type: string
+        default: ''
+      reuse_sha256:
+        description: Original SHA-256 of image.tar.gz (not the artifact ZIP)
+        type: string
+        default: ''
+
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: service-${{ inputs.component }}
+  cancel-in-progress: false
+
+env:
+  KIND: ${{ inputs.component }}
+  REV: ${{ inputs.revision }}
+  RUN: ${{ inputs.source_run }}
+jobs:
+  build:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    outputs:
+      digest: ${{ inputs.reuse_sha256 || steps.package.outputs.digest }}
+      repo: ${{ steps.source.outputs.repo }}
+    steps:
+      - name: Pin the current public source workflow
+        id: source
+        env:
+          API_TOKEN: ${{ github.token }}
+          PRIOR: ${{ inputs.reuse_run }}
+          DIGEST: ${{ inputs.reuse_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$REV" =~ ^[0-9a-f]{40}$ && "$RUN" =~ ^[1-9][0-9]{0,19}$ ]]
+          case "$KIND" in
+            roles) repo=parallellines-entertainment ;;
+            issuer) repo=parallellines-chat ;;
+            resume) repo=parallel-lines-tools ;;
+            *) exit 1 ;;
+          esac
+          printf 'repo=%s\n' "$repo" >> "$GITHUB_OUTPUT"
+          curl -fsS -H "Authorization: Bearer $API_TOKEN" --connect-timeout 6 --max-time 25 "https://api.github.com/repos/ixiaoyy/$repo/actions/workflows/component-main.yml/runs?branch=main&event=push&per_page=1" |
+            jq -e --arg id "$RUN" --arg sha "$REV" --arg repo "ixiaoyy/$repo" '
+              .workflow_runs[0] | select((.id|tostring)==$id and .head_sha==$sha and .head_repository.full_name==$repo
+              and .event=="push" and .head_branch=="main" and (.status!="completed" or .conclusion=="success"))' >/dev/null
+          # 只复用本仓 main 同一工作流的成功构建；来源或摘要不符直接停止。
+          if [[ -n "$PRIOR" || -n "$DIGEST" ]]; then
+            [[ "$PRIOR" =~ ^[1-9][0-9]{0,19}$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+            api="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR"
+            get() { curl -fsS -H "Authorization: Bearer $API_TOKEN" --connect-timeout 6 --max-time 25 "$1"; }
+            get "$api" | jq -e '.path==".github/workflows/component-images.yml" and .event=="workflow_dispatch" and
+              .head_branch=="main" and .conclusion=="failure" and .head_repository.full_name=="ixiaoyy/ParallelLines"' >/dev/null
+            get "$api/jobs" | jq -e 'any(.jobs[]; .name=="build" and .conclusion=="success")' >/dev/null
+            get "$api/artifacts" | jq -e --arg name "image-$KIND-$REV" '
+              [.artifacts[] | select(.name==$name and .expired==false)] | length==1' >/dev/null
+          fi
+      - uses: actions/checkout@v4
+        if: inputs.reuse_run == ''
+        with:
+          repository: ixiaoyy/${{ steps.source.outputs.repo }}
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: inputs.reuse_run == '' && env.KIND == 'resume'
+        with:
+          node-version: '22.14.0'
+      - name: Build the selected service on GitHub
+        if: inputs.reuse_run == ''
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REV"
+          export IMAGE="pingx-$KIND:$REV"
+          case "$KIND" in
+            issuer)
+              docker buildx build --platform linux/amd64 --load --provenance=false \
+                --label "space.pingxingxian.component.revision=$REV" -t "$IMAGE" identity-bridge
+              docker run --rm --network none --read-only "$IMAGE" node -e "import('./identity-provider.mjs').catch(()=>process.exit(1))" ;;
+            roles|resume)
+              bash .github/scripts/build-component.sh ;;
+          esac
+          docker save "$IMAGE" | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
+      - name: Record delivery identity
+        id: package
+        if: inputs.reuse_run == ''
+        run: |
+          set -euo pipefail
+          echo "digest=$(sha256sum "$RUNNER_TEMP/image.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: inputs.reuse_run == ''
+        with:
+          path: ${{ runner.temp }}/image.tar.gz
+          name: image-${{ inputs.component }}-${{ inputs.revision }}
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run || github.run_id }}
+          name: image-${{ inputs.component }}-${{ inputs.revision }}
+          path: ${{ runner.temp }}
+      - name: Deliver only this image to its fixed Compose service
+        env:
+          API_TOKEN: ${{ github.token }}
+          REPO: ${{ needs.build.outputs.repo }}
+          SHA: ${{ needs.build.outputs.digest }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          LOGIN: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$REV" =~ ^[0-9a-f]{40}$ && "$KIND" =~ ^(roles|issuer|resume)$ && "$SHA" =~ ^[a-f0-9]{64}$ ]]
+          curl -fsS -H "Authorization: Bearer $API_TOKEN" --connect-timeout 6 --max-time 25 "https://api.github.com/repos/ixiaoyy/$REPO/actions/workflows/component-main.yml/runs?branch=main&event=push&per_page=1" |
+            jq -e --arg id "$RUN" --arg sha "$REV" '.workflow_runs[0] | select((.id|tostring)==$id and .head_sha==$sha and .conclusion=="success")' >/dev/null
+          key=$(mktemp); known=$(mktemp)
+          trap 'rm -f "$key" "$known"' EXIT
+          printf '%s\n' "$KEY" > "$key"
+          port=${PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$HOST" > "$known" 2>/dev/null
+          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          slot="$KIND-$REV-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          dir="/data/deployment/component-images/$slot"
+          cp .github/scripts/component_release.py "$RUNNER_TEMP/"
+          echo "$SHA  $RUNNER_TEMP/image.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -cf - component_release.py image.tar.gz | timeout 2400 ssh -T -p "$port" -i "$key" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known" \
+            "$LOGIN@$HOST" "set -eu; sudo -n mkdir -p -m 700 /data/deployment/component-images; sudo -n mkdir -m 700 '$dir'; \
+            sudo -n tar --no-same-owner -xf - -C '$dir'; \
+            sudo -n systemd-run --quiet --wait --unit=$slot python3 -B '$dir/component_release.py' '$SHA'"

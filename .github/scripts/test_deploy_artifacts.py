@@ -715,7 +715,10 @@ class WorkflowWiringTests(unittest.TestCase):
             self.assertIn("overwrite: true", artifact)
             download = deploy.split(f"    name: parallellines-{asset}-${{{{ env.DEPLOY_SHA }}}}\n", 1)[1]
             self.assertIn("run-id: ${{ env.SOURCE_RUN_ID }}", download.split("      - ", 1)[0])
-        self.assertEqual(deploy.count("uses: docker/build-push-action@v6"), 2)
+        self.assertEqual(deploy.count("uses: docker/build-push-action@v6"), 3)
+        self.assertEqual(deploy.count("context: ./apps/api"), 1)
+        self.assertNotIn("$COMPOSE $COMPOSE_FILES build api", deploy)
+        self.assertIn('sudo docker tag "$image" "parallellines-$service:latest"', deploy)
         for mode in ("Web", "Forum Web"):
             manual = deploy.split(
                 f"- name: Build {mode} once for an explicit manual deployment", 1

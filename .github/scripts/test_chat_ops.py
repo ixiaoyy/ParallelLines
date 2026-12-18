@@ -95,7 +95,7 @@ class ChatOpsTests(unittest.TestCase):
 
     def test_workflow_is_chat_only_and_keeps_independent_read_channel(self):
         source = (Path(__file__).parents[1] / 'workflows/chat-ops.yml').read_text(encoding='utf-8')
-        self.assertIn('options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend, prepare-responses, deploy-responses]', source)
+        self.assertIn('options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend, prepare-responses, deploy-responses, deploy-components]', source)
         self.assertIn("format('chat-read-{0}', inputs.operation)", source)
         self.assertIn("'deploy-production'", source)
         self.assertIn('fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws', source)

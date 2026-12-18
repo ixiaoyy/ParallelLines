@@ -5,7 +5,6 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response
 
 from app.api.v1.dependencies import CurrentUserDep, SessionDep, SettingsDep
-from app.core.exceptions import NotFoundError
 from app.db.base import utcnow
 from app.models.afei import AfeiProgress
 from app.schemas.afei import AfeiMe, AfeiPage, AfeiRequest, AfeiResult, AfeiUpdate
@@ -87,8 +86,9 @@ async def chat(
     settings: SettingsDep,
     current_user: CurrentUserDep,
 ) -> ApiResponse[AfeiChatReply]:
-    """本地和测试环境的模拟试聊；只读游戏记录，不扣点也不保存聊天内容。"""
-    if settings.environment not in {"local", "test"}:
-        raise NotFoundError("afei_chat_preview_only", "试聊只在本地开发和测试环境开放。")
+    """登录后的模拟试聊；只读游戏记录，不扣点也不保存聊天内容。"""
+    # 公开试聊复用现有限频，不占用共养互动的频率桶或干预值。
+    if settings.environment in {"staging", "production"}:
+        await afei_cache.limit(settings.redis_url, current_user.id, chat=True)
     response.headers["Cache-Control"] = "private, no-store"
     return ApiResponse(data=await afei_chat.chat(session, current_user.id, body))
