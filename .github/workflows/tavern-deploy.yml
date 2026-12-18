@@ -63,7 +63,7 @@ jobs:
                   (.status != "completed" or .conclusion == "success"))' >/dev/null
             matrix=$(jq -nc --argjson f "$DEPLOY_ELEMENT" --argjson b "$DEPLOY_SYNAPSE" '
               {include: ([if $f then {component:"Element",element:true,invites:false} else empty end,
-                          if $b then {component:"Synapse invites",element:false,invites:true} else empty end])}')
+                          if $b then {component:"Synapse modules",element:false,invites:true} else empty end])}')
           else
             # 保留原手动操作的组合与顺序；自动发布的两部分独立，不因某个构建失败而取消另一项。
             matrix=$(jq -nc --argjson f "$DEPLOY_ELEMENT" --argjson b "$DEPLOY_SYNAPSE" \
@@ -188,6 +188,10 @@ jobs:
           fi
           if [ "$DEPLOY_SYNAPSE" = "true" ]; then
             scp "${SCP_OPTS[@]}" "entertainment/synapse-modules/tavern_invites.py" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/tavern_invites.py"
+            if [[ -n "$SOURCE_RUN" ]]; then
+              scp "${SCP_OPTS[@]}" entertainment/synapse-modules/tavern_{flux,account_provision}.py "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/"
+              ARGS+=(--with-siblings)
+            fi
             ARGS+=(--synapse-invites "$REMOTE_DIR/tavern_invites.py")
           fi
 
