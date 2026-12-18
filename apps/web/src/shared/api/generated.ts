@@ -480,6 +480,9 @@ export interface components {
     ApiResponse_list_FableSpaceAdminAccessRow__: {
       [key: string]: unknown;
     };
+    ApiResponse_list_FantasyQuestion__: {
+      [key: string]: unknown;
+    };
     ApiResponse_list_FlagResponse__: {
       [key: string]: unknown;
     };
@@ -1503,6 +1506,10 @@ export interface components {
       locale: string;
       role: string;
       username: string;
+    };
+    FantasyQuestion: {
+      options: Array<string>;
+      title: string;
     };
     FlagCreateRequest: {
       detail?: string | null;
@@ -3564,6 +3571,9 @@ export interface paths {
     };
     "/api/v1/notifications/stream": {
       get: { response: unknown; operationId: "stream_notifications_api_v1_notifications_stream_get" };
+    };
+    "/api/v1/parallel-life/fantasy/questions": {
+      get: { response: components["schemas"]["ApiResponse_list_FantasyQuestion__"]; operationId: "fantasy_questions_api_v1_parallel_life_fantasy_questions_get" };
     };
     "/api/v1/parallel-life/portrait/questions": {
       get: { response: components["schemas"]["ApiResponse_PortraitDeck_"]; operationId: "questions_api_v1_parallel_life_portrait_questions_get" };

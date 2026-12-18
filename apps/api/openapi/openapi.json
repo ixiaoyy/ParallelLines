@@ -2133,6 +2133,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_list_FantasyQuestion__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_list_FlagResponse__": {
         "additionalProperties": true,
         "type": "object"
@@ -7189,6 +7193,27 @@
           "locale"
         ],
         "title": "FableSpaceSsoUser",
+        "type": "object"
+      },
+      "FantasyQuestion": {
+        "properties": {
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "options"
+        ],
+        "title": "FantasyQuestion",
         "type": "object"
       },
       "FlagCreateRequest": {
@@ -25903,6 +25928,64 @@
         ]
       }
     },
+    "/api/v1/parallel-life/fantasy/questions": {
+      "get": {
+        "description": "只发当前玩法的固定题目，未作答时不查询钱包或用户简介。",
+        "operationId": "fantasy_questions_api_v1_parallel_life_fantasy_questions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mode",
+            "required": true,
+            "schema": {
+              "enum": [
+                "blind",
+                "soul",
+                "rebirth",
+                "dream",
+                "ideal",
+                "fortune",
+                "alternate",
+                "guardian"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_FantasyQuestion__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Fantasy Questions",
+        "tags": [
+          "parallel-life"
+        ]
+      }
+    },
     "/api/v1/parallel-life/portrait/questions": {
       "get": {
         "description": "仅为当前账号抽取候选题，不持久化问卷，也不申请钱包额度。",
@@ -25944,6 +26027,32 @@
               "title": "Portrait",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "fantasy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "blind",
+                    "soul",
+                    "rebirth",
+                    "dream",
+                    "ideal",
+                    "fortune",
+                    "alternate",
+                    "guardian"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fantasy"
+            }
           }
         ],
         "responses": {
@@ -25981,7 +26090,7 @@
     },
     "/api/v1/parallel-life/render": {
       "post": {
-        "description": "审核照片或问卷后原子消费对应报价，串行占用该账号的工作台额度入口。",
+        "description": "审核照片、问卷或幻想设定后原子消费对应报价，串行占用该账号的工作台额度入口。",
         "operationId": "render_life_api_v1_parallel_life_render_post",
         "requestBody": {
           "content": {
@@ -26079,6 +26188,62 @@
                       "answers"
                     ],
                     "title": "PortraitInput",
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "choices": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Choices",
+                        "type": "array"
+                      },
+                      "idea": {
+                        "default": "",
+                        "maxLength": 240,
+                        "title": "Idea",
+                        "type": "string"
+                      },
+                      "mode": {
+                        "enum": [
+                          "blind",
+                          "soul",
+                          "rebirth",
+                          "dream",
+                          "ideal",
+                          "fortune",
+                          "alternate",
+                          "guardian"
+                        ],
+                        "title": "Mode",
+                        "type": "string"
+                      },
+                      "quote_id": {
+                        "pattern": "^[A-Za-z0-9_-]{32}$",
+                        "title": "Quote Id",
+                        "type": "string"
+                      },
+                      "scene": {
+                        "default": "",
+                        "maxLength": 240,
+                        "title": "Scene",
+                        "type": "string"
+                      },
+                      "universe": {
+                        "default": "",
+                        "pattern": "^(?:[0-9]{4})?$",
+                        "title": "Universe",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "quote_id",
+                      "mode"
+                    ],
+                    "title": "FantasyInput",
                     "type": "object"
                   }
                 ]

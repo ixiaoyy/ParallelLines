@@ -101,7 +101,7 @@ export const router = createRouter({
       path: "/parallel-life",
       name: "parallel-life",
       component: () => import("@/pages/parallel-life/ParallelLifePage.vue"),
-      meta: { seo: { title: "平行人生 · {siteTitle}", description: "用一张照片探索另一个世界的自己。", robots: NOINDEX_ROBOTS } },
+      meta: { seo: { title: "平行人生 · {siteTitle}", description: "拆开幻想卡包，或用照片探索另一个世界的自己。", robots: NOINDEX_ROBOTS } },
     }, {
       path: "/game-library-transfer",
       name: "game-library-transfer",

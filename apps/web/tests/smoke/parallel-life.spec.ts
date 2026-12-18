@@ -15,6 +15,7 @@ test("区分原图超限、代理拒绝与生成结果未知", async ({ page }, 
       : route.fulfill({ status: 502, json: { error: { code: "life_interrupted" } } });
   });
   await page.goto("/parallel-life");
+  await page.getByRole("button", { name: /照片卡包/ }).click();
   await page.getByText("猫化的我", { exact: true }).click();
   const input = page.locator("dialog input");
   const alert = page.locator("dialog [role=alert]");
@@ -62,6 +63,7 @@ test("一张照片、一次确认；续写与圈子同款不混用原照", async
     return route.fulfill({ json: { data: { id: "21", user_id: USER.id } } });
   });
   await page.goto("/parallel-life");
+  await page.getByRole("button", { name: /照片卡包/ }).click();
   await expect(page.locator(".life-list button")).toHaveCount(39);
   await expect(page.locator(".life-body img")).toHaveCount(0);
   await page.getByText("随机穿越", { exact: true }).click();
@@ -144,11 +146,13 @@ test("专属形象只随确认生成发送，支持改名、重用与独立删�
   });
   const dialog = page.locator("dialog");
   await page.goto("/parallel-life");
+  await page.getByRole("button", { name: /照片卡包/ }).click();
   await page.getByText("猫化的我", { exact: true }).click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("选择专属形象")).toHaveCount(0);
   await page.goto("/parallel-life?persona-preview=1");
   const pick = async () => {
+    await page.getByRole("button", { name: /照片卡包/ }).click();
     await page.getByText("猫化的我", { exact: true }).click();
     await dialog.locator("input[type=file]").setInputFiles({
       name: "portrait.png", mimeType: "image/png", buffer: Buffer.from(image.split(",")[1], "base64"),

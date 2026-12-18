@@ -6,9 +6,11 @@ import { SITE_LINKS } from "@/shared/site/links";
 import { ApiError, apiPost, hasAccessToken } from "@/shared/api/client";
 import type { ApiSchema } from "@/shared/api/generated";
 import { createSpaceJournal } from "@/features/space/api";
+import { fantasyById } from "@/features/parallel-life/fantasy";
 import { uploadFile } from "@/features/uploads/api";
 import { compress, markFavorite, ratePortrait, remove, save, UnsupportedHeic, type Persona } from "./album";
-import { daily, loginReturn, portrait, recipe, surprise, today, type Play, type Work } from "./plays";
+import { daily, loginReturn, recipe, surprise, today, type Play, type Work } from "./plays";
+import FantasyChoices from "./FantasyChoices.vue";
 import PortraitQuiz from "./PortraitQuiz.vue";
 
 import LifeFoil from "./LifeFoil.vue";
@@ -27,11 +29,14 @@ const canUsePersona = computed(() => route.query["persona-preview"] === "1" &&
   !!props.owner && ["cat", "dog", "animal"].includes(props.play.id));
 const persona = ref<Persona>();
 const originalInfo = ref("");
-const isPortrait = props.play.id === portrait.id;
+const fantasy = fantasyById.get(props.play.id);
+const isPortrait = fantasy?.kind === "portrait";
+const choices = ref<string[] | undefined>(props.work?.choices);
 const answers = ref<Record<string, string[]>>();
 const selfReview = ref("");
-const idea = ref(isPortrait ? "" : props.work?.idea || props.params?.get("idea")?.slice(0, 240) || "");
-const scene = ref(isPortrait ? "" : props.params?.get("scene")?.slice(0, 240) || "");
+// 幻想作品只从本机恢复梦境与选择，忽略外链夹带的私人输入。
+const idea = ref(props.work?.idea ?? (fantasy ? "" : props.params?.get("idea")?.slice(0, 240) || ""));
+const scene = ref(fantasy ? "" : props.params?.get("scene")?.slice(0, 240) || "");
 const pending = ref("");
 const error = ref("");
 const message = ref("");
@@ -41,12 +46,17 @@ const sharing = ref(false);
 const published = ref(false);
 const unsaved = ref(false);
 const card = computed(() => work.value?.card);
-const universe = props.play.id === surprise.id ? props.params?.get("universe") || "" : "";
+const universe = [surprise.id, "blind"].includes(props.play.id) ? props.params?.get("universe") || "" : "";
 const isBlind = [surprise.id, daily.id].includes(props.play.id);
-const sameScene = props.params?.has("scene");
+const sameScene = !fantasy && props.params?.has("scene");
 const title = computed(() => continuing.value ? "续写人生" : props.play.title);
-const ready = computed(() => isPortrait ? !!answers.value : !!photo.value && (props.play.id !== "custom" || !!idea.value.trim()) &&
-  (!(continuing.value || sameScene) || !!scene.value.trim()));
+const ready = computed(() => {
+  if ((continuing.value || sameScene) && !scene.value.trim()) return false;
+  if (isPortrait) return !!answers.value;
+  if (fantasy?.kind === "write") return !!idea.value.trim();
+  if (fantasy) return fantasy.kind === "instant" || !!choices.value;
+  return !!photo.value && (props.play.id !== "custom" || !!idea.value.trim());
+});
 const result = computed(() => work.value && !continuing.value ? work.value : null);
 const router = useRouter();
 const needsConversion = ref(false);
@@ -67,7 +77,11 @@ async function login() {
 const session = new AbortController();
 const fields = [["物种", "species"], ["职业", "job"], ["常驻地点", "home"], ["特殊能力", "gift"], ["人生格言", "motto"]] as const;
 
-onMounted(() => dialog.value?.showModal());
+onMounted(() => {
+  dialog.value?.showModal();
+  // 免答题玩法打开时只询价，图鉴重看和当日复看均不再申请报价。
+  if (!work.value && (fantasy?.kind === "instant" || fantasy?.kind === "write")) void getQuote();
+});
 onUnmounted(() => session.abort());
 // 选择照片后只询价一次，编辑故事或试选分支不会触发网络请求。
 watch(photo, value => { if (value && !quote.value) void getQuote(); });
@@ -79,13 +93,20 @@ function completeQuiz(values?: Record<string, string[]>) {
   if (values && !quote.value) void getQuote();
 }
 
+/** 仅完整选项可提交；回改、重新随机沿用尚未消费的同玩法报价。 */
+function completeChoices(values?: string[]) {
+  choices.value = values;
+  error.value = "";
+  if (values && !quote.value) void getQuote();
+}
+
 /** 仅在准备好后询价，不上传照片、问卷或自评。 */
 async function getQuote() {
-  if (session.signal.aborted || !props.owner) return;
+  if (session.signal.aborted || !props.owner || pending.value) return;
   error.value = "";
   pending.value = "正在查询额度";
   try {
-    const path = isPortrait ? "/parallel-life/quote?portrait=true" : "/parallel-life/quote";
+    const path = "/parallel-life/quote" + (isPortrait ? "?portrait=true" : fantasy ? "?fantasy=" + fantasy.id : "");
     const offer = await apiPost<ApiSchema<"LifeQuote">, object>(path, {}, {
       signal: AbortSignal.any([session.signal, AbortSignal.timeout(15_000)]),
     });
@@ -131,12 +152,18 @@ async function generate() {
   pending.value = isPortrait ? "正在画你的肖像，请留在此页" : "正在穿越，请留在此页";
   message.value = error.value = "";
   try {
-    // 问卷不复用同款或续写字段，避免把自评写入图鉴或分享链接。
+    // 三种输入互斥；幻想续写只发原设定与下一幕，不上传照片或上一次成片。
+    const base = { quote_id: offer.quote_id, mode: props.play.id };
     const payload = isPortrait ? {
-      quote_id: offer.quote_id, mode: portrait.id, answers: answers.value,
+      ...base, answers: answers.value,
       ...(selfReview.value.trim() ? { self_review: selfReview.value.trim() } : {}),
+    } : fantasy ? {
+      ...base, choices: choices.value,
+      ...(fantasy.kind === "write" ? { idea: idea.value.trim() } : {}),
+      ...(continuing.value ? { scene: scene.value.trim() } : {}),
+      ...(fantasy.kind === "instant" ? { universe: card.value?.universe || universe } : {}),
     } : {
-      quote_id: offer.quote_id, image: photo.value, mode: props.play.id,
+      ...base, image: photo.value,
       // 仅在本次明确选择时附带形象；续写、分享和询价不带本机形象。
       reference: continuing.value ? undefined : persona.value?.image,
       idea: idea.value.trim(), scene: scene.value.trim(), continuation: continuing.value, universe: card.value?.universe || universe,
@@ -148,7 +175,8 @@ async function generate() {
     // 每张新成片只定档一次；重试保存和重看均复用，普通、闪卡、隐藏分别占 89%、10%、1%。
     const roll = Math.random();
     work.value = { ...data, foilTier: roll < 0.01 ? 2 : roll < 0.11 ? 1 : 0, mode: props.play.id, owner: props.owner, created: Date.now(),
-      id: crypto.randomUUID(), idea: idea.value.trim(), scene: scene.value.trim(), favorite: false };
+      id: crypto.randomUUID(), idea: idea.value.trim(), scene: scene.value.trim(), favorite: false,
+      ...(choices.value ? { choices: choices.value } : {}) };
     continuing.value = false;
     persona.value = undefined;
     unsaved.value = true;
@@ -157,12 +185,13 @@ async function generate() {
     selfReview.value = "";
     published.value = false;
     await storeWork(false);
-    // 猜画像直接展示五官和评价；照片玩法仍先拆包。
+    // 猜画像直接展示五官和评价；其他玩法仍先拆包。
     if (!isPortrait && !session.signal.aborted && !unsaved.value) showingFoil.value = true;
   } catch (e) {
     // 代理也可能直接返回没有业务错误码的 413；不将请求上限当作原图上限。
     if (e instanceof ApiError && e.status === 413) {
-      error.value = isPortrait ? "画像请求过长，请精简自评。" : "生成请求超过服务大小限制，请缩小照片后重试。";
+      error.value = isPortrait ? "画像请求过长，请精简自评。" : fantasy
+        ? "创作请求过长，请精简文字。" : "生成请求超过服务大小限制，请缩小照片后重试。";
     } else if (e instanceof ApiError && e.code === "workspace_ai_invalid_image") {
       error.value = "压缩副本校验失败，请换一张照片。副本须为 JPEG，长边不超过 1600 像素、大小不超过 256 KiB。";
     } else if (e instanceof ApiError && e.code === "life_unavailable") {
@@ -219,11 +248,12 @@ async function rate(key: string, value: string) {
   }
 }
 
-/** 新一幕只使用上一张成片作为参考，不重传初始照片。 */
+/** 幻想续写按原设定画新场景；照片卡包只使用上一张成片，不重传初始照片。 */
 async function nextScene() {
   if (!work.value) return;
   scene.value = message.value = "";
   continuing.value = true;
+  if (fantasy) return getQuote();
   try {
     await select(await (await fetch(work.value.image)).blob());
   } catch {
@@ -246,7 +276,8 @@ async function publish() {
     if (session.signal.aborted) return;
     const uploaded = await uploadFile(new File([blob], blob.type === "image/png" ? "life.png" : "life.jpg", { type: blob.type }), "space_image");
     if (session.signal.aborted || !hasAccessToken() || !uploaded.is_image || !uploaded.url) throw new Error();
-    const text = current.card ? current.card.name + " · " + current.card.job + "。 " + current.card.story : props.play.title;
+    // 幻想作品的梦境、选择和续写都留在本机，不把用户的设定写入公开动态。
+    const text = current.card && !fantasy ? current.card.name + " · " + current.card.job + "。 " + current.card.story : props.play.title;
     const post = await createSpaceJournal({
       entry_date: today(), content: "平行人生 · " + text + "（AI 创作）\n" + recipe(current),
       tags: ["平行人生"], visibility: "public", media_urls: [uploaded.url],
@@ -284,7 +315,8 @@ function close() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="life-studio" :class="{ compact: !photo && !result, unwrapping: showingFoil, 'portrait-dialog': isPortrait }"
+  <dialog ref="dialog" class="life-studio" :class="{ compact: !photo && !result, unwrapping: showingFoil,
+    'portrait-dialog': isPortrait, 'fantasy-dialog': fantasy && !isPortrait && !result }"
     :aria-label="title" @cancel.prevent="close" @click.self="close">
     <LifeFoil v-if="showingFoil && result" :work="result" @done="showingFoil = false"
       @failed="showingFoil = false; message = '当前设备无法展示 3D 闪卡，已保留成片。'" />
@@ -297,10 +329,10 @@ function close() {
       </div>
       <div class="life-controls">
         <template v-if="!isPortrait || result || !owner">
-          <span v-if="!result && !photo" class="life-icon" aria-hidden="true">{{ play.icon }}</span>
-          <small v-if="card">平行宇宙 #{{ card.universe }}</small>
-          <small v-else>{{ result ? 'AI 创作 · ' + result.day : params ? '同款穿越' : '平行人生' }}</small>
-          <h2 id="life-title">{{ result && card ? card.name : title }}</h2>
+          <span v-if="!result && !photo && !fantasy" class="life-icon" aria-hidden="true">{{ play.icon }}</span>
+          <small v-if="card">{{ fantasy ? play.title + ' · ' : '' }}平行宇宙 #{{ card.universe }}</small>
+          <small v-else>{{ result ? 'AI 创作 · ' + result.day : params ? '同款穿越' : fantasy ? '幻想卡包' : '照片卡包' }}</small>
+          <h2 id="life-title"><span v-if="fantasy && !result" aria-hidden="true">{{ play.icon }} </span>{{ result && card ? card.name : title }}</h2>
         </template>
         <template v-if="result">
           <template v-if="card">
@@ -341,7 +373,9 @@ function close() {
             <button class="life-secondary" @click="storeWork(false)">重试保存 · 不扣额度</button>
           </template>
           <template v-if="sharing">
-            <p>{{ isPortrait ? '仅公开画像和玩法入口，不分享答案、自评或相似度评价。' : '作品和同款玩法（含自定义设想、身份编号及续写场景）将公开发布到圈子。请确认已获得相关人员同意。' }}</p>
+            <p v-if="isPortrait">仅公开画像和玩法入口，不分享答案、自评或相似度评价。</p>
+            <p v-else-if="fantasy">将公开成片和玩法入口{{ play.id === 'blind' ? '（含宇宙编号）' : '' }}，不附带答案、梦境原文或续写文字。</p>
+            <p v-else>作品和同款玩法（含自定义设想、身份编号及续写场景）将公开发布到圈子。请确认已获得相关人员同意。</p>
             <button class="life-primary" :disabled="!!pending" @click="publish">确认公开发布</button>
             <button :disabled="!!pending" @click="sharing = false">取消</button>
           </template>
@@ -360,11 +394,16 @@ function close() {
           </button>
         </PortraitQuiz>
         <template v-else>
-          <p v-if="isPortrait">选几道日常问题，让 AI 猜一张你的肖像。不需要照片。</p>
+          <p v-if="fantasy && !continuing">{{ universe ? '不需要照片，重新画出这个宇宙的角色。' : fantasy.intro }}</p>
           <p v-if="isBlind && !continuing">{{ universe ? '用你的照片走进同一个宇宙。' : play.id === 'daily' ? '每天一个新身份。今日作品可以在本机图鉴里重温。' : '下一次醒来，你会住在哪里，做着什么工作？生成后揭晓你的身份卡。' }}</p>
           <p v-if="play.group === 4">年龄变化为 AI 模拟，不代表真实过去或未来。</p>
           <template v-if="owner">
+            <FantasyChoices v-if="fantasy && !continuing && ['quiz', 'build'].includes(fantasy.kind)"
+              :play="fantasy" :busy="!!pending" @complete="completeChoices" />
             <fieldset :disabled="!!pending">
+              <label v-if="fantasy?.kind === 'write' && !continuing">我的梦 <small>{{ idea.length }} / 240</small>
+                <textarea v-model="idea" maxlength="240" placeholder="我坐上了一条鲸鱼，穿过晾满星星的小巷…" />
+              </label>
               <label v-if="play.id === 'custom' && !continuing">假如我…
                 <textarea v-model="idea" maxlength="240" placeholder="住在月球，在陨石坑边开花店" />
               </label>
@@ -376,7 +415,7 @@ function close() {
               <label v-if="continuing || sameScene">下一幕
                 <textarea v-model="scene" maxlength="240" placeholder="傍晚下班，骑车去海边看日落…" />
               </label>
-              <template v-if="!continuing">
+              <template v-if="!fantasy && !continuing">
                 <input ref="upload" hidden type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                   @change="select(($event.target as HTMLInputElement).files?.[0])" />
                 <button class="life-secondary" @click="upload?.click()"><PictureOutlined /> {{ photo ? '更换照片' : '选择' + play.input }}</button>
@@ -386,11 +425,14 @@ function close() {
                   rel="noopener noreferrer">打开工具箱转 JPG ↗</a>
               </template>
               <LifePersona v-if="canUsePersona && !continuing" v-model="persona" :owner="owner" :mode="play.id" />
-              <small v-if="persona && !continuing">确认生成时会发送新照片和形象的压缩副本。尽量保留品种与花纹，动作和场景跟随新照片。请确保两张图均已获授权。</small>
+              <small v-if="fantasy && continuing">只沿用文字设定，不上传上一张图。新画面的细节可能不同。</small>
+              <small v-else-if="fantasy && fantasy.kind === 'instant'">确认后由 AI 画一张专属闪卡，拆包和重看不另扣额度。</small>
+              <small v-else-if="fantasy">确认后提交{{ fantasy.kind === 'write' ? '梦境' : '选择' }}生成闪卡，设定随作品保存在本机，可用于续写。</small>
+              <small v-else-if="persona && !continuing">确认生成时会发送新照片和形象的压缩副本。尽量保留品种与花纹，动作和场景跟随新照片。请确保两张图均已获授权。</small>
               <small v-else>请使用已获授权的照片。确认生成后，压缩副本将发往云端模型处理。</small>
-              <small>生成后拆开专属闪卡。款式仅影响卡面装饰，拆包和重看不另扣额度。</small>
+              <small v-if="!fantasy">生成后拆开专属闪卡。款式仅影响卡面装饰，拆包和重看不另扣额度。</small>
               <button v-if="ready && !quote && !pending" class="life-secondary" @click="getQuote">重新询价</button>
-              <button v-else class="life-primary" :disabled="!ready || !quote" @click="generate">
+              <button v-else-if="fantasy?.kind !== 'quiz' || choices" class="life-primary" :disabled="!ready || !quote" @click="generate">
                 {{ quote ? '生成 1 张 · 预计 ' + quote.quota.toLocaleString() + ' 额度' : '生成 1 张' }}
               </button>
               <button v-if="continuing" @click="continuing = false; photo = ''; quote = undefined; error = ''">返回作品</button>

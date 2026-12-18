@@ -1,5 +1,6 @@
 import type { ApiSchema } from "@/shared/api/generated";
 import { SITE_LINKS } from "@/shared/site/links";
+import { fantasyById, fantasyPlays } from "@/features/parallel-life/fantasy";
 
 export const categories = ["全部", "万物化身", "另一个时代", "平行职业", "时光旅行", "双人世界"];
 export interface Play {
@@ -54,8 +55,7 @@ export const plays: Play[] = [
 export const surprise = { id: "random", title: "随机穿越", icon: "🎲", group: 0, input: "单人照" };
 export const daily = { ...surprise, id: "daily", title: "每日穿越", icon: "📅" };
 export const custom = { ...surprise, id: "custom", title: "自定义假如", icon: "🪄", input: "参考照" };
-export const portrait = { ...surprise, id: "portrait", title: "猜猜我的长相", icon: "✏️", input: "" };
-export const byId = new Map([...plays, surprise, daily, custom, portrait].map(play => [play.id, play]));
+export const byId = new Map<string, Play>([...plays, surprise, daily, custom, ...fantasyPlays].map(play => [play.id, play]));
 export interface PortraitFeedback {
   overall: string;
   traits: Record<string, string>;
@@ -70,14 +70,17 @@ export type Work = ApiSchema<"LifeResult"> & {
   foilTier?: 0 | 1 | 2; // 普通、闪卡、隐藏；旧图鉴没有此字段。
   created: number;
   feedback?: PortraitFeedback;
+  choices?: string[]; // 仅本机幻想作品续写时复用，不进入同款链接。
 };
 export type Entry = Omit<Work, "image"> & { thumb: string };
 
 /** 同款只带创作参数，编号可公开复现；文字放在片段中，不进入服务器路径。 */
 export function recipe(work: Pick<Work, "mode" | "idea" | "scene"> & { card: { universe: string } | null }): string {
-  const params = new URLSearchParams({ play: work.card ? "random" : work.mode });
-  if (work.card) params.set("universe", work.card.universe);
-  if (work.mode !== portrait.id) {
+  const fantasy = fantasyById.has(work.mode);
+  const params = new URLSearchParams({ play: !fantasy && work.card ? "random" : work.mode });
+  // 幻想同款只允许盲盒公开宇宙编号。今日命运取读者当日身份，其余从空白题目重新创作。
+  if (work.card && (!fantasy || work.mode === "blind")) params.set("universe", work.card.universe);
+  if (!fantasy) {
     if (work.idea) params.set("idea", work.idea);
     if (work.scene) params.set("scene", work.scene);
   }

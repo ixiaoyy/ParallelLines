@@ -4,6 +4,7 @@ import asyncio
 import json
 import secrets
 import time
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Request, Response
@@ -15,6 +16,13 @@ from app.api.v1.workspace_ai import Session, _json_body, _upstream_status
 from app.core.exceptions import AppError
 from app.core.security import decode_token
 from app.schemas.common import ApiResponse
+from app.services.life_fantasy import (
+    QUESTIONS,
+    FantasyInput,
+    FantasyMode,
+    FantasyQuestion,
+    fantasy_prompt,
+)
 from app.services.parallel_life import LifeIdentity, LifeInput, prepare_life, shanghai_day
 from app.services.portrait import PortraitDeck, PortraitInput, portrait_deck, portrait_prompt
 from app.services.unified_auth import resolve_main_bearer_session
@@ -26,7 +34,8 @@ from app.services.workspace_ai_image import (
 )
 
 router = APIRouter(prefix="/parallel-life", tags=["parallel-life"])
-render_input = TypeAdapter(PortraitInput | LifeInput)
+render_input = TypeAdapter(PortraitInput | FantasyInput | LifeInput)
+TextMode = Literal["portrait"] | FantasyMode
 
 
 class LifeQuote(BaseModel):
@@ -59,16 +68,27 @@ async def questions(response: Response, user: CurrentUserDep):
     return ApiResponse(data=portrait_deck(str(user.id), user.bio))
 
 
-def _quote_key(sid: str, key: str, portrait: bool) -> str:
-    """文生图独立使用会话报价，不改变在途照片报价的键。"""
-    prefix = "life:portrait" if portrait else "life:quote"
+@router.get("/fantasy/questions", response_model=ApiResponse[list[FantasyQuestion]])
+async def fantasy_questions(mode: FantasyMode, response: Response, _user: CurrentUserDep):
+    """只发当前玩法的固定题目，未作答时不查询钱包或用户简介。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return ApiResponse(data=QUESTIONS.get(mode, []))
+
+
+def _quote_key(sid: str, key: str, mode: TextMode | None) -> str:
+    """幻想卡按玩法和会话隔离，保留猜长相与照片在途报价的键。"""
+    prefix = "life:portrait" if mode == "portrait" else "life:quote"
+    if mode and mode != "portrait":
+        prefix = f"life:fantasy:{mode}"
     return f"{prefix}:{sid}:{key}"
 
 
-async def _exchange(broker: WorkspaceAi, claims: dict, payload: dict, *, portrait: bool) -> dict:
+async def _exchange(
+    broker: WorkspaceAi, claims: dict, payload: dict, *, text: TextMode | None
+) -> dict:
     """一次票据对应一次请求；只允许预估额度或有界的单张图片响应。"""
     quote = payload.get("quote") is True
-    operation = "generations" if portrait else "edits"
+    operation = "generations" if text else "edits"
     wire = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     ticket = await broker.issue(claims, wire)
     try:
@@ -87,13 +107,12 @@ async def _exchange(broker: WorkspaceAi, claims: dict, payload: dict, *, portrai
             ) as upstream:
                 # 内部代理可能直接返回 HTML 413；不透传正文，也不把限额误报成服务故障。
                 if upstream.status_code == 413 and not quote:
-                    raise AppError(
-                        "life_request_too_large",
-                        "画像请求过长，请精简自评。"
-                        if portrait
-                        else "生成请求超过服务大小限制，请缩小照片后重试。",
-                        status_code=413,
-                    )
+                    message = "生成请求超过服务大小限制，请缩小照片后重试。"
+                    if text == "portrait":
+                        message = "画像请求过长，请精简自评。"
+                    elif text:
+                        message = "请精简创作文字。"
+                    raise AppError("life_request_too_large", message, status_code=413)
                 if upstream.status_code == 409:
                     raise AppError("life_requote", "价格已更新，请重新确认。", status_code=409)
                 if upstream.status_code != 200:
@@ -133,19 +152,23 @@ async def quote_life(
     session: Session,
     token: TokenDep,
     portrait: bool = False,
+    fantasy: FantasyMode | None = None,
 ):
     """预估一张作品所需钱包额度；短期报价只供同一会话确认一次。"""
     response.headers["Cache-Control"] = "private, no-store"
+    if portrait and fantasy:
+        raise AppError("life_invalid_mode", "一次只能选择一个玩法。", status_code=422)
     claims = await _account(settings, session, token)
     broker = WorkspaceAi(settings)
-    result = await _exchange(broker, claims, {"quote": True}, portrait=portrait)
+    text: TextMode | None = "portrait" if portrait else fantasy
+    result = await _exchange(broker, claims, {"quote": True}, text=text)
     quota = result.get("quota")
     if type(quota) is not int or quota <= 0:
         raise unavailable()
     key = secrets.token_urlsafe(24)
     try:
         if not await broker.redis.set(
-            _quote_key(claims["sid"], key, portrait), quota, nx=True, ex=300
+            _quote_key(claims["sid"], key, text), quota, nx=True, ex=300
         ):
             raise unavailable()
     except RedisError:
@@ -162,7 +185,11 @@ async def quote_life(
             "content": {
                 "application/json": {
                     "schema": {
-                        "oneOf": [LifeInput.model_json_schema(), PortraitInput.model_json_schema()],
+                        "oneOf": [
+                            LifeInput.model_json_schema(),
+                            PortraitInput.model_json_schema(),
+                            FantasyInput.model_json_schema(),
+                        ],
                     }
                 }
             },
@@ -172,7 +199,7 @@ async def quote_life(
 async def render_life(
     request: Request, response: Response, settings: SettingsDep, session: Session, token: TokenDep
 ):
-    """审核照片或问卷后原子消费对应报价，串行占用该账号的工作台额度入口。"""
+    """审核照片、问卷或幻想设定后原子消费对应报价，串行占用该账号的工作台额度入口。"""
     response.headers["Cache-Control"] = "private, no-store"
     claims = await _account(settings, session, token)
     try:
@@ -182,9 +209,11 @@ async def render_life(
             "life_invalid", "请检查玩法、照片、答题选项或文字长度。", status_code=422
         ) from None
     sub, day = claims["sub"], shanghai_day()
-    portrait = isinstance(data, PortraitInput)
+    text = None if isinstance(data, LifeInput) else data.mode
     if isinstance(data, PortraitInput):
         prompt, card = portrait_prompt(data), None
+    elif isinstance(data, FantasyInput):
+        prompt, card = fantasy_prompt(data, sub, day)
     else:
         prompt, card = prepare_life(data, sub, day)
     broker = WorkspaceAi(settings)
@@ -201,11 +230,11 @@ async def render_life(
                     normalize_workspace_image, data.reference, reference=True
                 )
                 payload["reference"] = reference.removeprefix(IMAGE_PREFIX)
-        quota = await broker.redis.getdel(_quote_key(claims["sid"], data.quote_id, portrait))
+        quota = await broker.redis.getdel(_quote_key(claims["sid"], data.quote_id, text))
         if quota is None:
             raise AppError("life_requote", "报价已使用或过期，请重新询价。", status_code=409)
         result = await _exchange(
-            broker, claims, {**payload, "quota": int(quota)}, portrait=portrait
+            broker, claims, {**payload, "quota": int(quota)}, text=text
         )
         # 网关已解码验证过尺寸和格式；不跟随第三方链接，不把上游元数据暴露给浏览器。
         encoded = result["data"][0]["b64_json"]
