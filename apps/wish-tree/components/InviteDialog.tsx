@@ -1,58 +1,70 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useStore} from '../store';
-import {addItem,AuthRequiredError,clearMainAuthCache,createMyTree,fetchMyTree,issue,snapshot,type Draft} from '../utils/sharedTree';
-import {invitationUrl,treeVisitor} from '../utils/inviteIdentity';
+import {addItem,AuthRequiredError,clearMainAuthCache,createGuest,createMyTree,fetchMyTree,issue,snapshot,type Draft} from '../utils/sharedTree';
+import {beginAnotherTree,creatorVisitor,invitationUrl,ownedTrees,previousTree,selectOwnedTree,treeVisitor} from '../utils/inviteIdentity';
 import {sharedPlace} from '../utils/wishBranches';
 import InviteLink from './InviteLink';
 
-type AuthState='loading'|'unauthenticated'|'ready'|'error';
+type Mode='loading'|'account'|'guest'|'error';
 
-/** 每个主站账号对应唯一一棵共建树；私有内容默认都不选，创建和上传均可重试。 */
+/** 已登录主站账号对应唯一一棵共建树；未登录仍沿用原免登录分享。 */
 export default function InviteDialog({close}:{close:()=>void}){
  const {language,wishCards,uploadedPhotoUrls,uploadedPhotoNames}=useStore();
  const zh=language==='zh',dialog=useRef<HTMLDialogElement>(null);
- const [authState,setAuthState]=useState<AuthState>('loading');
+ const [mode,setMode]=useState<Mode>('loading');
  const [id,setId]=useState<string|null>(null);
  const [title,setTitle]=useState(zh?'我们的圣诞树':'Our Christmas tree');
  const [picked,setPicked]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const inflight=useRef(false);
- const loadMine=useCallback(async(forceRefresh=false,signal?:AbortSignal)=>{
-   setAuthState('loading');setError('');
+ const intent=useRef('');
+ const loadSession=useCallback(async(forceRefresh=false,signal?:AbortSignal)=>{
+   setMode('loading');setError('');
    if(forceRefresh)clearMainAuthCache();
    try{
      const mine=await fetchMyTree(signal);
      if(signal?.aborted)return;
      setId(mine?.share_id??null);
      if(mine?.title)setTitle(mine.title);
-     setAuthState('ready');
+     setMode('account');
    }catch(e){
      if(signal?.aborted)return;
-     if(e instanceof AuthRequiredError){setId(null);setAuthState('unauthenticated');return;}
-     setError(issue(e));setAuthState('error');
+     if(e instanceof AuthRequiredError){
+       setId(previousTree());
+       setMode('guest');
+       return;
+     }
+     setError(issue(e));setMode('error');
    }
  },[]);
  useEffect(()=>{
    dialog.current?.showModal();
    const controller=new AbortController();
-   void loadMine(false,controller.signal);
+   void loadSession(false,controller.signal);
    return ()=>controller.abort();
- },[loadMine]);
+ },[loadSession]);
  const options=[...wishCards.map(w=>({key:'wish:'+w.id,text:w.text,photo:'',branch:w.branch})),
  ...uploadedPhotoUrls.map((url,i)=>({key:url,text:uploadedPhotoNames[url]||`Photo ${i+1}`,photo:url,branch:undefined}))];
- const loginUrl='/auth?redirect='+encodeURIComponent(location.pathname+location.search+location.hash);
  function toggle(key:string){setPicked(old=>old.includes(key)?old.filter(k=>k!==key):[...old,key]);}
  async function publish(){
    if(inflight.current)return;inflight.current=true;setBusy(true);setError('');
    try{
-     let shareId=id;
-     if(!shareId){
-       const created=await createMyTree(title.trim()||(zh?'我们的圣诞树':'Our Christmas tree'));
-       shareId=created.share_id;
-       setId(created.share_id);
-       setTitle(created.title);
+     const fallbackTitle=zh?'我们的圣诞树':'Our Christmas tree';
+     let access:{share:string;visitor:string};
+     if(mode==='account'){
+       let shareId=id;
+       if(!shareId){
+         const created=await createMyTree(title.trim()||fallbackTitle);
+         shareId=created.share_id;
+         setId(created.share_id);
+         setTitle(created.title);
+       }
+       access={share:shareId,visitor:treeVisitor(shareId).id};
+     }else{
+       // 未登录沿用原匿名共建；已选树以面板显示的链接为准。
+       access=id?{share:id,visitor:treeVisitor(id).id}:await createGuest(title.trim()||fallbackTitle,intent.current||=creatorVisitor());
+       setId(access.share);
      }
-     const access={share:shareId,visitor:treeVisitor(shareId).id};
-     const tag=(key:string)=>shareId+':'+key;
+     const tag=(key:string)=>access.share+':'+key;
      const selected=options.filter(o=>picked.includes(o.key)&&!published.has(tag(o.key)));
      if(!selected.length)return;
      const tree=await snapshot(access);
@@ -68,35 +80,38 @@ export default function InviteDialog({close}:{close:()=>void}){
        published.add(tag(o.key));drafts.delete(tag(o.key));setPicked(old=>old.filter(k=>k!==o.key));
      }
    }catch(e){
-     if(e instanceof AuthRequiredError){setId(null);setAuthState('unauthenticated');return;}
+     if(e instanceof AuthRequiredError&&mode==='account'){
+       setId(previousTree());setMode('guest');
+       setError(zh?'主站登录已失效，已切换为免登录分享。':'Your sign-in expired; switched to guest sharing.');
+       return;
+     }
      setError(issue(e));
    }finally{inflight.current=false;setBusy(false);}
  }
  return <dialog ref={dialog} className="tree-share-dialog" onCancel={e=>{if(busy)e.preventDefault();}} onClose={close} onKeyDown={e=>e.stopPropagation()} onClick={e=>{if(e.target===dialog.current&&!busy)dialog.current.close();}}>
  <header><h2>{zh?'邀请朋友共建':'Invite friends'}</h2><button type="button" disabled={busy} onClick={()=>dialog.current?.close()} aria-label={zh?'关闭邀请':'Close invitation'}>×</button></header>
- {authState==='loading'&&<p role="status">{zh?'正在确认主站账号…':'Checking your account…'}</p>}
- {authState==='unauthenticated'&&<>
-   <p>{zh?'请先登录平行线主站账号。每个账号对应唯一一棵共建圣诞树，换设备或浏览器分享的都是同一条链接。':'Sign in to your ParallelLines account first. Each account has one unique shared tree across all devices and browsers.'}</p>
-   <div className="tree-share-actions">
-     <a className="tree-share-primary" href={loginUrl} target="_top">{zh?'去登录主站':'Sign in'}</a>
-     <button type="button" onClick={()=>void loadMine(true)}>{zh?'已登录，刷新状态':'Refresh status'}</button>
-   </div>
- </>}
- {authState==='error'&&<>
+ {mode==='loading'&&<p role="status">{zh?'正在确认主站账号…':'Checking your account…'}</p>}
+ {mode==='error'&&<>
    <p role="alert">{error}</p>
    <div className="tree-share-actions">
-     <button type="button" onClick={()=>void loadMine(true)}>{zh?'重试':'Retry'}</button>
+     <button type="button" onClick={()=>void loadSession(true)}>{zh?'重试':'Retry'}</button>
    </div>
  </>}
- {authState==='ready'&&<>
-   <p>{id?(zh?'这是你主站账号唯一的共建树，拿到链接的朋友免登录就能来看、添加照片和愿望。':'This is your account’s unique shared tree. Friends with the link can visit and add photos or wishes without signing in.'):(zh?'创建后将与当前主站账号唯一绑定；拿到链接的朋友无需登录即可参与。':'Once created, this tree is uniquely bound to your account. Friends with the link can join without signing in.')}</p>
+ {(mode==='account'||mode==='guest')&&<>
+   {mode==='account'
+     ?<p>{id?(zh?'这是你主站账号唯一的共建树，拿到链接的朋友免登录就能来看、添加照片和愿望。':'This is your account’s unique shared tree. Friends with the link can visit and add photos or wishes without signing in.'):(zh?'创建后将与当前主站账号唯一绑定；拿到链接的朋友无需登录即可参与。':'Once created, this tree is uniquely bound to your account. Friends with the link can join without signing in.')}</p>
+     :<p>{zh?'拿到链接的人都能来看、添加照片和愿望，不用登录。':'Anyone with the link can visit and add photos or wishes. No account needed.'}</p>}
+   {mode==='guest'&&id&&<label>{zh?'正在邀请到':'Inviting to'} <select value={id} disabled={busy} onChange={e=>{selectOwnedTree(e.target.value);setId(e.target.value);setPicked([]);setError('');}}>
+     {ownedTrees().some(t=>t.id===id)?null:<option value={id}>{zh?'我的树':'My tree'}</option>}
+     {ownedTrees().map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>}
    {!id&&<label>{zh?'树的名字':'Tree name'}<input value={title} maxLength={60} onChange={e=>setTitle(e.target.value)} disabled={busy}/></label>}
    {!!options.length&&<fieldset disabled={busy}><legend>{zh?'带到共建树的内容（可不选）':'Include from this page (optional)'}</legend>
    {options.map(o=><label key={o.key} className="tree-share-option"><input type="checkbox" checked={Boolean(id)&&published.has(id+':'+o.key)||picked.includes(o.key)}
    disabled={Boolean(id)&&published.has(id+':'+o.key)} onChange={()=>toggle(o.key)}/>{o.photo&&<img src={o.photo} alt=""/>}<span>{o.text}</span></label>)}</fieldset>}
-   {(!id||picked.length>0)&&<button className="tree-share-primary" type="button" disabled={busy} onClick={publish}>{busy?(zh?'正在保存…':'Saving…'):id?(zh?'共享勾选的内容':'Share selected items'):(zh?'创建我的邀请链接':'Create my invitation link')}</button>}
+   {(!id||picked.length>0)&&<button className="tree-share-primary" type="button" disabled={busy} onClick={publish}>{busy?(zh?'正在保存…':'Saving…'):id?(zh?'共享勾选的内容':'Share selected items'):mode==='account'?(zh?'创建我的邀请链接':'Create my invitation link'):(zh?'创建邀请链接':'Create invitation')}</button>}
    {error&&<p role="alert">{error}</p>}
-   {id&&<><InviteLink id={id} zh={zh}/><div className="tree-share-actions"><a href={invitationUrl(id)} target="_blank" rel="noopener noreferrer">{zh?'打开共建树 ↗':'Open shared tree ↗'}</a></div></>}
+   {id&&<><InviteLink id={id} zh={zh}/><div className="tree-share-actions"><a href={invitationUrl(id)} target="_blank" rel="noopener noreferrer">{zh?'打开共建树 ↗':'Open shared tree ↗'}</a>
+   {mode==='guest'&&<button type="button" disabled={busy} onClick={()=>{try{intent.current=beginAnotherTree();setId(null);setTitle('');setPicked([]);setError('');}catch(e){setError(issue(e));}}}>{zh?'另建一棵':'Start another tree'}</button>}</div></>}
  </>}
  </dialog>;
 }

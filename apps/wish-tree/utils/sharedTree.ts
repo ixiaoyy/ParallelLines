@@ -1,3 +1,5 @@
+import { creatorVisitor, rememberCreatedTree } from './inviteIdentity';
+
 export type Place=[number,number,number];
 export interface Item {id:string;kind:'card'|'letter'|'star'|'photo';text?:string;place:Place;created_on:string;opens_on?:string;has_photo:boolean;sealed:boolean;can_remove:boolean;}
 export interface Snapshot {title:string;accepting:boolean;can_manage:boolean;items:Item[];}
@@ -123,6 +125,11 @@ async function request<T>(path:string,options:RequestInit,access?:Access,blob=fa
 
 export const fetchMyTree=(signal?:AbortSignal)=>request<AccountTree|null>('/mine',{method:'GET',signal},undefined,false,'required');
 export const createMyTree=(title:string)=>request<AccountTree>('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title})},undefined,false,'required');
+export async function createGuest(title:string,visitor=creatorVisitor()){
+  const tree=await request<AccountTree>('/guest',{method:'POST',headers:{'Content-Type':'application/json','X-Wish-Visitor':visitor},body:JSON.stringify({title})},undefined,false,'none');
+  rememberCreatedTree(tree.share_id,visitor,tree.title);
+  return {share:tree.share_id,visitor};
+}
 export const snapshot=(a:Access,signal?:AbortSignal)=>request<Snapshot>('/shared',{signal},a,false,'optional');
 export const getPhoto=(a:Access,id:string,signal:AbortSignal)=>request<Blob>('/shared/items/'+encodeURIComponent(id)+'/photo',{signal},a,true,'none');
 export const removeItem=(a:Access,id:string)=>request('/shared/items/'+encodeURIComponent(id),{method:'DELETE'},a,false,'optional');
