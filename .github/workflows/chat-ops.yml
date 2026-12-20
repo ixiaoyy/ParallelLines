@@ -61,6 +61,8 @@ jobs:
       - name: Require the current Chat main-push identity for automatic deployment
         if: inputs.source_push_run != ''
         env:
+          # 只在来源检查中使用本次工作流的只读凭据，不传给部署主机。
+          API_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.source_push_run }}
           REVISION: ${{ inputs.chat_revision }}
           OPERATION: ${{ inputs.operation }}
@@ -69,7 +71,7 @@ jobs:
           set -euo pipefail
           [[ "$OPERATION" == deploy-components && "$RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$REVISION" =~ ^[a-f0-9]{40}$ ]]
           # 延迟到达的旧任务、非 main、手动候选或其他仓库的运行不能替换生产前端。
-          curl --fail --silent --show-error --connect-timeout 5 --max-time 18 \
+          curl --fail --silent --show-error -H "Authorization: Bearer $API_TOKEN" --connect-timeout 5 --max-time 18 \
             'https://api.github.com/repos/ixiaoyy/parallellines-chat/actions/workflows/build-release-bundle.yml/runs?branch=main&event=push&per_page=1' |
             jq -e --arg run "$RUN_ID" --arg sha "$REVISION" '
               .workflow_runs[0] | select((.id | tostring) == $run and .head_sha == $sha and
