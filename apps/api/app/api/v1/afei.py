@@ -8,9 +8,15 @@ from app.api.v1.dependencies import CurrentUserDep, SessionDep, SettingsDep
 from app.db.base import utcnow
 from app.models.afei import AfeiProgress
 from app.schemas.afei import AfeiMe, AfeiPage, AfeiRequest, AfeiResult, AfeiUpdate
-from app.schemas.afei_chat import AfeiChatReply, AfeiChatRequest
+from app.schemas.afei_chat import (
+    AfeiChatReply,
+    AfeiChatRequest,
+    AfeiModelPreviewReply,
+    AfeiModelPreviewRequest,
+    AfeiRoomReply,
+)
 from app.schemas.common import ApiResponse
-from app.services import afei, afei_cache, afei_chat
+from app.services import afei, afei_cache, afei_chat, afei_model_preview
 
 router = APIRouter(prefix="/afei", tags=["afei"])
 Cursor = Annotated[int | None, Query(gt=0, le=9007199254740991)]
@@ -92,3 +98,33 @@ async def chat(
         await afei_cache.limit(settings.redis_url, current_user.id, chat=True)
     response.headers["Cache-Control"] = "private, no-store"
     return ApiResponse(data=await afei_chat.chat(session, current_user.id, body))
+
+
+@router.post("/chat/model-preview", include_in_schema=False)
+async def model_preview(
+    body: AfeiModelPreviewRequest,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+    current_user: CurrentUserDep,
+) -> ApiResponse[AfeiModelPreviewReply]:
+    """登录后的本地模型预览；实模试调须单独启用，不替代公开模拟试聊。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return ApiResponse(
+        data=await afei_model_preview.preview(session, settings, current_user.id, body)
+    )
+
+
+@router.post("/chat/room", include_in_schema=False)
+async def room_chat(
+    body: AfeiModelPreviewRequest,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+    current_user: CurrentUserDep,
+) -> ApiResponse[AfeiRoomReply]:
+    """登录房间使用专用额度，不改变原模拟接口。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return ApiResponse(
+        data=await afei_model_preview.room_chat(session, settings, current_user.id, body)
+    )

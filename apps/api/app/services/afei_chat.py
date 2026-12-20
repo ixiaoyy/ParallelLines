@@ -1,5 +1,6 @@
 """按鉴权账号和已提交世界截面取对话依据；不推进时间、不写聊天。"""
 
+from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -26,6 +27,20 @@ ACTIVITIES = {
     "startup": "筹备面摊",
     "shift": "上班",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class ChatContext:
+    """已结算世界与当前账号可见的单条依据；离开数据库会话后仍可使用。"""
+
+    topic: AfeiChatTopic
+    source: AfeiChatSource | None
+    world_version: int
+    cat_stage: int
+    occupation: str
+    action: str
+    participation: str | None
+    followup: bool
 
 
 def _event_source(entry: AfeiEvent) -> AfeiChatSource:
@@ -59,8 +74,8 @@ async def _diary_source(
     return _event_source(row) if row is not None else None
 
 
-async def chat(db: AsyncSession, uid: str, body: AfeiChatRequest) -> AfeiChatReply:
-    """用当前登录账号和一份已结算世界状态生成模拟回答；聊天记录只在请求方内存中。"""
+async def load_context(db: AsyncSession, uid: str, body: AfeiChatRequest) -> ChatContext:
+    """按登录账号和问题取已提交的依据；不推进生活、不保存任何对话。"""
     w = await get_world(db)
     topic, followup = choose_topic(body)
     source: AfeiChatSource | None = None
@@ -115,12 +130,32 @@ async def chat(db: AsyncSession, uid: str, body: AfeiChatRequest) -> AfeiChatRep
             kind="world", description=f"职业：{job} · 活动：{action}", occurred_at=w.last_tick_at
         )
 
-    return simulate_reply(
-        topic,
-        source,
+    return ChatContext(
+        topic=topic,
+        source=source,
+        world_version=w.version,
         cat_stage=stage,
         occupation=w.occupation,
         action=w.current_action,
         participation=action_type,
         followup=followup,
+    )
+
+
+async def chat(db: AsyncSession, uid: str, body: AfeiChatRequest) -> AfeiChatReply:
+    """用当前登录账号的依据生成原有模拟回答，不调用模型或保存对话。"""
+    context = await load_context(db, uid, body)
+    return simulation(context)
+
+
+def simulation(context: ChatContext) -> AfeiChatReply:
+    """降级时复用原世界截面，不重新查库。"""
+    return simulate_reply(
+        context.topic,
+        context.source,
+        cat_stage=context.cat_stage,
+        occupation=context.occupation,
+        action=context.action,
+        participation=context.participation,
+        followup=context.followup,
     )

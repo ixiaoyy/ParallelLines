@@ -8,11 +8,17 @@ import { stamp } from "./useAfeiWorld";
 const props = defineProps<{ userId?: string }>();
 type ChatRequest = ApiSchema<"AfeiChatRequest">;
 type ChatReply = ApiSchema<"AfeiChatReply">;
+type PreviewRequest = ChatRequest & { request_id: string };
+type PreviewReply = Omit<ChatReply, "mode"> & { mode: "model_preview" | "luna" | "fallback" | "simulation" };
 
+const modelPreview = import.meta.env.DEV && import.meta.env.VITE_AFEI_MODEL_PREVIEW_ENABLED === "true";
+// 发布版只由服务端决定是否使用真实额度，浏览器不接触模型密钥。
+const roomChat = import.meta.env.PROD;
+const previewFailure = "这句没拿到回复，原句重发不会重复调用模型。";
 const promptLimit = 300;
 const starters = ["今天又干了啥？", "小橘呢？", "你还记得我吗？"];
 const labels = { world: "房间状态", event: "公共日记", participation: "你的参与" };
-const turns = ref<{ id: number; question: string; answer: ChatReply }[]>([]);
+const turns = ref<{ id: number; question: string; answer: ChatReply | PreviewReply }[]>([]);
 const draft = ref("");
 const failure = ref("");
 const waiting = ref(false);
@@ -20,6 +26,7 @@ const sessionChanged = ref(false);
 const transcript = ref<HTMLDivElement>();
 const questionLength = computed(() => Array.from(draft.value.trim()).length);
 let request: AbortController | undefined;
+let pendingPreview: PreviewRequest | undefined;
 let serial = 0;
 let boundAccess = getAccessToken();
 
@@ -47,21 +54,40 @@ async function send(text = draft.value) {
   draft.value = question;
   const body: ChatRequest = { message: question, previous_topic: turns.value.at(-1)?.answer.topic };
   try {
-    const answer = await apiPost<ChatReply, ChatRequest>("/afei/chat", body, {
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
-    });
+    const options = {
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(modelPreview || roomChat ? 35_000 : 8000)]),
+    };
+    let answer: ChatReply | PreviewReply;
+    if (modelPreview || roomChat) {
+      // 上次未拿到回执时，同一原句沿用请求号和取材参数，不重复申请模型调用。
+      if (pendingPreview?.message !== question) {
+        pendingPreview = { ...body, request_id: crypto.randomUUID() };
+      }
+      const path = modelPreview ? "/afei/chat/model-preview" : "/afei/chat/room";
+      answer = await apiPost<PreviewReply, PreviewRequest>(path, pendingPreview, options);
+    } else {
+      answer = await apiPost<ChatReply, ChatRequest>("/afei/chat", body, options);
+    }
     if (request !== controller || checkSession()) return;
+    pendingPreview = undefined;
     turns.value = [...turns.value.slice(-3), { id: ++serial, question, answer }];
     draft.value = "";
     await nextTick();
     if (transcript.value) transcript.value.scrollTop = transcript.value.scrollHeight;
   } catch (error) {
     if (request !== controller || checkSession()) return;
-    failure.value = error instanceof ApiError && error.status === 401
-      ? "登录失效，请重新登录。"
-      : error instanceof ApiError && error.status === 429
-        ? "聊得太快了，过会儿再来。"
-        : "这句没聊成，原话还在，可以再发一次。";
+    if (error instanceof ApiError && error.status === 401) {
+      failure.value = "登录失效，请重新登录。";
+    } else if (error instanceof ApiError && error.status === 429) {
+      failure.value = "聊得太快了，过会儿再来。";
+    } else if (modelPreview) {
+      // 专用配置与单次名额用服务端的固定提示，网络错误不暴露网关原文。
+      failure.value = error instanceof ApiError
+        && (error.code === "afei_preview_live_config" || error.code === "afei_preview_live_used")
+        ? error.message : previewFailure;
+    } else {
+      failure.value = "这句没聊成，原话还在，可以再发一次。";
+    }
   } finally {
     if (request === controller) {
       request = undefined;
@@ -74,6 +100,7 @@ async function send(text = draft.value) {
 function clear() {
   request?.abort();
   request = undefined;
+  pendingPreview = undefined;
   waiting.value = false;
   turns.value = [];
   draft.value = "";
@@ -94,7 +121,7 @@ onUnmounted(() => {
 <template>
   <section class="afei-chat" aria-label="阿废试聊">
     <div class="chat-mode">
-      <span class="badge">模拟回复</span>
+      <span class="badge">{{ modelPreview ? "本地模型预览" : roomChat ? "阿废试聊" : "模拟回复" }}</span>
       <span>只读游戏记录 · 不扣干预点</span>
     </div>
 
@@ -103,6 +130,7 @@ onUnmounted(() => {
       <button class="login" type="button" @click="reloadRoom">刷新房间</button>
     </template>
     <template v-else-if="userId">
+      <p v-if="roomChat" class="session-note">AI 回复会将本次提问和一条相关游戏记录发给模型，请勿输入隐私信息。</p>
       <div v-if="!turns.length" class="hello">
         <b>阿废</b>
         <p>要是找我干活，我不在。聊天倒是可以。</p>
@@ -112,6 +140,8 @@ onUnmounted(() => {
           <div class="question"><b>你</b><p>{{ turn.question }}</p></div>
           <div class="answer">
             <b>阿废</b>
+            <span v-if="roomChat" class="badge">{{ turn.answer.mode === "luna" ? "AI 回复" : "模拟回复" }}</span>
+            <p v-if="turn.answer.mode === 'fallback'" class="session-note">本次改用模拟回复。</p>
             <p>{{ turn.answer.text }}</p>
             <div v-if="turn.answer.source" class="source">
               <strong>{{ labels[turn.answer.source.kind] }}</strong>

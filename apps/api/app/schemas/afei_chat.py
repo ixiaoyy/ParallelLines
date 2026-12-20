@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
@@ -17,6 +18,12 @@ class AfeiChatRequest(BaseModel):
     previous_topic: AfeiChatTopic | None = None
 
 
+class AfeiModelPreviewRequest(AfeiChatRequest):
+    """请求号由调用方生成，同账号重发时必须保留原号码与内容。"""
+
+    request_id: UUID
+
+
 class AfeiChatSource(BaseModel):
     kind: Literal["world", "event", "participation"]
     description: str
@@ -26,6 +33,27 @@ class AfeiChatSource(BaseModel):
 
 class AfeiChatReply(BaseModel):
     mode: Literal["simulation"]
+    persona_version: str
+    topic: AfeiChatTopic
+    text: str
+    source: AfeiChatSource | None
+
+
+class AfeiModelPreviewReply(BaseModel):
+    mode: Literal["model_preview"]
+    request_id: str
+    persona_version: str
+    topic: AfeiChatTopic
+    world_version: int
+    text: str
+    source: AfeiChatSource | None
+    replayed: bool = False
+
+
+class AfeiRoomReply(BaseModel):
+    """区分实模、默认模拟和异常时的模拟。"""
+
+    mode: Literal["luna", "simulation", "fallback"]
     persona_version: str
     topic: AfeiChatTopic
     text: str

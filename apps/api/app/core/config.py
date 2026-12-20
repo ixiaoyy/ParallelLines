@@ -35,6 +35,16 @@ class Settings(BaseSettings):
     workspace_ai_vision_enabled: bool = False
     # 待办解析单独启用；不影响手动待办或原有问答。
     workspace_ai_todo_enabled: bool = False
+    # 阿废模型预览默认关闭；模拟网关只接回环地址，不复用工作台令牌。
+    afei_model_preview_enabled: bool = False
+    afei_model_preview_url: str | None = None
+    afei_model_preview_token: SecretStr | None = None
+    afei_model_preview_name: str | None = None
+    # 只有 local 显式开启实模且配置阿废专用令牌，才允许一次付费试调。
+    afei_model_preview_live_enabled: bool = False
+    afei_model_preview_luna_token: SecretStr | None = None
+    # 生产房间开关与本地预览独立，关闭时只用模拟。
+    afei_room_luna_enabled: bool = False
     account_projection_enabled: bool = False
     # 只为开始时间后创建并完成验证的账号登记开户和一次性赠额；不改变历史任务。
     unified_signup_starts_at: datetime | None = None
