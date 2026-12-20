@@ -11,6 +11,8 @@ import tempfile
 UI = Path('/data/services/parallellines-chat/ui')
 PYODIDE = '/app/build/pyodide'
 UPSTREAM = 'f7ac7ee10962ddec0017f5c29b6740d9b9c5faca'
+# 只认可已在当前镜像核实的 Gemini 层，不能从待发布包自选要检查的后端文件。
+GEMINI_MANIFEST = '9334af95e995cf8426fc081f877e10a9b6f65e5d3c1d675571e3b5508746b28b'
 
 
 def exchange(left, right):
@@ -21,7 +23,7 @@ def exchange(left, right):
 
 
 def verify_tree(ops, unpacked, revision):
-    """校验来源和完整公开目录；限制为现有纯前端配方，不接受 Gemini 或后端包。"""
+    """验证公开网页及已安装的 Gemini 前置条件，不接受或执行后端发布包。"""
     check, read = ops['check'], ops['read_json']
     record = read(unpacked / 'release-input-manifest.json')
     check(set(record) == {'schema', 'chat_revision', 'frontend_manifest_sha256'} and
@@ -33,12 +35,12 @@ def verify_tree(ops, unpacked, revision):
           'chat_ui_manifest_mismatch')
     source = unpacked / 'source'
     recipe = read(source / 'deploy/frontend-release-recipe.json')
-    features = recipe['feature_order']
+    features = recipe['feature_order'] + ['gemini-live-preview']
     check(recipe['upstream_commit'] == manifest['upstream_commit'] == UPSTREAM and
           recipe['backend_contract_sha256'] == ops['CHAT_FRONTEND_BACKEND_CONTRACT'] and
           recipe['preserved_runtime'] == manifest['preserved_runtime'] == ['pyodide/'] and
           features == manifest['feature_order'] and 0 < len(features) <= 64 and
-          'gemini-live-preview' not in features,
+          len(set(features)) == len(features),
           'chat_ui_backend_contract_mismatch')
     backend = []
     for i, feature in enumerate(features):
@@ -50,6 +52,14 @@ def verify_tree(ops, unpacked, revision):
               'chat_ui_layer_changed')
         files = {k: v for k, v in layer.get('files', {}).items() if k.startswith('backend/')}
         files.update({'backend/open_webui/' + k: v for k, v in layer.get('backend', {}).items()})
+        if feature == 'gemini-live-preview':
+            # Gemini 已由独立流程装入后端；在注册锁内核对路由、实现及审计脱敏后像。
+            check(manifest['feature_manifests'][feature] == GEMINI_MANIFEST,
+                  'chat_gemini_manifest_changed')
+            required = {k: v['after_sha256'] for k, v in files.items()}
+            check(ops['source_hashes'](ops['target']()['id'], sorted(required)) == required,
+                  'chat_gemini_runtime_mismatch')
+            continue
         backend.extend([feature, k, v['before_sha256'], v['after_sha256']] for k, v in sorted(files.items()))
     check(hashlib.sha256(json.dumps(backend, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
           == ops['CHAT_FRONTEND_BACKEND_CONTRACT'], 'chat_ui_backend_changed')
@@ -72,6 +82,10 @@ def verify_tree(ops, unpacked, revision):
               'chat_ui_private_asset')
         actual[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     check(actual == expected, 'chat_ui_inventory_changed')
+    # 仅检查本次清单里的应用入口，避免旧分块残留掩盖路由丢失。
+    check(any(re.fullmatch(r'_app/immutable/entry/app\.[\w-]+\.js', name)
+              and b'/gemini-live' in (tree / name).read_bytes() for name in expected),
+          'chat_gemini_route_missing')
     return tree, expected
 
 
