@@ -71,6 +71,8 @@ concurrency:
   # 只读健康入口不等待写阶段，以便部署执行通道出错时仍可独立检查。
   group: ${{ github.event_name == 'push' && 'tools-read-inventory' || inputs.operation == 'health' && 'tools-read-health' || inputs.operation == 'main-web-inventory' && 'tools-read-main-web-inventory' || inputs.operation == 'catalog-release-inventory' && 'tools-read-catalog-release-inventory' || inputs.operation == 'inventory' && 'tools-read-inventory' || 'deploy-production' }}
   cancel-in-progress: false
+  # 保持串行写入；允许最多 100 个任务等待，避免后来的发布挤掉前一项。
+  queue: max
 
 jobs:
   inventory:
