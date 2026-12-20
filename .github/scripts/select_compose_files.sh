@@ -236,6 +236,16 @@ select_parallellines_compose_files() {
         GAMES_REDIRECT_ENABLED=true
     fi
 
+    # 仅已配置 Umami 报表的主站加载私有凭据；不依赖工作台或圈子开关。
+    if test -e .deployment/umami-report.env || test -L .deployment/umami-report.env; then
+        if test -L .deployment/umami-report.env || ! test -f .deployment/umami-report.env ||
+           ! test -s .deployment/umami-report.env || ! test -s deploy/umami/api.overlay.yaml; then
+            echo "[deploy] invalid Umami report configuration" >&2
+            return 1
+        fi
+        COMPOSE_FILES="$COMPOSE_FILES -f deploy/umami/api.overlay.yaml"
+    fi
+
     # 只在已验收私网存在时保留 AI 覆盖；配置或网络失效时不退回到未挂载的基础栈。
     if test -e .deployment/workspace-ai-enabled || test -L .deployment/workspace-ai-enabled; then
         if test -L .deployment/workspace-ai-enabled || ! test -f .deployment/workspace-ai-enabled ||

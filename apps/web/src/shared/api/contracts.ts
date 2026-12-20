@@ -1,5 +1,6 @@
 import type { UserPublic as AuthUserPublic, LoginResponse } from "@/features/auth/model";
 import type { AdminUserResponse, AdminUserUpdateRequest } from "@/features/admin/model";
+import type { AnalyticsReportResponse } from "@/features/analytics/model";
 import type { BoardResponse } from "@/features/boards/model";
 import type { AdminCatalogCategory, AdminCatalogProject } from "@/features/catalog/adminModel";
 import type {
@@ -53,6 +54,9 @@ export type ApiContractChecks = {
   >;
   adminCatalogProject: AssertApiCompatible<
     IsApiCompatible<AdminCatalogProject, components["schemas"]["AdminCatalogProjectResponse"]>
+  >;
+  adminAnalyticsReport: AssertApiCompatible<
+    IsApiCompatible<AnalyticsReportResponse, components["schemas"]["AdminAnalyticsReport"]>
   >;
   adminUserResponse: AssertApiCompatible<
     IsApiCompatible<AdminUserResponse, components["schemas"]["AdminUserResponse"]>

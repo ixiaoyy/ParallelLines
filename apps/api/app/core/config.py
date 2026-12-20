@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     games_legacy_redirect_enabled: bool = False
     games_web_app_shell_url: str | None = None
     baidu_site_verification: str | None = None
+    # 报表只在管理员请求时使用；未部署 Umami 的环境仍能启动并正常访问其他模块。
+    umami_report_website_id: str | None = None
+    umami_report_api_key: SecretStr | None = None
 
     database_url: str = "mysql+asyncmy://root:root@localhost:3306/parallellines?charset=utf8mb4"
     redis_url: str = "redis://localhost:6379/0"

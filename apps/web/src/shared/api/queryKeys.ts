@@ -60,6 +60,8 @@ export const queryKeys = {
   adminFableSpaceAccessGrants: (params: object) =>
     ["admin", "fablespace", "access-grants", params] as const,
   adminSystem: ["admin", "system"] as const,
+  adminAnalytics: (adminId: string, period: string, site: string) =>
+    ["admin", "analytics", adminId, period, site] as const,
   adminAudit: ["admin", "audit"] as const,
   adminEmailLogs: ["admin", "email-logs"] as const,
   adminFrontierNewsRoot: ["admin", "frontier-news"] as const,
