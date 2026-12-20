@@ -52,8 +52,8 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import os
-          from pathlib import Path
           import re
+          import runpy
           import uuid
 
           operation = os.environ['OPERATION']
@@ -67,7 +67,9 @@ jobs:
               raise SystemExit('A transparent approval identity digest is required')
           if operation in ('inventory', 'health', 'rollback', 'check-renewal'):
               expected = '-'
-          source = Path('.github/scripts/community_ops.py').read_text(encoding='utf-8')
+          # 只组装仓库内已审核的固定片段；不依赖生产机检出的代码版本。
+          builder = runpy.run_path('.github/scripts/community_native/bundle.py')
+          source = builder['native_source']()
           marker = 'COMMUNITY_OPS_' + uuid.uuid4().hex
           payload = 'set -eu\nsudo -n python3 -B - ' + operation + ' ' + revision + ' ' + expected + " <<'" + marker + "'\n" + source + '\n' + marker + '\n'
           if len(payload.encode('utf-8')) > 120000:
