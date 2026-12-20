@@ -11,6 +11,8 @@ concurrency:
   group: deploy-production
   # 不在替换服务期间取消已开始的任务；迟到的旧 CI 在下面按 main 提交过滤。
   cancel-in-progress: false
+  # 保持串行写入；允许最多 100 个任务等待，避免后来的发布挤掉前一项。
+  queue: max
 
 permissions:
   contents: read

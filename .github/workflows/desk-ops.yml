@@ -42,6 +42,8 @@ concurrency:
   # 只读健康检查不阻塞写通道；灰度上线与回滚复用生产部署互斥组。
   group: ${{ inputs.automatic && format('desk-in-release-{0}', github.run_id) || inputs.operation == 'health' && 'desk-read-health' || 'deploy-production' }}
   cancel-in-progress: false
+  # 保持串行写入；允许最多 100 个任务等待，避免后来的发布挤掉前一项。
+  queue: max
 
 jobs:
   desk:

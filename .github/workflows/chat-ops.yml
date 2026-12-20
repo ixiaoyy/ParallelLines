@@ -45,6 +45,8 @@ concurrency:
   # 独立健康通道不等待发布锁；写操作沿现有生产发布互斥组串行。
   group: ${{ (inputs.operation == 'inventory' || inputs.operation == 'preflight' || inputs.operation == 'frontend-status' || inputs.operation == 'frontend-health') && format('chat-read-{0}', inputs.operation) || inputs.operation == 'prepare-responses' && 'chat-responses-prepare' || 'deploy-production' }}
   cancel-in-progress: false
+  # 保持串行写入；允许最多 100 个任务等待，避免后来的发布挤掉前一项。
+  queue: max
 
 jobs:
   chat:

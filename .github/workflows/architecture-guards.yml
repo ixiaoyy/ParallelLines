@@ -2,6 +2,8 @@ name: Architecture Guards
 
 on:
   pull_request:
+  # 手动只验收排队规则，不派发生产任务。
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -11,7 +13,49 @@ permissions:
   contents: read
 
 jobs:
+  # 三组检查共用本次运行独有的队列，验证多个等待任务不会互相替换。
+  deployment-queue:
+    name: Release queue / ${{ matrix.scope }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    concurrency:
+      group: queue-check-${{ github.run_id }}
+      cancel-in-progress: false
+      queue: max
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: main
+            workflows: deploy desk-ops community-ops unified-login-ops
+          - scope: services
+            workflows: chat-ops gateway-web tavern-deploy entertainment-ops
+          - scope: tools
+            workflows: tools-ops
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 工具箱的生产入口不在 main；仅检出配置，绝不执行运维分支代码。
+          ref: ${{ matrix.scope == 'tools' && 'ops/tools-deploy-20261109' || github.sha }}
+          sparse-checkout: .github/workflows
+          persist-credentials: false
+      - name: Require a serial production queue with multiple pending slots
+        shell: bash
+        env:
+          WORKFLOWS: ${{ matrix.workflows }}
+        run: |
+          set -euo pipefail
+          for name in $WORKFLOWS; do
+            file=".github/workflows/$name.yml"
+            echo "Checking $file"
+            yq -o=json '.concurrency' "$file" | jq -e --arg write_group "'deploy-production'" '
+              .queue == "max" and .["cancel-in-progress"] == false and
+              (.group == "deploy-production" or (.group | contains($write_group)))
+            ' >/dev/null
+          done
+
   architecture-guards:
+    if: github.event_name == 'pull_request'
     name: Verify account, ops, gateway, and shared-facility boundaries
     runs-on: ubuntu-latest
     steps:

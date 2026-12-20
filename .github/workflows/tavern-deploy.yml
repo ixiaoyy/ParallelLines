@@ -34,6 +34,8 @@ permissions:
 concurrency:
   group: deploy-production
   cancel-in-progress: false
+  # 保持串行写入；允许最多 100 个任务等待，避免后来的发布挤掉前一项。
+  queue: max
 
 jobs:
   scope:

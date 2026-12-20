@@ -27,6 +27,8 @@ concurrency:
   # 独立只读健康不等待写阶段，执行通道失败时仍能复核现场。
   group: ${{ inputs.operation == 'health' && 'community-read-health' || inputs.operation == 'inventory' && 'community-read-inventory' || 'deploy-production' }}
   cancel-in-progress: false
+  # 保持串行写入；允许最多 100 个任务等待，避免后来的发布挤掉前一项。
+  queue: max
 
 jobs:
   community:

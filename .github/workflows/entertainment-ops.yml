@@ -37,6 +37,8 @@ concurrency:
   # 独立读取不等待发布；写操作与现有生产发布共用互斥组。
   group: ${{ (inputs.operation == 'inventory' || inputs.operation == 'health' || inputs.operation == 'renewal-status' || inputs.operation == 'main-login-status' || inputs.operation == 'tavern-release-status') && format('entertainment-read-{0}', inputs.operation) || 'deploy-production' }}
   cancel-in-progress: false
+  # 保持串行写入；允许最多 100 个任务等待，避免后来的发布挤掉前一项。
+  queue: max
 
 jobs:
   entertainment:
