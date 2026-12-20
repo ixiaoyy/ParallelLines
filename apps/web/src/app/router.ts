@@ -502,7 +502,7 @@ export const router = createRouter({
         requiredAccess: "admin",
         seo: {
           title: "全系统分析 · {siteTitle}",
-          description: "在 Umami 查看各站访问情况。",
+          description: "查看全站访问趋势和各站浏览量、访客数。",
           canonicalPath: "/admin/analytics",
           robots: NOINDEX_ROBOTS,
         },

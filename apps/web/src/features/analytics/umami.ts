@@ -1,5 +1,6 @@
-export const UMAMI_ANALYTICS_ENABLED = import.meta.env.VITE_UMAMI_ANALYTICS_ENABLED === "true";
-export const UMAMI_ANALYTICS_URL = "https://stats.pingxingxian.space";
+// 公开页采集开关与主站管理员读取历史报表的权限相互独立。
+const UMAMI_ANALYTICS_ENABLED = import.meta.env.VITE_UMAMI_ANALYTICS_ENABLED === "true";
+const UMAMI_ANALYTICS_URL = "https://stats.pingxingxian.space";
 
 /** 显式开启后，仅在首屏加载和浏览器空闲后安装采集器；不等待网络、不读取身份凭据。 */
 export function installUmami(): void {

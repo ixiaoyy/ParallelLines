@@ -3,6 +3,13 @@
 
 export interface components {
   schemas: {
+    AdminAnalyticsReport: {
+      sites: Array<components["schemas"]["AnalyticsSiteRow"]>;
+      start_date: string;
+      totals: components["schemas"]["AnalyticsTotals"];
+      trend: Array<components["schemas"]["AnalyticsBucket"]>;
+      updated_at: string;
+    };
     AdminBackgroundJobLogResponse: {
       created_at: string;
       data: {
@@ -243,6 +250,22 @@ export interface components {
       version: number;
       world: components["schemas"]["AfeiSnapshot"] | null;
     };
+    AnalyticsBucket: {
+      label: string;
+      pageviews: number;
+      visitors: number;
+    };
+    AnalyticsSiteRow: {
+      name: "desk" | "forum" | "games" | "tools" | "ai-chat" | "chatroom";
+      pageviews: number;
+      visitors: number;
+    };
+    AnalyticsTotals: {
+      bounces: number;
+      pageviews: number;
+      visitors: number;
+      visits: number;
+    };
     ApiKeyCreateRequest: {
       expires_at?: string | null;
       name: string;
@@ -268,6 +291,9 @@ export interface components {
       scopes: Array<string>;
       token_prefix: string;
       updated_at: string;
+    };
+    ApiResponse_AdminAnalyticsReport_: {
+      [key: string]: unknown;
     };
     ApiResponse_AdminCatalogCategoryResponse_: {
       [key: string]: unknown;
@@ -3131,6 +3157,9 @@ export interface components {
 }
 
 export interface paths {
+    "/api/v1/admin/analytics/overview": {
+      get: { response: components["schemas"]["ApiResponse_AdminAnalyticsReport_"]; operationId: "admin_analytics_overview_api_v1_admin_analytics_overview_get" };
+    };
     "/api/v1/admin/api-keys": {
       get: { response: components["schemas"]["ApiResponse_list_ApiKeyResponse__"]; operationId: "list_api_keys_api_v1_admin_api_keys_get" };
       post: { response: components["schemas"]["ApiResponse_ApiKeyCreateResponse_"]; operationId: "create_api_key_api_v1_admin_api_keys_post" };

@@ -1,6 +1,46 @@
 {
   "components": {
     "schemas": {
+      "AdminAnalyticsReport": {
+        "properties": {
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsSiteRow"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AnalyticsTotals"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsBucket"
+            },
+            "title": "Trend",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_date",
+          "updated_at",
+          "totals",
+          "trend",
+          "sites"
+        ],
+        "title": "AdminAnalyticsReport",
+        "type": "object"
+      },
       "AdminBackgroundJobLogResponse": {
         "properties": {
           "created_at": {
@@ -1516,6 +1556,96 @@
         "title": "AfeiUpdate",
         "type": "object"
       },
+      "AnalyticsBucket": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "pageviews": {
+            "minimum": 0.0,
+            "title": "Pageviews",
+            "type": "integer"
+          },
+          "visitors": {
+            "minimum": 0.0,
+            "title": "Visitors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "pageviews",
+          "visitors"
+        ],
+        "title": "AnalyticsBucket",
+        "type": "object"
+      },
+      "AnalyticsSiteRow": {
+        "properties": {
+          "name": {
+            "enum": [
+              "desk",
+              "forum",
+              "games",
+              "tools",
+              "ai-chat",
+              "chatroom"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "pageviews": {
+            "minimum": 0.0,
+            "title": "Pageviews",
+            "type": "integer"
+          },
+          "visitors": {
+            "minimum": 0.0,
+            "title": "Visitors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "pageviews",
+          "visitors"
+        ],
+        "title": "AnalyticsSiteRow",
+        "type": "object"
+      },
+      "AnalyticsTotals": {
+        "properties": {
+          "bounces": {
+            "minimum": 0.0,
+            "title": "Bounces",
+            "type": "integer"
+          },
+          "pageviews": {
+            "minimum": 0.0,
+            "title": "Pageviews",
+            "type": "integer"
+          },
+          "visitors": {
+            "minimum": 0.0,
+            "title": "Visitors",
+            "type": "integer"
+          },
+          "visits": {
+            "minimum": 0.0,
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pageviews",
+          "visitors",
+          "visits",
+          "bounces"
+        ],
+        "title": "AnalyticsTotals",
+        "type": "object"
+      },
       "ApiKeyCreateRequest": {
         "properties": {
           "expires_at": {
@@ -1707,6 +1837,10 @@
           "updated_at"
         ],
         "title": "ApiKeyResponse",
+        "type": "object"
+      },
+      "ApiResponse_AdminAnalyticsReport_": {
+        "additionalProperties": true,
         "type": "object"
       },
       "ApiResponse_AdminCatalogCategoryResponse_": {
@@ -17157,6 +17291,84 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/analytics/overview": {
+      "get": {
+        "description": "管理员读取固定站点的聚合统计；不传 site 表示全站，非管理员不得访问。",
+        "operationId": "admin_analytics_overview_api_v1_admin_analytics_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "today",
+              "enum": [
+                "today",
+                "7d",
+                "30d"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "site",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "desk",
+                    "forum",
+                    "games",
+                    "tools",
+                    "ai-chat",
+                    "chatroom"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Site"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AdminAnalyticsReport_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Admin Analytics Overview",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/api-keys": {
       "get": {
         "operationId": "list_api_keys_api_v1_admin_api_keys_get",

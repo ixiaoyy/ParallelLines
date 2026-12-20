@@ -47,7 +47,7 @@ export const seoText: Record<string, string> = {
   "搜索 · {siteTitle}": "Search · {siteTitle}",
   "搜索平行线公开主题、标签和作者，快速定位可追溯讨论。": "Search public topics, tags and authors to find discussions.",
   "全系统分析 · {siteTitle}": "Cross-site analytics · {siteTitle}",
-  "在 Umami 查看各站访问情况。": "View visits by site in Umami.",
+  "查看全站访问趋势和各站浏览量、访客数。": "See traffic trends, pageviews and visitors by site.",
   "用户管理 · {siteTitle}": "Users · {siteTitle}",
   "管理平行线用户角色、状态、等级和徽章。": "Manage user roles, status, levels and badges.",
   "系统运行 · {siteTitle}": "System health · {siteTitle}",

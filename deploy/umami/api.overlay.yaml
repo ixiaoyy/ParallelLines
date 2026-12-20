@@ -1,0 +1,5 @@
+# 仅主站 API 可读取报表，不把专用密钥传给 worker、静态前端或构建过程。
+services:
+  api:
+    env_file:
+      - ./.deployment/umami-report.env

@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.seo import api_seo_router
 from app.api.v1 import (
     admin,
+    admin_analytics,
     afei,
     ai,
     api_docs,
@@ -69,6 +70,7 @@ api_router.include_router(moderation.router)
 api_router.include_router(migrations.router)
 api_router.include_router(uploads.router)
 api_router.include_router(admin.router)
+api_router.include_router(admin_analytics.router)
 api_router.include_router(ai.router)
 api_router.include_router(daily_reports.router)
 api_router.include_router(site.router)
