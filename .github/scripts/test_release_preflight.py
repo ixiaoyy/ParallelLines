@@ -10,6 +10,20 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class PreflightTests(unittest.TestCase):
+    def test_unset_is_not_empty_or_inherited(self):
+        name, switch = guard.PRIVATE
+        self.assertEqual(guard.runtime_env(["OTHER=a=b", name, switch]), {"OTHER": "a=b"})
+        self.assertEqual(guard.runtime_env([name + "=fixture", name]), {})
+        self.assertEqual(guard.runtime_env([name + "="]), {name: ""})
+        live = {"api": {}, "worker": {name: ""}}
+        planned = {role: {"environment": {}} for role in live}
+        errors = guard.check_env(live, planned, {"api": {}, "worker": {}})
+        self.assertIn("worker_has_api_settings", errors)
+
+    def test_repair_push_can_supply_outstanding_web_artifact(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn(guard.SCRIPT, ci.split("            web:")[1].split("            nginx:")[0])
+
     def test_shared_environment_is_not_permission_to_pass_api_credentials(self):
         private = dict.fromkeys(guard.PRIVATE, "fixture")
         live = {"api": private, "worker": {}}

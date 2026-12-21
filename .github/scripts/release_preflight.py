@@ -80,6 +80,20 @@ def migration_chain(target):
     return list(reversed(chain))
 
 
+def runtime_env(entries):
+    """Docker 用无等号的名称表示取消继承；KEY= 仍是存在的变量，不能按移除处理。"""
+    result = {}
+    for item in entries:
+        name, assigned, value = item.partition("=")
+        if not name:
+            raise ValueError("invalid_env_name")
+        if assigned:
+            result[name] = value
+        else:
+            result.pop(name, None)
+    return result
+
+
 def check_env(actual, desired, defaults):
     """在主机内比较两服务环境，只返回服务和问题类别，不记录值或其他变量名。"""
     issues = []
@@ -118,8 +132,8 @@ def check_backend(live, compose, policy=None):
         # 只在进程内取参与比对的字段。不要将 inspect、配置值或差异内容写入输出。
         row = json.loads(run("docker", "inspect", live[name]))[0]
         image = json.loads(run("docker", "image", "inspect", row["Image"]))[0]
-        defaults[name] = dict(s.split("=", 1) for s in image["Config"]["Env"])
-        actual[name] = dict(s.split("=", 1) for s in row["Config"]["Env"])
+        defaults[name] = runtime_env(image["Config"]["Env"])
+        actual[name] = runtime_env(row["Config"]["Env"])
         expected = run(*compose, "config", "--hash", name, data=policy).split()[-1]
         if expected != row["Config"]["Labels"]["com.docker.compose.config-hash"]:
             # 首次引入空变量屏蔽时 Compose 会把 null 键计入摘要，但容器不能新增任何值。
@@ -222,11 +236,14 @@ def compare_scope(target, before, state):
     if "compose" in active and not changes(before, RELEASE_PATHS["compose"]):
         raise ValueError("pending_full_stack_review")
     # 历史变更也可能要求镜像；没有同次推送的输入时应在推送前报告。
-    common = (".github/scripts/deploy_artifacts.py", ".github/workflows/ci.yml")
-    if "backend" in active and not changes(before, RELEASE_PATHS["backend"] + common):
+    # 两个发布入口变更均需支持续发前次中断的组件；范围仍由生产回执决定。
+    helpers = (".github/scripts/deploy_artifacts.py", SCRIPT)
+    if "backend" in active and not changes(
+        before, RELEASE_PATHS["backend"] + helpers + (".github/workflows/ci.yml",)
+    ):
         raise ValueError("pending_backend_checks")
     if "frontend" in active and not changes(
-        before, RELEASE_PATHS["frontend"] + RELEASE_PATHS["compose"] + (common[0],)
+        before, RELEASE_PATHS["frontend"] + RELEASE_PATHS["compose"] + helpers
     ):
         raise ValueError("pending_web_artifact")
 

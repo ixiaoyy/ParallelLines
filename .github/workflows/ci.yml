@@ -54,6 +54,7 @@ jobs:
               - 'apps/api/**'
               - 'deploy/docker-compose.worker-isolation.yml'
               - '.github/scripts/deploy_artifacts.py'
+              - '.github/scripts/release_preflight.py'
               - '.github/workflows/ci.yml'
             api:
               - 'apps/api/**'
@@ -69,6 +70,7 @@ jobs:
             web:
               - 'apps/web/**'
               - '.github/scripts/deploy_artifacts.py'
+              - '.github/scripts/release_preflight.py'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
