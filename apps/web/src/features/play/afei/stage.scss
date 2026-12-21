@@ -1,4 +1,128 @@
 .view { position: absolute; inset: 0; overflow: hidden; }
+.world {
+  background: #251935;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse, transparent 57%, #180f372e 84%, #170b29a6 123%);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+    &:focus-visible { outline: 3px solid var(--mint); outline-offset: -3px; }
+  }
+  button {
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    min-width: 44px;
+    min-height: 44px;
+    &:focus-visible { outline: 2px solid var(--mint); }
+  }
+}
+.points {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.target {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  span {
+    font-size: 14px;
+    padding: 4px 9px;
+    white-space: nowrap;
+    background: var(--ink);
+    border: 1px solid var(--mint);
+    border-radius: 5px;
+  }
+  .hints &, &:focus-visible, &.hover { opacity: 1; z-index: 1; }
+  .hints & { pointer-events: auto; }
+  &:focus-visible { left: 50% !important; top: 65% !important; z-index: 1; }
+}
+.camera {
+  position: absolute;
+  bottom: 4%;
+  z-index: 1;
+  right: 2.1%;
+  display: grid;
+  background: #201832d9;
+  border: 1px solid #a292bf;
+  border-radius: 9px;
+  color: #ffdc99;
+  button:hover { color: var(--mint); }
+}
+.loading, .fallback, .secret {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  padding: 6px 12px;
+  font-size: 14px;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 7px;
+  pointer-events: none;
+}
+.fallback {
+  top: 38%;
+  animation: clear-note 4s both;
+}
+.pan-tip { display: none; }
+@keyframes clear-note {
+  0%, 85% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; }
+}
+.secret { top: 60%; border: 1px solid #ffca7c; }
+@media (max-aspect-ratio: 4/3) {
+  .pan-tip {
+    display: block;
+    position: absolute;
+    bottom: max(13%, 86px);
+    left: 50%;
+    translate: -50%;
+    white-space: nowrap;
+    color: #e2d6f6;
+    background: #191428db;
+    padding: 3px 10px;
+    font-size: 12px;
+    pointer-events: none;
+    animation: clear-note 4s both;
+  }
+  .points.hints {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-content: center;
+    justify-items: center;
+    width: min(96%, 420px);
+    margin: auto;
+    z-index: 2;
+    &::before {
+      content: "";
+      position: absolute;
+      margin: auto;
+      inset: 0;
+      height: 234px;
+      border-radius: 12px;
+      background: #171029d9;
+    }
+    .target { position: static; transform: none; }
+  }
+  .camera { bottom: max(13%, 86px); }
+}
+@media (max-height: 540px) {
+  .camera { bottom: 20%; }
+}
 .pane {
   position: absolute;
   inset: 7.3% auto auto 26.8%;
@@ -69,7 +193,7 @@
   .actor { width: min(23%, 60vw); }
 }
 @media (max-aspect-ratio: 1/1) {
-  .view { inset: 15% 0 12%; }
+  .view:not(.world) { inset: 15% 0 12%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .actor, .actor span { transition: none; animation: none; }

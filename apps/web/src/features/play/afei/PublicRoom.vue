@@ -216,7 +216,7 @@ watch(uid, () => {
   <main class="afei" aria-label="全站共养阿废">
     <section class="game">
       <RoomStage ref="stage" :pose :x="position" :hide-cat="!world?.cat_stage"
-        :sleeping :hints :is-day="isDay" @act="act" />
+        :sleeping :hints :is-day="isDay" @act="act" @dismiss-hints="hints = false" />
       <header>
         <button class="plate vitals" aria-label="查看状态" @click="open('状态')">
           <Icon :icon="faHeart" />{{ world?.attributes.health ?? "—" }}
@@ -229,7 +229,6 @@ watch(uid, () => {
         <button class="plate" aria-label="显示互动位置" title="显示互动位置" :aria-pressed="hints" @click="hints = !hints"><Icon :icon="faLocationCrosshairs" /></button>
         <RouterLink class="plate" to="/games" aria-label="返回游戏目录"><Icon :icon="faArrowLeft" /></RouterLink>
       </header>
-      <div class="pan-tip">左右滑动探索房间 · 点家具互动</div>
       <div class="speech" aria-live="polite">
         <button v-if="error" @click="sync">{{ error }} · 重试</button>
         <template v-else>

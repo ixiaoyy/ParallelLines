@@ -129,7 +129,7 @@ onUnmounted(() => {
 <template>
   <main class="afei" aria-label="阿废的出租屋">
     <section class="game">
-      <RoomStage ref="stage" :pose :x :sleeping :hints :is-day="isDay" @act="act" />
+      <RoomStage ref="stage" :pose :x :sleeping :hints :is-day="isDay" @act="act" @dismiss-hints="hints = false" />
       <header>
         <button class="plate vitals" aria-label="查看状态" @click="openPanel('状态')">
           <Icon :icon="faHeart" />{{ life.health }} <Icon :icon="faBolt" />{{ life.energy }}
@@ -140,7 +140,6 @@ onUnmounted(() => {
         <button class="plate" aria-label="显示互动位置" title="显示互动位置" :aria-pressed="hints" @click="hints = !hints"><Icon :icon="faLocationCrosshairs" /></button>
         <RouterLink class="plate" to="/games" aria-label="返回游戏目录" title="返回游戏目录"><Icon :icon="faArrowLeft" /></RouterLink>
       </header>
-      <div class="pan-tip">左右滑动探索房间 · 点家具互动</div>
       <div class="speech" aria-live="polite">
         <strong>阿废</strong> {{ line }}
         <small v-if="delta">{{ delta }}</small>

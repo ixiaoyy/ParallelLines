@@ -27,9 +27,9 @@
   width: min(100%, 177.78dvh);
   aspect-ratio: 16/9;
   isolation: isolate;
+  &:has(.world) { width: 100%; height: 100dvh; aspect-ratio: auto; }
   > p { position: absolute; top: 14%; left: 2%; background: var(--ink); padding: 5px; }
 }
-.pan-tip { display: none; }
 header {
   position: absolute;
   inset: 3% 2% auto;
@@ -50,7 +50,7 @@ header {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 38px;
+  min-height: 44px;
   padding: 4px 12px;
   font-variant-numeric: tabular-nums;
   svg { color: #ffce72; }
@@ -63,11 +63,12 @@ header {
 }
 .speech {
   position: absolute;
-  top: 21%;
+  top: 3%;
   left: 50%;
   translate: -50%;
   padding: 9px 18px;
-  max-width: 43%;
+  min-height: 44px;
+  max-width: min(46%, 100% - 556px);
   width: max-content;
   text-align: center;
   pointer-events: none;
@@ -86,6 +87,7 @@ footer {
     gap: 7px;
     align-items: center;
     justify-content: center;
+    min-height: 44px;
     padding: 8px clamp(8px, 1.3vw, 22px) !important;
     white-space: nowrap;
     border-radius: 4px;
@@ -112,35 +114,28 @@ dialog {
 }
 @media (max-aspect-ratio: 4/3) {
   .game { width: 100%; height: 100dvh; aspect-ratio: auto; }
-  .speech { max-width: 85%; }
-  .pan-tip {
-    display: block;
-    position: absolute;
-    bottom: 12%;
-    left: 50%;
-    translate: -50%;
-    white-space: nowrap;
-    color: #e2d6f6;
-    background: #191428db;
-    padding: 3px 10px;
-    font-size: 12px;
-    pointer-events: none;
-  }
+  .speech { max-width: 85%; top: 11%; }
+}
+@media (max-width: 970px) {
+  .speech { top: max(11%, 66px); max-width: 85%; }
 }
 @media (max-aspect-ratio: 1/1) {
-  .pan-tip { bottom: 13%; }
-  .speech { top: 11%; font-size: 14px; width: 90%; }
+  .speech { top: max(11%, 76px); font-size: 14px; width: 90%; }
   footer { width: 94%; bottom: 2%; }
   footer button { flex: 1; flex-direction: column; gap: 4px; padding: 6px 0 !important; font-size: 13px; }
 }
 @media (max-width: 830px), (max-height: 540px) {
   header { gap: 7px; inset-inline: 2.5%; }
-  .afei .plate { padding: 5px 7px; min-height: 32px; font-size: 13px; gap: 4px; }
+  .afei .plate { padding: 5px 7px; min-width: 44px; font-size: 13px; gap: 4px; }
   footer button { font-size: 13px; }
   .speech { font-size: 13px; padding: 5px 9px; }
 }
 @media (max-height: 540px) and (orientation: landscape) {
-  .speech { top: 18%; }
+  .speech { top: max(18%, 67px); min-height: 32px; }
   footer { padding: 0; }
   footer button { padding: 5px 8px !important; }
+}
+@media (max-width: 365px) {
+  .afei .plate { gap: 3px; padding-inline: 5px; }
+  .afei .time { font-size: 12px; }
 }
