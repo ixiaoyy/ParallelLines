@@ -16,7 +16,6 @@ import { message } from "ant-design-vue";
 
 import { publicSettingString, siteText } from "@/features/admin/model";
 import { usePublicSiteSettings } from "@/features/admin/queries";
-import type { UserPublic } from "@/features/auth/model";
 import { canAccessModeration, isAdmin } from "@/features/auth/permissions";
 import { useCurrentUser, useLogout } from "@/features/auth/queries";
 import { useBoards } from "@/features/boards/queries";
@@ -50,11 +49,6 @@ const NotificationBell = defineAsyncComponent(() =>
   runWhenBrowserIdle(2_000).then(() => import("@/features/notifications/components/NotificationBell.vue")),
 );
 
-// Keeps the administration shell out of the public-site bundle until an admin route is opened.
-// No parameters; return value is the lazily loaded shell component and the side effect is chunk loading on demand.
-const AdminConsoleShell = ADMIN_SITE_ENABLED ? null : defineAsyncComponent(() =>
-  import("@/features/admin/components/AdminConsoleShell.vue"),
-);
 
 // Loads the desktop-style forum rail only after compact navigation is opened.
 // Key parameters: none. Return value is the reusable forum navigation rail; side effect is deferred chunk loading.
@@ -93,8 +87,6 @@ const siteSettingsQuery = usePublicSiteSettings();
 const logout = useLogout();
 const { locale } = useLocale();
 let profileRoutePrefetched = false;
-let adminRoutePrefetched = false;
-let moderationRoutePrefetched = false;
 const DEFAULT_BRAND_LOGO_URL = "/logo-lines-mark.png";
 const LEGACY_BRAND_LOGO_URLS = new Set([
   "/logo-lines.png",
@@ -134,10 +126,6 @@ const isAuthRoute = computed(() => route.name === "auth");
 const isPlayGameRoute = computed(() =>
   route.name === "play-generals-soldiers" || route.name === "play-match3" || route.name === "play-melon" || route.name === "play-clockout",
 );
-// Marks protected administration pages so they render in the dedicated operations-console shell.
-// No parameters; return value follows the current route and has no side effects.
-const isAdminConsoleRoute = computed(() => route.path === "/admin" || route.path.startsWith("/admin/"));
-const isMobileFullscreenRoute = computed(() => route.name === "admin-moderation");
 // isProfileScreenRoute 用途：标记用户资料/个人中心路由，供移动端切换为设计稿式页面外壳；无参数，返回布尔值且无副作用。
 const isProfileScreenRoute = computed(() =>
   (route.name === "user-profile" && !isSpaceVisit.value) ||
@@ -200,9 +188,6 @@ const siteStructuredData = computed(() => {
   });
 });
 const brandHomeLabel = computed(() => t("brand.home_aria", "返回首页"));
-const adminLinkTarget = computed<RouteLocationRaw>(() =>
-  isAdmin(currentUser.value) ? { name: "forum-admin-dashboard" } : { name: "admin-moderation" },
-);
 // publishLinkTarget 用途：顶部发布入口在版块页携带当前版块 slug；无参数，返回 Vue Router 目标对象且无副作用。
 const publishLinkTarget = computed<RouteLocationRaw>(() => {
   const boardSlug = route.name === "board-detail" ? readRouteParam(route.params.slug) : "";
@@ -211,17 +196,6 @@ const publishLinkTarget = computed<RouteLocationRaw>(() => {
 const adminLinkLabel = computed(() =>
   isAdmin(currentUser.value) ? t("nav.admin", "后台") : t("nav.moderation", "审核"),
 );
-const ADMIN_ROUTE_NAMES = new Set([
-  "forum-admin-dashboard",
-  "admin-analytics",
-  "admin-users",
-]);
-const isAdminLinkActive = computed(() => {
-  if (!isAdmin(currentUser.value)) {
-    return route.name === "admin-moderation";
-  }
-  return typeof route.name === "string" && ADMIN_ROUTE_NAMES.has(route.name);
-});
 const showSeparateModerationLink = computed(() => isAdmin(currentUser.value));
 const canSubmitGlobalSearch = computed(() => Boolean(globalSearch.value.trim()));
 const isCurrentUserProfileActive = computed(() => {
@@ -290,7 +264,7 @@ watch(
   [currentUser, isDesktopViewport],
   ([user, isDesktop]) => {
     if (user && isDesktop) {
-      scheduleAccountRoutePrefetch(user);
+      scheduleProfilePrefetch();
     }
   },
   { immediate: true },
@@ -405,26 +379,12 @@ function schedulePublicRoutePrefetch() {
   }, PUBLIC_ROUTE_PREFETCH_DELAY_MS);
 }
 
-// Prefetches account-only routes after the desktop shell is stable; mobile loads them on demand.
-// Key parameter: `user` decides which privileged route can be prefetched. Side effect: starts idle-time imports.
-function scheduleAccountRoutePrefetch(user: UserPublic) {
+/** 桌面端只预取当前用户的个人资料页，管理页面由独立站加载。 */
+function scheduleProfilePrefetch() {
   scheduleIdleTask(() => {
-    if (!profileRoutePrefetched) {
-      profileRoutePrefetched = true;
-      void import("@/pages/user/UserProfilePage.vue");
-    }
-
-    if (ADMIN_SITE_ENABLED) return;
-    if (isAdmin(user) && !adminRoutePrefetched) {
-      adminRoutePrefetched = true;
-      void import("@/pages/admin/AdminDashboardPage.vue");
-      return;
-    }
-
-    if (canAccessModeration(user) && !moderationRoutePrefetched) {
-      moderationRoutePrefetched = true;
-      void import("@/pages/admin/ModerationPage.vue");
-    }
+    if (profileRoutePrefetched) return;
+    profileRoutePrefetched = true;
+    void import("@/pages/user/UserProfilePage.vue");
   }, ACCOUNT_ROUTE_PREFETCH_DELAY_MS);
 }
 
@@ -449,22 +409,11 @@ function t(key: string, fallback: string) {
 
 
 <template>
-  <AdminConsoleShell v-if="isAdminConsoleRoute">
-    <Transition name="route-progress">
-      <div v-if="isRouteNavigating" class="route-progress" aria-hidden="true">
-        <span />
-      </div>
-    </Transition>
-    <slot />
-  </AdminConsoleShell>
-
   <div
-    v-else
     class="app-shell"
     :class="{
       'is-route-navigating': isRouteNavigating,
       'app-shell--circle': showCircleNav,
-      'app-shell--mobile-fullscreen': isMobileFullscreenRoute,
       'app-shell--auth-immersive': isAuthRoute,
       'app-shell--play-game': isPlayGameRoute,
       'app-shell--profile-screen': isProfileScreenRoute,
@@ -579,30 +528,12 @@ function t(key: string, fallback: string) {
                 :href="ADMIN_ORIGIN + (isAdmin(currentUser) ? '/' : '/moderation')"
                 @click="closeAccountMenu"
               >{{ adminLinkLabel }}</a>
-              <RouterLink
-                v-else-if="canAccessModeration(currentUser)"
-                class="account-menu__item"
-                :to="adminLinkTarget"
-                :class="{ 'is-active': isAdminLinkActive }"
-                @click="closeAccountMenu"
-              >
-                {{ adminLinkLabel }}
-              </RouterLink>
               <a
                 v-if="ADMIN_SITE_ENABLED && showSeparateModerationLink"
                 class="account-menu__item"
                 :href="ADMIN_ORIGIN + '/moderation'"
                 @click="closeAccountMenu"
               >{{ t("nav.moderation", "审核") }}</a>
-              <RouterLink
-                v-else-if="showSeparateModerationLink"
-                class="account-menu__item"
-                :to="{ name: 'admin-moderation' }"
-                :class="{ 'is-active': route.name === 'admin-moderation' }"
-                @click="closeAccountMenu"
-              >
-                {{ t("nav.moderation", "审核") }}
-              </RouterLink>
               <RouterLink
                 class="account-menu__item"
                 :to="{ name: 'account-settings' }"
@@ -711,4 +642,3 @@ function t(key: string, fallback: string) {
 </template>
 
 <style scoped lang="scss" src="./AppShell.scss"></style>
-

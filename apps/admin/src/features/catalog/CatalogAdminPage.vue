@@ -1,54 +1,33 @@
 <script setup lang="ts">
-import { useAdminDraftGuard } from "@/features/admin/useAdminDraftGuard";
-import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
-import { IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
-import { currentLocale, uiText } from "@/shared/i18n/locale";
+import { useAdminDraftGuard } from "../useAdminDraftGuard";
+import {
+  currentLocale, uiText, queryKeys, resolveApiAssetUrl,
+  UiButton,
+} from "@management";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, defineAsyncComponent, onUnmounted, reactive, ref } from "vue";
-import { useRouter } from "vue-router";
-import { message } from "ant-design-vue";
+import { computed, onUnmounted, reactive, ref } from "vue";
 
 import {
-  createCatalogCategory,
-  createCatalogProject,
-  fetchAdminCatalog,
-  updateCatalogCategory,
-  updateCatalogProject,
-} from "@/features/catalog/adminApi";
-import type {
-  AdminCatalogCategory,
-  AdminCatalogProject,
-  CategoryDraftPayload,
-  ProjectDraftPayload,
-} from "@/features/catalog/adminModel";
-import { fetchAdminCatalogSubmissions, fetchAdminSubmissionCover, reviewCatalogSubmission } from "@/features/catalog/submissionsApi";
-import type { AdminCatalogSubmission } from "@/features/catalog/submissionsModel";
-import { useLogout } from "@/features/auth/queries";
-import { uploadFile } from "@/features/uploads/api";
-import { queryKeys } from "@/shared/api/queryKeys";
-import { resolveApiAssetUrl } from "@/shared/api/client";
-import UiButton from "@/shared/ui/Button.vue";
+  createCatalogCategory, createCatalogProject, fetchAdminCatalog, updateCatalogCategory,
+  updateCatalogProject, type AdminCatalogCategory, type AdminCatalogProject, type CategoryDraftPayload,
+  type ProjectDraftPayload, fetchAdminCatalogSubmissions, fetchAdminSubmissionCover, reviewCatalogSubmission,
+  type AdminCatalogSubmission, uploadFile,
+} from "@management/catalog";
 
-const FeedbackInbox = defineAsyncComponent(() => import("@/features/feedback/FeedbackInbox.vue"));
-type AdminTab = "review" | "catalog" | "feedback";
 type EditorKind = "category" | "project";
 
-// 新站每个页面一个路由实例；旧后台保留默认投稿页和本地页签。
-const props = defineProps<{ section?: "catalog" | "review" }>();
-const activeTab = ref<AdminTab>(props.section ?? "review");
-const router = useRouter();
-const logout = useLogout();
+const props = defineProps<{ section: "catalog" | "review" }>();
 const queryClient = useQueryClient();
 const catalogQuery = useQuery({
   queryKey: queryKeys.adminCatalog,
   queryFn: fetchAdminCatalog,
-  enabled: computed(() => activeTab.value === "catalog"),
+  enabled: computed(() => props.section === "catalog"),
   retry: false,
 });
 const submissionsQuery = useQuery({
   queryKey: queryKeys.adminCatalogSubmissions,
   queryFn: fetchAdminCatalogSubmissions,
-  enabled: computed(() => activeTab.value === "review"),
+  enabled: computed(() => props.section === "review"),
   retry: false,
 });
 const pendingSubmissions = computed(() =>
@@ -134,16 +113,6 @@ const editorTitle = computed(() => {
   if (editorKind.value === "project") return editingId.value ? "编辑项目" : "新增项目";
   return "";
 });
-
-// 后台独立于旧论坛外壳，退出时清除凭据并回到公开目录。
-async function leaveAdmin(): Promise<void> {
-  try {
-    await logout();
-    await router.replace({ name: "home" });
-  } catch (failure) {
-    message.error(uiText(failure instanceof Error ? failure.message : "远端未注销，请重试。"));
-  }
-}
 
 // 清理上一次编辑的上传与错误状态，不改变目录中的已保存记录。
 function resetEditorState(): void {
@@ -369,28 +338,8 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
 </script>
 
 <template>
-  <div class="catalog-admin" :class="{ 'catalog-admin--embedded': section }">
-    <header v-if="!section" class="catalog-admin__header">
-      <div>
-        <p class="catalog-admin__eyebrow">{{ uiText("平行线后台") }}</p>
-        <h1>{{ uiText("站点管理") }}</h1>
-        <p>{{ uiText("审核投稿、维护游戏目录、处理全站反馈。") }}</p>
-      </div>
-      <div class="catalog-admin__header-actions">
-        <LanguageSwitcher />
-        <a class="catalog-admin__visit" :href="IS_SUBDOMAIN_SITE ? SITE_LINKS.main + 'admin/dongjing' : '/admin/dongjing'">{{ uiText("什么动静管理") }}</a>
-        <RouterLink class="catalog-admin__visit" to="/">{{ uiText("查看网站") }}<span aria-hidden="true">↗</span></RouterLink>
-        <button type="button" class="catalog-admin__logout" @click="leaveAdmin">{{ uiText("退出登录") }}</button>
-      </div>
-    </header>
-
-    <nav v-if="!section" class="catalog-admin__tabs" :aria-label="uiText('后台功能')">
-      <button type="button" :class="{ 'is-active': activeTab === 'review' }" :aria-pressed="activeTab === 'review'" @click="activeTab = 'review'">{{ uiText("投稿审核") }}</button>
-      <button type="button" :class="{ 'is-active': activeTab === 'catalog' }" :aria-pressed="activeTab === 'catalog'" @click="activeTab = 'catalog'">{{ uiText("目录管理") }}</button>
-      <button type="button" :class="{ 'is-active': activeTab === 'feedback' }" :aria-pressed="activeTab === 'feedback'" @click="activeTab = 'feedback'">{{ uiText("意见反馈") }}</button>
-    </nav>
-
-    <section v-if="activeTab === 'review'" class="catalog-admin__section" aria-labelledby="review-heading">
+  <div class="catalog-admin">
+    <section v-if="section === 'review'" class="catalog-admin__section" aria-labelledby="review-heading">
       <div class="catalog-admin__section-head">
         <div><h2 id="review-heading">{{ uiText("投稿审核") }}</h2><p>{{ uiText("查看游客提交的项目，审核通过后加入公开目录。") }}</p></div>
         <UiButton tone="subtle" :disabled="submissionsQuery.isFetching.value || Boolean(reviewPendingId)" @click="submissionsQuery.refetch()">{{ uiText("刷新") }}</UiButton>
@@ -428,7 +377,6 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
       </div>
     </section>
 
-    <FeedbackInbox v-else-if="activeTab === 'feedback'" />
     <section v-else class="catalog-admin__section" aria-labelledby="catalog-heading">
       <div class="catalog-admin__section-head">
         <div><h2 id="catalog-heading">{{ uiText("目录管理") }}</h2><p>{{ uiText("分类与项目可编辑或隐藏；评分和历史记录会保留。") }}</p></div>

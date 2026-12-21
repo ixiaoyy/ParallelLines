@@ -26,7 +26,7 @@ function adminBranding(): Plugin {
   };
 }
 
-// 共用已锁定的 Vue 工具链。过渡期旧管理入口和独立站共用页面，不依赖前台入口或 dist。
+// 共用已锁定的 Vue 工具链。管理页面由独立站持有，不依赖前台入口或 dist。
 const libraries = ["vue", "vue-router", "ant-design-vue", "@ant-design/icons-vue", "@tanstack/vue-query"];
 export default defineConfig(({ command }) => ({
   root: web("../admin"),
@@ -36,7 +36,7 @@ export default defineConfig(({ command }) => ({
   resolve: {
     alias: {
       "@": web("./src"),
-      "@management": web("./management/index.ts"),
+      "@management": web("./management"),
       ...Object.fromEntries(libraries.map(name => [name, web("./node_modules/" + name)])),
     },
   },

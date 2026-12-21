@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { useAdminDraftGuard } from "../useAdminDraftGuard";
 import { computed, ref, watch } from "vue";
 import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { message } from "ant-design-vue";
-import { UiButton, uiText as t, useAdminDraftGuard, queryClient, queryKeys } from "@management";
+import { UiButton, uiText as t, queryClient, queryKeys } from "@management";
 import { failure, operations, sources, reviewLabels, useCandidateList, useSources, type Candidate } from "./workflows";
 import { timeLabel, validId } from "./runs";
 import Assistant from "./Assistant.vue";

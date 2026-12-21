@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
 import { Modal, message } from "ant-design-vue";
-import { apiBlob, apiGet, apiPost, apiSessionRevision } from "@/shared/api/client";
-import { uiText as t } from "@/shared/i18n/locale";
-import { IS_ADMIN_SITE, SITE_LINKS } from "@/shared/site/links";
-import { useAdminDraftGuard } from "@/features/admin/useAdminDraftGuard";
-import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
-import UiButton from "@/shared/ui/Button.vue";
+import {
+  apiBlob, apiGet, apiPost, apiSessionRevision,
+  uiText as t, SITE_LINKS, UiButton,
+} from "@management";
+import { useAdminDraftGuard } from "../useAdminDraftGuard";
 import {
   type Manage,
   type AdminEntry,
@@ -15,8 +14,7 @@ import {
   statusText,
   options,
   failure,
-} from "@/features/dongjing/api";
-import "@/features/dongjing/dongjing.scss";
+} from "@management/dongjing";
 
 const base = "/admin/dongjing";
 const rows = ref<Manage>(),
@@ -222,21 +220,11 @@ function inspect(row: AdminEntry) {
 }
 </script>
 <template>
-  <div class="dj" :class="{ 'dj--console': IS_ADMIN_SITE }">
-    <header v-if="!IS_ADMIN_SITE" class="dj-top">
-      <div class="dj-wrap dj-row">
-        <RouterLink to="/admin">← {{ t("平行线后台") }}</RouterLink
-        ><strong>{{ t("什么动静管理") }}</strong>
-        <div class="dj-actions">
-          <RouterLink to="/dongjing">{{ t("查看栏目") }}</RouterLink
-          ><LanguageSwitcher />
-        </div>
-      </div>
-    </header>
+  <div class="dj dj--console">
     <div class="dj-wrap">
       <div class="dj-row dj-heading">
         <h1>{{ t("什么动静") }}</h1>
-        <a v-if="IS_ADMIN_SITE" :href="SITE_LINKS.dongjing" target="_blank" rel="noreferrer">{{ t("查看栏目") }} ↗</a>
+        <a :href="SITE_LINKS.dongjing" target="_blank" rel="noreferrer">{{ t("查看栏目") }} ↗</a>
         <UiButton :disabled="busy || !rows" @click="edit()">{{ t("新增内容") }}</UiButton>
       </div>
       <nav class="dj-issues">

@@ -33,10 +33,12 @@ class AdminPlanTests(unittest.TestCase):
         admin = files(artifacts.ADMIN_PATHS)
         public = files(artifacts.RELEASE_PATHS["frontend"])
         for name in ("apps/admin/src/router.ts", "apps/admin/nginx.conf",
+                     "apps/admin/src/features/console/AdminConsoleShell.vue",
+                     "apps/admin/src/features/moderation/ModerationPage.vue",
                      "apps/web/management/index.ts", "apps/web/vite.admin.config.ts"):
             self.assertIn(name, admin)
             self.assertNotIn(name, public)
-        for name in ("apps/web/src/features/admin/components/AdminConsoleShell.vue",
+        for name in ("apps/web/src/features/admin/queries.ts",
                      "apps/web/src/features/auth/unified/session.ts", "apps/web/src/shared/api/client.ts",
                      "apps/web/public/favicon.svg", "pnpm-lock.yaml", "apps/web/Dockerfile.prebuilt"):
             self.assertIn(name, admin & public)

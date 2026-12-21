@@ -12,7 +12,6 @@ import { readRouteParam } from "@/shared/router/params";
 import type { RouteSeoMeta } from "@/shared/seo/meta";
 import { buildSeoSiteDescription, SEO_PINYIN_NAME, SEO_SITE_TAGLINE } from "@/shared/seo/structuredData";
 import { ADMIN_SITE_ENABLED, adminDestination } from "@/shared/site/adminLinks";
-import { legacyAdminRoutes } from "./legacyAdminRoutes";
 import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
 import { mainAuthOrigin, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { ensureUnifiedForProtectedRoute } from "@/features/auth/unified/session";
@@ -561,10 +560,8 @@ export const router = createRouter({
         },
       },
     },
-    // 首次切换保留旧书签；新构建不注册旧站的后台路由和懒加载入口。
-    ...(ADMIN_SITE_ENABLED
-      ? [{ path: "/admin/:pathMatch(.*)*", component: { render: () => null } }]
-      : legacyAdminRoutes()),
+    // 仅接住站内旧书签，由前置守卫转至独立后台，前台不再装载管理页。
+    ...(ADMIN_SITE_ENABLED ? [{ path: "/admin/:pathMatch(.*)*", component: { render: () => null } }] : []),
     {
       path: "/:pathMatch(.*)*",
       redirect: { name: IS_FORUM_SITE ? "personal-space" : "home" },
@@ -581,15 +578,12 @@ router.beforeEach(async (to) => {
       return false;
     }
   }
-  // 论坛独立构建只承接原论坛业务；目录后台和 Chat 登录桥仍归主站负责。
+  // 圈子只承接原有圈子业务，主域继续处理账号与登录。
   if (IS_FORUM_SITE) {
     if (UNIFIED_AUTH_ENABLED && (to.name === "account-settings" || to.name === "unified-state"
       || to.name === "unified-authorize" || to.name === "unified-logout")) {
       window.location.assign(new URL(to.fullPath, mainAuthOrigin()).href);
       return false;
-    }
-    if (to.name === "admin-dashboard") {
-      return { name: "forum-admin-dashboard", query: to.query, hash: to.hash };
     }
     if (to.meta.forumShell !== true && !(UNIFIED_AUTH_ENABLED && to.meta.unifiedFlow)) {
       const destination = new URL(to.fullPath, SITE_LINKS.games);
@@ -626,8 +620,7 @@ router.beforeEach(async (to) => {
     return { name: "auth", query: { redirect: to.fullPath } };
   }
   if (requiredAccess === "admin" && !isAdmin(currentUser)) {
-    // 目录后台保留原有无权限回目录行为，论坛管理页使用已有权限说明页。
-    return to.name === "admin-dashboard" ? { name: "home" } : accessDeniedRedirect(to, "admin");
+    return accessDeniedRedirect(to, "admin");
   }
   if (requiredAccess === "moderation" && !canAccessModeration(currentUser)) {
     return accessDeniedRedirect(to, "moderation");

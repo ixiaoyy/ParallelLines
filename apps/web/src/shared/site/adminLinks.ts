@@ -1,7 +1,7 @@
 import { statusClientOrigin } from "@/features/auth/unified/protocol";
 import { IS_FORUM_SITE } from "./links";
 
-// 后台验收之前不切现有站点；切换构建只保留白名单跳转，不挂载旧管理页面。
+// 前台只保留白名单跳转和角色入口，不再装载旧管理页面。
 export const ADMIN_SITE_ENABLED = import.meta.env.VITE_ADMIN_SITE_ENABLED === "true";
 export const ADMIN_ORIGIN = ADMIN_SITE_ENABLED ? statusClientOrigin("admin") : "";
 

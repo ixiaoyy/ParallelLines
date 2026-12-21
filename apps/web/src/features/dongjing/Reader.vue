@@ -152,7 +152,6 @@ function tab(n: number) {
           </button>
           <button v-if="item" @click="toggleReport(!report)">{{ t(report ? "继续阅读" : "本期报告") }}</button>
           <a v-if="admin && ADMIN_SITE_ENABLED" :href="ADMIN_ORIGIN + '/dongjing'">{{ t("管理") }}</a>
-          <RouterLink v-else-if="admin" to="/admin/dongjing">{{ t("管理") }}</RouterLink>
           <RouterLink v-if="feed && !feed.account_id" :to="login">{{ t("登录") }}</RouterLink>
         </div>
       </div>

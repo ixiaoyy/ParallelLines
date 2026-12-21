@@ -2,14 +2,9 @@
   --catalog-ink: var(--title, #334155);
   --catalog-muted: var(--text, #475569);
   --catalog-border: var(--border, #e2e8f0);
-  min-height: 100vh;
-  max-width: 1220px;
-  margin: 0 auto;
-  padding: clamp(1rem, 3vw, 2.5rem);
   color: var(--catalog-ink);
 }
 
-.catalog-admin__header,
 .catalog-admin__section-head,
 .catalog-admin__list-head,
 .catalog-admin__editor-head {
@@ -19,26 +14,11 @@
   gap: 1rem;
 }
 
-.catalog-admin__header { align-items: flex-end; }
-.catalog-admin__header h1,
 .catalog-admin__section-head h2,
 .catalog-admin__list-head h3,
 .catalog-admin__editor-head h3 { margin: 0; }
 .catalog-admin__header h1 { font-size: clamp(1.7rem, 3vw, 2.2rem); line-height: 1.2; }
-.catalog-admin__header p:last-child,
 .catalog-admin__section-head p { margin: .4rem 0 0; color: var(--catalog-muted); line-height: 1.5; }
-.catalog-admin__eyebrow { margin: 0 0 .55rem; color: var(--primary, #409eff); font-size: .85rem; font-weight: 700; }
-.catalog-admin__visit { display: inline-flex; align-items: center; gap: .3rem; color: var(--primary, #409eff); font-weight: 700; white-space: nowrap; text-decoration: none; }
-.catalog-admin__visit:hover { text-decoration: underline; }
-.catalog-admin__header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; }
-.catalog-admin__logout { border: 0; padding: .35rem .2rem; color: var(--catalog-muted); background: transparent; font: inherit; cursor: pointer; }
-.catalog-admin__logout:hover { color: var(--primary, #409eff); }
-
-.catalog-admin__tabs { display: flex; gap: 1.5rem; margin-top: 2rem; border-bottom: 1px solid var(--catalog-border); }
-.catalog-admin__tabs button { position: relative; padding: .8rem .2rem; border: 0; background: transparent; color: var(--catalog-muted); font: inherit; font-weight: 650; cursor: pointer; }
-.catalog-admin__tabs button.is-active { color: var(--primary, #409eff); }
-.catalog-admin__tabs button.is-active::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 3px; background: var(--primary, #409eff); content: ""; }
-.catalog-admin__section { padding-top: 2rem; }
 .catalog-admin__section-head { align-items: flex-end; margin-bottom: 1.35rem; }
 .catalog-admin__section-head h2 { font-size: 1.35rem; }
 .catalog-admin__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -124,19 +104,8 @@
 }
 
 @media (max-width: 680px) {
-  .catalog-admin__header,
   .catalog-admin__section-head { align-items: flex-start; flex-direction: column; }
-  .catalog-admin__tabs { flex-wrap: wrap; gap: .8rem 1.2rem; margin-top: 1.5rem; }
-  .catalog-admin__section { padding-top: 1.4rem; }
   .catalog-admin__row { flex-wrap: wrap; }
   .catalog-admin__row-actions { width: 100%; justify-content: flex-end; }
   .catalog-admin__submission-details > div { grid-template-columns: 1fr; gap: .15rem; }
-}
-
-// 独立后台由统一外壳负责外边距与视口高度。
-.catalog-admin--embedded {
-  padding: 0;
-  min-height: auto;
-  max-width: none;
-  h1, .catalog-admin__section-head h2 { margin: 0; font-size: 1.6rem; color: var(--title); }
 }

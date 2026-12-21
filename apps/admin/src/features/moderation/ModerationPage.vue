@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { uiText } from "@/shared/i18n/locale";
+import {
+  uiText, relativeTime, UiButton, UiCard,
+} from "@management";
 import {
   DownOutlined,
   EyeOutlined,
@@ -17,16 +19,13 @@ import {
   flagStatusLabel,
   reviewableStatusLabel,
   reviewableTypeLabel,
-} from "@/features/moderation/model";
-import { relativeTime } from "@/shared/lib/format";
-import UiButton from "@/shared/ui/Button.vue";
-import UiCard from "@/shared/ui/Card.vue";
-import { useModerationQueues } from "@/features/moderation/useModerationQueues";
-import { useReviewableSelection } from "@/features/moderation/useReviewableSelection";
-import { useModerationActions } from "@/features/moderation/useModerationActions";
+} from "@management/moderation";
+import { useModerationQueues } from "./useModerationQueues";
+import { useReviewableSelection } from "./useReviewableSelection";
+import { useModerationActions } from "./useModerationActions";
 import {
   flagDetail, flagTargetExcerpt, reviewablePreview, reviewableTitle, targetRoute,
-} from "@/features/moderation/moderationPresentation";
+} from "./moderationPresentation";
 
 const {
   activeTab, statusFilter, reviewableStatusFilter, queueQuery, reviewablesQuery, auditQuery,

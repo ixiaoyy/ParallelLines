@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { IS_ADMIN_SITE, SITE_LINKS } from "@/shared/site/links";
-import { currentLocale, uiText } from "@/shared/i18n/locale";
+import {
+  SITE_LINKS, currentLocale, uiText, type AdminSystemOverviewResponse,
+  useAdminSystem, relativeTime, UiButton,
+} from "@management";
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
@@ -16,10 +18,6 @@ import {
 import { computed } from "vue";
 import type { Component } from "vue";
 
-import type { AdminSystemOverviewResponse } from "@/features/admin/model";
-import { useAdminSystem } from "@/features/admin/queries";
-import { relativeTime } from "@/shared/lib/format";
-import UiButton from "@/shared/ui/Button.vue";
 
 interface RecentErrorSummary {
   key: string;
@@ -262,7 +260,7 @@ function isLater(candidate: string, current: string): boolean {
     </header>
 
     <!-- 原生控制台只做固定地址导航，不代登录或提升其他产品的权限。 -->
-    <nav v-if="IS_ADMIN_SITE" class="system-consoles" :aria-label="uiText('独立控制台')">
+    <nav class="system-consoles" :aria-label="uiText('独立控制台')">
       <strong>{{ uiText("独立控制台") }}</strong>
       <a :href="SITE_LINKS.chat + 'admin'" target="_blank" rel="noopener noreferrer">{{ uiText("Chat 管理") }} ↗</a>
       <a href="https://api.pingxingxian.space/console/channel" target="_blank" rel="noopener noreferrer">{{ uiText("New API 渠道") }} ↗</a>
@@ -340,7 +338,7 @@ function isLater(candidate: string, current: string): boolean {
             <span>{{ uiText("异步任务") }}</span>
             <h2 id="system-queue-title">{{ uiText("任务队列") }}</h2>
           </div>
-          <RouterLink v-if="IS_ADMIN_SITE" to="/automation/runs">{{ uiText("查看任务记录") }} →</RouterLink>
+          <RouterLink to="/automation/runs">{{ uiText("查看任务记录") }} →</RouterLink>
           <div class="system-queue-counts">
             <span>{{ uiText("等待") }} <strong>{{ system.queue.queued ?? 0 }}</strong></span>
             <span>{{ uiText("执行中") }} <strong>{{ system.queue.running ?? 0 }}</strong></span>

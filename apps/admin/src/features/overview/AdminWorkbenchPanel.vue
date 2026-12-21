@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { currentLocale, uiText } from "@/shared/i18n/locale";
+import {
+  currentLocale, uiText, useAdminSystem, relativeTime,
+  UiButton,
+} from "@management";
 import {
   AlertOutlined,
   InboxOutlined,
@@ -10,7 +13,6 @@ import {
   AuditOutlined,
   BarChartOutlined,
   CheckCircleOutlined,
-  ClockCircleOutlined,
   ExclamationCircleOutlined,
   FlagOutlined,
   SafetyCertificateOutlined,
@@ -19,10 +21,6 @@ import {
 } from "@ant-design/icons-vue";
 import { computed } from "vue";
 
-import { IS_ADMIN_SITE } from "@/shared/site/links";
-import { useAdminSystem } from "@/features/admin/queries";
-import { relativeTime } from "@/shared/lib/format";
-import UiButton from "@/shared/ui/Button.vue";
 
 const systemQuery = useAdminSystem();
 const system = computed(() => systemQuery.data.value);
@@ -32,21 +30,14 @@ const todayLabel = computed(() => new Intl.DateTimeFormat(currentLocale.value, {
   month: "long",
   day: "numeric",
   weekday: "long",
-  timeZone: IS_ADMIN_SITE ? "Asia/Shanghai" : undefined,
+  timeZone: "Asia/Shanghai",
 }).format(today));
-const compactTodayLabel = computed(() => new Intl.DateTimeFormat(currentLocale.value, {
-  month: "numeric",
-  day: "numeric",
-}).format(today));
-
 // 统一站给分散在各产品的工作提供直达入口，不用有分页上限的列表推算全站总数。
 const quickLinks = [
-  ...(IS_ADMIN_SITE ? [
     { label: "投稿审核", description: "查看游戏投稿与封面", icon: InboxOutlined, route: "submissions" },
     { label: "目录管理", description: "维护分类与游戏项目", icon: FolderOpenOutlined, route: "catalog" },
     { label: "什么动静", description: "编排期刊、处理投稿", icon: ReadOutlined, route: "dongjing" },
     { label: "意见反馈", description: "查看各站反馈与处理记录", icon: CommentOutlined, route: "feedback" },
-  ] : []),
   {
     label: "查看全系统分析",
     description: "按站点查看访问情况",
@@ -73,13 +64,10 @@ const quickLinks = [
   },
 ] as const;
 
-// 只在独立站打开已按失败状态过滤的任务记录；旧站保持原系统入口。
-const failedJobs = IS_ADMIN_SITE ? "automation-runs" : "admin-system";
-
 /** 摘要卡和待办按统计口径定位；普通审核快捷入口及旧站默认页不变。 */
 function summaryRoute(name: string) {
   if (name === "automation-runs") return { name, query: { status: "dead" } };
-  if (IS_ADMIN_SITE && name === "admin-moderation") {
+  if (name === "admin-moderation") {
     return { name, query: { tab: "flags", status: "pending" } };
   }
   return { name };
@@ -121,7 +109,7 @@ const summaryItems = computed(() => {
       value: queue.dead ?? 0,
       note: (queue.dead ?? 0) > 0 ? "查看失败记录" : "任务队列运行正常",
       icon: SafetyCertificateOutlined,
-      route: failedJobs,
+      route: "automation-runs",
       tone: (queue.dead ?? 0) > 0 ? "danger" : "success",
     },
   ];
@@ -165,7 +153,7 @@ const attentionItems = computed(() => {
       key: "dead-jobs",
       title: uiText("{count} 个后台任务执行失败", { count: system.value.queue.dead ?? 0 }),
       detail: "失败任务会保留在系统运行记录中，请检查错误摘要。",
-      route: failedJobs,
+      route: "automation-runs",
       tone: "danger",
     });
   }
@@ -204,20 +192,7 @@ function auditTargetLabel(targetType: string, targetId: string): string {
 
 <template>
   <div class="admin-dashboard-page">
-    <slot name="intro" :today="todayLabel" :busy="systemQuery.isFetching.value">
-      <header class="admin-page-header">
-        <div>
-          <span class="admin-page-context">{{ uiText("运营总览") }}</span>
-          <h1>{{ uiText("工作台") }}</h1>
-          <p>{{ uiText(IS_ADMIN_SITE ? "查看全站运行情况，处理投稿、审核与反馈。" : "集中查看社区状态，处理今天最重要的运营事项。") }}</p>
-        </div>
-        <div class="admin-page-date">
-          <ClockCircleOutlined aria-hidden="true" />
-          <span class="admin-page-date__full">{{ todayLabel }}</span>
-          <span class="admin-page-date__compact">{{ compactTodayLabel }}</span>
-        </div>
-      </header>
-    </slot>
+    <slot name="intro" :today="todayLabel" :busy="systemQuery.isFetching.value" />
 
     <div v-if="systemQuery.isLoading.value" class="admin-dashboard-skeleton" role="status">
       <span class="sr-only">{{ uiText("运营数据加载中…") }}</span>

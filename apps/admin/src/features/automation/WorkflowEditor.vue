@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useAdminDraftGuard } from "../useAdminDraftGuard";
 import { computed, ref, toRef, watch } from "vue";
 import { onBeforeRouteUpdate, useRouter } from "vue-router";
 import { message } from "ant-design-vue";
 import { LeftOutlined, HistoryOutlined, PlayCircleOutlined } from "@ant-design/icons-vue";
-import { apiSessionRevision, type ApiSchema, UiButton, uiText as t, useAdminDraftGuard } from "@management";
+import { apiSessionRevision, type ApiSchema, UiButton, uiText as t } from "@management";
 import { connect, failure, fromGraph, newDefinition, operations, reason, sources, syncFlows, useFlow, useHistory,
   type Definition, type SelectionEntry, type Source, type SourceInfo, type Workflow } from "./workflows";
 import { timeLabel } from "./runs";

@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
-import type { ReviewableResponse, ReviewableStatus } from "./model";
+import type { ReviewableResponse, ReviewableStatus } from "@management/moderation";
 
 /** 维护当前列表内可处理项的勾选、长按和顺序。换筛选或条目失权后不能沿用旧选择。 */
 export function useReviewableSelection(

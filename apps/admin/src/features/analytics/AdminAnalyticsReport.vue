@@ -2,12 +2,14 @@
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
 import { ReloadOutlined } from "@ant-design/icons-vue";
-import { ApiError } from "@/shared/api/client";
-import { currentLocale, uiText } from "@/shared/i18n/locale";
-import UiButton from "@/shared/ui/Button.vue";
+import {
+  ApiError, currentLocale, uiText, UiButton,
+} from "@management";
 import AnalyticsTrend from "./AnalyticsTrend.vue";
-import { periods, siteLabels, type AnalyticsPeriod, type SiteSelection } from "./model";
-import { useAnalyticsReport } from "./queries";
+import {
+  periods, siteLabels, type AnalyticsPeriod, type SiteSelection,
+  useAnalyticsReport,
+} from "@management/analytics";
 
 const props = defineProps<{ adminId: string }>();
 // 只还原报表允许的周期与站点，不将地址栏任意参数转发给统计服务。

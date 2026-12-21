@@ -1,34 +1,23 @@
 <script setup lang="ts">
-import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
-import { uiText } from "@/shared/i18n/locale";
 import {
-  AppstoreOutlined,
-  BarChartOutlined,
+  LanguageSwitcher, uiText, SITE_LINKS, adminRoleLabel,
+  publicSettingString, siteText, usePublicSiteSettings, isAdmin,
+  useCurrentUser, useMediaQuery, loadNotificationBell,
+} from "@management";
+import {
   CloseOutlined,
   ExportOutlined,
   MenuOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  SafetyCertificateOutlined,
-  SettingOutlined,
   UserOutlined,
 } from "@ant-design/icons-vue";
 import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { IS_ADMIN_SITE, SITE_LINKS } from "@/shared/site/links";
 import type { Component } from "vue";
 
-import { adminRoleLabel, publicSettingString, siteText } from "@/features/admin/model";
-import { usePublicSiteSettings } from "@/features/admin/queries";
-import { isAdmin } from "@/features/auth/permissions";
-import { useCurrentUser } from "@/features/auth/queries";
-import { useMediaQuery } from "@/shared/lib/useMediaQuery";
 
-// Loads notification behavior only when the operations console is rendered.
-// No parameters; return value is the async notification component and the side effect is chunk loading on demand.
-const NotificationBell = defineAsyncComponent(() =>
-  import("@/features/notifications/components/NotificationBell.vue"),
-);
+const NotificationBell = defineAsyncComponent(loadNotificationBell);
 
 interface AdminNavigationItem {
   id: string;
@@ -40,8 +29,8 @@ interface AdminNavigationItem {
   adminOnly: boolean;
 }
 
-// 未切换的站点继续使用原导航；独立站从同一份路由声明生成菜单和权限。
-const props = defineProps<{ menu?: AdminNavigationItem[] }>();
+// 菜单和权限只使用独立后台的路由声明。
+const props = defineProps<{ menu: AdminNavigationItem[] }>();
 const route = useRoute();
 const isDrawerOpen = ref(false);
 const folded = ref(false);
@@ -61,52 +50,11 @@ function t(key: string, fallback: string): string {
   return siteText(siteSettingsQuery.data.value, key, fallback);
 }
 
-const navigationItems = computed<AdminNavigationItem[]>(() => props.menu?.map(item => ({
+const navigationItems = computed<AdminNavigationItem[]>(() => props.menu.map(item => ({
   ...item,
   label: t("admin.nav." + item.id, item.label),
   mobileLabel: t("admin.nav." + item.id + "_short", item.mobileLabel),
-})) ?? [
-  {
-    id: "dashboard",
-    label: t("admin.nav.dashboard", "工作台"),
-    mobileLabel: t("admin.nav.dashboard_short", "工作台"),
-    path: "/admin/forum",
-    icon: AppstoreOutlined,
-    adminOnly: true,
-  },
-  {
-    id: "analytics",
-    label: t("admin.nav.analytics", "全系统分析"),
-    mobileLabel: t("admin.nav.analytics_short", "分析"),
-    path: "/admin/analytics",
-    icon: BarChartOutlined,
-    adminOnly: true,
-  },
-  {
-    id: "users",
-    label: t("admin.nav.users", "用户管理"),
-    mobileLabel: t("admin.nav.users_short", "用户"),
-    path: "/admin/users",
-    icon: UserOutlined,
-    adminOnly: true,
-  },
-  {
-    id: "moderation",
-    label: t("admin.nav.moderation", "内容审核"),
-    mobileLabel: t("admin.nav.moderation_short", "审核"),
-    path: "/admin/moderation",
-    icon: SafetyCertificateOutlined,
-    adminOnly: false,
-  },
-  {
-    id: "system",
-    label: t("admin.nav.system", "系统运行"),
-    mobileLabel: t("admin.nav.system_short", "系统"),
-    path: "/admin/system",
-    icon: SettingOutlined,
-    adminOnly: true,
-  },
-]);
+})));
 
 const visibleNavigationItems = computed(() =>
   navigationItems.value.filter((item) => !item.adminOnly || isAdmin(currentUser.value)),
@@ -118,7 +66,7 @@ const activeItem = computed(() => {
 // 手机底栏最多四个常用项；抽屉可进入所有页面，当前项始终可见。
 const shortcuts = computed(() => {
   const all = visibleNavigationItems.value;
-  if (!IS_ADMIN_SITE || all.length <= 4) return all;
+  if (all.length <= 4) return all;
   const first = all.slice(0, 4);
   if (!first.includes(activeItem.value) && all.includes(activeItem.value)) first[3] = activeItem.value;
   return first;
@@ -132,7 +80,7 @@ const consoleTitle = computed(() => t("admin.console.title", "运营控制台"))
 const siteTitle = computed(() =>
   publicSettingString(siteSettingsQuery.data.value, "site_title", "平行线"),
 );
-const backendBrandLabel = computed(() => uiText(IS_ADMIN_SITE ? "{site}管理中心" : "{site}后台", { site: siteTitle.value }));
+const backendBrandLabel = computed(() => uiText("{site}管理中心", { site: siteTitle.value }));
 // Keeps the console aligned with runtime branding while preserving the protected official logo fallback.
 // No parameters; return value is a safe configured logo URL. Side effect: none.
 const brandLogoUrl = computed(() => {
@@ -186,21 +134,19 @@ function trapDrawerFocus(event: KeyboardEvent): void {
 }
 
 // 独立后台菜单较长，深链和手机抽屉打开时只滚动侧栏，保持当前入口可见。
-if (IS_ADMIN_SITE) {
-  watch([activeItem, isDrawerOpen, sidebarElement, folded, isCompactViewport], () => {
-    const sidebar = sidebarElement.value;
-    if (!sidebar || (isCompactViewport.value && !isDrawerOpen.value)) return;
-    const current = sidebar.querySelector<HTMLElement>(".admin-console-shell__nav-item.is-active");
-    if (!current) return;
-    // 只滚动菜单区域，保留品牌和当前账号；不联动右侧页面滚动。
-    const nav = current.parentElement;
-    if (!nav) return;
-    const top = current.offsetTop;
-    if (top < nav.scrollTop || top + current.offsetHeight > nav.scrollTop + nav.clientHeight) {
-      nav.scrollTop = Math.max(0, top - nav.clientHeight / 2);
-    }
-  }, { flush: "post" });
-}
+watch([activeItem, isDrawerOpen, sidebarElement, folded, isCompactViewport], () => {
+  const sidebar = sidebarElement.value;
+  if (!sidebar || (isCompactViewport.value && !isDrawerOpen.value)) return;
+  const current = sidebar.querySelector<HTMLElement>(".admin-console-shell__nav-item.is-active");
+  if (!current) return;
+  // 只滚动菜单区域，保留品牌和当前账号；不联动右侧页面滚动。
+  const nav = current.parentElement;
+  if (!nav) return;
+  const top = current.offsetTop;
+  if (top < nav.scrollTop || top + current.offsetHeight > nav.scrollTop + nav.clientHeight) {
+    nav.scrollTop = Math.max(0, top - nav.clientHeight / 2);
+  }
+}, { flush: "post" });
 
 watch(
   () => route.fullPath,
@@ -210,8 +156,8 @@ watch(
 
 <template>
   <div
-    class="admin-console-shell"
-    :class="{ 'is-drawer-open': isDrawerOpen, 'admin-studio': IS_ADMIN_SITE, 'is-folded': folded && !isCompactViewport }"
+    class="admin-console-shell admin-studio"
+    :class="{ 'is-drawer-open': isDrawerOpen, 'is-folded': folded && !isCompactViewport }"
     @keydown.esc="closeDrawer()"
   >
     <aside
@@ -222,7 +168,7 @@ watch(
       :inert="isCompactViewport && !isDrawerOpen"
       @keydown="trapDrawerFocus"
     >
-      <RouterLink class="admin-console-shell__brand" :to="IS_ADMIN_SITE ? (isAdmin(currentUser) ? '/' : '/moderation') : '/forum'" :aria-label="uiText('返回{value0}首页', { value0: siteTitle })">
+      <RouterLink class="admin-console-shell__brand" :to="isAdmin(currentUser) ? '/' : '/moderation'" :aria-label="uiText('返回{value0}首页', { value0: siteTitle })">
         <img :src="brandLogoUrl" alt="" />
         <strong>{{ backendBrandLabel }}</strong>
       </RouterLink>
@@ -256,15 +202,10 @@ watch(
       </nav>
 
       <div class="admin-console-shell__sidebar-footer">
-        <a v-if="IS_ADMIN_SITE" class="admin-console-shell__return" :href="isAdmin(currentUser) ? SITE_LINKS.main : SITE_LINKS.forum">
+        <a class="admin-console-shell__return" :href="isAdmin(currentUser) ? SITE_LINKS.main : SITE_LINKS.forum">
           <ExportOutlined aria-hidden="true" />
           <span>{{ uiText(isAdmin(currentUser) ? "返回主站" : "返回圈子") }}</span>
         </a>
-        <RouterLink v-else class="admin-console-shell__return" to="/forum">
-          <ExportOutlined aria-hidden="true" />
-          <span>{{ uiText("返回站点") }}</span>
-        </RouterLink>
-
         <RouterLink class="admin-console-shell__admin-card" :to="{ name: 'account-home' }">
           <span class="admin-console-shell__avatar" aria-hidden="true">
             <img v-if="adminAvatarUrl" :src="adminAvatarUrl" alt="" />
@@ -307,10 +248,10 @@ watch(
 
           <div class="admin-console-shell__mobile-brand" aria-hidden="true">
             <img :src="brandLogoUrl" alt="" />
-            <strong>{{ IS_ADMIN_SITE ? uiText("管理中心") : backendBrandLabel }}</strong>
+            <strong>{{ uiText("管理中心") }}</strong>
           </div>
 
-          <button v-if="IS_ADMIN_SITE && !isCompactViewport" class="studio-fold" type="button"
+          <button v-if="!isCompactViewport" class="studio-fold" type="button"
             :aria-label="uiText(folded ? '展开侧栏' : '收起侧栏')" aria-controls="admin-console-navigation"
             :aria-expanded="!folded" @click="folded = !folded">
             <MenuUnfoldOutlined v-if="folded" /><MenuFoldOutlined v-else />
@@ -326,14 +267,7 @@ watch(
           <slot name="finder" :items="visibleNavigationItems" />
           <LanguageSwitcher />
           <NotificationBell />
-          <slot v-if="IS_ADMIN_SITE" name="actions" />
-          <RouterLink v-if="!IS_ADMIN_SITE" class="admin-console-shell__topbar-user" :to="{ name: 'account-home' }">
-            <span class="admin-console-shell__avatar admin-console-shell__avatar--small" aria-hidden="true">
-              <img v-if="adminAvatarUrl" :src="adminAvatarUrl" alt="" />
-              <UserOutlined v-else />
-            </span>
-            <span>{{ adminName }}</span>
-          </RouterLink>
+          <slot name="actions" />
         </div>
       </header>
 

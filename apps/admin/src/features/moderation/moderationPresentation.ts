@@ -1,6 +1,7 @@
-import { uiText } from "@/shared/i18n/locale";
-import { topicDetailRoute } from "@/shared/router/topicRoutes";
-import type { FlagResponse, ReviewableResponse } from "./model";
+import {
+  uiText, topicDetailRoute,
+} from "@management";
+import type { FlagResponse, ReviewableResponse } from "@management/moderation";
 
 interface FrontierPreviewCard {
   source: string;

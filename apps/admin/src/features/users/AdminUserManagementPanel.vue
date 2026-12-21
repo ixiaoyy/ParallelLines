@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { uiText } from "@/shared/i18n/locale";
+import {
+  uiText, relativeTime, UiButton,
+} from "@management";
 import {
   ArrowLeftOutlined,
   CheckCircleOutlined,
@@ -9,24 +11,14 @@ import {
 } from "@ant-design/icons-vue";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 
-import type { PersonaKind } from "@/entities/user/model";
-import { useAdminDraftGuard } from "@/features/admin/useAdminDraftGuard";
-import OperatorIdentityBadge from "@/features/users/components/OperatorIdentityBadge.vue";
-import { builtinTrustLabel } from "@/features/users/model";
-import { normalizePersonaKind, operatorIdentity, OPERATOR_IDENTITIES } from "@/features/users/operatorIdentity";
-import type { UserBadgeResponse } from "@/features/badges/model";
-import { adminRoleLabel, adminStatusLabel } from "@/features/admin/model";
-import type { AdminUserResponse, AdminUserUpdateRequest } from "@/features/admin/model";
 import {
-  useAdminBadges,
-  useAdminUsers,
-  useGrantAdminUserBadge,
-  useRevokeAdminUserBadge,
-  useUpdateAdminUser,
-} from "@/features/admin/queries";
-import { relativeTime } from "@/shared/lib/format";
-import UiAvatar from "@/shared/ui/Avatar.vue";
-import UiButton from "@/shared/ui/Button.vue";
+  type PersonaKind, OperatorIdentityBadge, builtinTrustLabel, normalizePersonaKind,
+  operatorIdentity, OPERATOR_IDENTITIES, type UserBadgeResponse, adminRoleLabel,
+  adminStatusLabel, type AdminUserResponse, type AdminUserUpdateRequest, useAdminBadges,
+  useAdminUsers, useGrantAdminUserBadge, useRevokeAdminUserBadge, useUpdateAdminUser,
+  UiAvatar,
+} from "@management/users";
+import { useAdminDraftGuard } from "../useAdminDraftGuard";
 
 type EditableUserStatus = NonNullable<AdminUserUpdateRequest["status"]>;
 

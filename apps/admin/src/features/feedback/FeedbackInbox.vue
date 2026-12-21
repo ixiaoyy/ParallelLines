@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useAdminDraftGuard } from "@/features/admin/useAdminDraftGuard";
-import { IS_ADMIN_SITE } from "@/shared/site/links";
-import { ApiError, apiSessionRevision } from "@/shared/api/client";
-import { currentLocale, uiText } from "@/shared/i18n/locale";
-import UiButton from "@/shared/ui/Button.vue";
-import { fetchScreenshot } from "./api";
-import { kinds, pages, statuses } from "./model";
-import type { FeedbackItem, FeedbackKind, FeedbackPage, FeedbackStatus } from "./model";
-import { useFeedbackInbox, useSaveFeedback } from "./queries";
+import { useAdminDraftGuard } from "../useAdminDraftGuard";
+import {
+  ApiError, apiSessionRevision, currentLocale, uiText,
+  UiButton,
+} from "@management";
+import {
+  fetchScreenshot, kinds, pages, statuses,
+  type FeedbackItem, type FeedbackKind, type FeedbackPage, type FeedbackStatus,
+  useFeedbackInbox, useSaveFeedback,
+} from "@management/feedback";
 
 const status = ref<FeedbackStatus | "">("");
 const kind = ref<FeedbackKind | "">("");
@@ -99,7 +100,7 @@ function refresh() {
 
 <template>
   <section class="feedback-inbox" :aria-label="uiText('意见反馈')">
-    <h1 v-if="IS_ADMIN_SITE">{{ uiText("意见反馈") }}</h1>
+    <h1>{{ uiText("意见反馈") }}</h1>
     <div class="filters">
       <select v-model="status" :disabled="isPending" :aria-label="uiText('处理状态')">
         <option value="">{{ uiText("全部状态") }}</option>

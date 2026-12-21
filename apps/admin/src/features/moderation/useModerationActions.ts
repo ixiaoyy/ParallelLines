@@ -1,13 +1,12 @@
 import { computed, ref, type Ref } from "vue";
 import { Modal } from "ant-design-vue";
-import { useAdminDraftGuard } from "@/features/admin/useAdminDraftGuard";
-import { uiText } from "@/shared/i18n/locale";
-import { reviewableStatusLabel, type FlagResponse, type ReviewableResponse,
-  type UserModerationStatus, type ReviewableDecisionAction } from "./model";
+import { useAdminDraftGuard } from "../useAdminDraftGuard";
+import { uiText } from "@management";
 import {
-  useContentDeleteMutation, useContentModerationMutation, useFlagStatusMutation, useUserStatusMutation,
-  useReviewableBulkDecisionMutation, useReviewableDecisionMutation,
-} from "./queries";
+  reviewableStatusLabel, type FlagResponse, type ReviewableResponse, type UserModerationStatus,
+  type ReviewableDecisionAction, useContentDeleteMutation, useContentModerationMutation, useFlagStatusMutation,
+  useUserStatusMutation, useReviewableBulkDecisionMutation, useReviewableDecisionMutation,
+} from "@management/moderation";
 import { reviewableTitle, frontierPreviewCard } from "./moderationPresentation";
 import type { useReviewableSelection } from "./useReviewableSelection";
 

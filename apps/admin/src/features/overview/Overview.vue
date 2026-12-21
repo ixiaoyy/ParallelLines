@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from "vue";
+import { computed, ref } from "vue";
 import { CalendarOutlined, ReloadOutlined, RightOutlined } from "@ant-design/icons-vue";
-import { queryClient, queryKeys, uiText as t, UiButton, views } from "@management";
+import { queryClient, queryKeys, uiText as t, UiButton } from "@management";
 import { queues, resultLabel, stateLabel, states, taskLabel, timeLabel, useRunPage } from "../automation/runs";
 import "./overview.scss";
 
-const Workbench = defineAsyncComponent(views.overview);
+import Workbench from "./AdminWorkbenchPanel.vue";
 const runs = useRunPage(ref({ status: "", queue: "", task: "", before: "" }));
 const items = computed(() => runs.data.value?.items ?? []);
 const order = ["succeeded", "running", "queued", "dead"] as const;

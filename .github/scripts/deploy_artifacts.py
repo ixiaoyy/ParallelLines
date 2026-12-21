@@ -21,8 +21,8 @@ ADMIN_PATHS = (
     "apps/web/package.json", "apps/web/tsconfig.json", "apps/web/Dockerfile.prebuilt",
     "apps/web/public/logo-lines-mark.png", "apps/web/public/favicon.svg",
     "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore",
-    "apps/web/src/shared", "apps/web/src/entities/user", "apps/web/src/pages/admin",
-    "apps/web/src/pages/dongjing/DongjingAdminPage.vue", "apps/web/src/pages/auth/UnifiedCallbackPage.vue",
+    "apps/web/src/shared", "apps/web/src/entities/user",
+    "apps/web/src/pages/auth/UnifiedCallbackPage.vue",
     "apps/web/src/pages/auth/ChatEntryLoading.vue",
     *("apps/web/src/features/" + name for name in (
         "admin", "analytics", "auth", "badges", "catalog/adminApi.ts", "catalog/adminModel.ts",
@@ -580,7 +580,7 @@ def main() -> None:
         if args.detect_inputs and value["event"] == "push" and not value["full_scope"]:
             scopes = value["scopes"]
             scopes["admin"] = changed_since_release("admin", value["before"], value["revision"])
-            # 管理中心的过渡适配器在 apps/web 下；它本身不要求构建原站及圈子。
+            # 管理中心共用接口的适配器在 apps/web 下；它本身不要求构建原站及圈子。
             if scopes["nginx"]:
                 scopes["nginx"] = changed_since_release("nginx", value["before"], value["revision"])
             if scopes["admin"] and scopes["frontend"] and not flag(os.environ.get("REPAIR_ARTIFACTS", "false")):

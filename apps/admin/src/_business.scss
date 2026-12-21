@@ -3,7 +3,7 @@
   --panel-padding: clamp(16px, 1.6vw, 24px);
   .ui-button { border-radius: 8px; }
   :is(.users-panel__header, .system-panel__header, .moderation-hero, .analytics__header, .dj-heading) h1,
-  .catalog-admin--embedded .catalog-admin__section-head h2, .feedback-inbox h1 {
+  .catalog-admin .catalog-admin__section-head h2, .feedback-inbox h1 {
     margin: 0;
     font-size: 26px;
     font-weight: 680;
@@ -81,7 +81,7 @@
     .detail { padding: 16px var(--panel-padding); }
     > [role=status] { padding: 28px var(--panel-padding); }
   }
-  .catalog-admin--embedded {
+  .catalog-admin {
     .catalog-admin__section { padding-top: 0; }
     // 没有打开编辑器时复用右侧空间，编辑中仍按原页面的列宽显示表单。
     .catalog-admin__lists:only-child {
@@ -190,6 +190,6 @@
     .dj--console .dj-heading { gap: 8px; }
     .dj--console .dj-issues button { padding-inline: 8px; font-size: 13px; }
     :is(.users-panel__header, .system-panel__header, .moderation-hero, .analytics__header, .dj-heading) h1,
-    .catalog-admin--embedded .catalog-admin__section-head h2, .feedback-inbox h1 { font-size: 23px; }
+    .catalog-admin .catalog-admin__section-head h2, .feedback-inbox h1 { font-size: 23px; }
   }
 }

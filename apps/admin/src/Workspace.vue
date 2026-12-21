@@ -5,9 +5,10 @@ import { LogoutOutlined } from "@ant-design/icons-vue";
 import { message, Modal } from "ant-design-vue";
 import {
   onAdminAccessDenied, isAdmin, canAccessModeration, uiText, useCurrentUser, currentUnifiedState, mainAuthOrigin,
-  AdminConsoleShell, beginUnifiedLogout, queryClient, queryKeys, clearUnifiedAccess, UiButton,
+  beginUnifiedLogout, queryClient, queryKeys, clearUnifiedAccess, UiButton,
 } from "@management";
 import { pages } from "./router";
+import AdminConsoleShell from "./features/console/AdminConsoleShell.vue";
 import PageFinder from "./features/PageFinder.vue";
 
 const router = useRouter();

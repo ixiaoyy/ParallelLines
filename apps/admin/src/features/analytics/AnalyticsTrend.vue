@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { currentLocale, uiText } from "@/shared/i18n/locale";
-import type { AnalyticsBucket } from "./model";
+import { currentLocale, uiText } from "@management";
+import type { AnalyticsBucket } from "@management/analytics";
 
 const props = defineProps<{ points: AnalyticsBucket[]; hourly: boolean }>();
 const peak = computed(() => Math.max(1, ...props.points.map(p => Math.max(p.pageviews, p.visitors))));
