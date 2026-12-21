@@ -2299,11 +2299,19 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_Union_WeatherCity__NoneType__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_Union_WishTreeMine__NoneType__": {
         "additionalProperties": true,
         "type": "object"
       },
       "ApiResponse_UploadResponse_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_UserCitySnapshot_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -5447,6 +5455,66 @@
           "auth_expires_at"
         ],
         "title": "ChatSsoStateResponse",
+        "type": "object"
+      },
+      "CityPreference": {
+        "additionalProperties": false,
+        "description": "本人确认的城市偏好，不接受设备坐标、IP、用户 ID 或其他扩展字段。",
+        "properties": {
+          "city_id": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "City Id",
+            "type": "integer"
+          },
+          "city_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "City Name",
+            "type": "string"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "location_source": {
+            "enum": [
+              "ip",
+              "browser",
+              "manual"
+            ],
+            "title": "Location Source",
+            "type": "string"
+          },
+          "province": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Province"
+          }
+        },
+        "required": [
+          "city_id",
+          "city_name",
+          "location_source"
+        ],
+        "title": "CityPreference",
         "type": "object"
       },
       "DailyReportInput": {
@@ -12498,6 +12566,71 @@
         "title": "ReviewableResponse",
         "type": "object"
       },
+      "SavedCity": {
+        "additionalProperties": false,
+        "properties": {
+          "city_id": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "City Id",
+            "type": "integer"
+          },
+          "city_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "City Name",
+            "type": "string"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "location_source": {
+            "enum": [
+              "ip",
+              "browser",
+              "manual"
+            ],
+            "title": "Location Source",
+            "type": "string"
+          },
+          "location_updated_at": {
+            "format": "date-time",
+            "title": "Location Updated At",
+            "type": "string"
+          },
+          "province": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Province"
+          }
+        },
+        "required": [
+          "city_id",
+          "city_name",
+          "location_source",
+          "location_updated_at"
+        ],
+        "title": "SavedCity",
+        "type": "object"
+      },
       "ScreenedRuleCreateRequest": {
         "properties": {
           "action": {
@@ -15837,6 +15970,65 @@
         "title": "UserBadgeResponse",
         "type": "object"
       },
+      "UserCitySnapshot": {
+        "description": "城市为空表示未开启同步；身份和时间由服务端确定。",
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedCity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "city"
+        ],
+        "title": "UserCitySnapshot",
+        "type": "object"
+      },
+      "UserCityUpdate": {
+        "additionalProperties": false,
+        "description": "显式提交读取时的版本；只有首次开启传空版本，清除传空城市。",
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CityPreference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
+          }
+        },
+        "required": [
+          "expected_updated_at",
+          "city"
+        ],
+        "title": "UserCityUpdate",
+        "type": "object"
+      },
       "UserDirectoryResponse": {
         "properties": {
           "avatar_url": {
@@ -16716,6 +16908,59 @@
           "count"
         ],
         "title": "VoteStateResponse",
+        "type": "object"
+      },
+      "WeatherArea": {
+        "additionalProperties": false,
+        "description": "浏览器授权后仅提交十分之一度的整数网格，不接收精确经纬度。",
+        "properties": {
+          "lat_tenths": {
+            "maximum": 900.0,
+            "minimum": -900.0,
+            "title": "Lat Tenths",
+            "type": "integer"
+          },
+          "lon_tenths": {
+            "maximum": 1800.0,
+            "minimum": -1800.0,
+            "title": "Lon Tenths",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lat_tenths",
+          "lon_tenths"
+        ],
+        "title": "WeatherArea",
+        "type": "object"
+      },
+      "WeatherCity": {
+        "description": "与工作台城市搜索共用 GeoNames 标识及城市中心坐标。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "latitude",
+          "longitude"
+        ],
+        "title": "WeatherCity",
         "type": "object"
       },
       "WebhookDeliveryResponse": {
@@ -31163,6 +31408,108 @@
         ]
       }
     },
+    "/api/v1/users/me/city": {
+      "get": {
+        "description": "仅返回本人私有城市，独立于公开资料和工作台布局。",
+        "operationId": "get_my_city_api_v1_users_me_city_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UserCitySnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get My City",
+        "tags": [
+          "users"
+        ]
+      },
+      "put": {
+        "description": "保存本人确认的城市，传空城市关闭同步并删除账号偏好。",
+        "operationId": "update_my_city_api_v1_users_me_city_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCityUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UserCitySnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Update My City",
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/api/v1/users/me/export": {
       "get": {
         "operationId": "export_current_user_api_v1_users_me_export_get",
@@ -32728,6 +33075,65 @@
           }
         },
         "summary": "Get Workspace Hot Lists",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/weather-city": {
+      "post": {
+        "description": "匿名定位天气城市。无正文按网络地址估算；授权后按粗略网格匹配，未知返回空。",
+        "operationId": "weather_city_api_v1_workspace_weather_city_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/WeatherArea"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Area"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Union_WeatherCity__NoneType__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Weather City",
         "tags": [
           "workspace"
         ]

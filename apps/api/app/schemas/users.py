@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field
 
 from app.core.personas import PersonaKind
 from app.models.forum import Topic
@@ -65,6 +65,36 @@ class UserProfileResponse(ORMModel):
     following_count: int
     follower_count: int
     badges: list[UserBadgeResponse] = Field(default_factory=list)
+
+
+class CityPreference(BaseModel):
+    """本人确认的城市偏好，不接受设备坐标、IP、用户 ID 或其他扩展字段。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    city_id: int = Field(strict=True, ge=1, le=2147483647)
+    city_name: str = Field(min_length=1, max_length=200)
+    province: str | None = Field(default=None, min_length=1, max_length=200)
+    country: str | None = Field(default=None, min_length=1, max_length=120)
+    location_source: Literal["ip", "browser", "manual"]
+
+
+class SavedCity(CityPreference):
+    location_updated_at: datetime
+
+
+class UserCitySnapshot(BaseModel):
+    """城市为空表示未开启同步；身份和时间由服务端确定。"""
+
+    user_id: str
+    city: SavedCity | None
+
+
+class UserCityUpdate(BaseModel):
+    """显式提交读取时的版本；只有首次开启传空版本，清除传空城市。"""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_updated_at: AwareDatetime | None
+    city: CityPreference | None
 
 
 class UserProfileUpdateRequest(BaseModel):

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query
 from starlette.responses import Response
 
 from app.api.v1.dependencies import CurrentUserDep, OptionalCurrentUserDep, SessionDep, SettingsDep
-from app.schemas.common import ApiResponse
+from app.schemas.common import ApiResponse, ErrorResponse
 from app.schemas.forum import TopicResponse
 from app.schemas.privacy import (
     PrivacyActionRequest,
@@ -15,6 +15,8 @@ from app.schemas.users import (
     PrivateMessageCreateRequest,
     PrivateMessageTopicResponse,
     UserActivityItemResponse,
+    UserCitySnapshot,
+    UserCityUpdate,
     UserDirectoryResponse,
     UserProfileResponse,
     UserProfileUpdateRequest,
@@ -25,6 +27,7 @@ from app.services.backups import BackupService
 from app.services.forum import ForumService
 from app.services.privacy import PrivacyService
 from app.services.social import SocialService
+from app.services.user_city import UserCityService
 from app.services.users import UserProfileService
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -43,6 +46,7 @@ async def export_current_user(
         headers={
             "Content-Disposition": f'attachment; filename="{archive.filename}"',
             "X-Export-SHA256": archive.sha256,
+            "Cache-Control": "private, no-store",
         },
     )
 
@@ -103,6 +107,31 @@ async def list_user_directory(
 ) -> ApiResponse[list[UserDirectoryResponse]]:
     users = await UserProfileService(session).list_directory(sort=sort, limit=limit)
     return ApiResponse(data=users)
+
+
+@router.get("/me/city", responses={401: {"model": ErrorResponse}})
+async def get_my_city(
+    response: Response, session: SessionDep, current_user: CurrentUserDep
+) -> ApiResponse[UserCitySnapshot]:
+    """仅返回本人私有城市，独立于公开资料和工作台布局。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return ApiResponse(data=await UserCityService(session).get(current_user))
+
+
+@router.put(
+    "/me/city",
+    responses={
+        401: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+)
+async def update_my_city(
+    payload: UserCityUpdate, response: Response, session: SessionDep, current_user: CurrentUserDep
+) -> ApiResponse[UserCitySnapshot]:
+    """保存本人确认的城市，传空城市关闭同步并删除账号偏好。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return ApiResponse(data=await UserCityService(session).save(current_user, payload))
 
 
 @router.patch("/me/profile", response_model=ApiResponse[UserProfileResponse])

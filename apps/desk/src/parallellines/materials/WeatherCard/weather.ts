@@ -19,6 +19,7 @@ export interface ForecastDay {
 
 export interface WeatherForecast {
   temperature: number
+  apparentTemperature: number | null
   humidity: number | null
   code: number | null
   today: ForecastDay
@@ -150,6 +151,15 @@ async function requestJson(url: string, params: URLSearchParams, signal: AbortSi
   }
 }
 
+/** 按账号里的 GeoNames 编号恢复同一城市的中心和行政区，避免同名城市误匹配。 */
+export async function weatherCityById(id: number, signal: AbortSignal): Promise<WeatherCity> {
+  const payload = await requestJson('https://geocoding-api.open-meteo.com/v1/get',
+    new URLSearchParams({ id: String(id), language: 'zh' }), signal)
+  const city = readWeatherCity(payload)
+  if (!city || city.id !== id) throw new WeatherError('invalid')
+  return city
+}
+
 /** 显式提交城市名时请求中文搜索结果，保留未找到与服务异常各自的状态。 */
 export async function searchWeatherCities(query: string, signal: AbortSignal): Promise<WeatherCity[]> {
   const payload = record(await requestJson(GEOCODING_URL, new URLSearchParams({
@@ -209,6 +219,7 @@ function decodeForecast(payload: unknown, fetchedAt: number): WeatherForecast | 
 
   return {
     temperature,
+    apparentTemperature: numberOrNull(current.apparent_temperature),
     humidity: humidity !== null && humidity >= 0 && humidity <= 100 ? humidity : null,
     code: numberOrNull(current.weather_code),
     today: days[0],
@@ -253,7 +264,7 @@ async function requestForecast(city: WeatherCity, key: string, signal: AbortSign
   const payload = await requestJson(FORECAST_URL, new URLSearchParams({
     latitude: String(city.latitude),
     longitude: String(city.longitude),
-    current: 'temperature_2m,relative_humidity_2m,weather_code',
+    current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
     timezone: 'auto',
     forecast_days: '4'

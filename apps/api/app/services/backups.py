@@ -26,6 +26,7 @@ from app.schemas.backups import (
     BackupRestoreResponse,
 )
 from app.services.background_jobs import BackgroundJobService
+from app.services.user_city import PRIVATE_CITY_FIELDS, UserCityService
 
 SENSITIVE_COLUMN_NAMES = {
     "hashed_password",
@@ -303,8 +304,11 @@ class BackupService:
         }
 
     async def _build_user_export_archive(self, user: User) -> ExportArchive:
+        # 只有本人导出包含私有城市，不合并到可公开的 profile。
+        preference = await UserCityService(self.session).get(user)
         payload = {
             "profile": public_user_export(user),
+            "city": preference.city.model_dump(mode="json") if preference.city else None,
             "topics": await self._table_rows("topics", user_id=user.id),
             "posts": await self._table_rows("posts", user_id=user.id),
             "bookmarks": await self._table_rows("bookmarks", user_id=user.id),
@@ -371,7 +375,11 @@ class BackupService:
     async def _database_snapshot(self) -> dict[str, list[dict[str, object]]]:
         snapshot: dict[str, list[dict[str, object]]] = {}
         for table in Base.metadata.sorted_tables:
-            result = await self.session.execute(select(table))
+            # 全站管理导出和脱敏备份均不取用户私有城市；活动等表的同名列不受影响。
+            statement = select(table)
+            if table.name == "users":
+                statement = select(*(c for c in table.c if c.name not in PRIVATE_CITY_FIELDS))
+            result = await self.session.execute(statement)
             rows = [serialize_mapping(row) for row in result.mappings()]
             snapshot[table.name] = rows
         return snapshot

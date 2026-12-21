@@ -42,6 +42,23 @@ class WorkspaceConfigSnapshot(BaseModel):
     updated_at: datetime | None
 
 
+class WeatherArea(BaseModel):
+    """浏览器授权后仅提交十分之一度的整数网格，不接收精确经纬度。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    lat_tenths: int = Field(ge=-900, le=900)
+    lon_tenths: int = Field(ge=-1800, le=1800)
+
+
+class WeatherCity(BaseModel):
+    """与工作台城市搜索共用 GeoNames 标识及城市中心坐标。"""
+
+    id: int
+    name: str
+    latitude: float
+    longitude: float
+
+
 class HotListItem(BaseModel):
     """实时热榜单条记录，所有字段均为纯文本或经校验的 HTTP(S) 链接。"""
 

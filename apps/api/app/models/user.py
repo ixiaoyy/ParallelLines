@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.permissions import USER_ROLE_USER
@@ -38,6 +39,21 @@ class User(IntegerPrimaryKeyMixin, TimestampMixin, Base):
     location: Mapped[str | None] = mapped_column(
         String(120),
         comment="个人所在地或时区文本；按资料隐私设置公开。",
+    )
+    # 账号城市仅由本人专用入口读取，普通资料、会话和作者查询不加载这些字段。
+    city_id: Mapped[int | None] = mapped_column(
+        Integer, deferred=True, comment="私有 GeoNames 城市编号。"
+    )
+    city_name: Mapped[str | None] = mapped_column(String(200), deferred=True, comment="城市名称。")
+    province: Mapped[str | None] = mapped_column(
+        String(200), deferred=True, comment="省或一级行政区。"
+    )
+    country: Mapped[str | None] = mapped_column(String(120), deferred=True, comment="国家或地区。")
+    location_source: Mapped[str | None] = mapped_column(
+        String(16), deferred=True, comment="城市选择来源。"
+    )
+    location_updated_at: Mapped[datetime | None] = mapped_column(
+        mysql.DATETIME(fsp=6), deferred=True, comment="城市更新时间 UTC。"
     )
     role: Mapped[str] = mapped_column(String(32), default=USER_ROLE_USER, nullable=False)
     level: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -82,6 +98,11 @@ class User(IntegerPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
         comment="个人界面语言偏好。",
     )
+
+    def clear_private_city(self) -> None:
+        """关闭同步或注销时清空整组偏好，不改用户自填的公开所在地。"""
+        self.city_id = self.city_name = self.province = self.country = None
+        self.location_source = self.location_updated_at = None
 
     @property
     def experience_to_next_level(self) -> int:

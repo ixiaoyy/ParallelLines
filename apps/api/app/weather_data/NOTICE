@@ -1,0 +1,19 @@
+工作台天气城市索引 · 2026-12-21
+
+ipv4.bin、ipv6.bin 从 ip2region 的公开地址段中移除运营商等字段，匹配
+GeoNames 城市编号并合并相邻同城段。2 个文件仅供服务端离线查询。
+ip2region © 2015 Lionsoul；本项目选用 MIT，原许可见 ip2region-LICENSE.md。
+https://github.com/lionsoul2014/ip2region/tree/cbedc5162f6f6731ce94ce9b11af3205f5ccbe0d/data
+
+cities.json 和索引内的城市编号来自 GeoNames（cities15000.zip），
+筛除部分区级地点、统一中文显示名、提取中心坐标，按 CC BY 4.0 使用。
+https://www.geonames.org/
+https://download.geonames.org/export/dump/cities15000.zip
+https://creativecommons.org/licenses/by/4.0/
+
+更新：把同版 ipv4_source.txt、ipv6_source.txt 与 cities15000.zip 放进同一目录，
+在 apps/api 下用 Python 3.12 执行 python scripts/build_weather_cities.py <该目录>。
+核对来源版本、许可、未匹配地名、索引排序和城市编号，并更新本说明。
+三份派生数据随 API 镜像成组发布和回退，不要在运行中的实例覆盖。
+定位仅估算：缺失/歧义地点不强猜，浏览器授权按 0.1 度网格取 60 公里内
+最近的城市中心，不表示实际行政边界。原始坐标不出浏览器。

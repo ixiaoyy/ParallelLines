@@ -1,0 +1,218 @@
+.clock-weather, .weather-panel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  &:disabled { cursor: progress; opacity: .72; }
+}
+
+.clock-weather {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(94vw, 390px);
+  font: 500 15px/1.4 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  letter-spacing: normal;
+  gap: 9px;
+  white-space: nowrap;
+  border-radius: 12px;
+  padding: 0 9px;
+  &.align-start { left: 0; transform: none; }
+  &.align-end { right: 0; left: auto; transform: none; }
+  &:hover { background: #dbeafe12; }
+  strong { font-size: 18px; font-weight: 600; }
+  .city-name { overflow: hidden; text-overflow: ellipsis; }
+  .weather-icon { width: 22px; height: 22px; flex: none; margin-left: 3px; }
+  .weather-icon-sun { color: #ffd268; filter: drop-shadow(0 1px 5px #ffc04836); }
+  .weather-icon-sun :deep(circle) { fill: currentColor; }
+  .range { border-left: 1px solid #94a3b89c; padding-left: 10px; opacity: .85; line-height: 1; }
+  > svg:last-child { opacity: .8; }
+  &[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
+}
+.clock-weather:focus-visible, .weather-panel :is(button, a):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.weather-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(448px, 100vw - 28px);
+  max-height: calc(100dvh - 24px);
+  padding: 14px 24px 16px;
+  border: 1px solid #d8eaff38;
+  background: linear-gradient(145deg, #243f59fa, #192843fc 78%);
+  box-shadow: 0 16px 54px #020c234d, 0 2px 8px #020c232e;
+  border-radius: 21px;
+  color: #f7faff;
+  font: 14px/1.4 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow: auto;
+  overscroll-behavior: contain;
+  &::backdrop {
+    background: #0714284a;
+    backdrop-filter: blur(4px);
+    mask-image: linear-gradient(transparent var(--weather-anchor, 0px), #000 calc(var(--weather-anchor, 0px) + 54px));
+  }
+  button {
+    color: #a6dbff;
+    &:hover:not(:disabled) { color: white; }
+  }
+  header, form, .locate, .failure, footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h2, h3, dl, dd, p { margin: 0; }
+  h2 { font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
+  header button { flex: none; }
+  .dismiss { width: 44px; margin: 0 -12px 0 auto; color: #b9cce1; }
+  .locate {
+    margin: -5px 0 9px;
+    font-size: 13px;
+    flex-wrap: wrap;
+    row-gap: 0;
+    span { color: #bbd0e4; font-size: 12px; }
+    button:last-child { margin-left: auto; }
+  }
+  p, .failure { color: #ffdda8; margin-bottom: 10px; }
+  .metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+    padding-bottom: 17px;
+    border-bottom: 1px solid #d3ecff24;
+    dt { color: #c2d4ec; font-size: 13px; }
+    dd { font-size: 20px; font-weight: 500; margin-top: 3px; }
+  }
+  h3 { font-size: 14px; margin: 16px 0 6px; }
+  .day {
+    display: grid;
+    grid-template-columns: 2em 3em 24px 1fr auto 26% 2.35em;
+    gap: 9px;
+    align-items: center;
+    min-height: 43px;
+    time { font-size: 13px; color: #c2d4eb; }
+    .weather-icon { width: 22px; height: 22px; }
+    .low { color: #c7d9eb; }
+    .high { text-align: right; }
+  }
+  .track {
+    height: 5px;
+    background: #ecf6ff1a;
+    border-radius: 4px;
+    overflow: hidden;
+    i {
+      display: block;
+      height: 100%;
+      min-width: 4px;
+      border-radius: inherit;
+      background: linear-gradient(to right, #77cbff, #b3e4d9, #ffda85);
+    }
+  }
+  form {
+    margin: 10px 0;
+    padding: 0 12px;
+    border: 1px solid #a6dbff66;
+    background: #0f203778;
+    border-radius: 11px;
+    &:focus-within { border-color: #85cbff; }
+    input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 16px; color: inherit; }
+    input::placeholder { color: #bbd0e4; }
+    button { min-width: 44px; }
+  }
+  .results button {
+    border-top: 1px solid #d3ecff24;
+    width: 100%;
+    padding: 10px 0;
+    gap: 10px;
+    justify-content: flex-start;
+    text-align: left;
+    overflow-wrap: anywhere;
+    small { color: #b9cce1; font-size: 13px; }
+  }
+  .city-sync {
+    border-top: 1px solid #d3ecff24;
+    margin-top: 10px;
+    padding-top: 4px;
+    small { display: block; color: #bbd0e4; font-size: 12px; line-height: 1.55; }
+    .sync-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 44px;
+      &[role=alert] { color: #ffdda8; }
+      span { flex: 1; }
+      button { flex: none; }
+    }
+    .clear-city { font-size: 13px; }
+    .sync-toggle {
+      width: 44px;
+      i {
+        display: flex;
+        width: 38px;
+        height: 22px;
+        align-items: center;
+        padding: 3px;
+        background: #778aa1;
+        border-radius: 18px;
+        &::before { content: ''; background: white; border-radius: 50%; width: 16px; height: 16px; }
+      }
+      &[aria-checked=true] i {
+        justify-content: flex-end;
+        background: #8ad5ff;
+        &::before { background: #192843; }
+      }
+    }
+  }
+  footer {
+    border-top: 1px solid #d3ecff24;
+    padding-top: 13px;
+    margin-top: 11px;
+    font-size: 12px;
+    color: #bbd0e4;
+    flex-wrap: wrap;
+    a { color: inherit; }
+    a:first-of-type { margin-left: auto; }
+  }
+}
+
+@media (max-width: 500px) {
+  .clock-weather { font-size: 14px; gap: 7px; }
+  .weather-panel {
+    padding: 10px 16px 14px;
+    .day { gap: 6px; grid-template-columns: 2em 2.8em 22px 1fr auto 20% 2.35em; }
+    .metrics dd { font-size: 18px; }
+    .metrics dt { font-size: 12px; }
+    footer { gap: 6px; }
+  }
+}
+@media (max-width: 360px) {
+  .weather-panel {
+    .day { grid-template-columns: 2em 2.6em 20px 1fr auto 15% 2.35em; font-size: 13px; gap: 4px; }
+    footer span { width: 100%; }
+  }
+}
+
+// 矮屏优先收紧非交互内容，保留开关、搜索与关闭按钮的触控高度。
+@media (max-height: 760px) {
+  .weather-panel {
+    .locate { margin-bottom: 2px; }
+    .metrics { padding-bottom: 10px; }
+    h3 { margin: 10px 0 3px; }
+    .day { min-height: 36px; }
+    .city-sync { margin-top: 4px; }
+    footer { margin-top: 5px; padding-top: 8px; }
+  }
+}

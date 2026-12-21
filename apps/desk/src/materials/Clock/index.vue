@@ -9,7 +9,7 @@
       ...positionCSS
     }"
   >
-    <div class="clock-stack">
+    <div class="clock-stack" :class="{ 'with-weather': showWeather }">
       <div class="clock-face">
         <div
           class="clock-digits"
@@ -32,6 +32,14 @@
         <span class="clock-sep" aria-hidden="true">·</span>
         <span>{{ greeting }}</span>
       </div>
+      <!-- 只接入首页主时钟；编辑布局或绑定整块动作时保留原有操作。 -->
+      <ClockWeather
+        v-if="showWeather"
+        :class="{
+          'align-start': [1, 4, 7].includes(componentSetting.position),
+          'align-end': [3, 6, 9].includes(componentSetting.position)
+        }"
+      />
       <DeskLifePack v-if="canPromote" />
     </div>
   </div>
@@ -49,6 +57,7 @@ export default defineComponent({
   name: 'Clock',
   components: {
     DeskLifePack,
+    ClockWeather: defineAsyncComponent(() => import('./ClockWeather.vue')),
     ClockTimeZone: defineAsyncComponent(() => import('./ClockTimeZone.vue'))
   },
   props: {
@@ -60,9 +69,10 @@ export default defineComponent({
   },
   setup(props) {
     const store = useStore()
-    // 只借用默认主时钟左侧留白，用户编辑、改对齐或设置整块点击动作时让出交互区。
-    const canPromote = computed(() => props.element?.i === 'pl-clock' && store.isLock
-      && props.componentSetting.position === 5 && props.element?.actionSetting?.actionType !== 1)
+    // 时钟辅助操作避开编辑及整块点击动作；左侧推广只借用居中布局的留白。
+    const showWeather = computed(() => props.element?.i === 'pl-clock' && store.isLock
+      && props.element?.actionSetting?.actionType !== 1)
+    const canPromote = computed(() => showWeather.value && props.componentSetting.position === 5)
     const now = ref('')
     const dateLabel = ref('')
     const greeting = ref('')
@@ -107,6 +117,7 @@ export default defineComponent({
 
     return {
       canPromote,
+      showWeather,
       now,
       minute,
       dateLabel,
@@ -128,10 +139,10 @@ export default defineComponent({
 
 .life-host {
   container-type: inline-size;
-  .clock-stack { position: relative; }
 }
 
 .clock-stack {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -141,6 +152,10 @@ export default defineComponent({
 .clock-face {
   position: relative;
 }
+
+// 为天气按钮预留点击空间，避免下一个组件的编辑栏遮住下沿。
+.clock-stack.with-weather { margin-bottom: 36px; }
+.compact-flow-wrapper .clock-stack.with-weather { margin-bottom: 32px; }
 
 .clock-digits {
   font-weight: 600;

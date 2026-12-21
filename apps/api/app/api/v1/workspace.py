@@ -12,6 +12,8 @@ from app.core.exceptions import AppError
 from app.schemas.common import ApiResponse, ErrorPayload, ErrorResponse
 from app.schemas.workspace import (
     HotListSnapshot,
+    WeatherArea,
+    WeatherCity,
     WorkspaceConfigSnapshot,
     WorkspaceConfigUpdate,
     parse_workspace_update,
@@ -19,6 +21,7 @@ from app.schemas.workspace import (
 from app.services.unified_auth import resolve_main_bearer_session
 from app.services.workspace import WorkspaceConfigService
 from app.services.workspace_hot_lists import get_hot_list_snapshot
+from app.services.workspace_weather import locate_weather_city
 
 MAX_WORKSPACE_REQUEST_BYTES = 256 * 1024
 WORKSPACE_BODY_TIMEOUT_SECONDS = 10
@@ -139,6 +142,19 @@ async def put_workspace_config(
     if payload.expected_revision == "0":
         response.status_code = status.HTTP_201_CREATED
     return ApiResponse(data=snapshot)
+
+
+@router.post(
+    "/weather-city",
+    responses={503: {"model": ErrorResponse}},
+)
+def weather_city(
+    request: Request, area: WeatherArea | None = None
+) -> ApiResponse[WeatherCity | None]:
+    """匿名定位天气城市。无正文按网络地址估算；授权后按粗略网格匹配，未知返回空。"""
+    # 与目录一致，只读网关覆盖的来源，不接受客户端指定待查 IP 或转发地址列表。
+    source = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
+    return ApiResponse(data=locate_weather_city(source, area))
 
 
 @router.get(

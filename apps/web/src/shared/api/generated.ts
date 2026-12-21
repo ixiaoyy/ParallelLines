@@ -778,10 +778,16 @@ export interface components {
     ApiResponse_Union_DraftResponse__NoneType__: {
       [key: string]: unknown;
     };
+    ApiResponse_Union_WeatherCity__NoneType__: {
+      [key: string]: unknown;
+    };
     ApiResponse_Union_WishTreeMine__NoneType__: {
       [key: string]: unknown;
     };
     ApiResponse_UploadResponse_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_UserCitySnapshot_: {
       [key: string]: unknown;
     };
     ApiResponse_UserProfileResponse_: {
@@ -1244,6 +1250,13 @@ export interface components {
       sub: string | null;
       unified_browser?: boolean;
       username?: string | null;
+    };
+    CityPreference: {
+      city_id: number;
+      city_name: string;
+      country?: string | null;
+      location_source: "ip" | "browser" | "manual";
+      province?: string | null;
     };
     DailyReportInput: {
       extra_work?: Array<string>;
@@ -2403,6 +2416,14 @@ export interface components {
       type: string;
       updated_at: string;
     };
+    SavedCity: {
+      city_id: number;
+      city_name: string;
+      country?: string | null;
+      location_source: "ip" | "browser" | "manual";
+      location_updated_at: string;
+      province?: string | null;
+    };
     ScreenedRuleCreateRequest: {
       action?: "block" | "silence";
       kind: "email" | "ip" | "url";
@@ -2941,6 +2962,14 @@ export interface components {
       source_id?: string | null;
       source_type: string;
     };
+    UserCitySnapshot: {
+      city: components["schemas"]["SavedCity"] | null;
+      user_id: string;
+    };
+    UserCityUpdate: {
+      city: components["schemas"]["CityPreference"] | null;
+      expected_updated_at: string | null;
+    };
     UserDirectoryResponse: {
       avatar_url?: string | null;
       created_at: string;
@@ -3074,6 +3103,16 @@ export interface components {
       target_id: string;
       target_type: "post" | "topic";
       value: number;
+    };
+    WeatherArea: {
+      lat_tenths: number;
+      lon_tenths: number;
+    };
+    WeatherCity: {
+      id: number;
+      latitude: number;
+      longitude: number;
+      name: string;
     };
     WebhookDeliveryResponse: {
       attempt_count: number;
@@ -3933,6 +3972,10 @@ export interface paths {
     "/api/v1/users/me": {
       delete: { response: components["schemas"]["ApiResponse_PrivacyActionResponse_"]; operationId: "delete_current_user_api_v1_users_me_delete" };
     };
+    "/api/v1/users/me/city": {
+      get: { response: components["schemas"]["ApiResponse_UserCitySnapshot_"]; operationId: "get_my_city_api_v1_users_me_city_get" };
+      put: { response: components["schemas"]["ApiResponse_UserCitySnapshot_"]; operationId: "update_my_city_api_v1_users_me_city_put" };
+    };
     "/api/v1/users/me/export": {
       get: { response: unknown; operationId: "export_current_user_api_v1_users_me_export_get" };
     };
@@ -3989,6 +4032,9 @@ export interface paths {
     };
     "/api/v1/workspace/hot-lists": {
       get: { response: components["schemas"]["ApiResponse_HotListSnapshot_"]; operationId: "get_workspace_hot_lists_api_v1_workspace_hot_lists_get" };
+    };
+    "/api/v1/workspace/weather-city": {
+      post: { response: components["schemas"]["ApiResponse_Union_WeatherCity__NoneType__"]; operationId: "weather_city_api_v1_workspace_weather_city_post" };
     };
     "/healthz": {
       get: { response: {

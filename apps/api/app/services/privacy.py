@@ -174,6 +174,7 @@ class PrivacyService:
         user.bio = None
         user.website_url = None
         user.location = None
+        user.clear_private_city()
         user.role = "user"
         user.level = 0
         user.trust_level = 0
