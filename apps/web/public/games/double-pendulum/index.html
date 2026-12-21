@@ -1,37 +1,167 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-palette="aurora">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="拖动摆锤、松手，看双摆在夜色中画出每次都不一样的光迹。">
 <title>双摆：光迹画室 | 平行线</title>
+<link rel="stylesheet" href="./themes.css">
 <link rel="stylesheet" href="./studio.css">
 </head>
 <body>
-<main>
-<header>
-<a href="/" class="back">← 游戏目录</a>
-<p class="eyebrow">平行线实验室 <span>01 / 动力</span></p>
-<h1>双摆<span>光迹画室</span></h1>
-<p class="intro">拖住任一颗摆锤，松手，让重力来画。</p>
-</header>
-<section class="sheet" aria-label="双摆画室">
-<div class="stage" id="stage">
-<canvas id="ink" aria-hidden="true"></canvas>
-<svg viewBox="0 0 640 500" id="rig" role="img" aria-label="由两根连杆和两颗可拖动摆锤组成的双摆">
-<path id="arms"></path><circle cx="320" cy="250" r="5" class="pivot"></circle>
-<circle id="bob-one" r="13" class="bob one"></circle><circle id="bob-two" r="17" class="bob two"></circle>
-</svg>
-<span class="stage-label">LIVE TRACE / 轨迹</span>
-</div>
-<div class="controls">
-<button type="button" id="run" class="primary">开始摆动</button>
-<button type="button" id="nudge">换个起点</button>
-<button type="button" id="reset">重置</button>
-</div>
-<p id="status" role="status">准备就绪 · 可直接拖动摆锤</p>
-<p class="hint">键盘：用 Tab 选中按钮，再按 Enter 或空格。也可以先换个起点，再开始摆动。</p>
-</section>
+<div class="ambient" aria-hidden="true"></div>
+<main class="studio">
+  <header class="topbar">
+    <div class="title-block">
+      <div class="meta-row">
+        <a href="/" class="back">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 6 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          游戏目录
+        </a>
+        <span class="divider" aria-hidden="true"></span>
+        <p class="eyebrow">平行线实验室 <span>01 / 混沌动力</span></p>
+      </div>
+      <h1>双摆<span>光迹画室</span></h1>
+    </div>
+    <div class="header-aside">
+      <p class="intro">拖住任一颗摆锤，松手，让重力与混沌在夜色中作画。</p>
+      <div class="live-pill" id="live-pill" data-state="idle">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="live-pill-text">待机</span>
+      </div>
+    </div>
+  </header>
+
+  <section class="sheet" aria-label="双摆画室">
+    <div class="stage" id="stage">
+      <canvas id="ink" aria-hidden="true"></canvas>
+
+      <svg viewBox="0 0 640 500" id="rig" role="img" aria-label="由两根连杆和两颗可拖动摆锤组成的双摆">
+        <defs>
+          <linearGradient id="arm-grad-1" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#f6f1e8" stop-opacity="0.92"/>
+            <stop offset="100%" stop-color="#9cb0c9" stop-opacity="0.65"/>
+          </linearGradient>
+          <linearGradient id="arm-grad-2" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#d5e2f2" stop-opacity="0.92"/>
+            <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.88"/>
+          </linearGradient>
+          <radialGradient id="bob-one-fill" cx="35%" cy="32%" r="68%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+            <stop offset="32%" stop-color="var(--bob-one-light)"/>
+            <stop offset="100%" stop-color="var(--bob-one-deep)"/>
+          </radialGradient>
+          <radialGradient id="bob-two-fill" cx="34%" cy="30%" r="68%">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="34%" stop-color="var(--bob-two-light)"/>
+            <stop offset="100%" stop-color="var(--bob-two-deep)"/>
+          </radialGradient>
+          <filter id="bob-glow" x="-90%" y="-90%" width="280%" height="280%">
+            <feGaussianBlur stdDeviation="5.5" result="blur"/>
+            <feMerge>
+              <feMergeNode in="blur"/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+        </defs>
+
+        <!-- 精密天文仪轨道参考刻盘 -->
+        <g class="reticle" aria-hidden="true">
+          <circle cx="320" cy="250" r="112" class="orbit orbit-inner"/>
+          <circle cx="320" cy="250" r="224" class="orbit orbit-outer"/>
+          <line x1="84" y1="250" x2="556" y2="250" class="axis"/>
+          <line x1="320" y1="18" x2="320" y2="482" class="axis"/>
+          <circle cx="320" cy="250" r="22" class="pivot-ring"/>
+        </g>
+
+        <!-- 拖拽辅助引导 -->
+        <g class="drag-guide" id="drag-guide" aria-hidden="true">
+          <path id="drag-arc" class="drag-arc"></path>
+          <circle id="drag-halo" r="26" class="drag-halo"></circle>
+        </g>
+
+        <!-- 机械连杆与双层高光 -->
+        <line id="arm-one-shadow" class="arm-shadow" x1="320" y1="250" x2="320" y2="250"/>
+        <line id="arm-two-shadow" class="arm-shadow" x1="320" y1="250" x2="320" y2="250"/>
+        <line id="arm-one" class="arm one" x1="320" y1="250" x2="320" y2="250"/>
+        <line id="arm-two" class="arm two" x1="320" y1="250" x2="320" y2="250"/>
+
+        <!-- 中央轴承枢轴 -->
+        <g class="pivot-group">
+          <circle cx="320" cy="250" r="8.5" class="pivot-outer"/>
+          <circle cx="320" cy="250" r="4" class="pivot-core"/>
+        </g>
+
+        <!-- 第一、第二摆锤 -->
+        <circle id="bob-one-aura" r="20" class="bob-aura one"/>
+        <circle id="bob-two-aura" r="26" class="bob-aura two"/>
+        <circle id="bob-one" r="12.5" class="bob one"/>
+        <circle id="bob-two" r="15.5" class="bob two" filter="url(#bob-glow)"/>
+      </svg>
+
+      <div class="hud hud-tl" aria-hidden="true">
+        <span class="stage-label">LIVE TRACE / 光迹画室</span>
+      </div>
+
+      <div class="hud hud-tr telemetry" aria-hidden="true">
+        <span><em>θ₁</em><b id="read-a">105°</b></span>
+        <span><em>θ₂</em><b id="read-b">129°</b></span>
+        <span><em>v</em><b id="read-v">0.00</b></span>
+        <span><em>E</em><b id="read-e">0.00</b></span>
+      </div>
+
+      <div class="stage-cue" id="stage-cue" aria-hidden="true">
+        <span>拖动任一摆锤调整初始姿态，或点击下方开始摆动</span>
+      </div>
+    </div>
+
+    <div class="dock">
+      <div class="controls-main">
+        <button type="button" id="run" class="btn primary">
+          <span class="btn-icon" id="run-icon" aria-hidden="true">▶</span>
+          <span id="run-label">开始摆动</span>
+        </button>
+        <button type="button" id="nudge" class="btn">换个起点</button>
+        <button type="button" id="clear" class="btn">清空光迹</button>
+        <button type="button" id="reset" class="btn">重置</button>
+        <button type="button" id="snapshot" class="btn ghost" title="导出高清 PNG 光绘作品">保存光绘</button>
+      </div>
+
+      <div class="controls-tune">
+        <div class="tune-group" role="group" aria-label="光迹色谱">
+          <span class="tune-label">色谱</span>
+          <div class="palette-bar" id="palette-bar">
+            <button type="button" class="swatch is-active" data-palette="aurora" aria-pressed="true">
+              <i class="chip chip-aurora" aria-hidden="true"></i>极光
+            </button>
+            <button type="button" class="swatch" data-palette="solar" aria-pressed="false">
+              <i class="chip chip-solar" aria-hidden="true"></i>星火
+            </button>
+            <button type="button" class="swatch" data-palette="celadon" aria-pressed="false">
+              <i class="chip chip-celadon" aria-hidden="true"></i>青瓷
+            </button>
+            <button type="button" class="swatch" data-palette="prism" aria-pressed="false">
+              <i class="chip chip-prism" aria-hidden="true"></i>棱镜
+            </button>
+          </div>
+        </div>
+
+        <div class="tune-group" role="group" aria-label="残影时长">
+          <span class="tune-label">残影</span>
+          <div class="segment-bar" id="trail-bar">
+            <button type="button" class="seg" data-trail="short" aria-pressed="false">短尾</button>
+            <button type="button" class="seg is-active" data-trail="long" aria-pressed="true">长迹</button>
+            <button type="button" class="seg" data-trail="endless" aria-pressed="false">永留</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="statusbar">
+      <p id="status" role="status">准备就绪 · 可直接拖动摆锤</p>
+      <p class="hint"><kbd>Space</kbd> 启停 · <kbd>N</kbd> 换起点 · <kbd>C</kbd> 清光迹 · <kbd>R</kbd> 重置</p>
+    </footer>
+  </section>
 </main>
 <script type="module" src="./studio.js"></script>
 </body>
