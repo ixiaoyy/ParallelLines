@@ -7,7 +7,9 @@ services:
     build:
       args:
         VITE_UNIFIED_AUTH_ENABLED: "true"
+        VITE_ADMIN_SITE_ENABLED: ${VITE_ADMIN_SITE_ENABLED:-false}
   forum-web:
     build:
       args:
         VITE_UNIFIED_AUTH_ENABLED: "true"
+        VITE_ADMIN_SITE_ENABLED: ${VITE_ADMIN_SITE_ENABLED:-false}

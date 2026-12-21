@@ -14,15 +14,18 @@
         "component-images.yml"
       ],
       "scripts": [
+        "admin_release.py",
         "community_ops.py",
         "component_release.py",
         "deploy_artifacts.py",
+        "frontend_images.py",
         "measure_desk_home.sh",
         "plan_desk_release.py",
         "read_desk_release.sh",
         "release_preflight.py",
         "run_architecture_guards.mjs",
         "select_compose_files.sh",
+        "test_admin_release.py",
         "test_community_ops.py",
         "test_deploy_artifacts.py",
         "test_deploy_runtime.py",

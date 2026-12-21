@@ -39,6 +39,7 @@ import {
 import type { JsonLdObject } from "@/shared/seo/structuredData";
 import UiButton from "@/shared/ui/Button.vue";
 import SiteNavigation from "@/shared/ui/SiteNavigation.vue";
+import { ADMIN_ORIGIN, ADMIN_SITE_ENABLED } from "@/shared/site/adminLinks";
 import { IS_FORUM_SITE, SITE_LINKS } from "@/shared/site/links";
 import { applySiteBranding } from "@/shared/theme/siteBranding";
 import { applyStoredInterfaceTheme, setInterfaceTheme } from "@/shared/theme/interfaceTheme";
@@ -51,7 +52,7 @@ const NotificationBell = defineAsyncComponent(() =>
 
 // Keeps the administration shell out of the public-site bundle until an admin route is opened.
 // No parameters; return value is the lazily loaded shell component and the side effect is chunk loading on demand.
-const AdminConsoleShell = defineAsyncComponent(() =>
+const AdminConsoleShell = ADMIN_SITE_ENABLED ? null : defineAsyncComponent(() =>
   import("@/features/admin/components/AdminConsoleShell.vue"),
 );
 
@@ -413,6 +414,7 @@ function scheduleAccountRoutePrefetch(user: UserPublic) {
       void import("@/pages/user/UserProfilePage.vue");
     }
 
+    if (ADMIN_SITE_ENABLED) return;
     if (isAdmin(user) && !adminRoutePrefetched) {
       adminRoutePrefetched = true;
       void import("@/pages/admin/AdminDashboardPage.vue");
@@ -571,8 +573,14 @@ function t(key: string, fallback: string) {
                 <span>{{ t("nav.profile", "个人中心") }}</span>
                 <small>{{ currentUser.points_balance }} {{ uiText('可用积分') }}</small>
               </RouterLink>
+              <a
+                v-if="ADMIN_SITE_ENABLED && canAccessModeration(currentUser)"
+                class="account-menu__item"
+                :href="ADMIN_ORIGIN + (isAdmin(currentUser) ? '/' : '/moderation')"
+                @click="closeAccountMenu"
+              >{{ adminLinkLabel }}</a>
               <RouterLink
-                v-if="canAccessModeration(currentUser)"
+                v-else-if="canAccessModeration(currentUser)"
                 class="account-menu__item"
                 :to="adminLinkTarget"
                 :class="{ 'is-active': isAdminLinkActive }"
@@ -580,8 +588,14 @@ function t(key: string, fallback: string) {
               >
                 {{ adminLinkLabel }}
               </RouterLink>
+              <a
+                v-if="ADMIN_SITE_ENABLED && showSeparateModerationLink"
+                class="account-menu__item"
+                :href="ADMIN_ORIGIN + '/moderation'"
+                @click="closeAccountMenu"
+              >{{ t("nav.moderation", "审核") }}</a>
               <RouterLink
-                v-if="showSeparateModerationLink"
+                v-else-if="showSeparateModerationLink"
                 class="account-menu__item"
                 :to="{ name: 'admin-moderation' }"
                 :class="{ 'is-active': route.name === 'admin-moderation' }"

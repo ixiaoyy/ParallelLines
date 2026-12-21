@@ -24,7 +24,7 @@ export function createFlag(payload: FlagCreateRequest): Promise<FlagResponse> {
   return apiPost<FlagResponse, FlagCreateRequest>("/moderation/flags", payload);
 }
 
-export function fetchModerationQueue(status?: FlagStatus, limit = 50): Promise<FlagResponse[]> {
+export function fetchModerationQueue(status?: FlagStatus | "all", limit = 50): Promise<FlagResponse[]> {
   const query = new URLSearchParams({ limit: String(limit) });
   if (status) {
     query.set("status", status);
@@ -33,7 +33,7 @@ export function fetchModerationQueue(status?: FlagStatus, limit = 50): Promise<F
 }
 
 export function fetchReviewables(
-  status?: ReviewableStatus,
+  status?: ReviewableStatus | "all",
   reviewableType?: ReviewableType,
   limit = 50,
 ): Promise<ReviewableResponse[]> {

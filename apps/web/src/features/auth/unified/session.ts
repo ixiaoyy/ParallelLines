@@ -5,7 +5,7 @@ import { clearAuthTokens, getAccessToken, getRefreshToken, registerSessionAccess
   setApiIdentityContext, setSessionAccessToken, suspendSessionAccess } from "@/shared/api/client";
 import { queryClient } from "@/shared/api/queryClient";
 import { queryKeys } from "@/shared/api/queryKeys";
-import { IS_SUBDOMAIN_SITE } from "@/shared/site/links";
+import { IS_ADMIN_SITE, IS_SUBDOMAIN_SITE } from "@/shared/site/links";
 import { resetQueryCacheForAuthChange } from "../sessionCache";
 import { accessResponse, bootstrapUnified, createUnifiedLogoutTicket, fetchUnifiedState, refreshLegacyMainAccess, UnifiedApiError } from "./api";
 import type { UnifiedAccess } from "./api";
@@ -65,7 +65,7 @@ export async function applyUnifiedAccess(access: UnifiedAccess): Promise<void> {
   const revision = ++transitionRevision;
   const changed = current?.subject !== access.subject || current.auth_epoch !== access.auth_epoch;
   setApiIdentityContext(access.auth_epoch);
-  setSessionAccessToken(access.access_token);
+  setSessionAccessToken(access.access_token, access.expires_in);
   current = { subject: access.subject, auth_epoch: access.auth_epoch, expiresAt: Date.now() + access.expires_in * 1000 };
   primaryAccess = access;
   legacyAccess = null;
@@ -320,10 +320,22 @@ export async function ensureUnifiedForProtectedRoute(): Promise<boolean> {
 }
 
 export async function beginUnifiedLogout(): Promise<void> {
+  // 管理页面可能长时间停留；过期时只能续原会话，不能顺带登出刚切换的账号。
+  if (IS_ADMIN_SITE && current && current.expiresAt <= Date.now() + 10_000) {
+    const epoch = current.auth_epoch;
+    const generation = authorityGeneration;
+    const access = await silentSubdomainAccess();
+    if (generation !== authorityGeneration || access.auth_epoch !== epoch) {
+      throw new UnifiedApiError("identity_changed", "账号已切换，请重试。", 409);
+    }
+    await applyUnifiedAccess(access);
+  }
   const token = getAccessToken();
   if (!token) throw new UnifiedApiError("unified_login_required", "此站会话已失效，请先同步主站登录。", 401);
   authorityGeneration += 1;
-  const destination = new URL(await createUnifiedLogoutTicket(window.location.origin + "/", token));
+  // 后台没有匿名首页；统一退出后回主站，避免重新触发受限路由登录。
+  const returnOrigin = IS_ADMIN_SITE ? mainAuthOrigin() : window.location.origin;
+  const destination = new URL(await createUnifiedLogoutTicket(returnOrigin + "/", token));
   if (destination.origin !== mainAuthOrigin() || destination.pathname !== "/auth/unified/logout"
     || destination.username || destination.password || destination.hash || !/^[A-Za-z0-9_-]{32,128}$/.test(destination.searchParams.get("ticket") || "")) {
     throw new UnifiedApiError("invalid_unified_response", "统一退出地址无效。", 0);

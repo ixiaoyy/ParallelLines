@@ -1,0 +1,29 @@
+# 仅用于已具备统一登录的站点预览；不启用旧域跳转，不自动拉取镜像或改动其他产品。
+services:
+  api:
+    environment:
+      PUBLIC_ADMIN_URL: https://admin.pingxingxian.space
+      # 仅独立站覆盖启用。0129 就绪后允许管理员配置受控工作流，不随开站创建或启用计划。
+      ADMIN_AUTOMATION_ENABLED: "true"
+      ADMIN_AUTOMATION_NETWORK_ENABLED: "true"
+      ADMIN_AUTOMATION_AI_ENABLED: "false"
+  worker:
+    environment:
+      ADMIN_AUTOMATION_ENABLED: "true"
+      ADMIN_AUTOMATION_NETWORK_ENABLED: "true"
+      ADMIN_AUTOMATION_AI_ENABLED: "false"
+  admin-web:
+    image: parallellines-admin-web:${ADMIN_IMAGE_TAG:?admin image tag required}
+    pull_policy: never
+    restart: unless-stopped
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null && test -s /usr/share/nginx/html/index.html"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+  nginx:
+    # admin.conf 单独由 sites.d 机制加载。仅此覆盖层准许主域授权/状态页嵌入。
+    volumes:
+      - ./deploy/nginx/admin-frame.map:/etc/nginx/admin-auth/frame.map:ro

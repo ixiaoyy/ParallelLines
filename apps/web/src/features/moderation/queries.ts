@@ -53,11 +53,11 @@ export function useCreateFlag() {
 }
 
 export function useModerationQueue(
-  status: MaybeRefOrGetter<FlagStatus | undefined>,
+  status: MaybeRefOrGetter<FlagStatus | "all" | undefined>,
   enabled: MaybeRefOrGetter<boolean> = true,
 ) {
   return useQuery({
-    queryKey: computed(() => queryKeys.moderationQueue(toValue(status) ?? "all")),
+    queryKey: computed(() => queryKeys.moderationQueue(toValue(status) ?? "pending")),
     queryFn: () => fetchModerationQueue(toValue(status)),
     enabled: computed(() => hasAccessToken() && toValue(enabled)),
     retry: false,
@@ -81,10 +81,7 @@ export function useReviewableQueue(
 ) {
   return useQuery({
     queryKey: computed(() => queryKeys.moderationReviewables(toValue(status))),
-    queryFn: () => {
-      const value = toValue(status);
-      return fetchReviewables(value === "all" ? undefined : value);
-    },
+    queryFn: () => fetchReviewables(toValue(status)),
     enabled: computed(() => hasAccessToken() && toValue(enabled)),
     retry: false,
     staleTime: 15_000,
@@ -99,9 +96,9 @@ export function usePublishReviewableQueue(
     queryKey: computed(() => queryKeys.moderationPublishReviewables(toValue(status))),
     queryFn: async () => {
       const value = toValue(status);
-      const normalizedStatus = value === "all" ? undefined : value;
+      // all 要原样传递，省略状态会命中服务端的 pending 默认值。
       const batches = await Promise.all(
-        PUBLISH_REVIEWABLE_TYPES.map((type) => fetchReviewables(normalizedStatus, type)),
+        PUBLISH_REVIEWABLE_TYPES.map((type) => fetchReviewables(value, type)),
       );
 
       return batches
@@ -251,6 +248,8 @@ export function useAppealReviewableMutation() {
  */
 async function invalidateModeration(queryClient: ReturnType<typeof useQueryClient>) {
   await Promise.all([
+    // 工作台与系统页缓存待处理数和最近审计；只标记失效，版主不会预取管理员数据。
+    queryClient.invalidateQueries({ queryKey: queryKeys.adminSystem, refetchType: "none" }),
     queryClient.invalidateQueries({ queryKey: queryKeys.moderationRoot }),
     queryClient.invalidateQueries({ queryKey: queryKeys.moderationMyReviewables }),
     queryClient.invalidateQueries({ queryKey: queryKeys.topicsRoot }),

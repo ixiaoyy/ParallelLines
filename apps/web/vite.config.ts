@@ -4,6 +4,10 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig, type Plugin } from "vite";
 
 const devApiProxyTarget = process.env.VITE_DEV_API_PROXY_TARGET;
+// 后台多来源联调时，统一登录需要看到与浏览器 Origin 一致的主站 Host；其他开发代理维持原样。
+const localAdminAuth = process.env.VITE_UNIFIED_AUTH_ENABLED === "true"
+  && process.env.VITE_UNIFIED_ADMIN_ORIGIN === "http://127.0.0.1:5186"
+  && devApiProxyTarget === "http://127.0.0.1:8000";
 
 /** 按实际静态资源配置预连 CDN；相对路径保持同源，不额外建立第三方连接。 */
 function staticAssetPreconnect(): Plugin {
@@ -172,6 +176,9 @@ export default defineConfig(({ mode }) => ({
     watch: { ignored: ["**/dist/**", "**/dist-forum/**"] },
     proxy: devApiProxyTarget
       ? {
+          ...(localAdminAuth ? {
+            "/api/v1/auth": { target: devApiProxyTarget, changeOrigin: false },
+          } : {}),
           "/api": {
             target: devApiProxyTarget,
             changeOrigin: true,

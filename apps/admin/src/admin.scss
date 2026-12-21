@@ -1,0 +1,185 @@
+@use "./business";
+
+.access-state {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  text-align: center;
+  h1, p { margin: 0; }
+  h1 { color: var(--title); font-size: 1.4rem; }
+  a { color: var(--text); text-underline-offset: 0.22em; }
+}
+// 进入内容编辑时保留原有期刊预览效果，外侧布局归管理中心。
+.dj.dj--console {
+  min-height: auto;
+  background: transparent;
+  color: var(--title);
+  .dj-wrap { width: 100%; }
+  .dj-heading { padding-top: 0; }
+  h1 { font-size: 1.6rem; }
+}
+
+
+// 独立管理站的视觉与布局只作用于新外壳。旧站仍使用原控制台样式与品牌配置。
+.admin-console-shell.admin-studio {
+  --admin-sidebar-width: 222px;
+  --admin-page-section-gap: 20px;
+  --admin-inset: clamp(20px, 2.2vw, 36px);
+  --studio-shadow: 0 2px 5px rgb(21 42 84 / 3%);
+  --studio-radius: 14px;
+  --studio-green: #10af8b;
+  --studio-amber: #f5ae39;
+  --studio-red: #ec6471;
+  --studio-ink: #152338;
+  --title: #17263c;
+  --text: #45556e;
+  --muted: #64748b;
+  --border: #e3e9f1;
+  --bg-app: #f4f7fb;
+  --bg-subtle: #f6f8fc;
+  --bg-selected: #eaf4ff;
+  --admin-muted: var(--muted);
+  --admin-text: var(--text);
+  --admin-title: var(--title);
+  --admin-border: var(--border);
+  --admin-canvas: var(--bg-app);
+  background: var(--bg-app);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+
+  .admin-console-shell__workspace { background: var(--bg-app); }
+  .admin-console-shell__content {
+    min-width: 0; padding: 26px var(--admin-inset) 48px;
+    > * { min-width: 0; }
+  }
+  .admin-console-shell__sidebar {
+    min-height: 0; height: 100dvh; overflow: hidden;
+    background: var(--studio-ink); border: none;
+    --admin-border: #ffffff1a;
+    --admin-text: #c1cde0;
+    --admin-title: #fff;
+    --admin-muted: #9baec8;
+  }
+  .admin-console-shell__brand {
+    flex-shrink: 0; min-height: 65px; gap: 10px; padding: 0 18px;
+    border-color: var(--admin-border);
+    img { background: white; border-radius: 9px; width: 34px; height: 34px; padding: 1px; }
+    strong { font-size: 17px; letter-spacing: .025em; }
+  }
+  .admin-console-shell__nav {
+    overflow-y: auto; scrollbar-width: thin; scrollbar-color: #495870 transparent;
+    position: relative; min-height: 0; padding: 14px 13px;
+    grid-auto-rows: max-content; align-content: start; gap: 3px;
+    flex: 1;
+  }
+  .admin-console-shell__group {
+    margin: 13px 13px 4px; color: var(--admin-muted);
+    font-size: 12px; font-weight: 500; letter-spacing: .04em;
+    &:first-child { margin-top: 0; }
+  }
+  .admin-console-shell__nav-item {
+    color: var(--admin-text);
+    min-height: clamp(35px, 3.95dvh, 44px);
+    gap: 12px; padding: 0 13px; border-radius: 8px; font-size: 14px;
+    &::before { display: none; }
+    .anticon { font-size: 17px; }
+    &:hover, &:focus-visible { background: #ffffff12; color: #fff; }
+    &.is-active { color: var(--btn-primary-fg); background: var(--btn-primary-bg); font-weight: 650; }
+    &.is-active:hover { background: var(--btn-primary-bg-hover); }
+  }
+  .admin-console-shell__sidebar-footer {
+    flex: none;
+    gap: 8px; border-top: 1px solid var(--admin-border);
+    padding: 8px 13px 14px;
+  }
+  .admin-console-shell__return {
+    min-height: 35px; color: var(--admin-text); font-size: 13px; padding: 0 14px;
+    &:hover, &:focus-visible { background: #ffffff12; color: white; }
+  }
+  .admin-console-shell__admin-card {
+    border: 0; gap: 10px; padding: 5px 10px; border-radius: 8px;
+    grid-template-columns: 36px 1fr;
+    &:hover { background: #ffffff0f; strong { color: white; } }
+    .admin-console-shell__avatar {
+      width: 36px; height: 36px; font-size: 16px; border-color: #ffffff14; color: #d9eaff; background: #344d71;
+    }
+    strong { font-size: 14px; }
+    small { font-size: 12px; }
+  }
+  .admin-console-shell__topbar {
+    padding-inline: var(--admin-inset); min-height: 65px;
+    border-bottom: 1px solid var(--border); background-color: var(--bg-surface);
+  }
+  .admin-console-shell__topbar-start { gap: 16px; }
+  .admin-console-shell__breadcrumb { font-size: 14px; }
+  .admin-console-shell__breadcrumb span[aria-hidden] { color: #b6c3d3; }
+  .admin-console-shell__topbar-actions { gap: 12px; }
+  .language-switcher { margin-left: 6px; }
+  .studio-fold, .admin-exit {
+    border: 0; display: grid; place-items: center; width: 38px; height: 38px;
+    font-size: 18px; border-radius: 8px; color: var(--text); background: transparent; cursor: pointer;
+    &:hover, &:focus-visible { background: var(--bg-selected); color: var(--primary); }
+  }
+  .studio-fold { margin-left: -9px; }
+  .admin-exit { position: relative; margin-left: 5px; }
+  .admin-exit::before { content: ""; position: absolute; left: -8px; height: 18px; border-left: 1px solid var(--border); }
+  .admin-console-shell__mobile-brand strong { flex-shrink: 0; }
+  .admin-console-shell__drawer-close { right: 8px; top: 10px; color: #eef4ff; }
+  .admin-console-shell__bottom-item { border-radius: 10px; }
+  .admin-console-shell__bottom-item.is-active { background: var(--bg-selected); }
+  .admin-console-shell__bottom-item .anticon { font-size: 20px; }
+  .admin-console-shell__bottom-item small { font-size: 12px; line-height: 1.35; }
+  :where(a,button):focus-visible { outline-offset: 2px; outline: 2px solid var(--primary); }
+  @media (min-width: 861px) {
+    &.is-folded {
+      --admin-sidebar-width: 74px;
+      .admin-console-shell__brand { justify-content: center; padding: 0; }
+      .admin-console-shell__nav { padding-inline: 12px; }
+      .admin-console-shell__group { margin: 7px 10px; border-bottom: 1px solid var(--admin-border); font-size: 0; }
+      .admin-console-shell__group:first-child { display: none; }
+      .admin-console-shell__nav-item, .admin-console-shell__return, .admin-console-shell__admin-card {
+        display: flex; justify-content: center; padding-inline: 0;
+      }
+      .admin-console-shell__brand strong, .admin-console-shell__nav-item span:not(.anticon),
+      .admin-console-shell__return span:not(.anticon), .admin-console-shell__admin-copy {
+        position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden;
+      }
+    }
+  }
+  @media (max-width: 860px) {
+    --admin-inset: 16px;
+    --admin-page-section-gap: 14px;
+    --studio-radius: 12px;
+    .admin-console-shell__topbar { min-height: calc(56px + env(safe-area-inset-top)); padding-inline: 10px; gap: 6px; }
+    .admin-console-shell__topbar-actions { gap: 5px; }
+    .admin-console-shell__topbar-start { gap: 6px; }
+    .admin-console-shell__content { padding: 18px var(--admin-inset) 32px; }
+    .admin-console-shell__nav-item, .admin-console-shell__return { min-height: 44px; }
+    .admin-console-shell__brand { padding-right: 54px; }
+    .admin-exit { height: 44px; width: 44px; }
+    .admin-exit::before { display: none; }
+  }
+  @media (max-width: 429px) {
+    --admin-inset: 12px;
+    .admin-console-shell__mobile-brand strong { display: none; }
+    .admin-console-shell__topbar-start, .admin-console-shell__topbar-actions { gap: 1px; }
+    .language-switcher { margin: 0; }
+  }
+}
+
+// 队列状态与业务结果分列；完成状态不代表内容已发布或投递成功。
+.admin-studio .studio-state {
+  display: inline-flex; width: fit-content; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 600; line-height: 1.4; padding: 4px 9px; border-radius: 6px;
+  background: #fff6df; color: #966113;
+  &::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  &.succeeded { color: #13795e; background: #e4f7f1; }
+  &.running { color: #216fc8; background: #eaf4ff; }
+  &.dead { color: #be4153; background: #ffedf0; }
+}

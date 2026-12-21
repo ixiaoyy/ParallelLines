@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RouterLink } from "vue-router";
+import { IS_ADMIN_SITE, SITE_LINKS } from "@/shared/site/links";
 import { uiText } from "@/shared/i18n/locale";
 import { Badge as ABadge } from "ant-design-vue";
 import { BellFilled, CheckCircleOutlined, InboxOutlined } from "@ant-design/icons-vue";
@@ -16,18 +18,20 @@ const open = ref(false);
 const bellRef = ref<HTMLElement | null>(null);
 const notificationsQuery = useNotificationList();
 const markRead = useMarkNotificationsRead();
-useNotificationsStream();
+// 后台保留查看和标记已读，打开面板再刷新；不为每个后台标签维持论坛事件流。
+if (!IS_ADMIN_SITE) useNotificationsStream();
 
 const unreadCount = computed(() => notificationsQuery.data.value?.unread_count ?? 0);
 const notifications = computed(() =>
   (notificationsQuery.data.value?.notifications ?? []).map(toNotificationItem),
 );
 const hasNotifications = computed(() => notifications.value.length > 0);
-const streamStateLabel = computed(() => (notificationsQuery.isFetching.value ? "同步中" : "实时"));
+const streamStateLabel = computed(() => (notificationsQuery.isFetching.value ? "同步中" : IS_ADMIN_SITE ? "通知" : "实时"));
 const markReadPending = computed(() => markRead.isPending.value);
 
 function togglePanel() {
   open.value = !open.value;
+  if (IS_ADMIN_SITE && open.value && !notificationsQuery.isFetching.value) void notificationsQuery.refetch();
 }
 
 function closePanel() {
@@ -97,14 +101,21 @@ useOutsidePointerDown(bellRef, closePanel, () => open.value);
           class="notification-card"
           :class="[`notification-card--${item.tone}`, { unread: item.unread }]"
         >
-          <RouterLink class="notification-link" :to="item.targetUrl" @click="openNotification(item.id, item.unread)">
+          <component
+            :is="IS_ADMIN_SITE ? 'a' : RouterLink"
+            class="notification-link"
+            v-bind="IS_ADMIN_SITE
+              ? { href: SITE_LINKS.forum + item.targetUrl.slice(1), target: '_blank', rel: 'noreferrer' }
+              : { to: item.targetUrl }"
+            @click="openNotification(item.id, item.unread)"
+          >
             <span class="notification-dot" aria-hidden="true"></span>
             <span class="notification-copy">
               <strong>{{ item.title }}</strong>
               <span>{{ item.description }}</span>
               <small>{{ item.relativeCreatedAt }}</small>
             </span>
-          </RouterLink>
+          </component>
           <button
             v-if="item.unread"
             type="button"

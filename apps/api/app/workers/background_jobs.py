@@ -17,6 +17,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.forum import Topic
 from app.models.interaction import Notification
 from app.models.user import UserSession
+from app.services import automation_jobs
 from app.services.afei import handle_life_tick
 from app.services.background_jobs import BackgroundJobHandler, BackgroundJobService
 from app.services.backups import BackupService
@@ -248,6 +249,7 @@ async def handle_retired_forum_job(
 
 JOB_HANDLERS: dict[str, BackgroundJobHandler] = {
     "afei_life_tick": handle_life_tick,
+    automation_jobs.TASK: automation_jobs.handle,
     # 历史队列可能仍含论坛任务；统一跳过，通用维护与认证邮件照常执行。
     "recompute_hot_scores": handle_retired_forum_job,
     "cleanup_expired_uploads": handle_cleanup_expired_uploads,
@@ -299,6 +301,13 @@ async def run_once(
             if job is None:
                 break
             processed_count += 1
+        # 先完成原队列领取，新增计划仅由已获调度权且消费维护队列的实例入队。
+        if (
+            enqueue_scheduled
+            and runtime_settings.admin_automation_enabled
+            and "maintenance" in queues
+        ):
+            await automation_jobs.enqueue_due(session, runtime_settings, utcnow())
     return processed_count
 
 

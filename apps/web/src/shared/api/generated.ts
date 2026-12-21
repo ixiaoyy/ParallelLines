@@ -334,6 +334,9 @@ export interface components {
     ApiResponse_ApiKeyResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_AutomationAssistantOutput_: {
+      [key: string]: unknown;
+    };
     ApiResponse_BackupArtifactResponse_: {
       [key: string]: unknown;
     };
@@ -362,6 +365,12 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_bool_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_CandidateItem_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_CandidatePage_: {
       [key: string]: unknown;
     };
     ApiResponse_CatalogCategoryProjectsResponse_: {
@@ -694,6 +703,12 @@ export interface components {
     ApiResponse_ReviewableResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_RunDetail_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_RunPage_: {
+      [key: string]: unknown;
+    };
     ApiResponse_ScreenedRuleResponse_: {
       [key: string]: unknown;
     };
@@ -820,6 +835,27 @@ export interface components {
     ApiResponse_WishTreePublic_: {
       [key: string]: unknown;
     };
+    ApiResponse_WorkflowCapabilities_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WorkflowDetail_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WorkflowInfo_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WorkflowLaunchResult_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WorkflowPage_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WorkflowPreview_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WorkflowRevisionPage_: {
+      [key: string]: unknown;
+    };
     ApiResponse_WorkspaceConfigSnapshot_: {
       [key: string]: unknown;
     };
@@ -835,6 +871,17 @@ export interface components {
       id: string;
       target_id: string;
       target_type: string;
+    };
+    AutomationAssistantInput: {
+      confirmed: true;
+      mode: "draft" | "failure" | "impact";
+      model: string;
+      request_id: string;
+      text: string;
+    };
+    AutomationAssistantOutput: {
+      definition?: components["schemas"]["WorkflowDefinition"] | null;
+      explanation: string;
     };
     BackupArtifactResponse: {
       byte_size?: number | null;
@@ -1048,6 +1095,44 @@ export interface components {
     Body_upload_file_api_v1_uploads_post: {
       file: string;
       kind?: "post_attachment" | "avatar" | "catalog_icon" | "space_image";
+    };
+    CandidateItem: {
+      after_data: {
+      [key: string]: string;
+    };
+      before_data: {
+      [key: string]: string;
+    } | null;
+      created_at: string;
+      id: string;
+      item_key: string;
+      job_id: string;
+      note: string;
+      reviewed_at: string | null;
+      reviewed_by_id: string | null;
+      source: "games" | "game_origins" | "covers" | "toolbox" | "hot_lists" | "project_versions" | "project_licenses" | "sites" | "community" | "selection";
+      status: "pending" | "needs_evidence" | "approved" | "rejected";
+      version: number;
+      workflow_id: string;
+      workflow_version: number;
+    };
+    CandidatePage: {
+      items: Array<components["schemas"]["CandidateItem"]>;
+      next_before: string | null;
+    };
+    CandidatePreview: {
+      after_data: {
+      [key: string]: string;
+    };
+      before_data: {
+      [key: string]: string;
+    } | null;
+      item_key: string;
+    };
+    CandidateReview: {
+      expected_version: number;
+      note: string;
+      status: "pending" | "needs_evidence" | "approved" | "rejected";
     };
     CatalogAiDimensionResponse: {
       key: string;
@@ -2416,6 +2501,46 @@ export interface components {
       type: string;
       updated_at: string;
     };
+    RunDetail: {
+      events: Array<components["schemas"]["RunEvent"]>;
+      older_events_omitted: boolean;
+      run: components["schemas"]["RunSummary"];
+      steps: Array<components["schemas"]["WorkflowStep"]>;
+    };
+    RunEvent: {
+      at: string;
+      attempt: number | null;
+      event: string;
+      id: string;
+      reason: string | null;
+      retry_at: string | null;
+    };
+    RunPage: {
+      items: Array<components["schemas"]["RunSummary"]>;
+      next_before: string | null;
+    };
+    RunSummary: {
+      attempts: number;
+      channel: string | null;
+      created_at: string;
+      finished_at: string | null;
+      id: string;
+      locked_at: string | null;
+      max_attempts: number;
+      metrics: {
+      [key: string]: number;
+    };
+      outcome: string | null;
+      queue: string;
+      reason: string | null;
+      run_at: string;
+      status: string;
+      task: string;
+      topic_id: string | null;
+      trigger: string | null;
+      workflow_id: string | null;
+      workflow_version: number | null;
+    };
     SavedCity: {
       city_id: number;
       city_name: string;
@@ -2441,6 +2566,12 @@ export interface components {
       note?: string | null;
       updated_at: string;
       value: string;
+    };
+    SelectionEntry: {
+      category?: string;
+      state?: "priority" | "alternative" | "hold" | "reject" | "unreviewed";
+      title: string;
+      url: string;
     };
     SeoMetaResponse: {
       canonical_url: string;
@@ -2879,7 +3010,7 @@ export interface components {
       user: components["schemas"]["UserPublic"];
     };
     UnifiedAuthorizeRequest: {
-      client_id: "parallellines-circle" | "parallellines-games";
+      client_id: "parallellines-circle" | "parallellines-games" | "parallellines-admin";
       code_challenge: string;
       code_challenge_method: "S256";
       redirect_uri: string;
@@ -2897,7 +3028,7 @@ export interface components {
       return_uri: string;
     };
     UnifiedExchangeRequest: {
-      client_id: "parallellines-circle" | "parallellines-games";
+      client_id: "parallellines-circle" | "parallellines-games" | "parallellines-admin";
       code: string;
       code_verifier: string;
       redirect_uri: string;
@@ -3184,6 +3315,106 @@ export interface components {
       items: Array<components["schemas"]["WishItemPublic"]>;
       title: string;
     };
+    WorkflowCapabilities: {
+      assistant_enabled: boolean;
+      enabled: boolean;
+      sources: Array<components["schemas"]["WorkflowSource"]>;
+    };
+    WorkflowDefinition: {
+      daily_at?: string | null;
+      edges: Array<components["schemas"]["WorkflowEdge"]>;
+      name: string;
+      nodes: Array<components["schemas"]["WorkflowNode"]>;
+      origin_ids?: Array<string>;
+      source: "games" | "game_origins" | "covers" | "toolbox" | "hot_lists" | "project_versions" | "project_licenses" | "sites" | "community" | "selection";
+    };
+    WorkflowDetail: {
+      revision: components["schemas"]["WorkflowRevisionInfo"];
+      workflow: components["schemas"]["WorkflowInfo"];
+    };
+    WorkflowEdge: {
+      end: string;
+      start: string;
+    };
+    WorkflowEdit: {
+      definition: components["schemas"]["WorkflowDefinition"];
+      expected_version: number;
+    };
+    WorkflowInfo: {
+      current_version: number;
+      daily_at: string | null;
+      enabled: boolean;
+      id: string;
+      last_job_id: string | null;
+      lock_version: number;
+      name: string;
+      next_run_at: string | null;
+      source: "games" | "game_origins" | "covers" | "toolbox" | "hot_lists" | "project_versions" | "project_licenses" | "sites" | "community" | "selection";
+      updated_at: string;
+    };
+    WorkflowLaunch: {
+      expected_version: number;
+      request_id: string;
+      selection?: Array<components["schemas"]["SelectionEntry"]>;
+    };
+    WorkflowLaunchResult: {
+      job_id: string;
+      reused: boolean;
+      version: number;
+    };
+    WorkflowNode: {
+      field?: "title" | "url" | "category" | "state" | "version" | "key" | "http_status" | "spdx" | null;
+      id: string;
+      kind: "source" | "filter" | "distinct" | "order" | "limit" | "changes" | "review";
+      limit?: number | null;
+      operation?: "contains" | "excludes" | "equals" | "ascending" | "descending" | null;
+      text?: string | null;
+    };
+    WorkflowPage: {
+      items: Array<components["schemas"]["WorkflowInfo"]>;
+      next_before: string | null;
+    };
+    WorkflowPreview: {
+      candidate_count: number;
+      sample: Array<components["schemas"]["CandidatePreview"]>;
+      source_count: number;
+      steps: Array<components["schemas"]["WorkflowStep"]>;
+    };
+    WorkflowRestore: {
+      expected_version: number;
+      revision: number;
+    };
+    WorkflowRevisionInfo: {
+      created_at: string;
+      created_by_id: string | null;
+      definition: components["schemas"]["WorkflowDefinition"];
+      version: number;
+    };
+    WorkflowRevisionPage: {
+      items: Array<components["schemas"]["WorkflowRevisionInfo"]>;
+      next_before: number | null;
+    };
+    WorkflowSource: {
+      available: boolean;
+      code: "games" | "game_origins" | "covers" | "toolbox" | "hot_lists" | "project_versions" | "project_licenses" | "sites" | "community" | "selection";
+      mode: "database" | "network" | "cache" | "local";
+      reason?: string | null;
+    };
+    WorkflowStep: {
+      count_in: number;
+      count_out: number;
+      kind: "source" | "filter" | "distinct" | "order" | "limit" | "changes" | "review";
+      node_id: string;
+    };
+    WorkflowSwitch: {
+      enabled: boolean;
+      expected_version: number;
+    };
+    WorkflowTrial: {
+      definition: components["schemas"]["WorkflowDefinition"];
+      selection?: Array<components["schemas"]["SelectionEntry"]>;
+      workflow_id?: string | null;
+    };
     WorkspaceConfigSnapshot: {
       config: {
       [key: string]: unknown;
@@ -3208,6 +3439,53 @@ export interface paths {
     };
     "/api/v1/admin/audit-logs": {
       get: { response: components["schemas"]["ApiResponse_list_AuditLogResponse__"]; operationId: "list_audit_logs_api_v1_admin_audit_logs_get" };
+    };
+    "/api/v1/admin/automation/assistant": {
+      post: { response: components["schemas"]["ApiResponse_AutomationAssistantOutput_"]; operationId: "assistant_api_v1_admin_automation_assistant_post" };
+    };
+    "/api/v1/admin/automation/assistant/model": {
+      get: { response: components["schemas"]["ApiResponse_str_"]; operationId: "assistant_model_api_v1_admin_automation_assistant_model_get" };
+    };
+    "/api/v1/admin/automation/candidates": {
+      get: { response: components["schemas"]["ApiResponse_CandidatePage_"]; operationId: "list_candidates_api_v1_admin_automation_candidates_get" };
+    };
+    "/api/v1/admin/automation/candidates/{candidate_id}": {
+      put: { response: components["schemas"]["ApiResponse_CandidateItem_"]; operationId: "review_candidate_api_v1_admin_automation_candidates__candidate_id__put" };
+    };
+    "/api/v1/admin/automation/preview": {
+      post: { response: components["schemas"]["ApiResponse_WorkflowPreview_"]; operationId: "preview_workflow_api_v1_admin_automation_preview_post" };
+    };
+    "/api/v1/admin/automation/runs": {
+      get: { response: components["schemas"]["ApiResponse_RunPage_"]; operationId: "list_automation_runs_api_v1_admin_automation_runs_get" };
+    };
+    "/api/v1/admin/automation/runs/{run_id}": {
+      get: { response: components["schemas"]["ApiResponse_RunDetail_"]; operationId: "get_automation_run_api_v1_admin_automation_runs__run_id__get" };
+    };
+    "/api/v1/admin/automation/runs/{run_id}/retry": {
+      post: { response: unknown; operationId: "retry_workflow_api_v1_admin_automation_runs__run_id__retry_post" };
+    };
+    "/api/v1/admin/automation/sources": {
+      get: { response: components["schemas"]["ApiResponse_WorkflowCapabilities_"]; operationId: "list_sources_api_v1_admin_automation_sources_get" };
+    };
+    "/api/v1/admin/automation/workflows": {
+      get: { response: components["schemas"]["ApiResponse_WorkflowPage_"]; operationId: "list_workflows_api_v1_admin_automation_workflows_get" };
+      post: { response: components["schemas"]["ApiResponse_WorkflowDetail_"]; operationId: "add_workflow_api_v1_admin_automation_workflows_post" };
+    };
+    "/api/v1/admin/automation/workflows/{workflow_id}": {
+      get: { response: components["schemas"]["ApiResponse_WorkflowDetail_"]; operationId: "workflow_detail_api_v1_admin_automation_workflows__workflow_id__get" };
+      put: { response: components["schemas"]["ApiResponse_WorkflowDetail_"]; operationId: "edit_workflow_api_v1_admin_automation_workflows__workflow_id__put" };
+    };
+    "/api/v1/admin/automation/workflows/{workflow_id}/launch": {
+      post: { response: unknown; operationId: "launch_workflow_api_v1_admin_automation_workflows__workflow_id__launch_post" };
+    };
+    "/api/v1/admin/automation/workflows/{workflow_id}/restore": {
+      post: { response: components["schemas"]["ApiResponse_WorkflowDetail_"]; operationId: "restore_workflow_api_v1_admin_automation_workflows__workflow_id__restore_post" };
+    };
+    "/api/v1/admin/automation/workflows/{workflow_id}/revisions": {
+      get: { response: components["schemas"]["ApiResponse_WorkflowRevisionPage_"]; operationId: "version_history_api_v1_admin_automation_workflows__workflow_id__revisions_get" };
+    };
+    "/api/v1/admin/automation/workflows/{workflow_id}/schedule": {
+      put: { response: components["schemas"]["ApiResponse_WorkflowInfo_"]; operationId: "change_schedule_api_v1_admin_automation_workflows__workflow_id__schedule_put" };
     };
     "/api/v1/admin/background-jobs": {
       get: { response: components["schemas"]["ApiResponse_list_AdminBackgroundJobResponse__"]; operationId: "list_background_jobs_api_v1_admin_background_jobs_get" };

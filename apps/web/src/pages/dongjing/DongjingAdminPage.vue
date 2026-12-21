@@ -3,6 +3,8 @@ import { computed, onUnmounted, ref, watch } from "vue";
 import { Modal, message } from "ant-design-vue";
 import { apiBlob, apiGet, apiPost, apiSessionRevision } from "@/shared/api/client";
 import { uiText as t } from "@/shared/i18n/locale";
+import { IS_ADMIN_SITE, SITE_LINKS } from "@/shared/site/links";
+import { useAdminDraftGuard } from "@/features/admin/useAdminDraftGuard";
 import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
 import UiButton from "@/shared/ui/Button.vue";
 import {
@@ -48,6 +50,11 @@ const form = ref(blank()),
   id = ref(""),
   submission = ref(""),
   version = ref("");
+const originalForm = ref("");
+const canDiscard = useAdminDraftGuard(() =>
+  modal.value === "edit" ? Boolean(file.value) || JSON.stringify(form.value) !== originalForm.value
+    : modal.value === "review" && Boolean(reason.value.trim()),
+);
 let epoch = 0,
   versionImage = 0;
 function close() {
@@ -152,6 +159,7 @@ function edit(row?: AdminEntry, input?: Mail) {
     form.value.source = input.source;
     if (input.has_image) void picture(input.id, true);
   }
+  originalForm.value = JSON.stringify(form.value);
 }
 function upload(event: Event) {
   const next = (event.target as HTMLInputElement).files?.[0];
@@ -214,8 +222,8 @@ function inspect(row: AdminEntry) {
 }
 </script>
 <template>
-  <div class="dj">
-    <header class="dj-top">
+  <div class="dj" :class="{ 'dj--console': IS_ADMIN_SITE }">
+    <header v-if="!IS_ADMIN_SITE" class="dj-top">
       <div class="dj-wrap dj-row">
         <RouterLink to="/admin">← {{ t("平行线后台") }}</RouterLink
         ><strong>{{ t("什么动静管理") }}</strong>
@@ -225,9 +233,10 @@ function inspect(row: AdminEntry) {
         </div>
       </div>
     </header>
-    <main class="dj-wrap">
+    <div class="dj-wrap">
       <div class="dj-row dj-heading">
         <h1>{{ t("什么动静") }}</h1>
+        <a v-if="IS_ADMIN_SITE" :href="SITE_LINKS.dongjing" target="_blank" rel="noreferrer">{{ t("查看栏目") }} ↗</a>
         <UiButton :disabled="busy || !rows" @click="edit()">{{ t("新增内容") }}</UiButton>
       </div>
       <nav class="dj-issues">
@@ -286,7 +295,7 @@ function inspect(row: AdminEntry) {
         </template>
       </section>
       <p v-else-if="!error">{{ t("正在加载…") }}</p>
-    </main>
+    </div>
     <Modal
       :open="!!modal"
       :footer="null"
@@ -295,7 +304,7 @@ function inspect(row: AdminEntry) {
       :width="620"
       :closable="!busy"
       :mask-closable="false"
-      @cancel="close"
+      @cancel="canDiscard() && close()"
     >
       <form v-if="modal === 'review' && mail" class="dj-form" @submit.prevent="review">
         <p>{{ mail.note }}</p>

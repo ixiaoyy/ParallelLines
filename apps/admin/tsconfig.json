@@ -1,0 +1,12 @@
+{
+  "extends": "../web/tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["../web/node_modules/@types"],
+    "paths": {
+      "@/*": ["src/*"],
+      "@management": ["management/index.ts"],
+      "*": ["node_modules/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue", "../web/src/vite-env.d.ts", "../web/vite.admin.config.ts"]
+}

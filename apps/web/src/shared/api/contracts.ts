@@ -30,11 +30,14 @@ import type { SharedWishItem, SharedWishTree } from "@/features/wish-tree/shared
 import type { components } from "@/shared/api/generated";
 import type { UnifiedAccess, UnifiedLogout } from "@/features/auth/unified/api";
 import type { UnifiedState } from "@/features/auth/unified/protocol";
+import type { FeedbackItem, FeedbackUpdate } from "@/features/feedback/model";
 
 type IsApiCompatible<Manual, Generated> = [Manual] extends [Generated] ? true : false;
 type AssertApiCompatible<Check extends true> = Check;
 
 export type ApiContractChecks = {
+  feedback: AssertApiCompatible<IsApiCompatible<FeedbackItem, components["schemas"]["FeedbackItem"]>>;
+  feedbackUpdate: AssertApiCompatible<IsApiCompatible<FeedbackUpdate, components["schemas"]["FeedbackUpdate"]>>;
   wishItem: AssertApiCompatible<IsApiCompatible<SharedWishItem, components["schemas"]["WishItemPublic"]>>;
   wishTree: AssertApiCompatible<IsApiCompatible<SharedWishTree, components["schemas"]["WishTreePublic"]>>;
   unifiedState: AssertApiCompatible<IsApiCompatible<UnifiedState, components["schemas"]["UnifiedStateResponse"]>>;

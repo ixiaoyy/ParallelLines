@@ -10,6 +10,7 @@ import {
 import { computed, nextTick, reactive, ref, watch } from "vue";
 
 import type { PersonaKind } from "@/entities/user/model";
+import { useAdminDraftGuard } from "@/features/admin/useAdminDraftGuard";
 import OperatorIdentityBadge from "@/features/users/components/OperatorIdentityBadge.vue";
 import { builtinTrustLabel } from "@/features/users/model";
 import { normalizePersonaKind, operatorIdentity, OPERATOR_IDENTITIES } from "@/features/users/operatorIdentity";
@@ -82,6 +83,10 @@ const badgeDraft = reactive({
   revokeReason: "",
 });
 
+const originalUser = ref("");
+const canDiscard = useAdminDraftGuard(() => Boolean(selectedUser.value &&
+  (JSON.stringify(userDraft) !== originalUser.value || badgeDraft.note || badgeDraft.revokeReason)));
+
 watch(
   selectedUser,
   (user) => {
@@ -112,6 +117,7 @@ watch(
     userDraft.pointsDelta = 0;
     userDraft.experienceDelta = 0;
     userDraft.adjustmentReason = "";
+    originalUser.value = JSON.stringify(userDraft);
     badgeDraft.badgeSlug = "";
     badgeDraft.note = "";
     badgeDraft.revokeReason = "";
@@ -159,6 +165,7 @@ function focusUserListTarget(): void {
 // Key parameter `user` is the admin user row. Return value: none. Side effect: updates local state, mutation feedback, scrolling, and focus.
 function selectUser(user: AdminUserResponse): void {
   if (selectedUserId.value !== user.id) {
+    if (!canDiscard()) return;
     updateUserMutation.reset();
     grantBadgeMutation.reset();
     revokeBadgeMutation.reset();

@@ -11,6 +11,8 @@ import { queryKeys } from "@/shared/api/queryKeys";
 import { readRouteParam } from "@/shared/router/params";
 import type { RouteSeoMeta } from "@/shared/seo/meta";
 import { buildSeoSiteDescription, SEO_PINYIN_NAME, SEO_SITE_TAGLINE } from "@/shared/seo/structuredData";
+import { ADMIN_SITE_ENABLED, adminDestination } from "@/shared/site/adminLinks";
+import { legacyAdminRoutes } from "./legacyAdminRoutes";
 import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
 import { mainAuthOrigin, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { ensureUnifiedForProtectedRoute } from "@/features/auth/unified/session";
@@ -103,11 +105,6 @@ export const router = createRouter({
       name: "dongjing",
       component: () => import("@/pages/dongjing/DongjingPage.vue"),
       meta: { seo: { title: "什么动静 · {siteTitle}", description: "看神回复，翻各地趣闻。", robots: NOINDEX_ROBOTS } },
-    }, {
-      path: "/admin/dongjing",
-      name: "admin-dongjing",
-      component: () => import("@/pages/dongjing/DongjingAdminPage.vue"),
-      meta: { requiredAccess: "admin" as const, seo: { title: "什么动静管理", description: "管理期刊和投稿", robots: NOINDEX_ROBOTS } },
     }, {
       path: "/parallel-life",
       name: "parallel-life",
@@ -494,66 +491,6 @@ export const router = createRouter({
       },
     },
     {
-      path: "/admin/analytics",
-      name: "admin-analytics",
-      component: () => import("@/pages/admin/AdminAnalyticsPage.vue"),
-      meta: {
-        forumShell: true,
-        requiredAccess: "admin",
-        seo: {
-          title: "全系统分析 · {siteTitle}",
-          description: "查看全站访问趋势和各站浏览量、访客数。",
-          canonicalPath: "/admin/analytics",
-          robots: NOINDEX_ROBOTS,
-        },
-      },
-    },
-    {
-      path: "/admin/users",
-      name: "admin-users",
-      component: () => import("@/pages/admin/AdminUsersPage.vue"),
-      meta: {
-        forumShell: true,
-        requiredAccess: "admin",
-        seo: {
-          title: "用户管理 · {siteTitle}",
-          description: "管理平行线用户角色、状态、等级和徽章。",
-          canonicalPath: "/admin/users",
-          robots: NOINDEX_ROBOTS,
-        },
-      },
-    },
-    {
-      path: "/admin/system",
-      name: "admin-system",
-      component: () => import("@/pages/admin/AdminSystemPage.vue"),
-      meta: {
-        forumShell: true,
-        requiredAccess: "admin",
-        seo: {
-          title: "系统运行 · {siteTitle}",
-          description: "查看平行线核心服务、后台任务、邮件和审计运行状态。",
-          canonicalPath: "/admin/system",
-          robots: NOINDEX_ROBOTS,
-        },
-      },
-    },
-    {
-      path: "/admin/moderation",
-      name: "admin-moderation",
-      component: () => import("@/pages/admin/ModerationPage.vue"),
-      meta: {
-        forumShell: true,
-        requiredAccess: "moderation",
-        seo: {
-          title: "审核后台 · {siteTitle}",
-          description: "处理平行线内容审核、举报和隐藏恢复记录。",
-          canonicalPath: "/admin/moderation",
-          robots: NOINDEX_ROBOTS,
-        },
-      },
-    },
-    {
       path: "/t/:slug/:id",
       redirect: (to) => ({
         name: "topic-detail",
@@ -624,39 +561,10 @@ export const router = createRouter({
         },
       },
     },
-    {
-      path: "/admin",
-      name: "admin-dashboard",
-      component: () => import("@/pages/admin/CatalogAdminPage.vue"),
-      meta: {
-        requiredAccess: "admin",
-        seo: {
-          title: "目录管理 · {siteTitle}",
-          description: "管理平行线项目目录。",
-          canonicalPath: "/admin",
-          robots: "noindex,nofollow",
-        },
-      },
-    },
-    {
-      path: "/admin/forum",
-      name: "forum-admin-dashboard",
-      component: () => import("@/pages/admin/AdminDashboardPage.vue"),
-      meta: {
-        forumShell: true,
-        requiredAccess: "admin",
-        seo: {
-          title: "后台 · {siteTitle}",
-          description: "查看平行线访问统计、用户管理、内容安全和系统状态。",
-          canonicalPath: "/admin/forum",
-          robots: NOINDEX_ROBOTS,
-        },
-      },
-    },
-    {
-      path: "/admin/:pathMatch(.*)*",
-      redirect: { name: IS_FORUM_SITE ? "forum-admin-dashboard" : "admin-dashboard" },
-    },
+    // 首次切换保留旧书签；新构建不注册旧站的后台路由和懒加载入口。
+    ...(ADMIN_SITE_ENABLED
+      ? [{ path: "/admin/:pathMatch(.*)*", component: { render: () => null } }]
+      : legacyAdminRoutes()),
     {
       path: "/:pathMatch(.*)*",
       redirect: { name: IS_FORUM_SITE ? "personal-space" : "home" },
@@ -665,6 +573,14 @@ export const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
+  // 先于论坛分流和登录执行，避免旧登录链接在论坛、目录与后台之间来回跳。
+  if (ADMIN_SITE_ENABLED) {
+    const target = adminDestination(to.name === "auth" ? to.query.redirect : to.fullPath);
+    if (target) {
+      window.location.replace(target);
+      return false;
+    }
+  }
   // 论坛独立构建只承接原论坛业务；目录后台和 Chat 登录桥仍归主站负责。
   if (IS_FORUM_SITE) {
     if (UNIFIED_AUTH_ENABLED && (to.name === "account-settings" || to.name === "unified-state"

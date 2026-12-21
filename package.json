@@ -4,6 +4,9 @@
   "private": true,
   "packageManager": "pnpm@11.1.1",
   "scripts": {
+    "dev:admin": "pnpm --dir apps/admin dev",
+    "build:admin": "pnpm --dir apps/admin build",
+    "typecheck:admin": "pnpm --dir apps/admin typecheck",
     "dev:web": "pnpm --dir apps/web dev",
     "dev:desk": "pnpm --dir apps/desk dev",
     "dev:games": "pnpm --dir apps/web dev:games",

@@ -40,6 +40,15 @@ interface RefreshAccessTokenResponse {
 let refreshAccessTokenPromise: Promise<string | null> | null = null;
 let sessionAccessRefresher: (() => Promise<string | null>) | null = null;
 let transientAccessToken: string | null | undefined;
+const adminClient = import.meta.env.VITE_SITE_MODE === "admin";
+let adminExpiresAt = 0;
+let accessDenied: (() => void) | undefined;
+
+/** 仅管理中心注册失权复核入口；离开当前身份时撤销，不能影响其他客户端。 */
+export function onAdminAccessDenied(check: () => void): () => void {
+  accessDenied = check;
+  return () => { if (accessDenied === check) accessDenied = undefined; };
+}
 let apiIdentityContext: string | null | undefined;
 // 只暴露会话是否更换，不向临时 UI 状态提供令牌或身份值。同会话短令牌续期不递增。
 const sessionRevision = ref(0);
@@ -133,10 +142,12 @@ export function resolveApiThumbnailUrl(url: string | null | undefined): string |
 
 export function getAccessToken(): string | null {
   if (transientAccessToken !== undefined) return transientAccessToken;
+  if (adminClient) return null;
   return getStoredToken("parallellines.access_token", "access_token");
 }
 
 export function getRefreshToken(): string | null {
+  if (adminClient) return null;
   return getStoredToken("parallellines.refresh_token", "refresh_token");
 }
 
@@ -177,10 +188,15 @@ export function clearAuthTokens(): void {
   }
 }
 
-/** 统一浏览器只保存短 access，清除旧刷新令牌；存储失败时仅在本页使用，不退回旧账号。 */
-export function setSessionAccessToken(token: string | null): void {
+/** 保存已核定的短凭据；后台用有效秒数预判续期，不从磁盘接受其他标签的登录。 */
+export function setSessionAccessToken(token: string | null, expiresIn?: number): void {
   if (token === null) { clearAuthTokens(); return; }
   transientAccessToken = token;
+  // 管理中心只认当前标签复核过的短会话，刷新页面后重新向主站接续。
+  if (adminClient) {
+    adminExpiresAt = Date.now() + (expiresIn ?? 0) * 1000;
+    return;
+  }
   try {
     window.localStorage.removeItem("parallellines.refresh_token");
     window.localStorage.removeItem("refresh_token");
@@ -268,7 +284,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     }
 
     const firstError = toApiError(first.response, first.payload);
-    if (shouldRefreshAfterFailure(path, first.response)) {
+    if (shouldRefreshAfterFailure(path, first.response, init)) {
       const refreshedToken = await refreshAccessToken();
       requireSameIdentity(identity, path);
       if (refreshedToken) {
@@ -301,7 +317,7 @@ export async function apiBlob(path: string, init?: RequestInit): Promise<ApiBlob
     }
 
     const firstError = toApiError(first.response, first.payload);
-    if (shouldRefreshAfterFailure(path, first.response)) {
+    if (shouldRefreshAfterFailure(path, first.response, init)) {
       const refreshedToken = await refreshAccessToken();
       requireSameIdentity(identity, path);
       if (refreshedToken) {
@@ -337,7 +353,7 @@ export async function apiRequestEnvelope<T>(
     }
 
     const firstError = toApiError(first.response, first.payload);
-    if (shouldRefreshAfterFailure(path, first.response)) {
+    if (shouldRefreshAfterFailure(path, first.response, init)) {
       const refreshedToken = await refreshAccessToken();
       requireSameIdentity(identity, path);
       if (refreshedToken) {
@@ -382,16 +398,31 @@ async function performApiBlobRequest(
 // Key parameters are the API path and optional request init. Return value is the raw
 // Fetch response. Side effect: performs one browser network request.
 async function performFetch(path: string, init?: RequestInit): Promise<Response> {
+  if (adminClient) {
+    const identity = apiIdentityContext;
+    // 临近过期时先续同一个会话再提交，避免保存到一半才发现登录过期；换号必须停止本次动作。
+    if (init?.method && init.method !== "GET" && Date.now() + 10_000 >= adminExpiresAt) {
+      const token = await refreshAccessToken();
+      requireSameIdentity(identity, path);
+      if (!token) throw new ApiError("admin_login_expired", "请重新登录。", {}, 401);
+    }
+    const timeout = AbortSignal.timeout(30_000);
+    init = { ...init, cache: "no-store", signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout };
+  }
   const headers = createApiHeaders(init?.headers);
   const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   if (init?.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
-  return fetch(getApiUrl(path), {
-    ...init,
-    headers,
-  });
+  const identity = apiIdentityContext;
+  const response = await fetch(getApiUrl(path), { ...init, headers });
+  // 读请求的 401 由既有续期流程处理；写入只复核身份，不重放。复核本身不能递归发请求。
+  if (adminClient && identity === apiIdentityContext && path !== "/auth/me" &&
+    (response.status === 403 || (response.status === 401 && init?.method !== "GET"))) {
+    accessDenied?.();
+  }
+  return response;
 }
 
 async function refreshAccessToken(): Promise<string | null> {
@@ -484,7 +515,9 @@ function toApiError(response: Response, payload: unknown): ApiError {
   );
 }
 
-function shouldRefreshAfterFailure(path: string, response: Response): boolean {
+function shouldRefreshAfterFailure(path: string, response: Response, init?: RequestInit): boolean {
+  // 后台写操作可能已生效，未确认结果前不自动重发审批、上传或积分调整。
+  if (adminClient && (init?.method ?? "GET").toUpperCase() !== "GET") return false;
   return response.status === 401 && Boolean(sessionAccessRefresher || getRefreshToken()) && !isRefreshExcludedPath(path);
 }
 
@@ -519,6 +552,17 @@ export function isAuthenticationError(error: unknown): boolean {
 
 export async function apiGet<T>(path: string, init?: RequestInit): Promise<T> {
   return apiRequest<T>(path, { cache: "no-cache", ...init, method: "GET" });
+}
+
+/** 匿名表单只发送明确填写的字段；跳过身份头、访客标识和自动续期重试。 */
+export async function postPublicForm<T>(path: string, body: FormData, signal: AbortSignal): Promise<T> {
+  const response = await fetch(getApiUrl(path), {
+    method: "POST", body, signal, credentials: "omit", cache: "no-store",
+    referrerPolicy: "no-referrer", redirect: "error", headers: { Accept: "application/json" },
+  });
+  const payload = await readJsonPayload(response);
+  if (!response.ok) throw toApiError(response, payload);
+  return unwrapApiResponse<T>(payload);
 }
 
 /** 读取新增的公开缓存接口；不携带身份、访客标识或 Cookie，最多等待 8 秒并支持调用方取消。 */

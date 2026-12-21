@@ -1895,6 +1895,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_AutomationAssistantOutput_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_BackupArtifactResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -1928,6 +1932,14 @@
         "type": "object"
       },
       "ApiResponse_BoardSettingsResponse_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_CandidateItem_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_CandidatePage_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -2191,6 +2203,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_RunDetail_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_RunPage_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_ScreenedRuleResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -2352,6 +2372,34 @@
         "type": "object"
       },
       "ApiResponse_WishTreePublic_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WorkflowCapabilities_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WorkflowDetail_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WorkflowInfo_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WorkflowLaunchResult_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WorkflowPage_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WorkflowPreview_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_WorkflowRevisionPage_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -2618,6 +2666,73 @@
           "created_at"
         ],
         "title": "AuditLogResponse",
+        "type": "object"
+      },
+      "AutomationAssistantInput": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "const": true,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "draft",
+              "failure",
+              "impact"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,79}$",
+            "title": "Model",
+            "type": "string"
+          },
+          "request_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 1200,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "text",
+          "model",
+          "confirmed",
+          "request_id"
+        ],
+        "title": "AutomationAssistantInput",
+        "type": "object"
+      },
+      "AutomationAssistantOutput": {
+        "properties": {
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "explanation"
+        ],
+        "title": "AutomationAssistantOutput",
         "type": "object"
       },
       "BackupArtifactResponse": {
@@ -4022,6 +4137,227 @@
           "file"
         ],
         "title": "Body_upload_file_api_v1_uploads_post",
+        "type": "object"
+      },
+      "CandidateItem": {
+        "properties": {
+          "after_data": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "After Data",
+            "type": "object"
+          },
+          "before_data": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Data"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_key": {
+            "title": "Item Key",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By Id"
+          },
+          "source": {
+            "enum": [
+              "games",
+              "game_origins",
+              "covers",
+              "toolbox",
+              "hot_lists",
+              "project_versions",
+              "project_licenses",
+              "sites",
+              "community",
+              "selection"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "needs_evidence",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_version": {
+            "title": "Workflow Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "workflow_id",
+          "workflow_version",
+          "job_id",
+          "source",
+          "item_key",
+          "before_data",
+          "after_data",
+          "status",
+          "version",
+          "note",
+          "reviewed_by_id",
+          "reviewed_at",
+          "created_at"
+        ],
+        "title": "CandidateItem",
+        "type": "object"
+      },
+      "CandidatePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "CandidatePage",
+        "type": "object"
+      },
+      "CandidatePreview": {
+        "properties": {
+          "after_data": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "After Data",
+            "type": "object"
+          },
+          "before_data": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Data"
+          },
+          "item_key": {
+            "title": "Item Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_key",
+          "before_data",
+          "after_data"
+        ],
+        "title": "CandidatePreview",
+        "type": "object"
+      },
+      "CandidateReview": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "maxLength": 1000,
+            "title": "Note",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "needs_evidence",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "status",
+          "note"
+        ],
+        "title": "CandidateReview",
         "type": "object"
       },
       "CatalogAiDimensionResponse": {
@@ -12566,6 +12902,296 @@
         "title": "ReviewableResponse",
         "type": "object"
       },
+      "RunDetail": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RunEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "older_events_omitted": {
+            "title": "Older Events Omitted",
+            "type": "boolean"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunSummary"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run",
+          "events",
+          "older_events_omitted",
+          "steps"
+        ],
+        "title": "RunDetail",
+        "type": "object"
+      },
+      "RunEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry At"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "at",
+          "attempt",
+          "reason",
+          "retry_at"
+        ],
+        "title": "RunEvent",
+        "type": "object"
+      },
+      "RunPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "RunPage",
+        "type": "object"
+      },
+      "RunSummary": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "max_attempts": {
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "queue": {
+            "title": "Queue",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "run_at": {
+            "format": "date-time",
+            "title": "Run At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "topic_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic Id"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          },
+          "workflow_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Version"
+          }
+        },
+        "required": [
+          "id",
+          "queue",
+          "task",
+          "status",
+          "channel",
+          "attempts",
+          "max_attempts",
+          "created_at",
+          "run_at",
+          "locked_at",
+          "finished_at",
+          "outcome",
+          "reason",
+          "topic_id",
+          "workflow_id",
+          "workflow_version",
+          "trigger",
+          "metrics"
+        ],
+        "title": "RunSummary",
+        "type": "object"
+      },
       "SavedCity": {
         "additionalProperties": false,
         "properties": {
@@ -12753,6 +13379,48 @@
           "updated_at"
         ],
         "title": "ScreenedRuleResponse",
+        "type": "object"
+      },
+      "SelectionEntry": {
+        "additionalProperties": false,
+        "description": "仅接收操作者确认提交的选题摘要；无图片、原始检索内容、用户资料及授权默认值。",
+        "properties": {
+          "category": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Category",
+            "type": "string"
+          },
+          "state": {
+            "default": "unreviewed",
+            "enum": [
+              "priority",
+              "alternative",
+              "hold",
+              "reject",
+              "unreviewed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 512,
+            "minLength": 9,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "url"
+        ],
+        "title": "SelectionEntry",
         "type": "object"
       },
       "SeoMetaResponse": {
@@ -15459,7 +16127,8 @@
           "client_id": {
             "enum": [
               "parallellines-circle",
-              "parallellines-games"
+              "parallellines-games",
+              "parallellines-admin"
             ],
             "title": "Client Id",
             "type": "string"
@@ -15559,7 +16228,8 @@
           "client_id": {
             "enum": [
               "parallellines-circle",
-              "parallellines-games"
+              "parallellines-games",
+              "parallellines-admin"
             ],
             "title": "Client Id",
             "type": "string"
@@ -17455,6 +18125,690 @@
         "title": "WishTreePublic",
         "type": "object"
       },
+      "WorkflowCapabilities": {
+        "properties": {
+          "assistant_enabled": {
+            "title": "Assistant Enabled",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "assistant_enabled",
+          "sources"
+        ],
+        "title": "WorkflowCapabilities",
+        "type": "object"
+      },
+      "WorkflowDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "daily_at": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily At"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowEdge"
+            },
+            "maxItems": 15,
+            "minItems": 2,
+            "title": "Edges",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowNode"
+            },
+            "maxItems": 16,
+            "minItems": 3,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "origin_ids": {
+            "items": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Origin Ids",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "games",
+              "game_origins",
+              "covers",
+              "toolbox",
+              "hot_lists",
+              "project_versions",
+              "project_licenses",
+              "sites",
+              "community",
+              "selection"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "nodes",
+          "edges"
+        ],
+        "title": "WorkflowDefinition",
+        "type": "object"
+      },
+      "WorkflowDetail": {
+        "properties": {
+          "revision": {
+            "$ref": "#/components/schemas/WorkflowRevisionInfo"
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/WorkflowInfo"
+          }
+        },
+        "required": [
+          "workflow",
+          "revision"
+        ],
+        "title": "WorkflowDetail",
+        "type": "object"
+      },
+      "WorkflowEdge": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "WorkflowEdge",
+        "type": "object"
+      },
+      "WorkflowEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/WorkflowDefinition"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version",
+          "definition"
+        ],
+        "title": "WorkflowEdit",
+        "type": "object"
+      },
+      "WorkflowInfo": {
+        "properties": {
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "daily_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily At"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Job Id"
+          },
+          "lock_version": {
+            "title": "Lock Version",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "source": {
+            "enum": [
+              "games",
+              "game_origins",
+              "covers",
+              "toolbox",
+              "hot_lists",
+              "project_versions",
+              "project_licenses",
+              "sites",
+              "community",
+              "selection"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "current_version",
+          "lock_version",
+          "enabled",
+          "daily_at",
+          "next_run_at",
+          "last_job_id",
+          "updated_at"
+        ],
+        "title": "WorkflowInfo",
+        "type": "object"
+      },
+      "WorkflowLaunch": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "request_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "selection": {
+            "items": {
+              "$ref": "#/components/schemas/SelectionEntry"
+            },
+            "maxItems": 200,
+            "title": "Selection",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_version",
+          "request_id"
+        ],
+        "title": "WorkflowLaunch",
+        "type": "object"
+      },
+      "WorkflowLaunchResult": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id",
+          "version",
+          "reused"
+        ],
+        "title": "WorkflowLaunchResult",
+        "type": "object"
+      },
+      "WorkflowNode": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "anyOf": [
+              {
+                "enum": [
+                  "title",
+                  "url",
+                  "category",
+                  "state",
+                  "version",
+                  "key",
+                  "http_status",
+                  "spdx"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "source",
+              "filter",
+              "distinct",
+              "order",
+              "limit",
+              "changes",
+              "review"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "contains",
+                  "excludes",
+                  "equals",
+                  "ascending",
+                  "descending"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "WorkflowNode",
+        "type": "object"
+      },
+      "WorkflowPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowInfo"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "WorkflowPage",
+        "type": "object"
+      },
+      "WorkflowPreview": {
+        "properties": {
+          "candidate_count": {
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "sample": {
+            "items": {
+              "$ref": "#/components/schemas/CandidatePreview"
+            },
+            "title": "Sample",
+            "type": "array"
+          },
+          "source_count": {
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps",
+          "sample",
+          "candidate_count",
+          "source_count"
+        ],
+        "title": "WorkflowPreview",
+        "type": "object"
+      },
+      "WorkflowRestore": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version",
+          "revision"
+        ],
+        "title": "WorkflowRestore",
+        "type": "object"
+      },
+      "WorkflowRevisionInfo": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/WorkflowDefinition"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "definition",
+          "created_by_id",
+          "created_at"
+        ],
+        "title": "WorkflowRevisionInfo",
+        "type": "object"
+      },
+      "WorkflowRevisionPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRevisionInfo"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "WorkflowRevisionPage",
+        "type": "object"
+      },
+      "WorkflowSource": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "code": {
+            "enum": [
+              "games",
+              "game_origins",
+              "covers",
+              "toolbox",
+              "hot_lists",
+              "project_versions",
+              "project_licenses",
+              "sites",
+              "community",
+              "selection"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "database",
+              "network",
+              "cache",
+              "local"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "code",
+          "mode",
+          "available"
+        ],
+        "title": "WorkflowSource",
+        "type": "object"
+      },
+      "WorkflowStep": {
+        "properties": {
+          "count_in": {
+            "title": "Count In",
+            "type": "integer"
+          },
+          "count_out": {
+            "title": "Count Out",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "source",
+              "filter",
+              "distinct",
+              "order",
+              "limit",
+              "changes",
+              "review"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "kind",
+          "count_in",
+          "count_out"
+        ],
+        "title": "WorkflowStep",
+        "type": "object"
+      },
+      "WorkflowSwitch": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version",
+          "enabled"
+        ],
+        "title": "WorkflowSwitch",
+        "type": "object"
+      },
+      "WorkflowTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/WorkflowDefinition"
+          },
+          "selection": {
+            "items": {
+              "$ref": "#/components/schemas/SelectionEntry"
+            },
+            "maxItems": 200,
+            "title": "Selection",
+            "type": "array"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,18}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "title": "WorkflowTrial",
+        "type": "object"
+      },
       "WorkspaceConfigSnapshot": {
         "description": "读写共用的快照结构；没有云配置时版本为 0，配置和时间为 null。",
         "properties": {
@@ -17800,6 +19154,1094 @@
           }
         ],
         "summary": "List Audit Logs",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/assistant": {
+      "post": {
+        "description": "仅提供经验证的流程草案或解释，不拥有保存、调度、发布与修改权限。",
+        "operationId": "assistant_api_v1_admin_automation_assistant_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationAssistantInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AutomationAssistantOutput_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Assistant",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/assistant/model": {
+      "get": {
+        "description": "仅供确认界面读取默认模型，释放认证查询连接后再访问网关。",
+        "operationId": "assistant_model_api_v1_admin_automation_assistant_model_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_str_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Assistant Model",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/candidates": {
+      "get": {
+        "description": "按流程、来源、运行或复核状态定位候选。",
+        "operationId": "list_candidates_api_v1_admin_automation_candidates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "needs_evidence",
+                    "approved",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "games",
+                    "game_origins",
+                    "covers",
+                    "toolbox",
+                    "hot_lists",
+                    "project_versions",
+                    "project_licenses",
+                    "sites",
+                    "community",
+                    "selection"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workflow_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workflow Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CandidatePage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Candidates",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/candidates/{candidate_id}": {
+      "put": {
+        "description": "记录内部复核结论，不修改原站业务对象。",
+        "operationId": "review_candidate_api_v1_admin_automation_candidates__candidate_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Candidate Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CandidateItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Review Candidate",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/preview": {
+      "post": {
+        "description": "由管理员主动试运行，只返回样本和逐节点计数，不保存候选。",
+        "operationId": "preview_workflow_api_v1_admin_automation_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowTrial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowPreview_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Preview Workflow",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/runs": {
+      "get": {
+        "description": "按编号倒序查看任务。before 为上一页末项编号，状态指队列状态。",
+        "operationId": "list_automation_runs_api_v1_admin_automation_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "dead"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Queue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RunPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Automation Runs",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/runs/{run_id}": {
+      "get": {
+        "description": "只返回经筛选的运行摘要与事件，不返回原始载荷和异常。",
+        "operationId": "get_automation_run_api_v1_admin_automation_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RunDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Automation Run",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/runs/{run_id}/retry": {
+      "post": {
+        "description": "仅为本模块允许恢复的运行另开批次，不复用通用队列的其他任务。",
+        "operationId": "retry_workflow_api_v1_admin_automation_runs__run_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowLaunchResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Retry Workflow",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/sources": {
+      "get": {
+        "description": "列出许可范围与开关，查询时不自动连接任何外部服务。",
+        "operationId": "list_sources_api_v1_admin_automation_sources_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowCapabilities_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Sources",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/workflows": {
+      "get": {
+        "description": "分页列出流程；scheduled=true 单独读取有每日排期的流程。",
+        "operationId": "list_workflows_api_v1_admin_automation_workflows_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scheduled",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scheduled"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Workflows",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "创建停用状态的新流程，不发起任何任务。",
+        "operationId": "add_workflow_api_v1_admin_automation_workflows_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowDefinition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Add Workflow",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/workflows/{workflow_id}": {
+      "get": {
+        "description": "返回一次编辑所需的当前定义和并发版本。",
+        "operationId": "workflow_detail_api_v1_admin_automation_workflows__workflow_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workflow_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Workflow Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Workflow Detail",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "保存新版本并暂停之前的排期，旧版本保留供复核。",
+        "operationId": "edit_workflow_api_v1_admin_automation_workflows__workflow_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workflow_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Workflow Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Edit Workflow",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/workflows/{workflow_id}/launch": {
+      "post": {
+        "description": "按管理员提交标识防重入队；202 仅表示请求已登记。",
+        "operationId": "launch_workflow_api_v1_admin_automation_workflows__workflow_id__launch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workflow_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Workflow Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowLaunch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowLaunchResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Launch Workflow",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/workflows/{workflow_id}/restore": {
+      "post": {
+        "description": "将同一流程的历史定义另存为最新停用版本。",
+        "operationId": "restore_workflow_api_v1_admin_automation_workflows__workflow_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workflow_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Workflow Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Restore Workflow",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/workflows/{workflow_id}/revisions": {
+      "get": {
+        "description": "按版本号倒序分页。",
+        "operationId": "version_history_api_v1_admin_automation_workflows__workflow_id__revisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workflow_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Workflow Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowRevisionPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Version History",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/workflows/{workflow_id}/schedule": {
+      "put": {
+        "description": "明确启停指定版本的排期，不补跑历史任务。",
+        "operationId": "change_schedule_api_v1_admin_automation_workflows__workflow_id__schedule_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workflow_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Workflow Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowInfo_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Change Schedule",
         "tags": [
           "admin"
         ]
@@ -22811,7 +25253,7 @@
     },
     "/api/v1/auth/unified/authorize": {
       "post": {
-        "description": "仅在主站 Cookie 和 Origin 下给固定 Circle 回调发行 S256 单次授权码。",
+        "description": "仅在主站 Cookie 和 Origin 下给已登记的子站回调发行 S256 单次授权码。",
         "operationId": "authorize_api_v1_auth_unified_authorize_post",
         "requestBody": {
           "content": {
@@ -22942,7 +25384,7 @@
     },
     "/api/v1/auth/unified/exchange": {
       "post": {
-        "description": "Circle 本域用 verifier 原子兑换短 JWT；不接受秘密、刷新令牌或自由客户端。",
+        "description": "子站本域用 verifier 原子兑换短 JWT；不接受秘密、刷新令牌或自由客户端。",
         "operationId": "exchange_api_v1_auth_unified_exchange_post",
         "requestBody": {
           "content": {
@@ -23026,7 +25468,7 @@
     },
     "/api/v1/auth/unified/logout-ticket": {
       "post": {
-        "description": "已登录 Main/Circle 只为自己的 sid 出票；用户随后到主站完成统一退出。",
+        "description": "已登录主站或子站只为自己的 sid 出票；用户随后到主站完成统一退出。",
         "operationId": "logout_ticket_api_v1_auth_unified_logout_ticket_post",
         "requestBody": {
           "content": {
@@ -26559,6 +29001,10 @@
                   "type": "string"
                 },
                 {
+                  "const": "all",
+                  "type": "string"
+                },
+                {
                   "type": "null"
                 }
               ],
@@ -26634,6 +29080,10 @@
                     "escalated",
                     "appealed"
                   ],
+                  "type": "string"
+                },
+                {
+                  "const": "all",
                   "type": "string"
                 },
                 {

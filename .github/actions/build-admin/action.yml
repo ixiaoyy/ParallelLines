@@ -1,0 +1,50 @@
+name: Build management center
+description: Build the standalone admin entry once and seal the revision-specific runtime image.
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 11.1.1
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: pnpm
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+    - name: Check management center on pull requests
+      if: github.event_name == 'pull_request'
+      shell: bash
+      run: pnpm typecheck:admin
+    - name: Build management center
+      shell: bash
+      env:
+        VITE_STATIC_ASSET_BASE_URL: https://img.pingxingxian.space/static/web
+      run: pnpm build:admin
+    - name: Prepare the exact admin dist
+      if: github.event_name != 'pull_request'
+      shell: bash
+      run: |
+        python3 -B .github/scripts/deploy_artifacts.py context --dist apps/admin/dist \
+          --nginx apps/admin/nginx.conf --output "$RUNNER_TEMP/parallellines-admin-context"
+    - uses: docker/setup-buildx-action@v3
+      if: github.event_name != 'pull_request'
+    - name: Package admin without a mutable alias or another compilation
+      if: github.event_name != 'pull_request'
+      uses: docker/build-push-action@v6
+      with:
+        context: ${{ runner.temp }}/parallellines-admin-context
+        file: apps/web/Dockerfile.prebuilt
+        platforms: linux/amd64
+        provenance: false
+        load: true
+        build-args: SOURCE_REVISION=${{ github.sha }}
+        tags: parallellines-admin-web:${{ github.sha }}
+        cache-from: type=gha,scope=admin-web-runtime
+        cache-to: type=gha,mode=max,scope=admin-web-runtime
+    - name: Bind admin image to its source run
+      if: github.event_name != 'pull_request'
+      shell: bash
+      run: |
+        python3 -B .github/scripts/deploy_artifacts.py export-admin \
+          --directory "$RUNNER_TEMP" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"

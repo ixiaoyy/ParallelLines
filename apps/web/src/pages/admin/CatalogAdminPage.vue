@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useAdminDraftGuard } from "@/features/admin/useAdminDraftGuard";
 import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
 import { IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
 import { currentLocale, uiText } from "@/shared/i18n/locale";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, onUnmounted, reactive, ref } from "vue";
+import { computed, defineAsyncComponent, onUnmounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import { message } from "ant-design-vue";
 
@@ -28,10 +29,13 @@ import { queryKeys } from "@/shared/api/queryKeys";
 import { resolveApiAssetUrl } from "@/shared/api/client";
 import UiButton from "@/shared/ui/Button.vue";
 
-type AdminTab = "review" | "catalog";
+const FeedbackInbox = defineAsyncComponent(() => import("@/features/feedback/FeedbackInbox.vue"));
+type AdminTab = "review" | "catalog" | "feedback";
 type EditorKind = "category" | "project";
 
-const activeTab = ref<AdminTab>("review");
+// 新站每个页面一个路由实例；旧后台保留默认投稿页和本地页签。
+const props = defineProps<{ section?: "catalog" | "review" }>();
+const activeTab = ref<AdminTab>(props.section ?? "review");
 const router = useRouter();
 const logout = useLogout();
 const queryClient = useQueryClient();
@@ -56,7 +60,9 @@ const coverPreviewUrls = ref<Record<string, string>>({});
 const coverPreviewLoadingId = ref("");
 const coverPreviewErrorId = ref("");
 
+let disposed = false;
 onUnmounted(() => {
+  disposed = true;
   Object.values(coverPreviewUrls.value).forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
 });
 
@@ -67,6 +73,7 @@ async function previewSubmissionCover(submission: AdminCatalogSubmission): Promi
   coverPreviewLoadingId.value = submission.id;
   try {
     const cover = await fetchAdminSubmissionCover(submission.id);
+    if (disposed) return;
     coverPreviewUrls.value = { ...coverPreviewUrls.value, [submission.id]: URL.createObjectURL(cover) };
   } catch {
     coverPreviewErrorId.value = submission.id;
@@ -113,6 +120,15 @@ const visibilityPendingKey = ref("");
 const fileInput = ref<HTMLInputElement | null>(null);
 
 const activeDraft = computed(() => editorKind.value === "category" ? categoryDraft : projectDraft);
+const originalDraft = ref("");
+const canDiscard = useAdminDraftGuard(() => Boolean(editorKind.value &&
+  (selectedIconFile.value || JSON.stringify(activeDraft.value) !== originalDraft.value)));
+
+/** 只在操作者主动关闭编辑区时确认，保存完成由原流程直接关闭。 */
+function cancelEditor() {
+  if (canDiscard()) editorKind.value = null;
+}
+
 const editorTitle = computed(() => {
   if (editorKind.value === "category") return editingId.value ? "编辑分类" : "新增分类";
   if (editorKind.value === "project") return editingId.value ? "编辑项目" : "新增项目";
@@ -140,16 +156,19 @@ function resetEditorState(): void {
 
 // 开始新增分类；分类标识在创建后保持稳定，用于目录引用。
 function newCategory(): void {
+  if (!canDiscard()) return;
   resetEditorState();
   editingId.value = null;
   Object.assign(categoryDraft, {
     slug: "", name: "", icon_upload_id: null, sort_order: 0, is_visible: true,
   });
   editorKind.value = "category";
+  originalDraft.value = JSON.stringify(activeDraft.value);
 }
 
 // 编辑已有分类，包含已隐藏的分类与当前图标。
 function editCategory(category: AdminCatalogCategory): void {
+  if (!canDiscard()) return;
   resetEditorState();
   editingId.value = category.id;
   Object.assign(categoryDraft, {
@@ -161,10 +180,12 @@ function editCategory(category: AdminCatalogCategory): void {
   });
   existingIconUrl.value = category.icon_url;
   editorKind.value = "category";
+  originalDraft.value = JSON.stringify(activeDraft.value);
 }
 
 // 新项目仅使用 HTTPS 外链；站内游戏由现有受保护入口提供。
 function newProject(): void {
+  if (!canDiscard()) return;
   resetEditorState();
   editingId.value = null;
   Object.assign(projectDraft, {
@@ -174,10 +195,12 @@ function newProject(): void {
     icon_upload_id: null, sort_order: 0, is_visible: true,
   });
   editorKind.value = "project";
+  originalDraft.value = JSON.stringify(activeDraft.value);
 }
 
 // 编辑项目时保留其站内/外类型；站内地址在表单中只读。
 function editProject(project: AdminCatalogProject): void {
+  if (!canDiscard()) return;
   resetEditorState();
   editingId.value = project.id;
   Object.assign(projectDraft, {
@@ -194,6 +217,7 @@ function editProject(project: AdminCatalogProject): void {
   });
   existingIconUrl.value = project.icon_url;
   editorKind.value = "project";
+  originalDraft.value = JSON.stringify(activeDraft.value);
 }
 
 // 只接受后台允许的四种图标格式；无效文件不进入上传流程。
@@ -345,12 +369,12 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
 </script>
 
 <template>
-  <main class="catalog-admin">
-    <header class="catalog-admin__header">
+  <div class="catalog-admin" :class="{ 'catalog-admin--embedded': section }">
+    <header v-if="!section" class="catalog-admin__header">
       <div>
         <p class="catalog-admin__eyebrow">{{ uiText("平行线后台") }}</p>
         <h1>{{ uiText("站点管理") }}</h1>
-        <p>{{ uiText("审核投稿，维护公开目录的分类和项目。") }}</p>
+        <p>{{ uiText("审核投稿、维护游戏目录、处理全站反馈。") }}</p>
       </div>
       <div class="catalog-admin__header-actions">
         <LanguageSwitcher />
@@ -360,9 +384,10 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
       </div>
     </header>
 
-    <nav class="catalog-admin__tabs" :aria-label="uiText('后台功能')">
+    <nav v-if="!section" class="catalog-admin__tabs" :aria-label="uiText('后台功能')">
       <button type="button" :class="{ 'is-active': activeTab === 'review' }" :aria-pressed="activeTab === 'review'" @click="activeTab = 'review'">{{ uiText("投稿审核") }}</button>
       <button type="button" :class="{ 'is-active': activeTab === 'catalog' }" :aria-pressed="activeTab === 'catalog'" @click="activeTab = 'catalog'">{{ uiText("目录管理") }}</button>
+      <button type="button" :class="{ 'is-active': activeTab === 'feedback' }" :aria-pressed="activeTab === 'feedback'" @click="activeTab = 'feedback'">{{ uiText("意见反馈") }}</button>
     </nav>
 
     <section v-if="activeTab === 'review'" class="catalog-admin__section" aria-labelledby="review-heading">
@@ -403,6 +428,7 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
       </div>
     </section>
 
+    <FeedbackInbox v-else-if="activeTab === 'feedback'" />
     <section v-else class="catalog-admin__section" aria-labelledby="catalog-heading">
       <div class="catalog-admin__section-head">
         <div><h2 id="catalog-heading">{{ uiText("目录管理") }}</h2><p>{{ uiText("分类与项目可编辑或隐藏；评分和历史记录会保留。") }}</p></div>
@@ -454,7 +480,7 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
           </div>
 
           <section v-if="editorKind" class="catalog-admin__editor" aria-labelledby="editor-heading">
-            <div class="catalog-admin__editor-head"><h3 id="editor-heading">{{ uiText(editorTitle) }}</h3><button type="button" :aria-label="uiText('关闭编辑')" :disabled="isSaving" @click="editorKind = null">×</button></div>
+            <div class="catalog-admin__editor-head"><h3 id="editor-heading">{{ uiText(editorTitle) }}</h3><button type="button" :aria-label="uiText('关闭编辑')" :disabled="isSaving" @click="cancelEditor">×</button></div>
             <form @submit.prevent="saveEditor">
               <label>{{ uiText("名称") }}<input v-if="editorKind === 'category'" v-model="categoryDraft.name" type="text" maxlength="120" required /><input v-else v-model="projectDraft.name" type="text" maxlength="120" required /></label>
               <label>{{ uiText("固定标识") }}<input v-if="editorKind === 'category'" v-model="categoryDraft.slug" type="text" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required :readonly="Boolean(editingId)" /><input v-else v-model="projectDraft.slug" type="text" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required :readonly="Boolean(editingId)" /></label>
@@ -472,13 +498,13 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
               </div>
               <label class="catalog-admin__check"><input v-if="editorKind === 'category'" v-model="categoryDraft.is_visible" type="checkbox" /><input v-else v-model="projectDraft.is_visible" type="checkbox" />{{ uiText("公开显示") }}</label>
               <p v-if="saveError" class="catalog-admin__error" role="alert">{{ uiText(saveError) }}</p>
-              <div class="catalog-admin__form-actions"><UiButton type="submit" :disabled="isSaving || Boolean(iconError)">{{ isSaving ? uiText("保存中…") : uiText("保存") }}</UiButton><UiButton tone="ghost" :disabled="isSaving" @click="editorKind = null">{{ uiText("取消") }}</UiButton></div>
+              <div class="catalog-admin__form-actions"><UiButton type="submit" :disabled="isSaving || Boolean(iconError)">{{ isSaving ? uiText("保存中…") : uiText("保存") }}</UiButton><UiButton tone="ghost" :disabled="isSaving" @click="cancelEditor">{{ uiText("取消") }}</UiButton></div>
             </form>
           </section>
         </div>
       </template>
     </section>
-  </main>
+  </div>
 </template>
 
 <style scoped lang="scss" src="./CatalogAdminPage.scss"></style>

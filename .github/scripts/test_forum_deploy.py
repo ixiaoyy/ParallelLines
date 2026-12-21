@@ -129,7 +129,7 @@ printf '%s\n%s\n%s\n' "$COMPOSE_FILES" "$FORUM_ENABLED" "${FORUM_IMAGE_TAG:-unse
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(
             "parallellines-entertainment.conf=tavern.pingxingxian.space,matrix.pingxingxian.space\n",
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
         # Non-empty directory with another site only must be rejected
         (self.sites_dir / "other.conf").write_text(

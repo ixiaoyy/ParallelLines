@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IS_ADMIN_SITE, SITE_LINKS } from "@/shared/site/links";
 import { currentLocale, uiText } from "@/shared/i18n/locale";
 import {
   CheckCircleFilled,
@@ -260,6 +261,14 @@ function isLater(candidate: string, current: string): boolean {
       </button>
     </header>
 
+    <!-- 原生控制台只做固定地址导航，不代登录或提升其他产品的权限。 -->
+    <nav v-if="IS_ADMIN_SITE" class="system-consoles" :aria-label="uiText('独立控制台')">
+      <strong>{{ uiText("独立控制台") }}</strong>
+      <a :href="SITE_LINKS.chat + 'admin'" target="_blank" rel="noopener noreferrer">{{ uiText("Chat 管理") }} ↗</a>
+      <a href="https://api.pingxingxian.space/console/channel" target="_blank" rel="noopener noreferrer">{{ uiText("New API 渠道") }} ↗</a>
+      <span>{{ uiText("使用各站原有管理权限") }}</span>
+    </nav>
+
     <div v-if="systemQuery.isLoading.value" class="system-loading" role="status">
       <span class="sr-only">{{ uiText("系统状态加载中…") }}</span>
       <i v-for="index in 9" :key="index" />
@@ -331,6 +340,7 @@ function isLater(candidate: string, current: string): boolean {
             <span>{{ uiText("异步任务") }}</span>
             <h2 id="system-queue-title">{{ uiText("任务队列") }}</h2>
           </div>
+          <RouterLink v-if="IS_ADMIN_SITE" to="/automation/runs">{{ uiText("查看任务记录") }} →</RouterLink>
           <div class="system-queue-counts">
             <span>{{ uiText("等待") }} <strong>{{ system.queue.queued ?? 0 }}</strong></span>
             <span>{{ uiText("执行中") }} <strong>{{ system.queue.running ?? 0 }}</strong></span>

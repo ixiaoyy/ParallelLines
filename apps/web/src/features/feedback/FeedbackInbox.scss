@@ -1,0 +1,40 @@
+.feedback-inbox {
+  color: var(--title);
+  margin-block: 24px;
+  .filters, nav, .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .filters { margin-bottom: 20px; }
+  nav { justify-content: center; margin-top: 20px; }
+  button, textarea, select { color: inherit; font: inherit; }
+  select, textarea { background: var(--bg-surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; min-height: 44px; }
+  button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #409eff; outline-offset: 1px; }
+  .summary {
+    width: 100%; display: grid; grid-template-columns: 95px minmax(0,1fr) auto auto;
+    align-items: center; gap: 16px; text-align: left; background: transparent;
+    padding: 18px 12px; cursor: pointer; border: 0; border-top: 1px solid var(--border);
+  }
+  .summary:hover, .summary[aria-expanded=true] { background: var(--bg-selected); }
+  .main { min-width: 0; }
+  strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
+  time, .main span { font-size: 14px; color: var(--text); }
+  .action { font-weight: 650; color: #175fb9; }
+  .state { color: #9e5406; font-weight: 650; }
+  .processing { color: #175fb9; }
+  .resolved, [role=status] { color: #18734f; }
+  [role=alert] { color: #b42318; }
+  form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 28px; padding: 20px 12px; }
+  .detail { overflow-wrap: anywhere; }
+  p { margin: 0 0 14px; }
+  .content { white-space: pre-wrap; line-height: 1.7; }
+  img { display: block; max-width: 100%; max-height: 340px; margin-top: 12px; cursor: zoom-in; }
+  textarea { box-sizing: border-box; width: 100%; resize: vertical; display: block; margin: 8px 0 12px; }
+  .controls { justify-content: space-between; margin-bottom: 10px; }
+  @media (max-width: 740px) {
+    .summary { grid-template-columns: 1fr auto; padding-inline: 4px; gap: 8px; }
+    .main { grid-row: 2; grid-column: 1/-1; }
+    time { grid-row: 3; grid-column: 1/-1; }
+    .action { grid-row: 1; grid-column: 2; }
+    .filters { gap: 8px; }
+    select { flex: 1; max-width: 100%; }
+    form { grid-template-columns: minmax(0,1fr); padding-inline: 4px; gap: 14px; }
+  }
+}

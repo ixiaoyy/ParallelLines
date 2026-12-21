@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     public_forum_url: str | None = None
     forum_web_app_shell_url: str | None = None
     public_games_url: str | None = None
+    # 未登记后台来源时，保留原站登录，拒绝签发后台授权码。
+    public_admin_url: str | None = None
     games_legacy_redirect_enabled: bool = False
     games_web_app_shell_url: str | None = None
     baidu_site_verification: str | None = None
@@ -111,6 +113,11 @@ class Settings(BaseSettings):
     # 新统一浏览器会话显式启用；旧登录、刷新及已存在的桥协议不依赖此开关。
     unified_auth_enabled: bool = False
     unified_auth_allow_loopback_http: bool = False
+
+    # 新流程功能需先确认 0129 迁移；外部来源单独开放。历史任务查询不依赖这些开关。
+    admin_automation_enabled: bool = False
+    admin_automation_network_enabled: bool = False
+    admin_automation_ai_enabled: bool = False
 
     # Disabled until the owner approves the separate OP/client trust setup.
     chat_sso_enabled: bool = False

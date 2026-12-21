@@ -46,6 +46,8 @@ export const queryKeys = {
   catalogCategory: (slug: string, priority: string) => ["catalog", "public", "category", slug, priority] as const,
   adminCatalog: ["admin", "catalog"] as const,
   adminCatalogSubmissions: ["admin", "catalog", "submissions"] as const,
+  adminFeedbackRoot: ["admin", "feedback"] as const,
+  adminFeedback: (params: object) => ["admin", "feedback", params] as const,
   adminRoot: ["admin"] as const,
   adminPlugins: ["admin", "plugins"] as const,
   adminBadges: ["admin", "badges"] as const,
@@ -60,6 +62,17 @@ export const queryKeys = {
   adminFableSpaceAccessGrants: (params: object) =>
     ["admin", "fablespace", "access-grants", params] as const,
   adminSystem: ["admin", "system"] as const,
+  automationModel: ["admin", "automation", "model"] as const,
+  automationSources: ["admin", "automation", "sources"] as const,
+  workflows: ["admin", "automation", "workflows"] as const,
+  workflowPage: (query: string) => ["admin", "automation", "workflows", "page", query] as const,
+  workflow: (id: string) => ["admin", "automation", "workflows", "detail", id] as const,
+  workflowHistory: (id: string, before: string) =>
+    ["admin", "automation", "workflows", "history", id, before] as const,
+  candidates: ["admin", "automation", "candidates"] as const,
+  candidatePage: (query: string) => ["admin", "automation", "candidates", query] as const,
+  automationRuns: (filters: object) => ["admin", "automation", "runs", filters] as const,
+  automationRun: (id: string) => ["admin", "automation", "run", id] as const,
   adminAnalytics: (adminId: string, period: string, site: string) =>
     ["admin", "analytics", adminId, period, site] as const,
   adminAudit: ["admin", "audit"] as const,

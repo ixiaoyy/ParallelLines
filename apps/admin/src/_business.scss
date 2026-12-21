@@ -1,0 +1,195 @@
+// 原业务面板仍由各模块管理。仅在独立站统一标题、间距、分栏与状态层级。
+.admin-console-shell.admin-studio .admin-console-shell__content {
+  --panel-padding: clamp(16px, 1.6vw, 24px);
+  .ui-button { border-radius: 8px; }
+  :is(.users-panel__header, .system-panel__header, .moderation-hero, .analytics__header, .dj-heading) h1,
+  .catalog-admin--embedded .catalog-admin__section-head h2, .feedback-inbox h1 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 680;
+    line-height: 1.35;
+    letter-spacing: 0;
+    color: var(--title);
+  }
+  .users-panel__context, .system-panel__context, .system-section__header > div:first-child > span,
+  .moderation-hero .panel-kicker, .moderation-layout .section-toolbar .panel-kicker { display: none; }
+  :is(.users-panel__header, .system-panel__header, .moderation-hero, .analytics__header, .catalog-admin__section-head) p {
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--muted);
+    margin: 6px 0 0;
+  }
+  .analytics__panel, .user-list-pane, .user-detail-pane, .user-detail-empty,
+  .feedback-inbox article, .feedback-inbox > [role=status], .catalog-admin__list,
+  .catalog-admin__submission, .catalog-admin__state, .dj--console .dj-wrap > .dj-box,
+  .system-consoles, .system-section, .system-stat-strip, .moderation-empty, .moderation-tabs {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--studio-radius);
+    box-shadow: var(--studio-shadow);
+  }
+  .analytics__panel h2, .user-list-pane h2, .system-section h2, .form-section-heading h3,
+  .moderation-layout h2, .catalog-admin__section h3 {
+    font-weight: 660; color: var(--title); font-size: 17px;
+  }
+  .system-panel, .users-panel, .system-log-grid { gap: var(--admin-page-section-gap); }
+  .system-panel {
+    .system-section, .system-consoles { padding: 16px var(--panel-padding); }
+    .system-section__header { align-items: center; flex-wrap: wrap; }
+    .system-queue-counts > span { color: var(--text); font-size: 13px; }
+    .system-queue-counts strong.is-danger { color: #bd4051; }
+    .system-consoles a, .system-section__header a { color: #246aba; text-decoration: none; }
+    .system-consoles a:hover, .system-section__header a:hover { text-decoration: underline; }
+    .system-overall-status { background: #e4f8f1; border: 1px solid #c5ede1; border-radius: var(--studio-radius); }
+    .system-overall-status.has-issues { background: #fff8e8; border-color: #f9e5b8; }
+    .system-overall-status strong, .system-service-row strong { font-size: 14px; }
+    .system-stat-strip { padding: 12px var(--panel-padding); gap: 12px; }
+    .system-stat-strip > div { min-height: 55px; gap: 7px; }
+    .system-stat-strip span { font-size: 13px; }
+    .system-stat-strip strong { font-size: 23px; }
+    .system-service-list { gap: 8px 24px; }
+    .system-service-row { border: 0; padding-inline: 0; }
+  }
+
+  .user-management-layout { gap: var(--admin-page-section-gap); align-items: start; }
+  .user-list-pane { padding: 17px 12px; }
+  .user-detail-pane { padding: var(--panel-padding); }
+  .pane-heading { padding: 0 5px 12px; }
+  .user-list button { border-radius: 8px; padding: 12px 10px; }
+  .user-list button.is-active { box-shadow: inset 3px 0 0 var(--primary); }
+  .user-list__identity strong, .user-detail-pane label, .user-facts dt { font-size: 13px; }
+  .user-list__identity small, .user-list__meta em, .pane-heading p { font-size: 12px; }
+  .user-detail-pane .user-editor-section {
+    border-top: 1px solid var(--border); padding-top: 20px; gap: 18px;
+    + .user-editor-section { margin-top: 20px; }
+  }
+  .user-detail-pane .user-facts {
+    padding: 16px; border-radius: 10px; background: var(--bg-subtle); gap: 14px;
+    margin-block: 18px;
+  }
+  .user-facts dt { color: var(--muted); }
+
+  .feedback-inbox {
+    margin: 0;
+    h1 { margin-bottom: 20px; }
+    article { margin-block: 10px; overflow: clip; }
+    .summary { padding: 16px var(--panel-padding); }
+    .summary:hover, .summary[aria-expanded=true] { background: var(--bg-selected); }
+    .action { color: #246aba; }
+    .state { border-radius: 6px; padding: 4px 9px; width: max-content; background: var(--bg-subtle); }
+    .state.pending { background: #fff6df; }
+    .detail { padding: 16px var(--panel-padding); }
+    > [role=status] { padding: 28px var(--panel-padding); }
+  }
+  .catalog-admin--embedded {
+    .catalog-admin__section { padding-top: 0; }
+    // 没有打开编辑器时复用右侧空间，编辑中仍按原页面的列宽显示表单。
+    .catalog-admin__lists:only-child {
+      grid-column: 1 / -1;
+      @media (min-width: 1160px) {
+        grid-template-columns: minmax(315px, 35%) minmax(0, 1fr);
+        align-items: start;
+        > [role=alert] { grid-column: 1 / -1; }
+      }
+    }
+    .catalog-admin__submissions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(365px, 100%), 1fr)); gap: var(--admin-page-section-gap); }
+    .catalog-admin__submission { padding: var(--panel-padding); grid-template-columns: minmax(0,1fr); }
+    .catalog-admin__submission-head > span { background: #fff6df; color: #966113; padding: 4px 10px; border-radius: 6px; }
+    .catalog-admin__submission-details { padding-block: 14px; border-block: 1px solid var(--border); }
+    .catalog-admin__submission-details dt { color: var(--muted); }
+    .catalog-admin__submission-actions { justify-content: flex-end; }
+    .catalog-admin__state { padding: 30px var(--panel-padding); }
+  }
+  .dj--console {
+    .dj-heading { justify-content: flex-start; gap: 16px; }
+    .dj-heading > a { color: #246aba; text-decoration: none; font-size: 13px; }
+    .dj-heading > button { margin-left: auto; }
+    .dj-issues { gap: 8px; }
+    .dj-issues button { background: white; border: 1px solid var(--border); color: var(--text); border-radius: 8px; font-weight: 550; }
+    .dj-issues button[aria-pressed=true] { background: var(--btn-primary-bg); color: var(--btn-primary-fg); border-color: var(--btn-primary-bg); }
+    .dj-issues button[aria-pressed=true]:hover { background: var(--btn-primary-bg-hover); }
+    .dj-wrap > .dj-box { padding: var(--panel-padding); }
+  }
+  .moderation-page {
+    .moderation-hero { padding-top: 0; }
+    .moderation-tabs { padding-inline: var(--panel-padding); min-height: 52px; }
+    .moderation-empty {
+      padding: 42px var(--panel-padding); text-align: center;
+      strong, span { display: block; line-height: 1.6; }
+      strong { font-size: 16px; margin-bottom: 7px; }
+      span { font-size: 14px; color: var(--muted); }
+    }
+    .section-toolbar { align-items: center; }
+    .flag-card, .reviewable-list-item {
+      border: 1px solid var(--border); border-radius: var(--studio-radius);
+      box-shadow: var(--studio-shadow);
+      h3 { font-size: 16px; font-weight: 650; line-height: 1.45; }
+    }
+    .reviewable-list { gap: 10px; }
+    .reviewable-list-item--selected { border-color: #aed4ff; background: var(--bg-selected); }
+    .reviewable-list-item .assignee-warn { color: #9b620c; }
+    .reviewable-bulk-bar { box-shadow: 0 6px 30px rgb(26 58 100 / 12%); }
+    .flag-card {
+      padding: var(--panel-padding); gap: 16px;
+      grid-template-columns: repeat(2, minmax(0,1fr));
+      header, dl, footer { grid-column: 1 / -1; }
+      header { align-items: center; }
+      header > div { display: grid; gap: 4px; }
+      a { font-size: 13px; font-weight: 600; color: #246aba; }
+      .flag-meta { color: var(--muted); font-weight: 500; }
+      .report-reason-box, .reported-content-box {
+        border: 0; padding: 14px 16px; align-content: start;
+        border-radius: 10px; overflow-wrap: anywhere; font-size: 14px;
+        strong { font-weight: 620; }
+      }
+      .report-reason-box { background: #fff7ec; strong { color: #934c08; } }
+      dl { padding: 0; gap: 12px; grid-template-columns: repeat(4, minmax(0,1fr)); }
+      dl div { background: transparent; padding: 0; }
+      dt { font-size: 12px; font-weight: 500; }
+      dd { font-size: 14px; margin-top: 4px; font-weight: 600; }
+      footer { justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--border); gap: 8px; }
+      footer button:nth-child(2) { margin-right: auto; }
+    }
+  }
+
+  @media (max-width: 1250px) {
+    .user-detail-pane .user-editor-section { grid-template-columns: minmax(0, 1fr); }
+    .user-detail-actions { grid-column: 1; }
+  }
+  @media (max-width: 680px) {
+    --panel-padding: 14px;
+    .system-panel .system-stat-strip { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .system-panel .system-stat-strip span { font-size: 12px; }
+    .system-panel .system-section__header { gap: 10px; }
+    .user-detail-pane .user-facts { padding: 12px; }
+    .moderation-page {
+      gap: 14px;
+      .moderation-tabs { padding-inline: 9px; min-height: 48px; }
+      .moderation-hero {
+        display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 0;
+        p { font-size: 13px; margin-top: 4px; }
+      }
+      .moderation-hero__stat { align-self: start; padding-top: 2px; gap: 4px 8px; }
+      .moderation-hero__stat strong { font-size: 23px; }
+      .section-toolbar { flex-direction: row; padding: 0 0 12px; gap: 8px; }
+      .section-toolbar h2 { font-size: 15px; }
+      .section-toolbar label { flex-shrink: 0; }
+      .section-toolbar label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .section-toolbar select { min-height: 44px; padding: 6px 9px; border-radius: 8px; }
+      .drawer-panel { max-width: 100vw; }
+      .drawer-header { padding: 14px 16px; }
+      .drawer-body { padding-inline: 16px; }
+    }
+    .moderation-page .flag-card {
+      grid-template-columns: minmax(0,1fr);
+      gap: 12px;
+      dl, footer { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+      footer button { width: 100%; }
+    }
+    .feedback-inbox .summary { padding: 14px; }
+    .dj--console .dj-heading { gap: 8px; }
+    .dj--console .dj-issues button { padding-inline: 8px; font-size: 13px; }
+    :is(.users-panel__header, .system-panel__header, .moderation-hero, .analytics__header, .dj-heading) h1,
+    .catalog-admin--embedded .catalog-admin__section-head h2, .feedback-inbox h1 { font-size: 23px; }
+  }
+}

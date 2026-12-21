@@ -1,5 +1,6 @@
 packages:
   - "apps/web"
+  - "apps/admin"
 allowBuilds:
   '@parcel/watcher': false
   core-js: true

@@ -7,7 +7,7 @@ import { useRoute, useRouter } from "vue-router";
 import { exchangeSubdomain } from "@/features/auth/unified/api";
 import { CALLBACK_PATH, clearCircleTransaction, localReturnPath, readCircleTransaction, SUBDOMAIN_CLIENT_ID, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { ACCESS_RESULT_TYPE, applyUnifiedAccess, beginSubdomainLogin } from "@/features/auth/unified/session";
-import { IS_GAMES_SITE, IS_SUBDOMAIN_SITE } from "@/shared/site/links";
+import { IS_ADMIN_SITE, IS_GAMES_SITE, IS_SUBDOMAIN_SITE } from "@/shared/site/links";
 import UiButton from "@/shared/ui/Button.vue";
 import ChatEntryLoading from "./ChatEntryLoading.vue";
 
@@ -58,7 +58,7 @@ onMounted(async () => {
 
 <template>
   <ChatEntryLoading v-if="!error" :label="uiText('正在登录…')" />
-  <main v-else class="unified-auth-error" aria-live="polite"><LanguageSwitcher style="position: fixed; top: 12px; right: 16px; z-index: 40" /><h1>{{ uiText("登录") }}</h1><p role="alert">{{ uiText(error) }}</p><UiButton @click="beginSubdomainLogin(returnTo)">{{ uiText("重新登录") }}</UiButton><RouterLink to="/">{{ uiText(IS_GAMES_SITE ? "返回首页" : "返回圈子") }}</RouterLink></main>
+  <main v-else class="unified-auth-error" aria-live="polite"><LanguageSwitcher style="position: fixed; top: 12px; right: 16px; z-index: 40" /><h1>{{ uiText("登录") }}</h1><p role="alert">{{ uiText(error) }}</p><UiButton @click="beginSubdomainLogin(returnTo)">{{ uiText("重新登录") }}</UiButton><RouterLink to="/">{{ uiText(IS_ADMIN_SITE || IS_GAMES_SITE ? "返回首页" : "返回圈子") }}</RouterLink></main>
 </template>
 
 <style scoped>.unified-auth-error { max-width: 640px; margin: 64px auto; padding: 24px; }.unified-auth-error a { margin-left: 20px; }</style>

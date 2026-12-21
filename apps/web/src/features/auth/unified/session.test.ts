@@ -92,6 +92,7 @@ describe("Main权威会话与切换", () => {
   it.each([
     ["forum", "circle", "forum.pingxingxian.space"],
     ["games", "games", "games.pingxingxian.space"],
+    ["admin", "admin", "admin.pingxingxian.space"],
   ])("%s 用自己的状态通道与 PKCE 客户端，不读取主站本地会话", async (mode, client, hostname) => {
     vi.stubEnv("VITE_SITE_MODE", mode);
     Object.assign(window.location, { origin: "https://" + hostname });

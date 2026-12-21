@@ -1,0 +1,12 @@
+{
+  "name": "@parallellines/admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --dir ../web exec vite --config vite.admin.config.ts",
+    "build": "pnpm --dir ../web exec vite build --config vite.admin.config.ts",
+    "preview": "pnpm --dir ../web exec vite preview --config vite.admin.config.ts",
+    "typecheck": "pnpm --dir ../web exec vue-tsc --noEmit -p ../admin/tsconfig.json"
+  }
+}

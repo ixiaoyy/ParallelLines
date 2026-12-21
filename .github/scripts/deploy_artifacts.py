@@ -10,18 +10,43 @@ import re
 import shutil
 import stat
 import subprocess
-import tarfile
 import tempfile
-import threading
 import time
 
 
-METADATA_LIMIT = 4 * 1024 * 1024
-REVISION_LABEL = "org.opencontainers.image.revision"
+# CI 和累计补发使用同一份后台输入清单；不把论坛帖子、前台游戏及文档当成后台资源。
+ADMIN_PATHS = (
+    "apps/admin/src", "apps/admin/index.html", "apps/admin/nginx.conf", "apps/admin/package.json",
+    "apps/admin/tsconfig.json", "apps/web/management", "apps/web/vite.admin.config.ts",
+    "apps/web/package.json", "apps/web/tsconfig.json", "apps/web/Dockerfile.prebuilt",
+    "apps/web/public/logo-lines-mark.png", "apps/web/public/favicon.svg",
+    "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore",
+    "apps/web/src/shared", "apps/web/src/entities/user", "apps/web/src/pages/admin",
+    "apps/web/src/pages/dongjing/DongjingAdminPage.vue", "apps/web/src/pages/auth/UnifiedCallbackPage.vue",
+    "apps/web/src/pages/auth/ChatEntryLoading.vue",
+    *("apps/web/src/features/" + name for name in (
+        "admin", "analytics", "auth", "badges", "catalog/adminApi.ts", "catalog/adminModel.ts",
+        "catalog/submissionsApi.ts", "catalog/submissionsModel.ts", "catalog/covers.ts",
+        "catalog/model.ts", "catalog/coverManifest.ts", "catalog/coverAspectManifest.ts", "dongjing/api.ts",
+        "dongjing/dongjing.scss", "feedback", "moderation", "notifications", "uploads",
+        "users/components/OperatorIdentityBadge.vue", "users/model.ts", "users/operatorIdentity.ts",
+    )),
+    ":(exclude,glob)apps/web/**/*.test.*", ":(exclude,glob)apps/admin/**/*.test.*",
+    ":(exclude,glob)apps/web/**/*.md", ":(exclude,glob)apps/admin/**/*.md",
+)
+# 保持旧版四组件私有回执的结构；可选后台由独立的版本文件控制，不能从目录存在推断已上线。
+# 身份来源、挂载与路由不是镜像发布可以修改的内容；需先完成单独核准的配置交接。
+ADMIN_RECIPES = ("docker-compose.admin.yml", "deploy/nginx/admin.conf", "deploy/nginx/admin-frame.map")
+ADMIN_REDIRECT_RECIPES = ("docker-compose.admin-redirects.yml", "deploy/nginx/admin-redirects.conf")
+ADMIN_ARCHIVE_LIMIT = 128 * 1024 * 1024
+ADMIN_STATE = Path(".deployment/admin-enabled")
+ADMIN_REDIRECTS = Path(".deployment/admin-redirects-enabled")
 RELEASE_PATHS = {
     "backend": ("apps/api", "deploy/docker-compose.worker-isolation.yml"),
-    "frontend": ("apps/web", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore"),
-    "nginx": ("deploy/nginx",),
+    "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
+                 "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore"),
+    "nginx": ("deploy/nginx", ":(exclude)deploy/nginx/admin.conf",
+              ":(exclude)deploy/nginx/admin-frame.map", ":(exclude)deploy/nginx/admin-redirects.conf"),
     "compose": ("docker-compose.yml", "deploy/docker-compose.migration.yml"),
 }
 RELEASE_SERVICES = {
@@ -30,22 +55,13 @@ RELEASE_SERVICES = {
     "nginx": ("nginx",),
     "compose": ("db", "redis", "certbot"),
 }
-RELEASE_HEALTHCHECKS = {"api", "web", "forum-web", "nginx", "db", "redis"}
+RELEASE_HEALTHCHECKS = {"api", "web", "forum-web", "admin-web", "nginx", "db", "redis"}
 RELEASE_STATE = Path(".deployment/ci-release-state.json")
 RELEASE_STATE_LIMIT = 16 * 1024
 HOST_RUNNER_SOURCE = ".github/scripts/reconcile_subsite_accounts.py"
 HOST_RUNNER_TARGET = Path("/usr/local/libexec/parallellines/reconcile_subsite_accounts.py")
 HOST_RUNNER_LIMIT = 64 * 1024
 RELEASE_READY_SECONDS = 300
-MANIFEST_TYPES = {"application/vnd.oci.image.manifest.v1+json",
-                  "application/vnd.docker.distribution.manifest.v2+json"}
-CONFIG_TYPES = {"application/vnd.oci.image.config.v1+json",
-                "application/vnd.docker.container.image.v1+json"}
-LAYER_TYPES = {"application/vnd.oci.image.layer.v1.tar",
-               "application/vnd.oci.image.layer.v1.tar+gzip",
-               "application/vnd.oci.image.layer.v1.tar+zstd",
-               "application/vnd.docker.image.rootfs.diff.tar",
-               "application/vnd.docker.image.rootfs.diff.tar.gzip"}
 
 
 def revision(value: str) -> str:
@@ -86,11 +102,12 @@ def make_plan(env: dict) -> dict:
     if before:
         revision(before)
     scopes = {name: full or flag(env.get(f"{name.upper()}_CHANGED", "false"))
-              for name in ("backend", "frontend", "nginx", "compose")}
+              for name in (*RELEASE_PATHS, "admin")}
     checks = {name: full or flag(env.get(f"CHECK_{name.upper()}", "false"))
               for name in ("backend", "frontend", "workflow")}
     return {
-        "schema": 1, "revision": revision(env["GITHUB_SHA"]),
+        "schema": 2, "revision": revision(env["GITHUB_SHA"]),
+        "admin_redirects": flag(env.get("VITE_ADMIN_SITE_ENABLED", "false")),
         "repository": env["GITHUB_REPOSITORY"], "run_id": str(env["GITHUB_RUN_ID"]),
         "event": event, "ref": env["GITHUB_REF"], "before": before,
         "full_scope": full, "scopes": scopes, "checks": checks,
@@ -99,20 +116,25 @@ def make_plan(env: dict) -> dict:
 
 def validate_plan(plan: dict, sha: str, repository: str, run_id: str, event: str) -> dict:
     """自动链只接受对应本仓 main push；手动入口不依赖历史 CI 产物。"""
-    if (plan.get("schema") != 1 or plan.get("revision") != revision(sha)
+    schema = plan.get("schema")
+    if (type(schema) is not int or schema not in (1, 2) or plan.get("revision") != revision(sha)
             or plan.get("repository") != repository or plan.get("run_id") != str(run_id)):
         raise ValueError("deploy_plan_identity_mismatch")
     wanted = "push" if event == "workflow_run" else "workflow_dispatch"
     if plan.get("event") != wanted or (wanted == "push" and plan.get("ref") != "refs/heads/main"):
         raise ValueError("deploy_plan_not_trusted_main_push")
     scopes = plan.get("scopes", {})
-    if set(scopes) != set(RELEASE_PATHS):
+    # 旧四组件交接只允许未开站的历史版本。不能把新版中缺失的范围当作 false。
+    if schema == 2 and type(plan.get("admin_redirects")) is not bool:
+        raise ValueError("deploy_plan_admin_redirect_invalid")
+    required = {*RELEASE_PATHS, "admin"} if schema == 2 else set(RELEASE_PATHS)
+    if not isinstance(scopes, dict) or set(scopes) != required:
         raise ValueError("deploy_plan_scope_missing")
     if any(type(value) is not bool for value in scopes.values()):
         raise ValueError("deploy_plan_scope_not_boolean")
     if wanted == "workflow_dispatch" and not all(scopes.values()):
         raise ValueError("manual_full_stack_scope_required")
-    return scopes
+    return {"admin": False, **scopes}
 
 
 def reconcile_scopes(plan: dict, state: dict, changed: Callable[[str, str, str], bool]) -> dict:
@@ -128,6 +150,11 @@ def reconcile_scopes(plan: dict, state: dict, changed: Callable[[str, str, str],
         component: before is None or changed(component, revision(before), target)
         for component, before in revisions.items()
     }
+    # 未开站不消费后台制品；已开站只比较实际版本，不能因同一推送还包含主站改动而跳过补发。
+    base = state.get("admin_revision")
+    scopes["admin"] = base is not None and changed("admin", revision(base), target)
+    if scopes["admin"] and not plan["scopes"].get("admin", False):
+        raise ValueError("deploy_pending_admin_artifact")
     checks = plan.get("checks", {})
     if scopes["backend"] and checks.get("backend") is not True and checks.get("workflow") is not True:
         raise ValueError("deploy_pending_backend_checks")
@@ -146,11 +173,83 @@ def changed_since_release(component: str, before: str, target: str) -> bool:
             raise ValueError(f"deploy_baseline_commit_unavailable:{component}")
     result = subprocess.run(
         ["git", "diff", "--quiet", "--no-ext-diff", "--no-textconv", before, target,
-         "--", *RELEASE_PATHS[component]], timeout=30,
+         "--", *(ADMIN_PATHS if component == "admin" else RELEASE_PATHS[component])], timeout=30,
     )
     if result.returncode not in (0, 1):
         raise ValueError(f"deploy_baseline_diff_failed:{component}")
     return result.returncode == 1
+
+
+def admin_recipes(repo: Path, redirects: bool) -> dict:
+    """对比候选与已启用站点的公开配方；镜像流程不代替主域、证书和跳转配置的发布。"""
+    files = ADMIN_RECIPES + (ADMIN_REDIRECT_RECIPES if redirects else ())
+    return {name: checksum(repo / name) for name in files}
+
+
+def admin_version(tag: str, image: str, config: str, run: str) -> dict:
+    """只接收完整版本、本机镜像身份、不可变配置摘要及数字来源运行号。"""
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", run):
+        raise ValueError("admin_run_id_invalid")
+    return {"IMAGE_TAG": revision(tag), "IMAGE_ID": content_digest(image),
+            "CONFIG_DIGEST": content_digest(config), "SOURCE_RUN_ID": run}
+
+
+def read_admin_state(repo: Path) -> tuple[dict | None, dict | None]:
+    """后台启用文件也是 Compose 的受限 env-file；正文仅允许当前版本与上一健康版本。"""
+    path = repo / ADMIN_STATE
+    redirect = repo / ADMIN_REDIRECTS
+    if path.parent.is_symlink() or path.is_symlink() or redirect.is_symlink():
+        raise ValueError("admin_marker_path_invalid")
+    if redirect.exists() and (not redirect.is_file() or not path.is_file()):
+        raise ValueError("admin_redirect_requires_enabled_site")
+    if not path.exists():
+        return None, None
+    if (not path.is_file() or path.stat().st_size > 2048
+            or (os.name == "posix" and path.stat().st_mode & 0o022)):
+        raise ValueError("admin_marker_invalid")
+    fields = {}
+    for line in path.read_text(encoding="ascii").splitlines():
+        key, sep, value = line.partition("=")
+        if not sep or key in fields:
+            raise ValueError("admin_marker_invalid")
+        fields[key] = value
+
+    def parse(prefix: str) -> dict:
+        return admin_version(*(fields.pop(prefix + key, "") for key in
+                               ("IMAGE_TAG", "IMAGE_ID", "CONFIG_DIGEST", "SOURCE_RUN_ID")))
+
+    current = parse("ADMIN_")
+    previous = parse("ADMIN_PREVIOUS_") if fields else None
+    if fields or (previous and previous["IMAGE_TAG"] == current["IMAGE_TAG"]):
+        raise ValueError("admin_marker_invalid")
+    return current, previous
+
+
+def verify_admin_runtime(container: str, version: dict, *, allow_unhealthy: bool = False) -> None:
+    """校验实际容器的镜像、固定版本标签、revision 和健康，不依赖可变别名。"""
+    fmt = ('{{.Image}} {{.Config.Image}} {{index .Config.Labels "org.opencontainers.image.revision"}} '
+           '{{.State.Status}} {{with .State.Health}}{{.Status}}{{end}}')
+    actual = subprocess.check_output(["docker", "inspect", "--format", fmt, container],
+                                     encoding="utf-8", timeout=10).strip()
+    tag = version["IMAGE_TAG"]
+    # 人工回退可救援不健康的容器，但不能覆盖一台身份未知的实例。
+    expected = f"{version['IMAGE_ID']} parallellines-admin-web:{tag} {tag} "
+    if not actual.startswith(expected) or (not allow_unhealthy and actual != expected + "running healthy"):
+        raise ValueError("deploy_baseline_drift:admin")
+
+
+def admin_snapshot(repo: Path, live: dict | None = None) -> dict:
+    """不启用时不访问后台 Docker；缺回执的运行容器不能伪装成未启用。"""
+    current, _ = read_admin_state(repo)
+    if current and live is None:
+        live = running_release_containers()
+    container = (live or {}).get("admin-web")
+    if bool(container) != bool(current):
+        raise ValueError("deploy_baseline_drift:admin")
+    if current:
+        verify_admin_runtime(container, current)
+    return {"admin_revision": current["IMAGE_TAG"] if current else None,
+            "admin_redirects": (repo / ADMIN_REDIRECTS).is_file()}
 
 
 def read_release_state(repo: Path) -> dict:
@@ -293,7 +392,7 @@ def release_snapshot(repo: Path) -> dict:
                     or backend_runtime(expected) != entry["runtime_v1"]):
                 raise ValueError(f"deploy_baseline_drift:{component}")
         revisions[component] = entry["revision"]
-    return {"schema": 1, "revisions": revisions, "forum_enabled": forum,
+    return {"schema": 1, "revisions": revisions, "forum_enabled": forum, **admin_snapshot(repo, live),
             "host_runner": installed_host_runner(HOST_RUNNER_TARGET)}
 
 
@@ -414,11 +513,6 @@ def host_runner_pending(observed: str | None, source: Path) -> bool:
     return checksum(source) != observed
 
 
-def archive_name(sha: str) -> str:
-    """返回完整提交 ID 对应的归档名，不接受分支或任意路径。"""
-    return f"parallellines-web-{revision(sha)}.tar.gz"
-
-
 def checksum(path: Path) -> str:
     """流式核对交接文件完整性，避免大型镜像归档全部驻留内存。"""
     value = hashlib.sha256()
@@ -435,259 +529,12 @@ def content_digest(value: str) -> str:
     return value
 
 
-def config_identity(config: dict, sha: str) -> dict:
-    """提取当前单平台 config 的公开身份；不返回 Env 或其他运行配置。"""
-    if (config.get("os") != "linux" or config.get("architecture") != "amd64"
-            or config.get("variant", "") not in ("", None)):
-        raise ValueError("web_image_platform_not_linux_amd64")
-    if config.get("config", {}).get("Labels", {}).get(REVISION_LABEL) != sha:
-        raise ValueError("web_image_revision_mismatch")
-    rootfs = config.get("rootfs", {})
-    layers = rootfs.get("diff_ids")
-    if (rootfs.get("type") != "layers" or not isinstance(layers, list) or not layers
-            or any(content_digest(value) != value for value in layers)):
-        raise ValueError("web_image_rootfs_invalid")
-    return {"platform": {"os": "linux", "architecture": "amd64", "variant": ""},
-            "rootfs_diff_ids": layers, "image_revision": sha}
-
-
-def archive_identity(archive: Path, sha: str) -> dict:
-    """从 docker-save 归档原始 config bytes 取摘要，不解包、不重序列化 config。"""
-    revision(sha)
-    with tarfile.open(archive, "r:gz") as bundle:
-        members = bundle.getmembers()
-        names = [member.name for member in members]
-        if len(names) != len(set(names)):
-            raise ValueError("web_archive_duplicate_member")
-
-        def read_member(name: str) -> bytes:
-            member = bundle.getmember(name)
-            if not member.isfile() or member.size > METADATA_LIMIT:
-                raise ValueError("web_archive_metadata_invalid")
-            return bundle.extractfile(member).read(METADATA_LIMIT + 1)
-
-        manifest = json.loads(read_member("manifest.json"))
-        # 当前只发布一个 linux/amd64 镜像；两个别名必须属于同一条 config。
-        if (not isinstance(manifest, list) or len(manifest) != 1
-                or len(manifest[0].get("RepoTags", [])) != 2
-                or set(manifest[0].get("RepoTags", [])) != {
-                    f"parallellines-web:{sha}", "parallellines-web:latest"}):
-            raise ValueError("web_archive_alias_or_platform_ambiguous")
-        entry = manifest[0]
-        name = entry.get("Config", "")
-        if not re.fullmatch(r"(?:[0-9a-f]{64}\.json|blobs/sha256/[0-9a-f]{64})", name):
-            raise ValueError("web_archive_config_path_invalid")
-        raw = read_member(name)
-        digest = "sha256:" + hashlib.sha256(raw).hexdigest()
-        if name.removesuffix(".json").split("/")[-1] != digest.removeprefix("sha256:"):
-            raise ValueError("web_archive_config_digest_mismatch")
-        identity = config_identity(json.loads(raw), sha)
-        layers = entry.get("Layers", [])
-        if (not isinstance(layers, list) or len(layers) != len(identity["rootfs_diff_ids"])
-                or any(not bundle.getmember(layer).isfile() for layer in layers)):
-            raise ValueError("web_archive_layers_missing")
-        return {"image_config_digest": digest, **identity}
-
-
-def receipt_identity(receipt: dict, sha: str, run_id: str) -> dict:
-    """正常自动链只接受显式 schema 2；旧清单须另走人工确认入口。"""
-    if (receipt.get("schema") != 2 or receipt.get("revision") != revision(sha)
-            or receipt.get("run_id") != str(run_id)
-            or receipt.get("image") != f"parallellines-web:{sha}"
-            or receipt.get("archive") != archive_name(sha)):
-        raise ValueError("web_artifact_identity_mismatch_schema_2_required")
-    content_digest(receipt.get("image_id"))
-    content_digest(receipt.get("image_config_digest"))
-    # 复用 config 约束，拒绝错误平台、无序/缺失 RootFS 和错误 revision。
-    identity = config_identity({**receipt.get("platform", {}),
-                                "config": {"Labels": {REVISION_LABEL: receipt.get("image_revision")}},
-                                "rootfs": {"type": "layers", "diff_ids": receipt.get("rootfs_diff_ids")}}, sha)
-    return {"image_config_digest": receipt["image_config_digest"], **identity}
-
-
-def write_receipt(directory: Path, sha: str, image_id: str, image_revision: str, run_id: str) -> None:
-    """绑定原 native ID 审计值和独立 config 摘要；两者含义不得混用。"""
-    revision(sha)
-    if image_revision != sha:
-        raise ValueError("built_image_revision_mismatch")
-    content_digest(image_id)
-    archive = directory / archive_name(sha)
-    identity = archive_identity(archive, sha)
-    digest = checksum(archive)
-    write_json(directory / "web-image.json", {
-        "schema": 2, "revision": sha, "run_id": str(run_id),
-        "image": f"parallellines-web:{sha}", "image_id": image_id,
-        "archive": archive.name, "archive_sha256": digest, **identity,
-    })
-    (directory / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
-    (directory / f"parallellines-web-{sha}.image-id").write_text(image_id + "\n", encoding="ascii")
-    (directory / f"parallellines-web-{sha}.image-config-digest").write_text(
-        identity["image_config_digest"] + "\n", encoding="ascii")
-
-
-def export_web_images(root: Path, sha: str, run_id: str) -> None:
-    """导出目标提交的两个镜像及原格式校验材料；任一导出失败即停止。"""
-    revision(sha)
-    for image in ("parallellines-web", "parallellines-forum-web"):
-        directory = root / f"{image}-image"
-        directory.mkdir(parents=True, exist_ok=True)
-        archive = directory / f"{image}-{sha}.tar.gz"
-        tagged = f"{image}:{sha}"
-        # 保留 docker 与 gzip 任一端失败时的退出语义；标签通过固定脚本的位置参数传入。
-        with archive.open("wb") as stream:
-            subprocess.run(["bash", "-o", "pipefail", "-c", 'docker save "$@" | gzip',
-                            "export-web", tagged, f"{image}:latest"], stdout=stream, check=True)
-        if image == "parallellines-web":
-            image_id, image_revision = (
-                subprocess.check_output(["docker", "image", "inspect", "--format", fmt, tagged],
-                                        text=True).rstrip("\n")
-                for fmt in ("{{.Id}}", f'{{{{ index .Config.Labels "{REVISION_LABEL}" }}}}'))
-            write_receipt(directory, sha, image_id, image_revision, run_id)
-        else:
-            with (directory / f"{archive.name}.sha256").open("wb") as stream:
-                subprocess.run(["sha256sum", archive.name], cwd=directory, stdout=stream, check=True)
-
-
-def verify_web(directory: Path, sha: str, run_id: str) -> None:
-    """拒绝错提交、错来源或损坏产物，不自动换 SHA 或重新构建兜底。"""
-    archive = directory / archive_name(sha)
-    receipt = json.loads((directory / "web-image.json").read_text(encoding="utf-8"))
-    identity = receipt_identity(receipt, sha, run_id)
-    digest = checksum(archive)
-    if receipt.get("archive_sha256") != digest:
-        raise ValueError("web_artifact_archive_changed")
-    expected = f"{digest}  {archive.name}\n"
-    if (directory / f"{archive.name}.sha256").read_text(encoding="ascii") != expected:
-        raise ValueError("web_artifact_checksum_sidecar_changed")
-    if (directory / f"parallellines-web-{sha}.image-id").read_text(encoding="ascii") != receipt["image_id"] + "\n":
-        raise ValueError("web_artifact_image_sidecar_changed")
-    if ((directory / f"parallellines-web-{sha}.image-config-digest").read_text(encoding="ascii")
-            != identity["image_config_digest"] + "\n"):
-        raise ValueError("web_artifact_config_sidecar_changed")
-    if archive_identity(archive, sha) != identity:
-        raise ValueError("web_artifact_config_identity_changed")
-
-
-def read_metadata(command: list[str]) -> bytes:
-    """执行有限时本机只读命令；错误不回显可能含运行配置的 stdout/stderr。"""
-    try:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    except FileNotFoundError:
-        raise ValueError("metadata_tool_missing:" + command[0]) from None
-    except PermissionError:
-        raise ValueError("metadata_command_failed_check_local_permissions:" + command[0]) from None
-    expired = threading.Event()
-
-    def deadline() -> None:
-        expired.set()
-        process.kill()
-
-    # 限制实际读取量；只检查 communicate 完成后的长度不能限制内存占用。
-    timer = threading.Timer(30, deadline)
-    with process:
-        timer.start()
-        try:
-            raw = process.stdout.read(METADATA_LIMIT + 1)
-            if len(raw) > METADATA_LIMIT:
-                process.kill()
-            process.wait()
-        finally:
-            timer.cancel()
-    if expired.is_set():
-        raise ValueError("metadata_command_timeout:" + command[0])
-    if len(raw) > METADATA_LIMIT:
-        raise ValueError("metadata_output_too_large")
-    if process.returncode:
-        raise ValueError("metadata_command_failed_check_local_permissions:" + command[0])
-    return raw
-
-
-def verify_loaded(sha: str, expected_digest: str, expected_identity: dict | None = None,
-                  run=read_metadata) -> dict:
-    """只读核验本机两个标签；classic 比 config ID，containerd 校验小 blob 内容链。"""
-    revision(sha)
-    content_digest(expected_digest)
-    # 只读取公开身份字段，禁止将完整 inspect Config/Env 打入日志或交接清单。
-    template = ('{"id":{{json .Id}},"descriptor":{{json (index . "Descriptor")}},'
-                '"os":{{json .Os}},"architecture":{{json .Architecture}},'
-                '"variant":{{json (index . "Variant")}},"rootfs":{{json .RootFS}},'
-                '"revision":{{json (index .Config.Labels "' + REVISION_LABEL + '")}}}')
-    records = [json.loads(line) for line in run([
-        "docker", "image", "inspect", "--format", template,
-        f"parallellines-web:{sha}", "parallellines-web:latest"]).splitlines()]
-    if len(records) != 2 or records[0]["id"] != records[1]["id"]:
-        raise ValueError("loaded_image_alias_mismatch")
-    native_id = content_digest(records[0]["id"])
-    identities = [config_identity({"os": item.get("os"), "architecture": item.get("architecture"),
-                                   "variant": item.get("variant"),
-                                   "config": {"Labels": {REVISION_LABEL: item.get("revision")}},
-                                   "rootfs": {"type": item.get("rootfs", {}).get("Type"),
-                                              "diff_ids": item.get("rootfs", {}).get("Layers")}}, sha)
-                  for item in records]
-    if identities[0] != identities[1]:
-        raise ValueError("loaded_image_alias_metadata_mismatch")
-    identity = {"image_config_digest": expected_digest, **identities[0]}
-    if expected_identity is not None and identity != expected_identity:
-        raise ValueError("loaded_image_receipt_metadata_mismatch")
-    descriptors = [item.get("descriptor") for item in records]
-    if descriptors == [None, None]:
-        if native_id != expected_digest:
-            raise ValueError("classic_image_config_digest_mismatch")
-        store = "classic"
-    else:
-        # native ID 在 containerd store 表示 manifest，不跨存储类型直接比较 .Id。
-        for descriptor in descriptors:
-            if (not isinstance(descriptor, dict) or descriptor.get("digest") != native_id
-                    or descriptor.get("mediaType") not in MANIFEST_TYPES
-                    or type(descriptor.get("size")) is not int
-                    or not 0 < descriptor["size"] <= METADATA_LIMIT):
-                raise ValueError("loaded_descriptor_not_single_manifest")
-        if (descriptors[0]["size"] != descriptors[1]["size"]
-                or descriptors[0]["mediaType"] != descriptors[1]["mediaType"]):
-            raise ValueError("loaded_descriptor_alias_mismatch")
-        info = json.loads(run(["docker", "info", "--format", "{{json .Containerd}}"]))
-        address = info.get("Address") if isinstance(info, dict) else None
-        namespace = info.get("Namespaces", {}).get("Containers") if isinstance(info, dict) else None
-        if (not isinstance(address, str) or not address.startswith("/")
-                or not isinstance(namespace, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]+", namespace)):
-            raise ValueError("local_containerd_address_or_namespace_unavailable")
-        ctr = shutil.which("ctr")
-        if not ctr:
-            raise ValueError("containerd_ctr_missing_no_install_or_fallback")
-
-        def blob(digest: str, size: int) -> bytes:
-            raw = run([ctr, "--address", address, "--namespace", namespace, "content", "get", digest])
-            if len(raw) != size or "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
-                raise ValueError("containerd_blob_digest_or_size_mismatch")
-            return raw
-
-        manifest = json.loads(blob(native_id, descriptors[0]["size"]))
-        config = manifest.get("config", {})
-        if (manifest.get("schemaVersion") != 2
-                or manifest.get("mediaType") != descriptors[0]["mediaType"]
-                or config.get("mediaType") not in CONFIG_TYPES
-                or config.get("digest") != expected_digest or type(config.get("size")) is not int
-                or not 0 < config["size"] <= METADATA_LIMIT):
-            raise ValueError("loaded_manifest_config_mismatch")
-        raw_identity = config_identity(json.loads(blob(expected_digest, config["size"])), sha)
-        layers = manifest.get("layers")
-        if (raw_identity != identities[0] or not isinstance(layers, list)
-                or len(layers) != len(raw_identity["rootfs_diff_ids"])):
-            raise ValueError("loaded_config_rootfs_mismatch")
-        for layer in layers:
-            if (not isinstance(layer, dict) or layer.get("mediaType") not in LAYER_TYPES
-                    or type(layer.get("size")) is not int or layer["size"] < 0):
-                raise ValueError("loaded_manifest_layer_descriptor_invalid")
-            content_digest(layer.get("digest"))
-        store = "containerd"
-    return {"store": store, "native_image_id": native_id, **identity}
-
-
 def main() -> None:
     """执行计划、封装或核验子命令；失败直接退出，不自动构建或部署。"""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("plan")
+    plan.add_argument("--detect-inputs", action="store_true", help="Compute admin scope from the checked out push.")
     plan.add_argument("--output", type=Path, required=True)
     plan.add_argument("--github-output", type=Path, required=True)
     resolve = commands.add_parser("resolve-deploy")
@@ -696,6 +543,9 @@ def main() -> None:
     resolve.add_argument("--github-output", type=Path, required=True)
     snapshot = commands.add_parser("release-state")
     snapshot.add_argument("--repo", type=Path, required=True)
+    snapshot.add_argument("--admin-only", action="store_true")
+    snapshot.add_argument("--expect-redirects", choices=["true", "false"])
+    commands.add_parser("admin-tag")
     snapshot.add_argument("--validate-only", action="store_true", help="Validate the receipt without querying Docker.")
     record = commands.add_parser("record-release")
     record.add_argument("--repo", type=Path, default=Path.cwd())
@@ -714,14 +564,29 @@ def main() -> None:
     loaded.add_argument("--receipt", type=Path)
     loaded.add_argument("--run-id")
     loaded.add_argument("--expected-config-digest")
-    for name in ("export-web", "verify-web"):
+    for name in ("export-web", "verify-web", "export-admin", "verify-admin"):
         command = commands.add_parser(name)
         command.add_argument("--directory", type=Path, required=True)
         command.add_argument("--sha", required=True)
         command.add_argument("--run-id", required=True)
     args = parser.parse_args()
+    # release-state / sync-host-runner 仍可单文件通过标准输入执行，不依赖服务器检出的新模块。
+    if args.command in {"archive-identity", "verify-loaded", "export-web", "verify-web",
+                        "export-admin", "verify-admin"}:
+        import frontend_images as images
     if args.command == "plan":
         value = make_plan(os.environ)
+        # 主分支只按有效 Git 差异构建。PR 不需要生产基线，按 CI 的路径筛选运行检查。
+        if args.detect_inputs and value["event"] == "push" and not value["full_scope"]:
+            scopes = value["scopes"]
+            scopes["admin"] = changed_since_release("admin", value["before"], value["revision"])
+            # 管理中心的过渡适配器在 apps/web 下；它本身不要求构建原站及圈子。
+            if scopes["nginx"]:
+                scopes["nginx"] = changed_since_release("nginx", value["before"], value["revision"])
+            if scopes["admin"] and scopes["frontend"] and not flag(os.environ.get("REPAIR_ARTIFACTS", "false")):
+                scopes["frontend"] = changed_since_release("frontend", value["before"], value["revision"])
+        if value["admin_redirects"] and not flag(os.environ.get("VITE_UNIFIED_AUTH_ENABLED", "false")):
+            raise ValueError("admin_redirect_requires_unified_login")
         write_json(args.output, value)
         outputs(args.github_output, {**value["scopes"], **{
             f"check_{key}": enabled for key, enabled in value["checks"].items()
@@ -732,6 +597,7 @@ def main() -> None:
         scopes = validate_plan(value, os.environ["DEPLOY_SHA"], os.environ["GITHUB_REPOSITORY"],
                                os.environ["SOURCE_RUN_ID"], event)
         forum_enabled = False
+        state = {}
         host_runner = event == "workflow_dispatch"
         if event == "workflow_run":
             if args.release_state is None:
@@ -740,18 +606,49 @@ def main() -> None:
             scopes = reconcile_scopes(value, state, changed_since_release)
             forum_enabled = state["forum_enabled"]
             host_runner = host_runner_pending(state.get("host_runner"), Path(HOST_RUNNER_SOURCE))
-        outputs(args.github_output, {**scopes, "sha": value["revision"], "source_run_id": value["run_id"],
+        else:
+            # 手动全栈仍允许无四组件基线的原始恢复；后台从未启用时不构建、不发布它。
+            if args.release_state:
+                state = json.loads(args.release_state.read_text(encoding="utf-8"))
+            base = state.get("admin_revision")
+            scopes["admin"] = base is not None and revision(base) != value["revision"]
+        if value["schema"] == 1 and (state.get("admin_revision") or value.get("admin_redirects")):
+            raise ValueError("admin_requires_current_deploy_plan")
+        # 发现已启用站点的挂载或路由变化，要求先由相应运维入口确认，不能顺带重建 API 或网关。
+        if state.get("admin_revision") and state.get("admin_recipes") != admin_recipes(
+                Path.cwd(), state.get("admin_redirects", False)):
+            raise ValueError("admin_recipe_update_requires_approval")
+        if state.get("admin_redirects") and not state.get("admin_revision"):
+            raise ValueError("admin_redirect_requires_enabled_site")
+        if (scopes["frontend"] or scopes["compose"]) and (
+                value.get("admin_redirects", False) is not state.get("admin_redirects", False)):
+            raise ValueError("deploy_admin_redirect_build_state_mismatch")
+        outputs(args.github_output, {**scopes, "admin_redirects": state.get("admin_redirects", False),
+                                     "admin_before": state.get("admin_revision") or "",
+                                     "sha": value["revision"], "source_run_id": value["run_id"],
                                      "web_required": scopes["frontend"] or scopes["compose"],
                                      "forum_enabled": forum_enabled, "host_runner": host_runner})
+    elif args.command == "admin-tag":
+        current, _ = read_admin_state(Path.cwd())
+        if not current:
+            parser.error("admin_site_not_enabled")
+        print(current["IMAGE_TAG"], current["IMAGE_ID"])
     elif args.command == "release-state":
         if args.validate_only:
             try:
                 read_release_state(args.repo)
+                read_admin_state(args.repo)
+                if (args.expect_redirects is not None
+                        and (args.repo / ADMIN_REDIRECTS).is_file() != flag(args.expect_redirects)):
+                    parser.exit(1, "admin_redirects_changed_during_deploy\n")
             except (OSError, ValueError):
                 parser.exit(1, "deploy_release_state_invalid_or_unreadable: preserve the receipt and see "
                                "docs/PERFORMANCE.md#累计发布与补发 before retrying.\n")
         else:
-            print(json.dumps(release_snapshot(args.repo)))
+            state = admin_snapshot(args.repo) if args.admin_only else release_snapshot(args.repo)
+            if state["admin_revision"]:
+                state["admin_recipes"] = admin_recipes(args.repo, state["admin_redirects"])
+            print(json.dumps(state))
     elif args.command == "record-release":
         record_release(args.repo, args.components, args.revision)
     elif args.command == "sync-host-runner":
@@ -759,18 +656,23 @@ def main() -> None:
         print("host_runner=" + sync_host_runner(HOST_RUNNER_TARGET, sys.stdin.buffer.read(HOST_RUNNER_LIMIT + 1)))
     elif args.command == "context":
         prepare_context(args.dist, args.nginx, args.output)
-    elif args.command == "export-web":
-        export_web_images(args.directory, args.sha, args.run_id)
+    elif args.command in ("export-web", "export-admin"):
+        images.export_web_images(args.directory, args.sha, args.run_id, admin=args.command == "export-admin")
+    elif args.command == "verify-admin":
+        if (args.directory / images.archive_name(args.sha, images.ADMIN)).stat().st_size > ADMIN_ARCHIVE_LIMIT:
+            parser.error("admin_archive_too_large")
+        receipt = images.verify_web(args.directory, args.sha, args.run_id, images.ADMIN)
+        print(receipt["archive_sha256"], receipt["image_config_digest"])
     elif args.command == "verify-web":
-        verify_web(args.directory, args.sha, args.run_id)
+        images.verify_web(args.directory, args.sha, args.run_id)
     elif args.command == "archive-identity":
-        print(json.dumps(archive_identity(args.archive, args.sha), sort_keys=True))
+        print(json.dumps(images.archive_identity(args.archive, args.sha), sort_keys=True))
     elif args.command == "verify-loaded":
         identity = None
         if args.receipt:
             if not args.run_id:
                 parser.error("verify-loaded --receipt requires --run-id")
-            identity = receipt_identity(json.loads(args.receipt.read_text(encoding="utf-8")),
+            identity = images.receipt_identity(json.loads(args.receipt.read_text(encoding="utf-8")),
                                         args.sha, args.run_id)
             digest = identity["image_config_digest"]
             if args.expected_config_digest and args.expected_config_digest != digest:
@@ -782,7 +684,7 @@ def main() -> None:
                 parser.error("operator mode requires --expected-config-digest and no --run-id")
             digest = args.expected_config_digest
             mode = "explicit_operator_config_digest"
-        print(json.dumps({"mode": mode, **verify_loaded(args.sha, digest, identity)}, sort_keys=True))
+        print(json.dumps({"mode": mode, **images.verify_loaded(args.sha, digest, identity)}, sort_keys=True))
 
 
 if __name__ == "__main__":

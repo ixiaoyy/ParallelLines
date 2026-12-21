@@ -10,4 +10,5 @@ export const SITE_LINKS = {
 
 export const IS_FORUM_SITE = import.meta.env.VITE_SITE_MODE === "forum";
 export const IS_GAMES_SITE = import.meta.env.VITE_SITE_MODE === "games";
-export const IS_SUBDOMAIN_SITE = IS_FORUM_SITE || IS_GAMES_SITE;
+export const IS_ADMIN_SITE = import.meta.env.VITE_SITE_MODE === "admin";
+export const IS_SUBDOMAIN_SITE = IS_FORUM_SITE || IS_GAMES_SITE || IS_ADMIN_SITE;

@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 import deploy_artifacts as artifacts
+import frontend_images as images
 
 
 SHA = "a" * 40
@@ -36,7 +37,7 @@ class DeployPlanTests(unittest.TestCase):
             BACKEND_CHANGED="true", FRONTEND_CHANGED="false", CHECK_FRONTEND="true"))
         self.assertEqual(plan["before"], BEFORE)
         self.assertEqual(plan["scopes"], {
-            "backend": True, "frontend": False, "nginx": False, "compose": False})
+            "backend": True, "frontend": False, "nginx": False, "compose": False, "admin": False})
         self.assertTrue(plan["checks"]["frontend"])
         self.assertEqual(artifacts.validate_plan(plan, SHA, REPOSITORY, "42", "workflow_run"),
                          plan["scopes"])
@@ -66,7 +67,7 @@ class DeployPlanTests(unittest.TestCase):
         good = artifacts.make_plan(self.environment())
         for field, value in (("revision", BEFORE), ("repository", "other/repo"),
                              ("run_id", "43"), ("event", "pull_request"),
-                             ("ref", "refs/heads/feature"), ("schema", 2)):
+                             ("ref", "refs/heads/feature"), ("schema", 3)):
             plan = {**good, field: value}
             with self.subTest(field=field), self.assertRaises(ValueError):
                 artifacts.validate_plan(plan, SHA, REPOSITORY, "42", "workflow_run")
@@ -132,7 +133,7 @@ class ReleaseReconciliationTests(unittest.TestCase):
 
         scopes = artifacts.reconcile_scopes(plan, self.state(backend=earlier_release), changed)
 
-        self.assertEqual(scopes, dict.fromkeys(self.COMPONENTS, False) | {"backend": True})
+        self.assertEqual(scopes, dict.fromkeys((*self.COMPONENTS, "admin"), False) | {"backend": True})
         changed.assert_any_call("backend", earlier_release, SHA)
 
     def test_backlog_without_matching_backend_checks_stops_instead_of_silently_skipping(self):
@@ -145,7 +146,7 @@ class ReleaseReconciliationTests(unittest.TestCase):
     def test_compose_only_keeps_existing_ci_without_requiring_backend_code_checks(self):
         scopes = artifacts.reconcile_scopes(
             self.plan(), self.state(), lambda component, *_: component == "compose")
-        self.assertEqual(scopes, dict.fromkeys(self.COMPONENTS, False) | {"compose": True})
+        self.assertEqual(scopes, dict.fromkeys((*self.COMPONENTS, "admin"), False) | {"compose": True})
 
     def test_following_docs_push_still_requires_web_when_a_frontend_release_was_skipped(self):
         before_a = "c" * 40
@@ -159,7 +160,7 @@ class ReleaseReconciliationTests(unittest.TestCase):
 
     def test_only_docs_since_the_running_revisions_has_no_deploy_scope(self):
         scopes = artifacts.reconcile_scopes(self.plan(), self.state(), lambda *_: False)
-        self.assertEqual(scopes, dict.fromkeys(self.COMPONENTS, False))
+        self.assertEqual(scopes, dict.fromkeys((*self.COMPONENTS, "admin"), False))
 
     def test_partial_success_only_repairs_components_with_a_remaining_difference(self):
         # This push touched the API and Web, but a previous attempt already applied the API.
@@ -170,7 +171,7 @@ class ReleaseReconciliationTests(unittest.TestCase):
             self.plan(BACKEND_CHANGED="true", FRONTEND_CHANGED="true"),
             self.state(backend=SHA, frontend=older_web), changed)
 
-        self.assertEqual(scopes, dict.fromkeys(self.COMPONENTS, False) | {"frontend": True})
+        self.assertEqual(scopes, dict.fromkeys((*self.COMPONENTS, "admin"), False) | {"frontend": True})
         changed.assert_any_call("frontend", older_web, SHA)
 
     def test_revert_compares_with_the_version_running_not_the_old_git_baseline(self):
@@ -181,7 +182,7 @@ class ReleaseReconciliationTests(unittest.TestCase):
         scopes = artifacts.reconcile_scopes(
             self.plan(CHECK_WORKFLOW="true"), self.state(backend=deployed_change), changed)
 
-        self.assertEqual(scopes, dict.fromkeys(self.COMPONENTS, False) | {"backend": True})
+        self.assertEqual(scopes, dict.fromkeys((*self.COMPONENTS, "admin"), False) | {"backend": True})
         changed.assert_any_call("backend", deployed_change, SHA)
 
     def test_missing_baseline_blocks_bootstrap_but_a_missing_component_stays_pending(self):
@@ -192,7 +193,7 @@ class ReleaseReconciliationTests(unittest.TestCase):
 
         scopes = artifacts.reconcile_scopes(
             self.plan(), self.state(nginx=None), lambda *_: False)
-        self.assertEqual(scopes, dict.fromkeys(self.COMPONENTS, False) | {"nginx": True})
+        self.assertEqual(scopes, dict.fromkeys((*self.COMPONENTS, "admin"), False) | {"nginx": True})
 
 
 class ReleaseReceiptTests(unittest.TestCase):
@@ -255,7 +256,7 @@ DIFF_IDS = [digest(layer) for layer in LAYERS]
 
 def image_config(**changes):
     return {"os": "linux", "architecture": "amd64",
-            "config": {"Labels": {artifacts.REVISION_LABEL: SHA}},
+            "config": {"Labels": {images.REVISION_LABEL: SHA}},
             "rootfs": {"type": "layers", "diff_ids": DIFF_IDS}, **changes}
 
 
@@ -289,16 +290,16 @@ class WebArtifactTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.directory = Path(self.temporary.name)
-        self.archive = self.directory / artifacts.archive_name(SHA)
+        self.archive = self.directory / images.archive_name(SHA)
         self.config_digest = make_archive(self.archive)
         self.native_id = "sha256:" + "c" * 64
-        artifacts.write_receipt(self.directory, SHA, self.native_id, SHA, "42")
+        images.write_receipt(self.directory, SHA, self.native_id, SHA, "42")
 
     def tearDown(self):
         self.temporary.cleanup()
 
     def test_receipt_round_trip_keeps_native_id_distinct_from_raw_config_digest(self):
-        artifacts.verify_web(self.directory, SHA, "42")
+        images.verify_web(self.directory, SHA, "42")
         value = json.loads((self.directory / "web-image.json").read_text())
         self.assertEqual(value["schema"], 2)
         self.assertEqual(value["image_id"], self.native_id)
@@ -313,13 +314,13 @@ class WebArtifactTests(unittest.TestCase):
                 original = json.loads((self.directory / "web-image.json").read_text())
                 (self.directory / "web-image.json").write_text(json.dumps({**original, field: wrong}))
                 with self.assertRaises(ValueError):
-                    artifacts.verify_web(self.directory, SHA, "42")
+                    images.verify_web(self.directory, SHA, "42")
                 (self.directory / "web-image.json").write_text(json.dumps(original))
 
     def test_changed_archive_is_rejected(self):
         self.archive.write_bytes(b"corrupted")
         with self.assertRaisesRegex(ValueError, "archive_changed"):
-            artifacts.verify_web(self.directory, SHA, "42")
+            images.verify_web(self.directory, SHA, "42")
 
     def test_changed_sidecars_and_missing_artifacts_fail(self):
         for name in (self.archive.name + ".sha256", f"parallellines-web-{SHA}.image-id",
@@ -329,22 +330,22 @@ class WebArtifactTests(unittest.TestCase):
                 saved = path.read_bytes()
                 path.write_bytes(b"wrong")
                 with self.assertRaises(ValueError):
-                    artifacts.verify_web(self.directory, SHA, "42")
+                    images.verify_web(self.directory, SHA, "42")
                 path.write_bytes(saved)
         self.archive.unlink()
         with self.assertRaises(FileNotFoundError):
-            artifacts.verify_web(self.directory, SHA, "42")
+            images.verify_web(self.directory, SHA, "42")
 
     def test_built_image_revision_and_config_revision_must_match(self):
         with self.assertRaisesRegex(ValueError, "built_image_revision"):
-            artifacts.write_receipt(self.directory, SHA, self.native_id, BEFORE, "42")
-        make_archive(self.archive, config=image_config(config={"Labels": {artifacts.REVISION_LABEL: BEFORE}}))
+            images.write_receipt(self.directory, SHA, self.native_id, BEFORE, "42")
+        make_archive(self.archive, config=image_config(config={"Labels": {images.REVISION_LABEL: BEFORE}}))
         with self.assertRaisesRegex(ValueError, "image_revision"):
-            artifacts.write_receipt(self.directory, SHA, self.native_id, SHA, "42")
+            images.write_receipt(self.directory, SHA, self.native_id, SHA, "42")
 
     def test_real_legacy_save_config_layout_is_also_supported(self):
         make_archive(self.archive, legacy=True)
-        self.assertEqual(artifacts.archive_identity(self.archive, SHA)["image_config_digest"],
+        self.assertEqual(images.archive_identity(self.archive, SHA)["image_config_digest"],
                          self.config_digest)
 
     def test_archive_rejects_wrong_alias_platform_duplicate_and_missing_layer(self):
@@ -354,7 +355,7 @@ class WebArtifactTests(unittest.TestCase):
             with self.subTest(options=options):
                 make_archive(self.archive, **options)
                 with self.assertRaises((ValueError, KeyError)):
-                    artifacts.archive_identity(self.archive, SHA)
+                    images.archive_identity(self.archive, SHA)
 
     def test_archive_identity_cli_only_reads_the_existing_archive(self):
         result = subprocess.run([sys.executable, str(ROOT / ".github/scripts/deploy_artifacts.py"),
@@ -421,13 +422,13 @@ class LoadedFixture:
 
 class LoadedImageTests(unittest.TestCase):
     def verify(self, fixture, identity=None):
-        with mock.patch.object(artifacts.shutil, "which", return_value="fixture-ctr"):
-            return artifacts.verify_loaded(SHA, fixture.config_digest, identity, run=fixture.run)
+        with mock.patch.object(images.shutil, "which", return_value="fixture-ctr"):
+            return images.verify_loaded(SHA, fixture.config_digest, identity, run=fixture.run)
 
     def test_classic_native_config_identity_needs_no_ctr_or_info(self):
         fixture = LoadedFixture(classic=True)
-        with mock.patch.object(artifacts.shutil, "which", side_effect=AssertionError("ctr must not be required")):
-            result = artifacts.verify_loaded(SHA, fixture.config_digest, run=fixture.run)
+        with mock.patch.object(images.shutil, "which", side_effect=AssertionError("ctr must not be required")):
+            result = images.verify_loaded(SHA, fixture.config_digest, run=fixture.run)
         self.assertEqual(result["store"], "classic")
         self.assertEqual(len(fixture.calls), 1)
         fixture.records[0]["id"] = fixture.records[1]["id"] = "sha256:" + "f" * 64
@@ -463,7 +464,7 @@ class LoadedImageTests(unittest.TestCase):
     def test_receipt_rootfs_and_config_identity_are_enforced(self):
         fixture = LoadedFixture()
         expected = {"image_config_digest": fixture.config_digest,
-                    **artifacts.config_identity(image_config(), SHA)}
+                    **images.config_identity(image_config(), SHA)}
         self.verify(fixture, expected)
         for field, value in (("rootfs_diff_ids", list(reversed(DIFF_IDS))),
                              ("image_config_digest", "sha256:" + "e" * 64)):
@@ -487,7 +488,7 @@ class LoadedImageTests(unittest.TestCase):
 
     def test_raw_config_platform_revision_rootfs_and_manifest_layer_count_are_checked(self):
         for config in (image_config(architecture="arm64"),
-                       image_config(config={"Labels": {artifacts.REVISION_LABEL: BEFORE}}),
+                       image_config(config={"Labels": {images.REVISION_LABEL: BEFORE}}),
                        image_config(rootfs={"type": "layers", "diff_ids": list(reversed(DIFF_IDS))})):
             fixture = LoadedFixture(config=config)
             with self.subTest(config=config), self.assertRaises(ValueError):
@@ -510,9 +511,9 @@ class LoadedImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not_single_manifest"):
             self.verify(fixture)
         fixture = LoadedFixture()
-        with mock.patch.object(artifacts.shutil, "which", return_value=None):
+        with mock.patch.object(images.shutil, "which", return_value=None):
             with self.assertRaisesRegex(ValueError, "ctr_missing"):
-                artifacts.verify_loaded(SHA, fixture.config_digest, run=fixture.run)
+                images.verify_loaded(SHA, fixture.config_digest, run=fixture.run)
         self.assertEqual(len(fixture.calls), 2)
 
     def test_missing_containerd_metadata_and_permission_errors_are_clear_and_redacted(self):
@@ -522,28 +523,28 @@ class LoadedImageTests(unittest.TestCase):
             return b"null" if command[:2] == ["docker", "info"] else fixture.run(command)
 
         with self.assertRaisesRegex(ValueError, "address_or_namespace"):
-            artifacts.verify_loaded(SHA, fixture.config_digest, run=missing_info)
+            images.verify_loaded(SHA, fixture.config_digest, run=missing_info)
         for error in (FileNotFoundError(), PermissionError()):
-            with self.subTest(error=error), mock.patch.object(artifacts.subprocess, "Popen", side_effect=error):
+            with self.subTest(error=error), mock.patch.object(images.subprocess, "Popen", side_effect=error):
                 with self.assertRaises(ValueError) as caught:
-                    artifacts.read_metadata(["docker", "info"])
+                    images.read_metadata(["docker", "info"])
                 self.assertNotIn("private-not-for-output", str(caught.exception))
         process = mock.MagicMock()
         process.stdout = io.BytesIO(b"private-not-for-output")
         process.returncode = 1
-        with mock.patch.object(artifacts.subprocess, "Popen", return_value=process):
+        with mock.patch.object(images.subprocess, "Popen", return_value=process):
             with self.assertRaisesRegex(ValueError, "check_local_permissions") as caught:
-                artifacts.read_metadata(["docker", "info"])
+                images.read_metadata(["docker", "info"])
             self.assertNotIn("private-not-for-output", str(caught.exception))
 
     def test_metadata_reader_has_real_output_limit_and_deadline(self):
         process = mock.MagicMock()
-        process.stdout = io.BytesIO(b"x" * (artifacts.METADATA_LIMIT + 2))
+        process.stdout = io.BytesIO(b"x" * (images.METADATA_LIMIT + 2))
         process.returncode = 0
-        with mock.patch.object(artifacts.subprocess, "Popen", return_value=process):
+        with mock.patch.object(images.subprocess, "Popen", return_value=process):
             with self.assertRaisesRegex(ValueError, "output_too_large"):
-                artifacts.read_metadata(["docker", "info"])
-        self.assertEqual(process.stdout.tell(), artifacts.METADATA_LIMIT + 1)
+                images.read_metadata(["docker", "info"])
+        self.assertEqual(process.stdout.tell(), images.METADATA_LIMIT + 1)
         process.kill.assert_called_once()
         process.stdout = io.BytesIO(b"")
 
@@ -553,17 +554,17 @@ class LoadedImageTests(unittest.TestCase):
             timer.start.side_effect = callback
             return timer
 
-        with mock.patch.object(artifacts.subprocess, "Popen", return_value=process), mock.patch.object(
-                artifacts.threading, "Timer", side_effect=immediate_deadline):
+        with mock.patch.object(images.subprocess, "Popen", return_value=process), mock.patch.object(
+                images.threading, "Timer", side_effect=immediate_deadline):
             with self.assertRaisesRegex(ValueError, "command_timeout"):
-                artifacts.read_metadata(["docker", "info"])
+                images.read_metadata(["docker", "info"])
 
     def test_operator_cli_is_explicit_and_never_accepts_schema_1_receipt(self):
         fixture = LoadedFixture()
         argv = ["deploy_artifacts.py", "verify-loaded", "--sha", SHA,
                 "--expected-config-digest", fixture.config_digest]
         with mock.patch.object(sys, "argv", argv), mock.patch.object(
-                artifacts, "verify_loaded", return_value={"store": "fixture"}) as loaded:
+                images, "verify_loaded", return_value={"store": "fixture"}) as loaded:
             with mock.patch("sys.stdout", new_callable=io.StringIO) as output:
                 artifacts.main()
             self.assertEqual(json.loads(output.getvalue())["mode"], "explicit_operator_config_digest")

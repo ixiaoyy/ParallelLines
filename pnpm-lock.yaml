@@ -8,6 +8,8 @@ importers:
 
   .: {}
 
+  apps/admin: {}
+
   apps/web:
     dependencies:
       '@ant-design/icons-vue':

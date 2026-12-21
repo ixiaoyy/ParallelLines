@@ -5,7 +5,7 @@ import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { authorizeSubdomain, UnifiedApiError } from "@/features/auth/unified/api";
-import { CALLBACK_PATH, CIRCLE_CLIENT_ID, GAMES_CLIENT_ID, mainAuthOrigin, statusClientOrigin,
+import { ADMIN_CLIENT_ID, CALLBACK_PATH, CIRCLE_CLIENT_ID, GAMES_CLIENT_ID, mainAuthOrigin, statusClientOrigin,
   SUBDOMAIN_STATUS_CLIENT, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { ensurePrimarySession } from "@/features/auth/unified/session";
 import UiButton from "@/shared/ui/Button.vue";
@@ -23,8 +23,8 @@ async function connect(): Promise<void> {
   pending.value = true;
   error.value = "";
   const { client_id: clientId, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: method } = route.query;
-  // 圈子和游戏站各自只允许自己的固定回调，不能跨客户端接收授权码。
-  const client = clientId === CIRCLE_CLIENT_ID || clientId === GAMES_CLIENT_ID ? clientId : null;
+  // 后台、圈子和游戏站各自只允许自己的固定回调，不能跨客户端接收授权码。
+  const client = clientId === CIRCLE_CLIENT_ID || clientId === GAMES_CLIENT_ID || clientId === ADMIN_CLIENT_ID ? clientId : null;
   const expectedCallback = client ? statusClientOrigin(SUBDOMAIN_STATUS_CLIENT[client]) + CALLBACK_PATH : "";
   if (!UNIFIED_AUTH_ENABLED || window.location.origin !== mainAuthOrigin() || !client
     || redirectUri !== expectedCallback || typeof state !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(state)

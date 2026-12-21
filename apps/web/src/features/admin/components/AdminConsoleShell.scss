@@ -66,6 +66,14 @@
   padding: 1.2rem 0.75rem;
 }
 
+.admin-console-shell__group {
+  margin: 1rem 0.9rem 0.25rem;
+  color: var(--admin-text);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.admin-console-shell__group:first-child { margin-top: 0; }
+
 .admin-console-shell__nav-item {
   position: relative;
   display: flex;

@@ -114,7 +114,7 @@ class BrowserPointer:
 
 class UnifiedAuthService:
     def __init__(self, session: AsyncSession, settings: Settings) -> None:
-        """绑定只读/单次票据事务；新功能显式启用且仅允许已配置 HTTPS 主站与圈子。"""
+        """绑定只读/单次票据事务；新功能显式启用且仅允许已登记的浏览器来源。"""
 
         if not settings.unified_auth_enabled:
             raise PermissionDeniedError("unified_auth_unavailable", "统一登录尚未启用")
@@ -137,20 +137,42 @@ class UnifiedAuthService:
         }:
             raise PermissionDeniedError("unified_auth_unavailable", "游戏站统一登录来源配置无效")
 
+    def _admin_origin(self) -> str | None:
+        """仅后台登录时解析固定来源；缺省不登记，错误配置不能替代其他子站。"""
+
+        value = self.settings.public_admin_url
+        if not value:
+            return None
+        # 正式环境只认已批准的独立域名；本地联调沿用显式回环开关。
+        if value != "https://admin.pingxingxian.space" and not (
+            self.settings.unified_auth_allow_loopback_http
+            and urlsplit(value).hostname in {"localhost", "127.0.0.1", "::1"}
+        ):
+            raise PermissionDeniedError("unified_origin_denied", "后台统一登录来源配置无效")
+        origin = self.configured_origin(value, self.settings)
+        if origin in {self.main_origin, self.circle_origin, self.games_origin}:
+            raise PermissionDeniedError("unified_origin_denied", "后台来源不能与原站共用")
+        return origin
+
     def client_origin(self, client_id: str) -> str:
-        """按客户端标识严格返回固定子站来源，不混用圈子与游戏站回调。"""
+        """按客户端标识严格返回固定子站来源，不混用各站回调。"""
 
         if client_id == "parallellines-circle":
             return self.circle_origin
         if client_id == "parallellines-games" and self.games_origin is not None:
             return self.games_origin
+        if client_id == "parallellines-admin":
+            origin = self._admin_origin()
+            if origin is not None:
+                return origin
         raise AppError("invalid_unified_client", "未登记的统一登录客户端")
 
-    def allowed_browser_origins(self) -> set[str]:
-        origins = {self.main_origin, self.circle_origin}
-        if self.games_origin is not None:
-            origins.add(self.games_origin)
-        return origins
+    def accepts_browser_origin(self, origin: str) -> bool:
+        """退出出票只接受已登记来源；旧站退出不依赖后台的可选配置。"""
+
+        if origin in {self.main_origin, self.circle_origin, self.games_origin}:
+            return True
+        return origin == self.settings.public_admin_url and origin == self._admin_origin()
 
     @staticmethod
     def configured_origin(value: str | None, settings: Settings) -> str:

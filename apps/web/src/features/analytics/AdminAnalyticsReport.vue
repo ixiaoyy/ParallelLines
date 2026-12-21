@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useRoute } from "vue-router";
 import { ReloadOutlined } from "@ant-design/icons-vue";
 import { ApiError } from "@/shared/api/client";
 import { currentLocale, uiText } from "@/shared/i18n/locale";
@@ -9,8 +10,12 @@ import { periods, siteLabels, type AnalyticsPeriod, type SiteSelection } from ".
 import { useAnalyticsReport } from "./queries";
 
 const props = defineProps<{ adminId: string }>();
-const period = ref<AnalyticsPeriod>("today");
-const site = ref<SiteSelection>("all");
+// 只还原报表允许的周期与站点，不将地址栏任意参数转发给统计服务。
+const { query } = useRoute();
+const period = ref<AnalyticsPeriod>(query.period === "7d" || query.period === "30d" ? query.period : "today");
+const site = ref<SiteSelection>(Object.keys(siteLabels).find(
+  (key): key is keyof typeof siteLabels => key === query.site,
+) ?? "all");
 const { data: report, error, isFetching, refetch } = useAnalyticsReport(props.adminId, period, site);
 const selectedSite = computed(() => uiText(site.value === "all" ? "全部站点" : siteLabels[site.value]));
 const number = computed(() => new Intl.NumberFormat(currentLocale.value));

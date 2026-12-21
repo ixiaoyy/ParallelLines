@@ -1,4 +1,4 @@
-import { IS_GAMES_SITE, SITE_LINKS } from "@/shared/site/links";
+import { IS_ADMIN_SITE, IS_GAMES_SITE, SITE_LINKS } from "@/shared/site/links";
 
 export const UNIFIED_AUTH_ENABLED = import.meta.env.VITE_UNIFIED_AUTH_ENABLED === "true";
 export const UNIFIED_MESSAGE_TYPE = "pl:unified-session";
@@ -6,16 +6,17 @@ export const UNIFIED_REFRESH_TYPE = "pl:unified-session:refresh";
 export const UNIFIED_VERSION = 1;
 export const CIRCLE_CLIENT_ID = "parallellines-circle";
 export const GAMES_CLIENT_ID = "parallellines-games";
+export const ADMIN_CLIENT_ID = "parallellines-admin";
 // 子站按构建入口选择固定客户端；主站签发时独立校验请求客户端及对应回调。
-export const SUBDOMAIN_CLIENT_ID = IS_GAMES_SITE ? GAMES_CLIENT_ID : CIRCLE_CLIENT_ID;
-export const SUBDOMAIN_STATUS_CLIENT = { [CIRCLE_CLIENT_ID]: "circle", [GAMES_CLIENT_ID]: "games" } as const;
+export const SUBDOMAIN_CLIENT_ID = IS_ADMIN_SITE ? ADMIN_CLIENT_ID : IS_GAMES_SITE ? GAMES_CLIENT_ID : CIRCLE_CLIENT_ID;
+export const SUBDOMAIN_STATUS_CLIENT = { [CIRCLE_CLIENT_ID]: "circle", [GAMES_CLIENT_ID]: "games", [ADMIN_CLIENT_ID]: "admin" } as const;
 export type SubdomainClientId = keyof typeof SUBDOMAIN_STATUS_CLIENT;
 export const CALLBACK_PATH = "/auth/unified/callback";
 export const STATUS_PATH = "/auth/unified/state";
 export const FLOW_STORAGE_KEY = "parallellines.unified-flow.v1";
 const FLOW_TTL_MS = 15 * 60_000;
 
-export type StatusClient = "circle" | "games" | "chat" | "newapi";
+export type StatusClient = (typeof SUBDOMAIN_STATUS_CLIENT)[SubdomainClientId] | "chat" | "newapi";
 export interface UnifiedState {
   authenticated: boolean;
   subject: string | null;
@@ -59,10 +60,12 @@ export function mainAuthOrigin(): string {
 
 /** 状态页只向登记站点回信；工具没有账号功能，不为游客额外创建账号会话。 */
 export function statusClientOrigin(client: StatusClient): string {
-  const configured = client === "circle" ? import.meta.env.VITE_UNIFIED_CIRCLE_ORIGIN
+  const configured = client === "admin" ? import.meta.env.VITE_UNIFIED_ADMIN_ORIGIN
+    : client === "circle" ? import.meta.env.VITE_UNIFIED_CIRCLE_ORIGIN
     : client === "games" ? import.meta.env.VITE_UNIFIED_GAMES_ORIGIN
     : client === "chat" ? import.meta.env.VITE_UNIFIED_CHAT_ORIGIN : import.meta.env.VITE_UNIFIED_NEWAPI_ORIGIN;
-  const fallback = client === "circle" ? SITE_LINKS.forum
+  const fallback = client === "admin" ? "https://admin.pingxingxian.space/"
+    : client === "circle" ? SITE_LINKS.forum
     : client === "games" ? "https://games.pingxingxian.space/"
     : client === "chat" ? SITE_LINKS.chat : "https://api.pingxingxian.space/";
   const url = new URL(configured || fallback);
@@ -76,7 +79,7 @@ export function statusClientOrigin(client: StatusClient): string {
 }
 
 export function isStatusClient(value: unknown): value is StatusClient {
-  return value === "circle" || value === "games" || value === "chat" || value === "newapi";
+  return value === "admin" || value === "circle" || value === "games" || value === "chat" || value === "newapi";
 }
 
 export function isUnifiedState(value: unknown): value is UnifiedState {
@@ -136,7 +139,7 @@ export async function beginCircleTransaction(returnTo: unknown, origin: string, 
   return { transaction, challenge };
 }
 
-/** 圈子和游戏站复用授权入口，按构建送出各自的客户端和回调地址。 */
+/** 各独立子站复用授权入口，按构建送出各自的客户端和回调地址。 */
 export function subdomainAuthorizeUrl(state: string, challenge: string, silent: boolean): string {
   const destination = new URL("/auth/unified", mainAuthOrigin());
   destination.search = new URLSearchParams({ client_id: SUBDOMAIN_CLIENT_ID, redirect_uri: window.location.origin + CALLBACK_PATH,
@@ -154,14 +157,14 @@ export async function beginSubdomainLogin(returnTo: unknown): Promise<void> {
 export function readCircleTransaction(state: unknown, storage: Storage, now = Date.now()): CircleTransaction {
   let value: unknown;
   try { value = JSON.parse(storage.getItem(FLOW_STORAGE_KEY) || "null"); }
-  catch { throw new UnifiedProtocolError("invalid_flow", "登录状态无法读取，请重新从圈子登录。"); }
+  catch { throw new UnifiedProtocolError("invalid_flow", "登录状态无法读取，请重新登录。"); }
   if (!isRecord(value) || value.state !== state || typeof value.state !== "string"
     || !/^[0-9a-f]{32}$/.test(value.state) || typeof value.verifier !== "string"
     || !/^[A-Za-z0-9_-]{43,128}$/.test(value.verifier) || typeof value.returnTo !== "string"
     || typeof value.createdAt !== "number" || !Number.isFinite(value.createdAt)
     || (value.mode !== "redirect" && value.mode !== "silent")
     || value.createdAt > now || now - value.createdAt > FLOW_TTL_MS) {
-    throw new UnifiedProtocolError("invalid_flow", "登录状态已失效或不匹配，请重新从圈子登录。");
+    throw new UnifiedProtocolError("invalid_flow", "登录状态已失效或不匹配，请重新登录。");
   }
   return { state: value.state, verifier: value.verifier, returnTo: value.returnTo, createdAt: value.createdAt, mode: value.mode };
 }

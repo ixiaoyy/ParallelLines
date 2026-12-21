@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request, status
 
@@ -64,12 +64,13 @@ async def create_flag(
 async def list_moderation_queue(
     session: SessionDep,
     current_user: CurrentUserDep,
-    flag_status: Annotated[FlagStatus | None, Query(alias="status")] = "pending",
+    flag_status: Annotated[FlagStatus | Literal["all"] | None, Query(alias="status")] = "pending",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> ApiResponse[list[FlagResponse]]:
     flags = await ModerationService(session).list_flags(
         current_user,
-        status=flag_status,
+        # 仅显式选择全部时去掉状态条件，未传仍为待处理；版块范围继续由服务层限定。
+        status=None if flag_status == "all" else flag_status,
         limit=limit,
     )
     return ApiResponse(data=flags)
@@ -79,13 +80,16 @@ async def list_moderation_queue(
 async def list_reviewables(
     session: SessionDep,
     current_user: CurrentUserDep,
-    reviewable_status: Annotated[ReviewableStatus | None, Query(alias="status")] = "pending",
+    reviewable_status: Annotated[
+        ReviewableStatus | Literal["all"] | None, Query(alias="status")
+    ] = "pending",
     reviewable_type: Annotated[ReviewableType | None, Query(alias="type")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> ApiResponse[list[ReviewableResponse]]:
     reviewables = await ModerationService(session).list_reviewables(
         current_user,
-        status=reviewable_status,
+        # 同举报队列，仅列表允许 all，不改变处理决定的状态枚举。
+        status=None if reviewable_status == "all" else reviewable_status,
         reviewable_type=reviewable_type,
         limit=limit,
     )

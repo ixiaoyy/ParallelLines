@@ -5,6 +5,20 @@
   color: var(--text);
 }
 
+.system-consoles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.25rem;
+  padding-block: 0.25rem;
+  border-block: 1px solid var(--border);
+  font-size: 0.875rem;
+
+  a { display: inline-flex; align-items: center; min-height: 44px; color: var(--title); text-underline-offset: 4px; }
+  a:hover { color: var(--primary); }
+  span { margin-left: auto; color: var(--muted); font-size: 0.8125rem; }
+}
+
 .system-panel__header {
   display: flex;
   align-items: flex-end;
@@ -560,6 +574,11 @@
 @media (max-width: 680px) {
   .system-panel {
     gap: 2.25rem;
+  }
+
+  .system-consoles {
+    gap: 0 1rem;
+    strong, span { width: 100%; margin: 0; padding-block: 0.5rem; }
   }
 
   .system-panel__header {

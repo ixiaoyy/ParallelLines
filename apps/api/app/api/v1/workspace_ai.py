@@ -12,6 +12,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import SettingsDep, TokenDep
@@ -437,3 +438,47 @@ async def redeem(request: Request, settings: SettingsDep, session: Session, resp
     await revalidate_main_session(session, settings, claim["sub"], claim["sid"])
     response.headers["Cache-Control"] = "private, no-store"
     return {"sub": claim["sub"]}
+
+async def admin_assistant_model(settings: SettingsDep) -> str:
+    """显式启用后仅读取当前网关默认模型，不签发消费票据。"""
+    if not settings.admin_automation_ai_enabled:
+        raise AppError("admin_assistant_disabled", "管理中心 AI 尚未启用。", status_code=503)
+    broker = WorkspaceAi(settings)
+    async with broker.client() as client:
+        policy = await broker.models(client)
+    return str(policy["default_model"])
+
+
+async def complete_admin_advice(
+    request: Request, settings: SettingsDep, session: AsyncSession, token: str,
+    *, model: str, text: str, request_id: str,
+) -> str:
+    """管理员确认后复用工作台单次票据、本人额度和审核链。模型变化或重复请求均不扣第二次费用。"""
+    if not settings.admin_automation_ai_enabled:
+        raise AppError("admin_assistant_disabled", "管理中心 AI 尚未启用。", status_code=503)
+    claims = await _workspace_claims(session, settings, token)
+    await session.close()
+    broker = WorkspaceAi(settings)
+    selected = await admin_assistant_model(settings)
+    if model != selected:
+        raise AppError("admin_model_changed", "默认模型已变化，请重新确认。", status_code=409)
+    owner = secrets.token_urlsafe(18)
+    await broker.acquire(claims["sub"], owner)
+    try:
+        if await request.is_disconnected():
+            raise AppError("workspace_ai_interrupted", "请求已取消。", status_code=502)
+        # 一次请求只保留用户及随机标识，不缓存问题和回答。异常时也不自动重试模型。
+        key = f"workspace:ai:admin:{claims['sub']}:{request_id}"
+        if not await broker.redis.set(key, "1", nx=True, ex=86400):
+            raise AppError(
+                "admin_request_repeated", "请求已提交过，未重复调用模型。", status_code=409
+            )
+        wire = _chat_payload(model, [{"role": "user", "content": text}])
+        async with asyncio.timeout(18), _gateway_stream(broker, claims, wire) as upstream:
+            return "".join([part async for part in reviewed_reply(upstream, require_stop=True)])
+    except (httpx.HTTPError, TimeoutError, RedisError):
+        raise AppError(
+            "admin_assistant_interrupted", "回答中断，未自动重试。", status_code=502
+        ) from None
+    finally:
+        await broker.release(claims["sub"], owner)

@@ -132,3 +132,11 @@
   .catalog-admin__row-actions { width: 100%; justify-content: flex-end; }
   .catalog-admin__submission-details > div { grid-template-columns: 1fr; gap: .15rem; }
 }
+
+// 独立后台由统一外壳负责外边距与视口高度。
+.catalog-admin--embedded {
+  padding: 0;
+  min-height: auto;
+  max-width: none;
+  h1, .catalog-admin__section-head h2 { margin: 0; font-size: 1.6rem; color: var(--title); }
+}

@@ -109,7 +109,7 @@ async def authorize(
     session: SessionDep,
     settings: SettingsDep,
 ) -> ApiResponse[UnifiedAuthorizeResponse]:
-    """仅在主站 Cookie 和 Origin 下给固定 Circle 回调发行 S256 单次授权码。"""
+    """仅在主站 Cookie 和 Origin 下给已登记的子站回调发行 S256 单次授权码。"""
 
     return ApiResponse(data=await UnifiedAuthService(session, settings).authorize(request, payload))
 
@@ -121,7 +121,7 @@ async def exchange(
     session: SessionDep,
     settings: SettingsDep,
 ) -> ApiResponse[UnifiedAccessResponse]:
-    """Circle 本域用 verifier 原子兑换短 JWT；不接受秘密、刷新令牌或自由客户端。"""
+    """子站本域用 verifier 原子兑换短 JWT；不接受秘密、刷新令牌或自由客户端。"""
 
     return ApiResponse(data=await UnifiedAuthService(session, settings).exchange(request, payload))
 
@@ -134,11 +134,11 @@ async def logout_ticket(
     settings: SettingsDep,
     token: OptionalTokenDep,
 ) -> ApiResponse[UnifiedLogoutTicketResponse]:
-    """已登录 Main/Circle 只为自己的 sid 出票；用户随后到主站完成统一退出。"""
+    """已登录主站或子站只为自己的 sid 出票；用户随后到主站完成统一退出。"""
 
     service = UnifiedAuthService(session, settings)
     origin = request.headers.get("origin")
-    if origin not in service.allowed_browser_origins():
+    if not origin or not service.accepts_browser_origin(origin):
         raise PermissionDeniedError("unified_origin_denied", "退出请求来源无效")
     service.require_origin(request, origin)
     if token is None:

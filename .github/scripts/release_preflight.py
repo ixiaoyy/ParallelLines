@@ -202,7 +202,10 @@ def inspect_live(candidate=None):
                 failures.append("pending_migrations_not_approved")
     if failures:
         raise ValueError(",".join(failures))
-    return {"revisions": state["revisions"], "desk": desk, "current": current}
+    recipes = ops["admin_recipes"](ROOT, state["admin_redirects"]) if state.get("admin_revision") else {}
+    return {"revisions": state["revisions"], "admin_revision": state.get("admin_revision"),
+            "admin_recipes": recipes,
+            "desk": desk, "current": current}
 
 
 def pack(target, approved):
@@ -219,7 +222,7 @@ def pack(target, approved):
 
 def compare_scope(target, before, state):
     """推送前复用增量发布路径，比对生产累计差异与本次推送能交付的制品。"""
-    from deploy_artifacts import RELEASE_PATHS, revision
+    from deploy_artifacts import ADMIN_PATHS, RELEASE_PATHS, revision
 
     def changes(base, paths):
         return bool(run("git", "diff", "--name-only", "--no-ext-diff", "--no-textconv",
@@ -227,6 +230,20 @@ def compare_scope(target, before, state):
 
     active = [name for name, paths in RELEASE_PATHS.items()
               if not state["revisions"][name] or changes(state["revisions"][name], paths)]
+    if state.get("admin_revision"):
+        import hashlib
+        from deploy_artifacts import ADMIN_RECIPES, ADMIN_REDIRECT_RECIPES
+        deployed = state["admin_recipes"]
+        for path in ADMIN_RECIPES + ADMIN_REDIRECT_RECIPES:
+            if path not in deployed:
+                continue
+            raw = subprocess.check_output(["git", "show", revision(target) + ":" + path], timeout=15)
+            if hashlib.sha256(raw).hexdigest() != deployed[path]:
+                raise ValueError("admin_recipe_update_requires_approval")
+    if state.get("admin_revision") and changes(state["admin_revision"], ADMIN_PATHS):
+        active.append("admin")
+        if not changes(before, ADMIN_PATHS):
+            raise ValueError("pending_admin_artifact")
     if state["desk"] != "disabled":
         if state["desk"].startswith("pending:"):
             active.append("desk-pending")

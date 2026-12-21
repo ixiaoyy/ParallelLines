@@ -21,7 +21,7 @@ function formalCoverPath(slug: string): string | null {
 }
 
 /** 返回真实卡片封面；保留后台上传覆盖和既有 CDN 资源语义。 */
-export function catalogCoverUrl(project: CatalogProject): string | null {
+export function catalogCoverUrl(project: Pick<CatalogProject, "slug" | "iconUrl">): string | null {
   if (project.iconUrl) return project.iconUrl;
   const path = formalCoverPath(project.slug);
   return path ? staticAssetUrl(path) : null;

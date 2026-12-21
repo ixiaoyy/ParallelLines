@@ -3,6 +3,7 @@ from app.db.schema_comments import apply_schema_comments
 from app.models.admin import SiteSetting
 from app.models.afei import AfeiEvent, AfeiInteraction, AfeiProgress, AfeiWorld
 from app.models.ai import AiTopicSummary
+from app.models.automation import AutomationCandidate, AutomationRevision, AutomationWorkflow
 from app.models.background_job import BackgroundJob, BackgroundJobLog
 from app.models.backup import BackupArtifact
 from app.models.badge import BadgeDefinition, UserBadge, UserTrustLevelEvent
@@ -102,6 +103,9 @@ __all__ = [
     "ApiKey",
     "BadgeDefinition",
     "BackupArtifact",
+    "AutomationCandidate",
+    "AutomationRevision",
+    "AutomationWorkflow",
     "BackgroundJob",
     "BackgroundJobLog",
     "Board",

@@ -1,0 +1,5 @@
+# 后台新域名与旧站前端均验收后才追加此覆盖；撤掉挂载即可恢复原路由优先级。
+services:
+  nginx:
+    volumes:
+      - ./deploy/nginx/admin-redirects.conf:/etc/nginx/admin-redirects/pages.conf:ro

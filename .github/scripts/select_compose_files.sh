@@ -72,6 +72,45 @@ select_parallellines_compose_files() {
         COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.unified.yml"
     fi
 
+    # 独立后台和旧站跳转分开启用。没有标记时，原四组件发布不依赖后台文件或镜像。
+    ADMIN_ENABLED=false
+    ADMIN_REDIRECTS_ENABLED=false
+    if test -e .deployment/admin-enabled || test -L .deployment/admin-enabled; then
+        if test ! -f .deployment/unified-auth-enabled || test ! -f .deployment/gateway-sites-enabled; then
+            echo "[deploy] admin requires unified login and persistent gateway sites" >&2
+            return 1
+        fi
+        for recipe in docker-compose.admin.yml deploy/nginx/admin-frame.map deploy/nginx/admin.conf; do
+            if test -L "$recipe" || ! test -s "$recipe"; then
+                echo "[deploy] enabled admin is missing recipe: $recipe" >&2
+                return 1
+            fi
+        done
+        admin_pin=$(python3 -B .github/scripts/deploy_artifacts.py admin-tag) || return 1
+        ADMIN_IMAGE_TAG=${admin_pin%% *}
+        admin_image_id=${admin_pin#* }
+        test "$(sudo docker image inspect --format '{{.Id}}' "parallellines-admin-web:$ADMIN_IMAGE_TAG")" = "$admin_image_id" || {
+            echo "[deploy] pinned admin image unavailable or mismatched" >&2
+            return 1
+        }
+        for certificate in fullchain.pem privkey.pem; do
+            sudo test -s "/opt/parallellines/var/letsencrypt/live/admin.pingxingxian.space/$certificate" || {
+                echo "[deploy] admin certificate missing" >&2
+                return 1
+            }
+        done
+        export ADMIN_IMAGE_TAG
+        ADMIN_ENABLED=true
+    fi
+    if test -e .deployment/admin-redirects-enabled || test -L .deployment/admin-redirects-enabled; then
+        if test "$ADMIN_ENABLED" != true || ! test -s docker-compose.admin-redirects.yml ||
+           ! test -s deploy/nginx/admin-redirects.conf; then
+            echo "[deploy] admin redirects require the accepted admin site and recipes" >&2
+            return 1
+        fi
+        ADMIN_REDIRECTS_ENABLED=true
+    fi
+
     # 共享网关持久站点扩展（优先持久化原依赖容器层的 Tavern / Matrix 路由，不搬动已持久化站点）。
     if test -e .deployment/gateway-sites-enabled; then
         test ! -L .deployment/gateway-sites-enabled && test -f .deployment/gateway-sites-enabled || {
@@ -90,6 +129,17 @@ select_parallellines_compose_files() {
             return 1
         }
         set --
+        if test "$ADMIN_ENABLED" = true; then
+            # 持久站点由运维入口单独安装；普通主站发布不能默默覆盖或丢掉它。
+            if ! cmp -s deploy/nginx/admin.conf "$GATEWAY_SITES_TARGET/admin.conf"; then
+                echo "[deploy] persistent admin route differs from approved recipe" >&2
+                return 1
+            fi
+            if ! grep -Fqx 'admin.conf=admin.pingxingxian.space' .deployment/gateway-sites-enabled; then
+                echo "[deploy] missing persistent admin route contract" >&2
+                return 1
+            fi
+        fi
         if test -s .deployment/gateway-sites-enabled; then
             while IFS= read -r GATEWAY_REQUIRED_ROUTE || test -n "$GATEWAY_REQUIRED_ROUTE"; do
                 case "$GATEWAY_REQUIRED_ROUTE" in
@@ -253,6 +303,17 @@ select_parallellines_compose_files() {
         COMPOSE_FILES="$COMPOSE_FILES -f deploy/umami/api.overlay.yaml"
     fi
 
+    if test "$ADMIN_ENABLED" = true; then
+        # sudo 不保证继承变量；显式读取经过严格校验的版本文件，不丢失已有 .env。
+        if test -f .env; then
+            COMPOSE_FILES="$COMPOSE_FILES --env-file .env"
+        fi
+        COMPOSE_FILES="$COMPOSE_FILES --env-file .deployment/admin-enabled -f docker-compose.admin.yml"
+        if test "$ADMIN_REDIRECTS_ENABLED" = true; then
+            COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.admin-redirects.yml"
+        fi
+    fi
+
     # 只在已验收私网存在时保留 AI 覆盖；配置或网络失效时不退回到未挂载的基础栈。
     if test -e .deployment/workspace-ai-enabled || test -L .deployment/workspace-ai-enabled; then
         if test -L .deployment/workspace-ai-enabled || ! test -f .deployment/workspace-ai-enabled ||
@@ -274,7 +335,7 @@ select_parallellines_compose_files() {
             echo "[deploy] workspace-ai requires the persisted Compose profile and private service env file" >&2
             return 1
         fi
-        if test -f .env; then
+        if test "$ADMIN_ENABLED" != true && test -f .env; then
             COMPOSE_FILES="$COMPOSE_FILES --env-file .env"
         fi
         COMPOSE_FILES="$COMPOSE_FILES --env-file $workspace_ai_profile -f deploy/docker-compose.workspace-ai.yml"
