@@ -4,7 +4,7 @@ import json
 from bisect import bisect_right
 from collections import defaultdict
 from functools import lru_cache
-from ipaddress import IPv6Address, ip_address
+from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 from math import cos, radians, sin
 from mmap import ACCESS_READ, mmap
 from pathlib import Path
@@ -16,6 +16,18 @@ from app.schemas.workspace import WeatherArea, WeatherCity
 
 _DATA = Path(__file__).resolve().parents[1] / "weather_data"
 _LOGGER = structlog.get_logger(__name__)
+# 仅天气使用。更新来源：https://www.cloudflare.com/ips-v4/ 和 /ips-v6/（2026-12-21）。
+_EDGE_NETWORKS = tuple(
+    ip_network(cidr)
+    for cidr in (
+        "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+        "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+        "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+        "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22", "2400:cb00::/32",
+        "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32",
+        "2a06:98c0::/29", "2c0f:f248::/32",
+    )
+)
 
 
 @lru_cache(maxsize=1)
@@ -38,8 +50,10 @@ def _index(version: int) -> mmap:
         return mmap(stream.fileno(), 0, access=ACCESS_READ)
 
 
-def _network_city(source: str) -> WeatherCity | None:
-    """取落在访客地址之前的最后一个起点；编号 0 对应未匹配区间。"""
+def _public_ip(source: str) -> IPv4Address | IPv6Address | None:
+    """解析单个公网地址；拒绝无效、局域网和带有接口标识的输入。"""
+    if "%" in source:
+        return None
     try:
         address = ip_address(source)
     except ValueError:
@@ -48,6 +62,19 @@ def _network_city(source: str) -> WeatherCity | None:
         address = address.ipv4_mapped
     if not address.is_global or address.is_multicast:
         return None
+    return address
+
+
+def _network_city(source: str, visitor: str | None) -> WeatherCity | None:
+    """仅在网关实际对端属于 Cloudflare 时还原访客地址；缺头时不显示节点天气。"""
+    address = _public_ip(source)
+    if address is None:
+        return None
+    if any(address in net for net in _EDGE_NETWORKS):
+        address = _public_ip(visitor or "")
+        if address is None or any(address in net for net in _EDGE_NETWORKS):
+            return None
+    # 取落在访客地址之前的最后一个起点；编号 0 对应未匹配区间。
     packed = address.packed
     data = _index(address.version)
     size = len(packed) + 4
@@ -77,10 +104,12 @@ def _nearest(area: WeatherArea) -> WeatherCity | None:
     return match
 
 
-def locate_weather_city(source: str, area: WeatherArea | None) -> WeatherCity | None:
+def locate_weather_city(
+    source: str, area: WeatherArea | None, visitor: str | None
+) -> WeatherCity | None:
     """按来源或用户主动授权的网格定位；授权未命中时不偷偷改用网络地址。"""
     try:
-        return _nearest(area) if area is not None else _network_city(source)
+        return _nearest(area) if area is not None else _network_city(source, visitor)
     except (OSError, ValueError) as exc:
         _LOGGER.error("weather_city_data_unavailable", error_type=type(exc).__name__)
         raise AppError("weather_city_unavailable", "暂时无法定位城市", status_code=503) from None

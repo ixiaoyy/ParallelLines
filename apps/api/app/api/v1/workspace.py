@@ -152,9 +152,11 @@ def weather_city(
     request: Request, area: WeatherArea | None = None
 ) -> ApiResponse[WeatherCity | None]:
     """匿名定位天气城市。无正文按网络地址估算；授权后按粗略网格匹配，未知返回空。"""
-    # 与目录一致，只读网关覆盖的来源，不接受客户端指定待查 IP 或转发地址列表。
+    # X-Real-IP 由主站网关覆盖。仅把唯一的边缘访客头交给天气服务核验，不取转发列表。
     source = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
-    return ApiResponse(data=locate_weather_city(source, area))
+    visitors = request.headers.getlist("cf-connecting-ip")
+    visitor = visitors[0] if len(visitors) == 1 else None
+    return ApiResponse(data=locate_weather_city(source, area, visitor))
 
 
 @router.get(
