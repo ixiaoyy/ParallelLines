@@ -52,10 +52,12 @@ jobs:
           filters: |
             backend:
               - 'apps/api/**'
+              - 'deploy/docker-compose.worker-isolation.yml'
               - '.github/scripts/deploy_artifacts.py'
               - '.github/workflows/ci.yml'
             api:
               - 'apps/api/**'
+              - 'deploy/docker-compose.worker-isolation.yml'
             frontend:
               - 'apps/web/**'
               - 'package.json'
@@ -79,6 +81,7 @@ jobs:
             workflow:
               - '.github/workflows/ci.yml'
             pipeline:
+              - 'deploy/docker-compose.worker-isolation.yml'
               - '.github/workflows/**'
               - '.github/scripts/**'
               - 'apps/web/Dockerfile*'

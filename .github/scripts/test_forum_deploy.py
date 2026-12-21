@@ -22,6 +22,7 @@ class ForumComposeSelectionTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         for name in ("deploy/docker-compose.migration.yml", "docker-compose.forum.yml",
+                     "deploy/docker-compose.worker-isolation.yml",
                      "docker-compose.gateway-sites.yml",
                      "deploy/nginx/forum.conf", "deploy/nginx/forum-main-redirects.conf",
                      "certificates/fullchain.pem", "certificates/privkey.pem"):
@@ -72,14 +73,16 @@ printf '%s\n%s\n%s\n' "$COMPOSE_FILES" "$FORUM_ENABLED" "${FORUM_IMAGE_TAG:-unse
         result = self.run_selection(image_present=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), [
-            "-f docker-compose.yml -f deploy/docker-compose.migration.yml", "false", "unset"])
+            "-f docker-compose.yml -f deploy/docker-compose.migration.yml "
+            "-f deploy/docker-compose.worker-isolation.yml", "false", "unset"])
 
     def test_enabled_preserves_existing_files_and_pins_independent_image(self):
         self.enable()
         result = self.run_selection()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), [
-            "-f docker-compose.yml -f deploy/docker-compose.migration.yml -f docker-compose.forum.yml",
+            "-f docker-compose.yml -f deploy/docker-compose.migration.yml "
+            "-f deploy/docker-compose.worker-isolation.yml -f docker-compose.forum.yml",
             "true", "forum-release-1"])
 
     def test_invalid_tags_are_not_executed_or_silently_ignored(self):
@@ -157,6 +160,7 @@ class GamesComposeSelectionTests(unittest.TestCase):
         self.root = Path(directory.name)
         for name in (
             "deploy/docker-compose.migration.yml",
+            "deploy/docker-compose.worker-isolation.yml",
             "docker-compose.games.yml",
             "docker-compose.games-redirect.yml",
             "deploy/nginx/games.conf",

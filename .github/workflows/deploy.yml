@@ -85,6 +85,11 @@ jobs:
           PORT="${DEPLOY_PORT:-22}"
           ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" > "$known_hosts" 2>/dev/null
           test "$(ssh-keygen -lf "$known_hosts" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
+          # 不将生产权限交给 CI。非本机推送同样先核实当前配置、目标隔离规则、Desk 和迁移链。
+          python3 -B .github/scripts/release_preflight.py pack --target "$DEPLOY_SHA" |
+            timeout 110 ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+              -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
+              "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - probe' >/dev/null
           timeout 90 ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
             "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - release-state --repo /opt/parallellines' \
@@ -310,9 +315,19 @@ jobs:
             $RELEASE_HELPER
             RELEASE_STATE_HELPER
 
+            # 排队或传包期间可能发生过独立变更，自动发布在锁内再次核实运行身份。
+            if [ "${{ github.event_name }}" = workflow_run ]; then
+              sudo -n python3 -B - release-state --repo "$PWD" >/dev/null <<RECHECK_LIVE
+            $RELEASE_HELPER
+            RECHECK_LIVE
+            fi
+
             STEP_STARTED_AT=$(date +%s)
             git reset --hard "$DEPLOY_REVISION"
             test "$(git rev-parse HEAD)" = "$DEPLOY_REVISION"
+            if [ "$DEPLOY_JOB" = deploy-backend ] || [ "$DEPLOY_JOB" = deploy-full-stack ]; then
+              sudo -n python3 -B .github/scripts/release_preflight.py guard
+            fi
             STEP_FINISHED_AT=$(date +%s)
             echo "[deploy] checkout took $((STEP_FINISHED_AT - STEP_STARTED_AT))s"
 
@@ -459,7 +474,12 @@ jobs:
               echo "[deploy] certificate check took $((STEP_FINISHED_AT - STEP_STARTED_AT))s"
             fi
 
+            # 后端切换后，实测隔离与迁移版本；失败保留待发布，不能写成功记录。
+            if [ "$DEPLOY_JOB" = deploy-backend ] || [ "$DEPLOY_JOB" = deploy-full-stack ]; then
+              sudo -n python3 -B .github/scripts/release_preflight.py verify --target "$DEPLOY_REVISION"
+            fi
             record_release --revision "$DEPLOY_REVISION" "$@"
+            sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --repo "$PWD" >/dev/null
             DEPLOY_FINISHED_AT=$(date +%s)
             echo "[deploy] total took $((DEPLOY_FINISHED_AT - DEPLOY_STARTED_AT))s"
             DEPLOY_WITH_TLS_LOCK

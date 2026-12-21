@@ -1,0 +1,24 @@
+#!/bin/sh
+# 只约束启用本钩子的主工作区。非主线、关联工作区不继承本次生产连接授权。
+set -eu
+test "$1" = origin && test -d .git || exit 0
+while read -r local_ref local_oid remote_ref remote_oid; do
+    test "$remote_ref" = refs/heads/main || continue
+    if ! test -n "${PL_RELEASE_SSH:-}"; then
+        echo 'main 自动发布：请为本次授权设置 PL_RELEASE_SSH；待执行迁移按顺序列入 PL_RELEASE_MIGRATIONS。' >&2
+        exit 1
+    fi
+    test "$local_oid" = "$(git rev-parse HEAD)" && git merge-base --is-ancestor "$remote_oid" "$local_oid" || {
+        echo '请从已核对的最新主线提交执行普通快进推送。' >&2
+        exit 1
+    }
+    git diff --quiet HEAD -- .github/scripts/release_preflight.py .github/scripts/deploy_artifacts.py || {
+        echo '预检脚本与目标版本不一致，停止生产推送。' >&2
+        exit 1
+    }
+    python_bin="${PL_RELEASE_PYTHON:-python3}"
+    if test -z "${PL_RELEASE_PYTHON:-}" && test -f apps/api/.venv/Scripts/python.exe; then
+        python_bin=apps/api/.venv/Scripts/python.exe
+    fi
+    "$python_bin" -B -X utf8 .github/scripts/release_preflight.py push --target "$local_oid" --before "$remote_oid"
+done

@@ -1,0 +1,7 @@
+# 主站 API 和 worker 共用基础 env_file。仅 API 可以接收房间模型凭据与开关。
+# 空映射值要求 Compose 从外部解析或移除；预检会拒绝宿主环境重新注入。
+services:
+  worker:
+    environment:
+      AFEI_MODEL_PREVIEW_LUNA_TOKEN: null
+      AFEI_ROOM_LUNA_ENABLED: null

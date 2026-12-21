@@ -5,6 +5,13 @@ select_parallellines_compose_files() {
     FORUM_ENABLED=false
     test -f deploy/docker-compose.migration.yml || return 1
 
+    # 所有生产入口沿用同一份 worker 隔离规则。缺文件时不能退回共享的环境变量。
+    if test -L deploy/docker-compose.worker-isolation.yml || ! test -s deploy/docker-compose.worker-isolation.yml; then
+        echo "[deploy] missing worker isolation policy" >&2
+        return 1
+    fi
+    COMPOSE_FILES="$COMPOSE_FILES -f deploy/docker-compose.worker-isolation.yml"
+
     # 标记只保存已经交付的论坛镜像标签，不执行文件内容，也不自动构建另一个版本。
     if test -e .deployment/forum-enabled; then
         test -f .deployment/forum-enabled || {

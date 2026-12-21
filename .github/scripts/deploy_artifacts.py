@@ -19,7 +19,7 @@ import time
 METADATA_LIMIT = 4 * 1024 * 1024
 REVISION_LABEL = "org.opencontainers.image.revision"
 RELEASE_PATHS = {
-    "backend": ("apps/api",),
+    "backend": ("apps/api", "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore"),
     "nginx": ("deploy/nginx",),
     "compose": ("docker-compose.yml", "deploy/docker-compose.migration.yml"),
