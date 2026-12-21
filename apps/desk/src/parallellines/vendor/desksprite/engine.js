@@ -363,6 +363,7 @@ const DeskSprite = (function (global) {
     let hideout = null, hidingSince = 0, coverSince = 0, hideAt = 0;
     let hopFrom = null, hideGeometry = null;
     let dragging = false, lastPX = 0, lastPY = 0, destroyed = false;
+    let tapStart = null;
 
     // DOM -----------------------------------------------------------------------
     const free = document.createElement('canvas');
@@ -418,10 +419,9 @@ const DeskSprite = (function (global) {
     // The seated sprite uses the STATUS frame (work/done/error) when the skin
     // defines one, falling back to idle — same frameFor() logic as the free body.
     const DESK_LEG_ROWS = 2;
-    const deskSeatX = 20;                          // legacy fixed seat x
-    // Seat y is anchor-derived: the sprite's feet (anchor.y) rest at DESK+8, so the
-    // seat top = DESK - anchor.y*PX + 8 = DESK-48 for blue-boy (anchor.y=14).
-    // drawScene passes `by` (already includes DESK + bob) so DESK stays local there.
+    const deskSeatX = 20, DESK = 104;
+    // 不同身高的角色落座时脚都在桌沿下两格，回座动画和气泡也用同一头顶位置。
+    function seatTop() { return DESK - skin.anchor.y * PX + 8; }
     function drawDeskChar(ctx, by) {
       const rows = frameFor(skin, 'idle', status);
       const grid = gridFor(skin, rows).slice(0, skin.size.h - DESK_LEG_ROWS);
@@ -442,7 +442,7 @@ const DeskSprite = (function (global) {
     function drawScene(t) {
       if (!petCanvas) return;
       const ctx = petCanvas.getContext('2d');
-      const W = 220, H = 150, DESK = 104;
+      const W = 220, H = 150;
       const run = status === 'working';
       ctx.fillStyle = '#D6C8B4'; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = '#C8BAAA';
@@ -458,7 +458,7 @@ const DeskSprite = (function (global) {
       const bob = Math.round(Math.sin(t * sp) * amp);
       drawChair(ctx, 22, DESK - 12);
       // Seat top y = DESK - anchor.y*PX + 8 (= DESK-48 for blue-boy) + bob.
-      if (pet.loc === 'desk') drawDeskChar(ctx, DESK - skin.anchor.y * PX + 8 + bob);
+      if (pet.loc === 'desk') drawDeskChar(ctx, seatTop() + bob);
       ctx.fillStyle = '#9B7038'; ctx.fillRect(0, DESK, W, H - DESK);
       ctx.fillStyle = '#7A5228'; ctx.fillRect(0, DESK, W, 5);
       ctx.fillStyle = '#886030'; for (let gy = DESK+10; gy < H; gy += 14) ctx.fillRect(0, gy, W, 1);
@@ -545,7 +545,8 @@ const DeskSprite = (function (global) {
       }
       if (covering) {
         // A pixel folder held up over the uniform; stays within the sprite hitbox.
-        const x = 28, y = 27;
+        // 文件夹随角色右下角对齐，避免遮住大号皮肤的眼睛。
+        const x = PET_W - 28, y = PET_H - 29;
         ctx.fillStyle = '#704c2b'; ctx.fillRect(x, y + 4, 24, 15); ctx.fillRect(x + 2, y, 10, 5);
         ctx.fillStyle = '#ffd177'; ctx.fillRect(x + 2, y + 6, 20, 11); ctx.fillRect(x + 4, y + 2, 7, 4);
         ctx.fillStyle = '#fff0b0'; ctx.fillRect(x + 5, y + 8, 13, 2);
@@ -577,7 +578,7 @@ const DeskSprite = (function (global) {
       let cx, headTop;
       if (pet.loc === 'desk' && petCanvas) {
         const p = petCanvas.getBoundingClientRect();
-        if (p.width) { cx = p.left + 46*(p.width/220); headTop = p.top + 56*(p.height/150); }
+        if (p.width) { cx = p.left + (deskSeatX + PET_W/2 - 2)*(p.width/220); headTop = p.top + seatTop()*(p.height/150); }
         else { cx = homeX()+PET_W/2; headTop = global.innerHeight - 120; }
       } else {
         cx = pet.x + PET_W/2; headTop = pet.y + 4;
@@ -724,7 +725,7 @@ const DeskSprite = (function (global) {
       if (!petCanvas) return { x: homeX(), y: floorY() };
       const p = petCanvas.getBoundingClientRect();
       if (!p.width) return { x: homeX(), y: floorY() };
-      return { x: p.left + 20*(p.width/220) - 4, y: p.top + 56*(p.height/150) - 4 };
+      return { x: p.left + deskSeatX*(p.width/220) - 4, y: p.top + seatTop()*(p.height/150) - 4 };
     }
     function seatInto() {
       hideout = hideGeometry = hopFrom = null;
@@ -746,9 +747,10 @@ const DeskSprite = (function (global) {
     // ── autonomy ───────────────────────────────────────────────────────────────
     function scheduleWander() {
       clearTimeout(wanderTimer);
-      if (reduceMotion || !cfg.roam || !cfg.desk) return;
+      // 忙碌时仍可手动放风，但不主动离开工位。
+      if (reduceMotion || !cfg.roam || !cfg.desk || cfg.autoWander === false) return;
       wanderTimer = setTimeout(() => {
-        if (!document.hidden && pet.loc === 'desk' && !dragging && !isLunch()) wanderOut();
+        if (!document.hidden && pet.loc === 'desk' && !dragging && !tapStart && !isLunch()) wanderOut();
         else scheduleWander();
       }, 28000 + Math.random() * 22000);
     }
@@ -782,6 +784,15 @@ const DeskSprite = (function (global) {
       else { pet.grabDX = cx - pet.x; pet.grabDY = cy - pet.y; }
       pet.vx = 0; pet.vy = 0; lastPX = cx; lastPY = cy; updateFear();
       setLoc('held'); placeFreePet(); drawFreePet();
+    }
+    // 可选的轻触回调：按下时先不拎起，超过 6 像素才从原点抓取；老桌宠仍立即抓取。
+    function press(e, fromDesk) {
+      if (dragging || tapStart) return;
+      if (cfg.onTap) {
+        e.stopPropagation(); // 长按角色时不触发外层工作台菜单。
+        tapStart = { x: e.clientX, y: e.clientY, id: e.pointerId, fromDesk };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } else grab(e.clientX, e.clientY, fromDesk);
       global.addEventListener('pointermove', dragMove);
       global.addEventListener('pointerup', dragEnd);
       global.addEventListener('pointercancel', dragEnd);   // touch gesture interrupted = treat as a drop
@@ -792,6 +803,14 @@ const DeskSprite = (function (global) {
       global.removeEventListener('pointercancel', dragEnd);
     }
     function dragMove(e) {
+      if (tapStart) {
+        const { x, y, id, fromDesk } = tapStart;
+        if (e.pointerId !== id || Math.hypot(e.clientX - x, e.clientY - y) < 6) return;
+        tapStart = null;
+        // 休息中的角色只响应轻触，不允许拖走。
+        if (!cfg.roam) { endDragListeners(); return; }
+        grab(x, y, fromDesk);
+      }
       pet.x = e.clientX - pet.grabDX; pet.y = e.clientY - pet.grabDY;
       pet.vx = Math.max(-THROW_CAP, Math.min(THROW_CAP, (e.clientX-lastPX)*0.6 + pet.vx*0.4));
       pet.vy = Math.max(-THROW_CAP, Math.min(THROW_CAP, (e.clientY-lastPY)*0.6 + pet.vy*0.4));
@@ -803,6 +822,14 @@ const DeskSprite = (function (global) {
     }
     function dragEnd(e) {
       if (destroyed) return;
+      if (tapStart) {
+        const { x, y, id } = tapStart;
+        if (e.pointerId !== id) return;
+        tapStart = null;
+        endDragListeners();
+        if (e.type === 'pointerup' && Math.hypot(e.clientX - x, e.clientY - y) < 6) cfg.onTap();
+        return;
+      }
       dragging = false; dropTarget(false); endDragListeners();
       if (cfg.desk && overScreen(e.clientX, e.clientY)) seatInto();   // dropped on the desk → seat
       else if (!cfg.roam) seatInto();                                  // desk-only → always glide back
@@ -845,6 +872,13 @@ const DeskSprite = (function (global) {
     }
 
     // ── wiring ──────────────────────────────────────────────────────────────
+    // 两块画布由指针事件处理轻触和拖拽。阻止浏览器把快速拖放当成滑屏，
+    // 否则紧接着点按钮的 click 会被吞掉；不拦截外面的链接、按钮和滚动。
+    if (cfg.onTap) {
+      const claimTouch = e => { e.preventDefault(); e.stopPropagation(); };
+      free.addEventListener('touchstart', claimTouch, { passive: false });
+      screenEl?.addEventListener('touchstart', claimTouch, { passive: false });
+    }
     free.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' || e.pointerType === 'pen') putOnCover(); });
     free.addEventListener('keydown', e => {
       if (pet.loc !== 'hiding') return;
@@ -855,9 +889,9 @@ const DeskSprite = (function (global) {
       if (!e.isPrimary || e.button !== 0 || (pet.loc !== 'roaming' && pet.loc !== 'hiding')) return;
       e.preventDefault();
       if (pet.loc === 'hiding' && !coverSince && e.pointerType === 'touch') { putOnCover(); return; }
-      grab(e.clientX, e.clientY, false);
+      press(e, false);
     });
-    if (screenEl) screenEl.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0 && pet.loc === 'desk') { e.preventDefault(); grab(e.clientX, e.clientY, true); } });
+    if (screenEl) screenEl.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0 && pet.loc === 'desk') { e.preventDefault(); press(e, true); } });
     const onResize = () => {
       if (pet.loc === 'seating') { const t = seatTarget(); pet.seatX = t.x; pet.seatY = t.y; }
       else if (pet.loc === 'roaming' || pet.loc === 'falling') { pet.x = Math.min(pet.x, Math.max(0, global.innerWidth - PET_W)); pet.y = Math.min(pet.y, floorY()); placeFreePet(); }

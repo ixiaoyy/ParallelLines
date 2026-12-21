@@ -6,12 +6,17 @@ import {
   faXmark, faLocationCrosshairs, faSeedling, faCommentDots, faComments, faWallet,
 } from "@fortawesome/free-solid-svg-icons";
 import RoomStage from "./RoomStage.vue";
+import AfeiAwayCard from "./AfeiAwayCard.vue";
 import type { Action } from "./life";
-import { useAfeiWorld, choices, attributes, changes, stamp, yuan, type Choice, type Entry } from "./useAfeiWorld";
+import {
+  useAfeiWorld, choices, attributes, changes, stamp, yuan,
+  type Choice, type Entry, type PropKey,
+} from "./useAfeiWorld";
 
 const {
   world, time, uid, me, busy, error, accountError, failure, receipt, pending,
   list, cursor, loading, listError, history, send, sync,
+  away, awayVisible, dismissAway, propDetail, propLoading, propError, inspectProp,
 } = useAfeiWorld();
 const isDay = computed(() => {
   const hour = Number(time.value.slice(11,13));
@@ -20,7 +25,28 @@ const isDay = computed(() => {
 const hints = ref(false);
 const stage = ref<InstanceType<typeof RoomStage>>();
 const panel = ref<HTMLDialogElement>();
-const layer = ref<"状态" | "日记" | "账本" | "我的参与" | "共同养成" | "聊两句">("状态");
+const layer = ref<"状态" | "日记" | "账本" | "我的参与" | "共同养成" | "聊两句" | "物件" | "我的记忆">("状态");
+const AfeiMemoryPanel = defineAsyncComponent(() => import("./AfeiMemoryPanel.vue"));
+const focusedProp = ref<PropKey | null>(null);
+const propStateNames: Record<string, string> = {
+  steady: "稳稳当当", wobbly: "桌脚开始晃了", shimmed: "垫稳了",
+  empty: "空荡荡", few: "添了几本书", stacked: "堆满书籍",
+  none: "尚未出现", hanging: "挂在墙上", stored: "暂时收起",
+  box: "铺好的纸箱", cozy: "小橘正式入住", blanket: "铺了旧毛毯",
+  active: "面摊营业中", dusty: "收在角落落灰", posted: "贴在门内侧",
+  old: "原来的旧椅子", secondhand: "换了二手椅子", doorstep: "放在门口",
+  shelf: "摆在架子上", window: "挪到窗边晒太阳", wilted: "缺水有点蔫",
+};
+function propCoCreateAction(key: PropKey, state: string): { choice: Choice; label: string } | null {
+  if (key === "desk" && state === "wobbly") return { choice: "shim_desk", label: "拿旧杂志垫稳桌子 · 1点" };
+  if (key === "cat_box" && (state === "box" || state === "cozy")) {
+    return { choice: "add_blanket", label: "给猫窝铺块旧毛毯 · 1点" };
+  }
+  if (key === "plant" && (state === "shelf" || state === "wilted")) {
+    return { choice: "tend_plant", label: "浇水并挪到窗边 · 1点" };
+  }
+  return null;
+}
 const AfeiChatPanel = defineAsyncComponent(() => import("./AfeiChatPanel.vue"));
 const chatOpened = ref(false);
 const account = computed(() => world.value?.account);
@@ -56,7 +82,7 @@ const operating = computed(() => world.value?.occupation === "stall");
 function choiceName(key: Choice) {
   return key === "work" && employed.value ? "进修" : choices[key][0];
 }
-const instant: Choice[] = ["feed_noodles","feed_fruit","feast","encourage"];
+const instant: Choice[] = ["feed_noodles","feed_fruit","feast","encourage","shim_desk","add_blanket","tend_plant"];
 const meals: Choice[] = ["feed_noodles","feed_fruit","feast"];
 const full = computed(() => !!world.value && meals.includes(selected.value) && world.value.attributes.satiety >= 90);
 const insufficient = computed(() => me.value && me.value.remaining < choices[selected.value][1]);
@@ -128,6 +154,9 @@ const receiptReplies: Record<Choice, string> = {
   sleep: "先把闹钟放远一点。睡不睡我再想想。",
   book: "谢谢送书！它已经战胜了桌脚，登上书架。",
   startup: "先记一笔：有一个人觉得我适合当老板。",
+  shim_desk: "稳了！不过哪天想看那本杂志，我可不保证不抽出来。",
+  add_blanket: "毛毯铺好了。小橘不睡的话，半夜我可就征用了。",
+  tend_plant: "绿萝挪去晒太阳了，精神得比我还像在上班。",
 };
 const taps: Record<string, number> = {};
 /** 轮换本地家具反馈，不写日记、不改公共属性。 */
@@ -159,6 +188,21 @@ function open(section: typeof layer.value) {
     void history(section);
   }
   panel.value?.showModal();
+}
+
+/** 点击房间物件时回看真实历史日记。 */
+function openProp(key: PropKey) {
+  focusedProp.value = key;
+  stage.value?.focusProp(key);
+  layer.value = "物件";
+  void inspectProp(key);
+  panel.value?.showModal();
+}
+
+/** 从「你不在的时候」跳转到对应房间物件。 */
+function focusAwayProp(key: PropKey) {
+  dismissAway();
+  openProp(key);
 }
 
 /** 先展示具体费用和规则，点击家具不会直接扣点。 */
@@ -216,7 +260,8 @@ watch(uid, () => {
   <main class="afei" aria-label="全站共养阿废">
     <section class="game">
       <RoomStage ref="stage" :pose :x="position" :hide-cat="!world?.cat_stage"
-        :sleeping :hints :is-day="isDay" @act="act" @dismiss-hints="hints = false" />
+        :room-props="world?.room_props" :focused-prop="focusedProp" :residence="world?.residence"
+        :sleeping :hints :is-day="isDay" @act="act" @inspect="openProp" @dismiss-hints="hints = false" />
       <header>
         <button class="plate vitals" aria-label="查看状态" @click="open('状态')">
           <Icon :icon="faHeart" />{{ world?.attributes.health ?? "—" }}
@@ -261,12 +306,27 @@ watch(uid, () => {
             {{ label }} <meter :value="world.attributes[key]" max="100" :aria-label="label" />
             <b>{{ world.attributes[key] }}</b>
           </div>
-          <p>{{ account.job }} · 虚拟存款 {{ yuan(world.balance) }}</p>
+          <p>{{ account.job }} · 虚拟存款 {{ yuan(world.balance) }} · {{ world.residence === "sunny" ? "朝阳单间" : "老出租屋" }}</p>
           <p>学习 {{ account.study_sessions }} 次（{{ account.study_sessions >= 5 ? "已解锁程序员求职" : "满 5 次解锁程序员" }}） · 累计完成 {{ account.shifts }} 班</p>
           <p v-if="account.interview">待面试：{{ account.interview }}</p>
           <p>面摊 · {{ world.occupation === 'stall' ? "营业中" : venture[account.startup_stage] }}</p>
           <p>小橘 {{ world.cat_stage }}/5 · {{ account.cat_story }}</p>
           <p>{{ activity[0] }} · 开始于 {{ stamp(world.action_started_at) }}</p>
+          <button v-if="uid" class="plate submit" @click="open('我的记忆')">阿废对我的记忆（查看 / 修改 / 清空）</button>
+          <template v-if="world.contacts?.length">
+            <h3>熟人圈</h3>
+            <div v-for="c in world.contacts" :key="c.key" class="entry">
+              <small>{{ c.name }} · 熟络度 {{ c.stage }}/3</small>
+              <div>{{ c.last_line }}</div>
+            </div>
+          </template>
+          <template v-if="world.chapters?.length">
+            <h3>人生履历</h3>
+            <div v-for="(ch, idx) in [...world.chapters].reverse()" :key="ch.code + '-' + idx" class="entry">
+              <small>第 {{ ch.day }} 天 · {{ ch.title }}</small>
+              <div>{{ ch.summary }}</div>
+            </div>
+          </template>
         </template>
         <template v-else-if="layer === '共同养成' && world">
           <p>{{ uid ? "今日干预值 " + (me ? me.remaining + "/" + me.daily_limit : "—") + " · 北京时间零点恢复" : "游客可以摸头和看日记。登录后每天有 5 点干预值。" }}</p>
@@ -308,6 +368,10 @@ watch(uid, () => {
           <button v-if="uid && layer !== '账本'" class="plate" @click="open(layer === '日记' ? '我的参与' : '日记')">
             {{ layer === "日记" ? "我的参与" : "公共日记" }}
           </button>
+          <button v-if="layer === '日记' && away && (away.items.length || away.quiet_line)"
+            class="plate" @click="panel?.close(); awayVisible = true">
+            你不在的时候
+          </button>
           <div v-for="entry in entries" :key="entry.id" class="entry">
             <small>{{ stamp(entry.occurred_at) }} {{ entry.cost ? " · 消耗 " + entry.cost + " 点" : "" }}</small>
             <div>{{ entry.content }}<span v-if="entry.count > 1"> × {{ entry.count }}</span></div>
@@ -319,10 +383,32 @@ watch(uid, () => {
           </button>
           <p v-else-if="!list.length">还没有记录。</p>
         </template>
+        <template v-else-if="layer === '物件'">
+          <p v-if="propLoading">正在翻找当时的日记…</p>
+          <p v-else-if="propError" role="alert">{{ propError }}</p>
+          <template v-else-if="propDetail">
+            <p><strong>{{ propDetail.prop.label }}</strong> · {{ propStateNames[propDetail.prop.state] ?? propDetail.prop.state }}</p>
+            <div v-if="propDetail.event" class="entry">
+              <small>{{ stamp(propDetail.event.occurred_at) }}</small>
+              <div>{{ propDetail.event.content }}</div>
+              <small>{{ changes(propDetail.event) }}</small>
+            </div>
+            <p v-else>这件物品的变化发生于更早之前，没有单独记下那天的日记。</p>
+            <button
+              v-if="propCoCreateAction(propDetail.prop.key, propDetail.prop.state)"
+              class="plate submit"
+              @click="choose(propCoCreateAction(propDetail.prop.key, propDetail.prop.state)!.choice)"
+            >
+              {{ propCoCreateAction(propDetail.prop.key, propDetail.prop.state)!.label }}
+            </button>
+          </template>
+        </template>
+        <AfeiMemoryPanel v-else-if="layer === '我的记忆' && uid" />
         <AfeiChatPanel v-if="chatOpened" v-show="layer === '聊两句'" :user-id="uid" />
-        <p v-if="layer !== '聊两句' && (error || !world)">{{ error || "同步中…" }}</p>
+        <p v-if="layer !== '聊两句' && layer !== '物件' && layer !== '我的记忆' && (error || !world)">{{ error || "同步中…" }}</p>
       </article>
     </dialog>
+    <AfeiAwayCard v-if="awayVisible && away" :summary="away" @close="dismissAway" @focus-prop="focusAwayProp" />
   </main>
 </template>
 

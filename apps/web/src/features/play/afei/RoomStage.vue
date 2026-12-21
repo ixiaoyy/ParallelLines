@@ -3,12 +3,17 @@ import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from "vue"
 import { FontAwesomeIcon as Icon } from "@fortawesome/vue-fontawesome";
 import { faExpand, faMinus, faPlus } from "@fortawesome/free-solid-svg-icons";
 import type { Action } from "./life";
+import type { PropKey } from "./useAfeiWorld";
 import type { RoomProps, RoomView, Thing } from "./room3d/scene";
 import night from "./night.webp";
 import day from "./day.webp";
 
 const props = defineProps<RoomProps>();
-const emit = defineEmits<{ act: [action: Action | "diary"]; dismissHints: [] }>();
+const emit = defineEmits<{
+  act: [action: Action | "diary"];
+  inspect: [key: PropKey];
+  dismissHints: [];
+}>();
 const canvas = ref<HTMLCanvasElement>();
 const loading = ref(true);
 const failed = ref(false);
@@ -55,18 +60,51 @@ const sprite = computed(() => ({
   top: (280 - feet[props.pose]) / 3.135 + "%",
 }));
 
+const propSpots: Record<PropKey, { left: number; top: number; labels: Record<string, string> }> = {
+  desk: { left: 77, top: 53, labels: { wobbly: "晃动的书桌", shimmed: "垫稳的书桌" } },
+  bookshelf: { left: 93, top: 23, labels: { few: "添了新书", stacked: "堆满的书架" } },
+  badge: { left: 60, top: 27, labels: { hanging: "墙上工牌", stored: "收起的工牌" } },
+  cat_box: { left: 11, top: 76, labels: { box: "铺好的纸箱", cozy: "小橘的小窝", blanket: "铺了毛毯的猫窝" } },
+  pot: { left: 86, top: 75, labels: { active: "面摊汤锅", dusty: "落灰的汤锅" } },
+  rent_notice: { left: 45, top: 30, labels: { posted: "欠租催缴条" } },
+  chair: { left: 74, top: 64, labels: { secondhand: "二手椅子" } },
+  parcel: { left: 44, top: 73, labels: { doorstep: "门口纸箱" } },
+  plant: { left: 22, top: 38, labels: { window: "窗边的绿萝", wilted: "蔫了的绿萝" } },
+};
+const activeProps = computed(() => {
+  const map = props.roomProps;
+  if (!map) return [];
+  const items: { key: PropKey; text: string; state: string; left: number; top: number }[] = [];
+  for (const key of Object.keys(propSpots) as PropKey[]) {
+    const entry = map[key];
+    if (!entry) continue;
+    const spot = propSpots[key];
+    const text = spot.labels[entry.state];
+    if (!text) continue;
+    items.push({ key, text, state: entry.state, left: spot.left, top: spot.top });
+  }
+  return items;
+});
 /** 竖屏开局和操作后让角色回到可视区，平时可自由滑动探索。 */
-function center(smooth = true) {
+function center(smooth = true, targetX = props.x) {
   const box = view.value;
   if (box && room.value) {
-    box.scrollTo({ left: room.value.offsetWidth * props.x / 100 - box.clientWidth / 2, behavior: smooth ? "smooth" : "instant" });
+    box.scrollTo({ left: room.value.offsetWidth * targetX / 100 - box.clientWidth / 2, behavior: smooth ? "smooth" : "instant" });
   }
 }
 
 /** 等父级切换动作后按新位置跟随。 */
 function follow() { void nextTick(() => scene ? scene.follow() : center()); }
+function focusProp(key: PropKey) {
+  if (scene) {
+    scene.home();
+    return;
+  }
+  const spot = propSpots[key];
+  if (spot) void nextTick(() => center(true, spot.left));
+}
 function resize() { center(false); }
-defineExpose({ follow });
+defineExpose({ follow, focusProp });
 
 // 桌面提示贴在家具上，先恢复全景避免被近景裁掉；竖屏提示使用可直达的菜单。
 watch(() => props.hints, visible => {
@@ -117,6 +155,13 @@ onBeforeUnmount(() => {
         <span>{{ label(name, id) }}</span>
       </button>
     </div>
+    <div v-if="!loading && activeProps.length" class="prop-tray" aria-label="房间生活痕迹">
+      <button v-for="item in activeProps" :key="item.key"
+        class="prop-chip" :class="[item.state, { focused: focusedProp === item.key }]"
+        @click="emit('inspect', item.key)">
+        {{ item.text }}
+      </button>
+    </div>
     <div v-if="!loading" class="camera">
       <button aria-label="拉近" title="拉近" @click="scene?.scale(1.22)"><Icon :icon="faPlus" /></button>
       <button aria-label="回到全景" title="回到全景" @click="scene?.home"><Icon :icon="faExpand" /></button>
@@ -133,6 +178,13 @@ onBeforeUnmount(() => {
         class="spot" :aria-label="label(name, action)" :style="{ left:left+'%', top:top+'%', width:width+'%', height:height+'%' }"
         @click="emit('act', action)">
         <span>{{ label(name, action) }}</span>
+      </button>
+      <button v-for="item in activeProps" :key="item.key"
+        class="prop-pin" :class="[item.state, { focused: focusedProp === item.key }]"
+        :style="{ left: item.left + '%', top: item.top + '%' }"
+        :aria-label="'查看' + item.text + '的经历'"
+        @click="emit('inspect', item.key)">
+        <span>{{ item.text }}</span>
       </button>
       <button class="actor" :class="{ bed: sleeping }" :style="{ left: x+'%' }" aria-label="摸摸阿废" @click="emit('act', 'touch')">
         <span :key="pose" :class="'p'+pose" :style="sprite" />

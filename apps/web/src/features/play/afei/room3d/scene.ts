@@ -1,15 +1,25 @@
 import * as T from "three";
 import type { Action } from "../life";
+import type { PropKey, ResidenceKind, RoomProp } from "../useAfeiWorld";
 import { observeRoom } from "./camera";
 import { buildInterior, rug } from "./interior";
 import { bed, books, calendar, fan, lamp, parcel, pothos } from "./furniture";
 import { chair, desk, drawer, fridge } from "./study";
 import { box, group, pack, release } from "./model";
 import { floorX, makeAfei } from "./afei";
+import { buildTraces } from "./traces";
 
 export type Thing = Action | "diary" | "drawer" | "bedlight";
 export type RoomProps = {
-  pose: number; x: number; sleeping: boolean; hints: boolean; isDay: boolean; hideCat?: boolean;
+  pose: number;
+  x: number;
+  sleeping: boolean;
+  hints: boolean;
+  isDay: boolean;
+  hideCat?: boolean;
+  roomProps?: Partial<Record<PropKey, RoomProp>>;
+  focusedProp?: PropKey | null;
+  residence?: ResidenceKind;
 };
 export type RoomView = ReturnType<typeof mountRoom>;
 
@@ -38,7 +48,8 @@ function populate(scene: T.Scene) {
   box(shelf, "#9d5539", 0, 0, 0, 1.73, .109, .512, .02);
   books(shelf, -.654, .06, .028, 8);
   pack(shelf);
-  const swim = desk(spot("work", 2.817, 0, -1.923, 1.79, .181, -.366));
+  const deskNode = spot("work", 2.817, 0, -1.923, 1.79, .181, -.366);
+  const swim = desk(deskNode);
   const sock = spot("drawer", 3.728, .828, -1.391, 0, .073);
   drawer(sock);
   const seat = spot("play", 2.371, 0, -.583, 1.078, .444);
@@ -53,6 +64,7 @@ function populate(scene: T.Scene) {
   box(sill, new T.MeshBasicMaterial({ visible: false }), 0, .256, .025, .96, .66, .164);
   const actor = spot("touch", 0, 0, 0, .97, .633);
   const animate = makeAfei(actor, sill);
+  const updateTraces = buildTraces(scene);
   let now = 0, started = 0;
   let last: Thing | undefined;
   const localEffects = new Set<Thing>(["meal", "box", "lamp", "bedlight", "drawer", "fan", "plant"]);
@@ -77,6 +89,9 @@ function populate(scene: T.Scene) {
       bedside(props.isDay, effect("bedlight"));
       light(props.isDay, effect("lamp"));
       swim(clock);
+      deskNode.rotation.z = props.roomProps?.desk?.state === "wobbly"
+        ? (reduced ? .012 : Math.sin(clock * 3.4) * .014)
+        : 0;
       door.rotation.y = effect("meal") * 1.75;
       openBox(effect("box"));
       plant.rotation.z = Math.sin(clock * 5) * .057 * effect("plant");
@@ -84,6 +99,7 @@ function populate(scene: T.Scene) {
       sock.position.z = -1.391 + effect("drawer") * .556;
       seat.rotation.y = -.47 + effect("drawer") * .534;
       animate(clock, props.pose, props.x, props.sleeping, !!props.hideCat, reduced);
+      updateTraces(props.roomProps, props.residence, props.isDay);
     },
   };
 }

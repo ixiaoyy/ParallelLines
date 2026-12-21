@@ -7,6 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import as_shanghai_datetime, as_utc_datetime
 from app.models.afei import AfeiEvent, AfeiWorld
+from app.services.afei_habits import adjust_habit, habit_value, observe_sleep_rhythm, reset_habit
+from app.services.afei_props import force_set_prop, project_props, sync_props
+from app.services.afei_world_arc import settle_world_arc
 from app.services.afei_stories import (
     CAT_DAILY,
     DAILY,
@@ -108,6 +111,7 @@ class Economy:
                 created_at=self.now,
             )
         )
+        sync_props(w, self.g, event_id=w.version, event_code=code, at=self.at)
 
     def _rent(self) -> None:
         """每七天开启新账期；付不足记欠租，有收入后优先补缴，留足生活缓冲。"""
@@ -224,6 +228,7 @@ class Economy:
                 w.occupation = "unemployed"
                 g["job_shifts"] = 0
                 g["stall_loss"] = 0
+                adjust_habit(g, "startup_caution", 25)
                 self.record("closed", "面摊停业。锅还在，下次还能再来。", stat="mood", delta=-8)
         elif g["job_shifts"] > 3 and self.rng.randrange(20) == 0:
             w.occupation = "unemployed"
@@ -248,8 +253,18 @@ class Economy:
                 g["job_shifts"] = 0
                 self.record("promoted", "排班稳重，便利店挖我去顶夜班。", stat="mood", delta=6)
 
+    def _resolve_interview(self, job: str) -> None:
+        g = self.g
+        fail_odds = 6 if (g.get("study", 0) >= 5 or g.get("shifts", 0) >= 4) else 4
+        if self.rng.randrange(fail_odds) == 0:
+            self.record("rejected", "面试没过。下次不能把赖床写成特长。", stat="mood", delta=-4)
+        else:
+            self.w.occupation = job
+            g["job_shifts"] = 0
+            self.record("hired", f"面试通过！新职业：{JOBS[job][0]}。", stat="mood", delta=8)
+
     def _interview(self) -> None:
-        """求职分为投递和面试；工作经验与学习积累提高高薪岗位权重与通过率。"""
+        """求职分为投递和面试；有概率留到次日出回音，形成跨天悬念。"""
         g = self.g
         if not g.get("offer"):
             jobs = ["flyer", "milk_tea", "store"]
@@ -261,13 +276,92 @@ class Economy:
             self.record("apply", f"向{JOBS[g['offer']][0]}岗位投了简历，等面试。")
             return
         job = g.pop("offer")
-        fail_odds = 6 if (g.get("study", 0) >= 5 or g.get("shifts", 0) >= 4) else 4
-        if self.rng.randrange(fail_odds) == 0:
-            self.record("rejected", "面试没过。下次不能把赖床写成特长。", stat="mood", delta=-4)
-        else:
-            self.w.occupation = job
-            g["job_shifts"] = 0
-            self.record("hired", f"面试通过！新职业：{JOBS[job][0]}。", stat="mood", delta=8)
+        if not g.get("pending_hook") and self.rng.randrange(2) == 0:
+            g["pending_hook"] = {"code": "interview_wait", "day": self.day + 1, "job": job}
+            self.record("interview_wait", f"刚面完{JOBS[job][0]}，对方说明天给通知。")
+            return
+        self._resolve_interview(job)
+
+    def _hooks(self) -> None:
+        """轻量两日伏笔：今日埋下悬念，次日揭晓并落成真实状态或房间物件。"""
+        g, w = self.g, self.w
+        hook = g.get("pending_hook") if isinstance(g.get("pending_hook"), dict) else None
+        if hook:
+            if self.day < int(hook.get("day", self.day + 1)):
+                return
+            code = hook.get("code")
+            if code == "interview_wait" and self.hour >= 10:
+                g.pop("pending_hook", None)
+                job = str(hook.get("job") or "")
+                if job in JOBS and w.occupation == "unemployed":
+                    self._resolve_interview(job)
+                return
+            if code == "knock_parcel" and self.hour >= 9 and w.current_action != "sleep":
+                g.pop("pending_hook", None)
+                outcomes = (
+                    ("门口多了个没署名的纸箱，拆开是邻居错寄的一袋橘子。", "satiety", 6),
+                    ("门口多了个没署名的纸箱，原来是上个月网购忘了的马克杯。", "mood", 5),
+                    ("门口多了个没署名的纸箱，里面是房东顺手留的备用钥匙和一张纸条。", "stress", -4),
+                )
+                line, stat, delta = self.rng.choice(outcomes)
+                seen = g.get("seen", {})
+                g["seen"] = {**seen, "hook_knock_parcel": self.day}
+                self.record(
+                    "hook_knock_parcel",
+                    line,
+                    key="once:hook_knock_parcel",
+                    stat=stat,
+                    delta=delta,
+                )
+            return
+
+        seen = g.get("seen", {})
+        if (
+            self.day >= 2
+            and self.hour >= 19
+            and self.local.minute < 5
+            and w.current_action not in ("sleep", "shift")
+            and "hook_knock_parcel" not in seen
+            and self.rng.randrange(12) == 0
+        ):
+            g["pending_hook"] = {"code": "knock_parcel", "day": self.day + 1}
+            self.record("hook_knock", "刚才有人敲门。我假装不在家。", key=f"hook_knock:{self.day}")
+
+    def _room_reactions(self) -> None:
+        """V0.6：阿废也会自主改变房间物件，与玩家的改造形成来回互动。"""
+        g, w = self.g, self.w
+        if (
+            g.get("prop_react_day") == self.day
+            or self.hour not in (11, 15, 21)
+            or self.local.minute >= 5
+            or w.current_action in ("sleep", "shift")
+        ):
+            return
+        props = project_props(w)
+        candidates: list[tuple[str, str, str, str]] = []
+        if props["desk"].state == "shimmed":
+            candidates.append(
+                ("desk", "wobbly", "desk_unshimmed", "想翻两页旧杂志，顺手从桌脚抽了出来。桌子又开始晃了。")
+            )
+        if props["cat_box"].state == "blanket":
+            back = "cozy" if w.story_state.get("cat_stage", 0) >= len(CAT) else "box"
+            candidates.append(
+                ("cat_box", back, "blanket_taken", "小橘嫌毛毯太软不肯睡，我只好自己拿来盖腿了。")
+            )
+        if props["plant"].state == "window":
+            candidates.append(
+                ("plant", "shelf", "plant_moved", "窗边风有点大，我把绿萝又抱回架子上了。")
+            )
+        elif props["plant"].state == "shelf" and self.day >= 3:
+            candidates.append(
+                ("plant", "wilted", "plant_wilted", "忘了给绿萝浇水，叶子垂下来像极了周一的我。")
+            )
+        if not candidates or self.rng.randrange(5) != 0:
+            return
+        prop_key, next_state, code, line = self.rng.choice(candidates)
+        g["prop_react_day"] = self.day
+        self.record(code, line)
+        force_set_prop(g, prop_key, next_state, event_id=w.version, at=self.at)
 
     def _startup(self) -> None:
         """筹备须跨三个自然日，开张前至少保留一周房租和十元周转金，不借款。"""
@@ -300,13 +394,24 @@ class Economy:
         if g.get("meal") == self.day:
             g.pop("meal")
             self.record("staff_meal", "把今天的工作餐热了热。")
+        elif (
+            habit_value(g, "noodle_fatigue") >= 24
+            and w.balance >= 800
+            and not g.get("arrears")
+        ):
+            reset_habit(g, "noodle_fatigue")
+            self.record("crave_meal", "连续吃了太多泡面，今天说什么也得下楼吃顿像样的。", -800, stat="mood", delta=4)
         elif w.balance < 300:
+            adjust_habit(g, "noodle_fatigue", 8)
             self.record("pantry", "用柜子里剩下的米煮了粥。")
         elif w.balance < RENT or g.get("arrears"):
+            adjust_habit(g, "noodle_fatigue", 8)
             self.record("noodles", "三块钱泡面，自己加了葱。", -300)
         elif w.balance >= 2 * RENT and self.rng.randrange(12) == 0:
+            reset_habit(g, "noodle_fatigue")
             self.record("dinner", "今天有余钱，吃顿大餐。", -3000)
         else:
+            reset_habit(g, "noodle_fatigue")
             self.record("lunch", "楼下小馆的今日套餐。", -800)
 
     def settle(self) -> None:
@@ -326,11 +431,19 @@ class Economy:
         if w.action_ends_at and as_utc_datetime(w.action_ends_at) <= self.at:
             if w.current_action == "study":
                 g["study"] = g.get("study", 0) + 1
+                adjust_habit(g, "reader", 5)
+                sync_props(w, g, event_id=w.story_state.get("latest_event_id"), at=self.at)
             elif w.current_action == "work" and w.occupation == "unemployed":
                 self._interview()
             elif w.current_action == "startup":
                 self._startup()
+        observe_sleep_rhythm(g, w.current_action, self.at)
+        if w.story_state.get("cat_stage", 0) >= len(CAT) and self.hour == 19 and self.local.minute < 5:
+            adjust_habit(g, "cat_routine", 6)
         self._cat()
+        self._hooks()
+        self._room_reactions()
+        settle_world_arc(self)
         # 缺钱时一天一次临时工兜底，不替代正常班次。
         if (
             self.hour == 17

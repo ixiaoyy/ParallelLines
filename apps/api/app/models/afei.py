@@ -43,6 +43,7 @@ class AfeiProgress(Base):
     interaction_count: Mapped[int]
     active_days: Mapped[int]
     affinity: Mapped[int]
+    private_memory: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     updated_at: Mapped[datetime]
 
 

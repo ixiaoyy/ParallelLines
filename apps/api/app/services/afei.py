@@ -20,7 +20,10 @@ from app.schemas.afei import (
 )
 from app.services import afei_cache
 from app.services.afei_economy import CAT, JOBS, RENT, day_number
+from app.services.afei_habits import adjust_habit, reset_habit
 from app.services.afei_life import ATTRS, STEP, WINDOW, advance, due_steps
+from app.services.afei_props import force_set_prop, project_props
+from app.services.afei_world_arc import project_arc
 
 DAILY = 5
 # 即时操作逐次递减；有有效期的建议由生命周期按决策时刻读取。
@@ -36,6 +39,15 @@ RULES = {
     "sleep": (1, "劝阿废早点睡", {}),
     "book": (2, "送了一本书，鼓励阿废阅读", {}),
     "startup": (3, "鼓励阿废创业", {}),
+    "shim_desk": (1, "拿旧杂志把晃动的桌脚垫稳了", {"mood": [3, 2, 1]}),
+    "add_blanket": (1, "给小橘的纸箱铺了块旧毛毯", {"mood": [4, 2, 1]}),
+    "tend_plant": (1, "给绿萝浇了水，挪到窗边晒太阳", {"mood": [2, 1, 1]}),
+}
+
+PROP_ACTIONS = {
+    "shim_desk": ("desk", "shimmed"),
+    "add_blanket": ("cat_box", "blanket"),
+    "tend_plant": ("plant", "window"),
 }
 
 
@@ -65,6 +77,7 @@ def account(w: AfeiWorld) -> AfeiAccount:
 
 def snapshot(w: AfeiWorld, now: datetime) -> AfeiSnapshot:
     """仅投影可公开字段，日期跨北京时间零点即进入下一天。"""
+    residence, contacts, chapters = project_arc(w)
     return AfeiSnapshot(
         version=w.version,
         server_time=now,
@@ -82,6 +95,10 @@ def snapshot(w: AfeiWorld, now: datetime) -> AfeiSnapshot:
         action_ends_at=w.action_ends_at,
         cat_stage=w.story_state["cat_stage"],
         latest_event_id=w.story_state.get("latest_event_id", w.version),
+        room_props=project_props(w),
+        residence=residence,
+        contacts=contacts,
+        chapters=chapters,
     )
 
 
@@ -242,6 +259,14 @@ async def _apply(
     # 面摊已开张就不再收创业建议；旧请求仍在上游按原回执重放。
     if action == "startup" and w.occupation == "stall":
         raise ConflictError("afei_in_business", "面摊已经开张啦，干预值留给你。")
+    if action in PROP_ACTIONS:
+        props = project_props(w)
+        if action == "shim_desk" and props["desk"].state != "wobbly":
+            raise ConflictError("afei_prop_state", "桌子现在稳稳当当，不用再垫了。")
+        if action == "add_blanket" and props["cat_box"].state not in ("box", "cozy"):
+            raise ConflictError("afei_prop_state", "小橘的纸箱还没准备好或已经铺过毛毯了。")
+        if action == "tend_plant" and props["plant"].state == "window":
+            raise ConflictError("afei_prop_state", "绿萝已经在窗边晒太阳了，留点水下次浇。")
     if action == "work" and w.occupation != "unemployed":
         label = "建议阿废做些职业进修"
     if me.remaining < cost:
@@ -272,7 +297,7 @@ async def _apply(
         if new != old:
             changes[key] = new - old
             setattr(w, key, new)
-    if rule and not changes:
+    if rule and not changes and action not in PROP_ACTIONS:
         raise ConflictError("afei_no_change", "现在不用这项帮助，干预值留给你。")
 
     if p is None:
@@ -287,6 +312,23 @@ async def _apply(
     p.interaction_count += 1
     p.last_interaction_at = p.updated_at = now
     w.version += 1
+    growth = dict(w.growth_state)
+    growth_dirty = False
+    if action in PROP_ACTIONS:
+        prop_key, next_state = PROP_ACTIONS[action]
+        force_set_prop(growth, prop_key, next_state, event_id=w.version, at=now)
+        growth_dirty = True
+    if action == "feed_noodles":
+        adjust_habit(growth, "noodle_fatigue", 6)
+        growth_dirty = True
+    elif action == "feast":
+        reset_habit(growth, "noodle_fatigue")
+        growth_dirty = True
+    elif action == "book":
+        adjust_habit(growth, "reader", 2)
+        growth_dirty = True
+    if growth_dirty:
+        w.growth_state = growth
     w.story_state = {**w.story_state, "latest_event_id": w.version}
     w.updated_at = now
     # 一个成功请求分配一个版本；个人请求号不得进入公共事件。

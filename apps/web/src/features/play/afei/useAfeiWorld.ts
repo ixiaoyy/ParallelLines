@@ -3,14 +3,104 @@ import { useCurrentUser } from "@/features/auth/queries";
 import { ApiError, apiGet, apiPost, apiSessionRevision, publicApiGet } from "@/shared/api/client";
 import type { ApiSchema } from "@/shared/api/generated";
 
-type World = ApiSchema<"AfeiSnapshot">;
+export type PropKey =
+  | "desk"
+  | "bookshelf"
+  | "badge"
+  | "cat_box"
+  | "pot"
+  | "rent_notice"
+  | "chair"
+  | "parcel"
+  | "plant";
+
+export interface RoomProp {
+  key: PropKey;
+  label: string;
+  state: string;
+  event_id: number | null;
+  updated_at: string | null;
+}
+
+export interface PropEvent {
+  prop: RoomProp;
+  event: Entry | null;
+}
+
+export interface AwayItem {
+  kind: "suggestion_echo" | "milestone" | "story";
+  event_id: number | null;
+  occurred_at: string;
+  content: string;
+  prop_key: PropKey | null;
+  outcome: "followed" | "resisted" | "interrupted" | null;
+  suggested_action: string | null;
+}
+
+export interface AwaySummary {
+  should_show: boolean;
+  since_version: number | null;
+  current_version: number;
+  away_hours: number;
+  items: AwayItem[];
+  quiet_line: string | null;
+}
+
+export type ResidenceKind = "studio" | "sunny";
+
+export interface AfeiContact {
+  key: "neighbor" | "clerk" | "landlord";
+  name: string;
+  stage: number;
+  last_line: string;
+}
+
+export interface AfeiChapter {
+  code: string;
+  title: string;
+  summary: string;
+  day: number;
+  event_id: number | null;
+}
+
+type World = ApiSchema<"AfeiSnapshot"> & {
+  room_props?: Partial<Record<PropKey, RoomProp>>;
+  residence?: ResidenceKind;
+  contacts?: AfeiContact[];
+  chapters?: AfeiChapter[];
+};
 type Me = ApiSchema<"AfeiMe">;
-type Request = ApiSchema<"AfeiRequest">;
-export type Choice = Request["action_type"];
+export type Choice =
+  | ApiSchema<"AfeiRequest">["action_type"]
+  | "shim_desk"
+  | "add_blanket"
+  | "tend_plant";
+type Request = { action_type: Choice; request_id: string };
 export type Entry = ApiSchema<"AfeiEntry">;
 type Page = ApiSchema<"AfeiPage">;
-type Update = ApiSchema<"AfeiUpdate">;
-type Result = ApiSchema<"AfeiResult">;
+type Update = Omit<ApiSchema<"AfeiUpdate">, "world"> & { world: World | null };
+type Result = Omit<ApiSchema<"AfeiResult">, "world"> & { world: World };
+
+const SEEN_VERSION_KEY = "parallellines.afei.seen_version.v1";
+
+function readSeenVersion(): number | null {
+  try {
+    const raw = localStorage.getItem(SEEN_VERSION_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSeenVersion(version: number) {
+  try {
+    localStorage.setItem(SEEN_VERSION_KEY, String(version));
+  } catch {
+    // 隐私模式或存储受限时忽略，不影响房间正常展示。
+  }
+}
 
 export const attributes: Record<string,string> = {
   health:"健康", satiety:"饱腹", mood:"心情", energy:"精力", stress:"压力",
@@ -20,6 +110,7 @@ export const choices: Record<Choice, [string, number, number]> = {
   encourage: ["鼓励", 1, 10], play: ["陪玩", 1, 7], study: ["学习", 1, 8],
   exercise: ["运动", 1, 9], work: ["工作", 1, 6], sleep: ["休息", 1, 4],
   book: ["送书", 2, 8], startup: ["创业", 3, 13],
+  shim_desk: ["垫桌脚", 1, 8], add_blanket: ["铺毛毯", 1, 10], tend_plant: ["照料绿萝", 1, 2],
 };
 
 /** 统一按接口的北京时间显示，忽略客户端本地时区。 */
@@ -57,6 +148,13 @@ export function useAfeiWorld() {
   const cursor = ref<number|null>(null);
   const loading = ref(false);
   const listError = ref("");
+  const away = ref<AwaySummary>();
+  const awayVisible = ref(false);
+  const propDetail = ref<PropEvent>();
+  const propLoading = ref(false);
+  const propError = ref("");
+  let initialSeenVersion = readSeenVersion();
+  let awayLoaded = false;
   let privateList = false;
   let timer = 0;
   let delay = 15000;
@@ -65,12 +163,64 @@ export function useAfeiWorld() {
   let page: AbortController | undefined;
   let revision = 0;
 
+  /** 拉取「你不在的时候」缺席简报；登录态携带个人建议回响，风平浪静时不弹窗。 */
+  async function loadAway(force = false) {
+    if (!world.value) return;
+    if (awayLoaded && !force) return;
+    awayLoaded = true;
+    const since = initialSeenVersion;
+    const suffix = since ? `?since_version=${since}` : "";
+    try {
+      const data = uid.value
+        ? await apiGet<AwaySummary>("/afei/away" + suffix, {
+            signal: AbortSignal.any([session.signal, AbortSignal.timeout(8000)]),
+          })
+        : await publicApiGet<AwaySummary>("/afei/away" + suffix);
+      away.value = data;
+      if (data.should_show) {
+        awayVisible.value = true;
+      } else {
+        writeSeenVersion(data.current_version);
+        initialSeenVersion = data.current_version;
+      }
+    } catch {
+      // 离线简报为增量增强，失败不阻塞主房间。
+    }
+  }
+
+  function dismissAway() {
+    awayVisible.value = false;
+    if (world.value) {
+      writeSeenVersion(world.value.version);
+      initialSeenVersion = world.value.version;
+    }
+  }
+
+  /** 点击房间物件时读取造成当前状态的真实历史日记。 */
+  async function inspectProp(key: PropKey) {
+    propLoading.value = true;
+    propError.value = "";
+    propDetail.value = undefined;
+    try {
+      propDetail.value = await publicApiGet<PropEvent>(`/afei/props/${key}/event`);
+    } catch {
+      propError.value = "暂时无法读取这件物品的记录";
+    } finally {
+      propLoading.value = false;
+    }
+  }
+
   /** 仅推进版本，忽略落后于本地写入的响应。 */
   function accept(w: World) {
     if (world.value && world.value.version > w.version) return;
     world.value = w;
     time.value = w.server_time;
     error.value = "";
+    if (!awayLoaded) {
+      void loadAway();
+    } else if (!awayVisible.value) {
+      writeSeenVersion(w.version);
+    }
   }
 
   /** 同账号多标签也要重读额度；旧查询不得覆盖提交回执。 */
@@ -210,7 +360,10 @@ export function useAfeiWorld() {
   }
   watch([uid,apiSessionRevision], () => {
     resetIdentity();
-    if (!document.hidden) void refreshMe();
+    if (!document.hidden) {
+      void refreshMe();
+      if (world.value) void loadAway(true);
+    }
   }, {flush:"sync"});
 
   function pause() {
@@ -234,5 +387,6 @@ export function useAfeiWorld() {
     revision++;
   });
   return { world, time, uid, me, busy, error, accountError, failure, receipt, pending,
-    list, cursor, loading, listError, history, send, sync };
+    list, cursor, loading, listError, history, send, sync,
+    away, awayVisible, loadAway, dismissAway, propDetail, propLoading, propError, inspectProp };
 }

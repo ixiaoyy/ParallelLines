@@ -16,6 +16,7 @@ from app.services.afei_economy import (
     STARTUP_COST,
     Economy,
 )
+from app.services.afei_habits import apply_habit_weights
 
 STEP = timedelta(minutes=5)
 REQUEST_STEPS = 12
@@ -130,6 +131,71 @@ CAT_LINES = {
         "和小橘一起窝在屋里充电。",
     ),
 }
+
+
+VOTE_LABELS = {
+    "play": "放松玩会儿",
+    "study": "学习",
+    "exercise": "运动",
+    "work": "找工作",
+    "sleep": "早点睡",
+    "startup": "筹备创业",
+}
+
+ACTION_SHORT = {
+    "sleep": "睡一觉",
+    "eat": "吃口饭",
+    "rest": "缓口气",
+    "play": "玩会儿手机",
+    "idle": "发会儿呆",
+    "study": "翻翻书",
+    "exercise": "活动一下",
+    "work": "看看招聘",
+    "startup": "琢磨面摊",
+    "shift": "去上班",
+}
+
+FOLLOWED_PREFIXES = (
+    "听劝一次。",
+    "行吧行吧，看在大家催的份上。",
+)
+
+DECISION_LOG_LIMIT = 24
+
+
+def _attribute_decision(
+    w: AfeiWorld,
+    action: str,
+    priority: str | None,
+    votes: dict[str, int],
+    rng: Random,
+) -> tuple[str | None, str | None, str]:
+    """根据真实投票与生存打断计算决策归因，绝不把无投票的巧合算作听劝或反骨。"""
+    if not votes:
+        return None, None, ""
+    top_vote = max(sorted(votes), key=lambda k: votes[k])
+    vote_label = VOTE_LABELS.get(top_vote, top_vote)
+    act_short = ACTION_SHORT.get(action, action)
+    followed = bool(votes.get(action)) or (
+        action == "study" and w.occupation != "unemployed" and bool(votes.get("work"))
+    )
+    if priority and not followed:
+        if priority == "eat":
+            reason = "但肚子先造反了"
+        elif w.stress > 90:
+            reason = "但压力实在顶不住了"
+        elif priority == "rest":
+            reason = "但身体先亮红灯了"
+        else:
+            reason = "但眼皮实在撑不住了"
+        return "interrupted", top_vote, f"知道大家劝我{vote_label}，{reason}，先{act_short}再说。"
+    if followed:
+        return "followed", top_vote, rng.choice(FOLLOWED_PREFIXES)
+    resisted_pool = (
+        f"那么多人劝我{vote_label}，压力有点大，先{act_short}压压惊。",
+        f"看到大家都在催我{vote_label}了，可今天实在提不起劲，先{act_short}。",
+    )
+    return "resisted", top_vote, rng.choice(resisted_pool)
 
 
 def due_steps(w: AfeiWorld, now: datetime) -> int:
@@ -263,6 +329,7 @@ def _choose(w: AfeiWorld, at: datetime, votes: dict[str, int], rng: Random) -> s
             weights["startup"] += 3 if plan else 1
     if w.current_action in weights and w.current_action != "sleep":
         weights[w.current_action] //= 3
+    apply_habit_weights(weights, w.growth_state, hour)
 
     # 单人也有显著影响；拥挤时按占比分配，最多增加 45 权重。
     total = sum(votes.values())
@@ -288,7 +355,7 @@ async def _decide(
         if not priority or priority == w.current_action:
             return
     rng = Random(f"{int(as_utc_datetime(w.born_at).timestamp())}:{int(at.timestamp())}")
-    votes = await _votes(db, at) if check_votes and not priority else {}
+    votes = await _votes(db, at) if check_votes else {}
     action = priority or economy.activity(_choose(w, at, votes, rng))
     minutes = 15 if action == "eat" else rng.choice((15, 20, 25))
     local = as_shanghai_datetime(at)
@@ -323,17 +390,30 @@ async def _decide(
     else:
         line = _pick_line(LINES[action], last_line, rng)
     activity_lines = {**activity_lines, action: line}
-    if votes.get(action) or (
-        action == "study" and w.occupation != "unemployed" and votes.get("work")
-    ):
-        line = "听劝一次。" + line
+    outcome, top_vote, prefix = _attribute_decision(w, action, priority, votes, rng)
+    if prefix:
+        line = prefix + line
     # 同一时间片可能先发薪或扣费，动作日记独立占用一个版本。
     w.version += 1
+    decision_log = list(w.story_state.get("decision_log", []))
+    if outcome is not None:
+        decision_log.append(
+            {
+                "event_id": w.version,
+                "action": action,
+                "outcome": outcome,
+                "top_vote": top_vote,
+                "votes": sorted(votes.keys()),
+                "occurred_at": as_utc_datetime(at).isoformat(),
+            }
+        )
+        decision_log = decision_log[-DECISION_LOG_LIMIT:]
     w.story_state = {
         **w.story_state,
         "action_line": line,
         "activity_lines": activity_lines,
         "latest_event_id": w.version,
+        "decision_log": decision_log,
     }
     db.add(
         AfeiEvent(

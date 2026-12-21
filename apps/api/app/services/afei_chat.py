@@ -11,6 +11,8 @@ from app.models.afei import AfeiEvent, AfeiInteraction
 from app.schemas.afei_chat import AfeiChatReply, AfeiChatRequest, AfeiChatSource, AfeiChatTopic
 from app.services.afei import get_world, receipt
 from app.services.afei_economy import CAT, JOBS
+from app.services.afei_habits import describe_habits
+from app.services.afei_memory import UserImpression, load_impression
 from app.services.afei_voice import choose_topic, simulate_reply
 
 # 试聊只翻手边几页；公开日记的正常分页不受这里的上限影响。
@@ -41,6 +43,8 @@ class ChatContext:
     action: str
     participation: str | None
     followup: bool
+    impression: UserImpression | None = None
+    habits_summary: str | None = None
 
 
 def _event_source(entry: AfeiEvent) -> AfeiChatSource:
@@ -130,6 +134,7 @@ async def load_context(db: AsyncSession, uid: str, body: AfeiChatRequest) -> Cha
             kind="world", description=f"职业：{job} · 活动：{action}", occurred_at=w.last_tick_at
         )
 
+    impression = await load_impression(db, uid, w.version, utcnow())
     return ChatContext(
         topic=topic,
         source=source,
@@ -139,6 +144,8 @@ async def load_context(db: AsyncSession, uid: str, body: AfeiChatRequest) -> Cha
         action=w.current_action,
         participation=action_type,
         followup=followup,
+        impression=impression,
+        habits_summary=describe_habits(w.growth_state),
     )
 
 
@@ -158,4 +165,5 @@ def simulation(context: ChatContext) -> AfeiChatReply:
         action=context.action,
         participation=context.participation,
         followup=context.followup,
+        impression=context.impression,
     )

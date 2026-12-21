@@ -1,6 +1,7 @@
 """阿废角色卡与确定性模拟模型。只做文字表达，既不查库也不调用网络。"""
 
 from app.schemas.afei_chat import AfeiChatReply, AfeiChatRequest, AfeiChatSource, AfeiChatTopic
+from app.services.afei_memory import LONG_AWAY_DAYS, UserImpression
 
 # 人格：省电、嘴硬、心软；一到三句，笑点落在阿废自己身上，不拿用户开刀。
 PERSONA_VERSION = "afei-v1"
@@ -79,6 +80,28 @@ def choose_topic(body: AfeiChatRequest) -> tuple[AfeiChatTopic, bool]:
     return "casual", False
 
 
+def _impression_line(impression: UserImpression | None) -> str | None:
+    """只基于真实记录生成关系语气，无真实依据时返回 None。"""
+    if impression is None:
+        return None
+    prefix = f"{impression.nickname}，" if impression.nickname else ""
+    if impression.total_interactions <= 0:
+        if impression.nickname:
+            return f"{prefix}我记住怎么叫你了。坐一会儿也算熟人。"
+        return None
+    if impression.away_days >= LONG_AWAY_DAYS:
+        return f"{prefix}哟，还活着呢。隔了 {impression.away_days} 天才来，我还以为你也找到工作了。"
+    if impression.dominant_role == "nagger":
+        return f"{prefix}你来了？我刚打开招聘软件和书，真的。"
+    if impression.dominant_role == "feeder":
+        return f"{prefix}今天空手来的？之前没少受你投喂，我都记着呢。"
+    if impression.dominant_role == "entrepreneur" or impression.startup_supporter:
+        return f"{prefix}还记得以前劝我开摊的事吗？锅钱和账本我可一直盯着呢。"
+    if impression.night_owl:
+        return f"{prefix}又是半夜来串门。咱俩作息差不多，都属于节能待机型。"
+    return None
+
+
 def simulate_reply(
     topic: AfeiChatTopic,
     source: AfeiChatSource | None,
@@ -88,6 +111,7 @@ def simulate_reply(
     action: str,
     participation: str | None,
     followup: bool,
+    impression: UserImpression | None = None,
 ) -> AfeiChatReply:
     """只按已查到的事实和角色卡填充文字；没有依据时承认没查到。"""
     if topic == "privacy":
@@ -101,6 +125,8 @@ def simulate_reply(
             )
         elif followup:
             line = "日记和流水就记到这里。要我往下编，那算我在吹牛。"
+        elif topic == "personal" and (imp_line := _impression_line(impression)):
+            line = imp_line
         else:
             line = PARTICIPATION_REPLIES.get(
                 participation or "", "查到了，记录就在下面。原来你以前也来看过我。"
@@ -127,6 +153,8 @@ def simulate_reply(
             line = "日记里记了这一笔。你先看，我就不添油加醋了。"
     elif action == "sleep":
         line = "算你赶上我在梦里值班。要不坐会儿，声音小一点。"
+    elif topic == "casual" and impression and impression.away_days >= LONG_AWAY_DAYS:
+        line = f"哟，还活着呢。隔了 {impression.away_days} 天才来，我还以为你也找到工作了。"
     else:
         line = "问题不大，让我先躺会儿。你要是没急事，也可以在这儿坐一会儿。"
 

@@ -4,10 +4,27 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
 
-from app.api.v1.dependencies import CurrentUserDep, SessionDep, SettingsDep
+from app.api.v1.dependencies import (
+    CurrentUserDep,
+    OptionalCurrentUserDep,
+    SessionDep,
+    SettingsDep,
+)
 from app.db.base import utcnow
 from app.models.afei import AfeiProgress
-from app.schemas.afei import AfeiMe, AfeiPage, AfeiRequest, AfeiResult, AfeiUpdate
+from app.schemas.afei import (
+    AfeiAwaySummary,
+    AfeiLifeRecap,
+    AfeiMe,
+    AfeiPage,
+    AfeiPrivateMemory,
+    AfeiPrivateMemoryUpdate,
+    AfeiPropEvent,
+    AfeiRequest,
+    AfeiResult,
+    AfeiUpdate,
+    PropKey,
+)
 from app.schemas.afei_chat import (
     AfeiChatReply,
     AfeiChatRequest,
@@ -16,7 +33,7 @@ from app.schemas.afei_chat import (
     AfeiRoomReply,
 )
 from app.schemas.common import ApiResponse
-from app.services import afei, afei_cache, afei_chat, afei_model_preview
+from app.services import afei, afei_away, afei_cache, afei_chat, afei_memory, afei_model_preview
 
 router = APIRouter(prefix="/afei", tags=["afei"])
 Cursor = Annotated[int | None, Query(gt=0, le=9007199254740991)]
@@ -43,6 +60,81 @@ async def events(
     """公共日记按版本向前翻页。"""
     response.headers["Cache-Control"] = "no-store"
     return ApiResponse(data=await afei.history(session, None, before, limit, ledger=ledger))
+
+
+@router.get("/away")
+async def away(
+    response: Response,
+    session: SessionDep,
+    current_user: OptionalCurrentUserDep,
+    since_version: Cursor = None,
+) -> ApiResponse[AfeiAwaySummary]:
+    """「你不在的时候」缺席简报；登录时附带本人上次建议的真实回响。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    uid = current_user.id if current_user is not None else None
+    return ApiResponse(data=await afei_away.away_summary(session, uid, since_version))
+
+
+@router.get("/props/{prop_key}/event")
+async def prop_event(
+    prop_key: PropKey,
+    response: Response,
+    session: SessionDep,
+) -> ApiResponse[AfeiPropEvent]:
+    """点击房间物件时回看造成当前状态的真实历史日记。"""
+    response.headers["Cache-Control"] = "no-store"
+    return ApiResponse(data=await afei_away.prop_event(session, prop_key))
+
+
+@router.get("/recap")
+async def recap(
+    response: Response,
+    session: SessionDep,
+) -> ApiResponse[AfeiLifeRecap]:
+    """V1.0 公开人生档案回放，不包含任何个人账号或私人记忆。"""
+    response.headers["Cache-Control"] = "no-store"
+    return ApiResponse(data=await afei_away.life_recap(session))
+
+
+@router.get("/me/memory")
+async def my_memory(
+    response: Response,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> ApiResponse[AfeiPrivateMemory]:
+    """查看当前登录用户的可控私人记忆与行为印象。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    world = await afei.get_world(session)
+    return ApiResponse(data=await afei_memory.get_private_memory(session, current_user.id, world.version))
+
+
+@router.put("/me/memory")
+async def update_my_memory(
+    body: AfeiPrivateMemoryUpdate,
+    response: Response,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> ApiResponse[AfeiPrivateMemory]:
+    """更新当前登录用户允许阿废记住的称呼与短备注。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    world = await afei.get_world(session)
+    return ApiResponse(
+        data=await afei_memory.save_private_memory(session, current_user.id, world.version, body)
+    )
+
+
+@router.delete("/me/memory")
+async def clear_my_memory(
+    response: Response,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> ApiResponse[AfeiPrivateMemory]:
+    """清空当前登录用户主动留下的私人记忆。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    world = await afei.get_world(session)
+    return ApiResponse(
+        data=await afei_memory.delete_private_memory(session, current_user.id, world.version)
+    )
 
 
 @router.get("/me")

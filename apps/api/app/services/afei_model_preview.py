@@ -131,11 +131,15 @@ async def _complete(gateway: _Gateway, context: ChatContext, body: AfeiModelPrev
     """只发一次有总时限的兼容请求，不转发账号标识、凭据或控制工具。"""
     # 流水内部 ID 只在主站响应中使用，不需要随文字资料发送到网关。
     fact = context.source.model_dump(exclude={"record_id"}) if context.source else None
-    prompt = {
+    prompt: dict[str, object] = {
         "topic": context.topic,
         "source": serialize_api_datetimes(fact),
         "message": body.message,
     }
+    if context.impression and context.impression.summary_line:
+        prompt["user_impression"] = context.impression.summary_line
+    if context.habits_summary:
+        prompt["afei_habits"] = context.habits_summary
     # Luna 的上限字段与旧模型不同；同名回环模拟也验证这一真实协议。
     output_limit_key = "max_completion_tokens" if gateway.model == LUNA_MODEL else "max_tokens"
     wire = {
