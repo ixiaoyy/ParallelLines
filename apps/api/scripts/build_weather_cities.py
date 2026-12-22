@@ -96,7 +96,7 @@ def ranges(source: Path, version: int, names: dict, cities: dict) -> bytearray:
     return data
 
 
-def write_cities(cities: dict, domestic: set, indexes: dict) -> None:
+def write_cities(cities: dict, domestic: set, indexes: dict, *, output: Path = OUTPUT) -> None:
     """国内仅保留地址库里有对应关系的城市，排除上海黄浦等区级驻地。"""
     matched = set()
     for version, data in indexes.items():
@@ -104,19 +104,19 @@ def write_cities(cities: dict, domestic: set, indexes: dict) -> None:
         matched.update(int.from_bytes(data[i - 4 : i]) for i in range(width, len(data) + 1, width))
     for key in domestic - matched:
         cities.pop(key, None)
-    (OUTPUT / "cities.json").write_text(
+    (output / "cities.json").write_text(
         json.dumps(cities, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8"
     )
 
 
-def build(source: Path) -> None:
-    """完整校验两类地址后一次输出同版城市表与索引，运行时无需下载。"""
+def build(source: Path, *, output: Path = OUTPUT) -> None:
+    """完整校验两类地址后输出同版城市表与索引；交接工具指定新目录，原命令仍写原位置。"""
     cities, names, domestic = read_cities(source)
     indexes = {v: ranges(source, v, names, cities) for v in (4, 6)}
-    OUTPUT.mkdir(exist_ok=True)
+    output.mkdir(exist_ok=True)
     for version, data in indexes.items():
-        (OUTPUT / f"ipv{version}.bin").write_bytes(data)
-    write_cities(cities, domestic, indexes)
+        (output / f"ipv{version}.bin").write_bytes(data)
+    write_cities(cities, domestic, indexes, output=output)
 
 
 if __name__ == "__main__":

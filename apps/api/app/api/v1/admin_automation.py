@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 
 from app.api.v1 import workspace_ai
+from app.api.v1.admin_operations import task_router
 from app.api.v1.dependencies import CurrentUserDep, SessionDep, SettingsDep, TokenDep
 from app.core.exceptions import AppError, PermissionDeniedError
 from app.core.permissions import is_admin
@@ -305,3 +306,4 @@ async def assistant(
 
 
 router.include_router(operations)
+router.include_router(task_router)

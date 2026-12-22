@@ -1935,6 +1935,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_Board_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_CandidateItem_": {
         "additionalProperties": true,
         "type": "object"
@@ -2259,6 +2263,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_Ticket_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_TokenPair_": {
         "additionalProperties": true,
         "type": "object"
@@ -2423,6 +2431,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_int_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_list_AdminBackgroundJobLogResponse__": {
         "additionalProperties": true,
         "type": "object"
@@ -2564,6 +2576,10 @@
         "type": "object"
       },
       "ApiResponse_list_TagResponse__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_list_Ticket__": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -3026,6 +3042,51 @@
           }
         },
         "title": "BadgeRevokeRequest",
+        "type": "object"
+      },
+      "Board": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "network": {
+            "title": "Network",
+            "type": "boolean"
+          },
+          "slots": {
+            "items": {
+              "enum": [
+                "10:00",
+                "14:00",
+                "18:00"
+              ],
+              "type": "string"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "generated_at",
+          "items",
+          "slots",
+          "network"
+        ],
+        "title": "Board",
         "type": "object"
       },
       "BoardCreateRequest": {
@@ -6319,6 +6380,24 @@
         "title": "DailyReportSessionStartRequest",
         "type": "object"
       },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "cancel"
+            ],
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
       "DjAdminItem": {
         "properties": {
           "answer": {
@@ -7429,6 +7508,218 @@
           }
         },
         "title": "EmailPreferenceUpdateRequest",
+        "type": "object"
+      },
+      "Entry": {
+        "properties": {
+          "actions": {
+            "items": {
+              "enum": [
+                "review",
+                "prepare",
+                "publish",
+                "rollback",
+                "repair",
+                "refresh"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "controlled": {
+            "default": false,
+            "title": "Controlled",
+            "type": "boolean"
+          },
+          "entry": {
+            "title": "Entry",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "heartbeat": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "enum": [
+              "channel",
+              "interval",
+              "event",
+              "host",
+              "offline",
+              "project",
+              "cache",
+              "source",
+              "retired"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next At"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "observation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Observation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "enum": [
+                  "host",
+                  "actions",
+                  "desktop"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "schedule": {
+            "title": "Schedule",
+            "type": "string"
+          },
+          "slots": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "10:00",
+                    "14:00",
+                    "18:00"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slots"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "games",
+                  "game_origins",
+                  "covers",
+                  "toolbox",
+                  "hot_lists",
+                  "project_versions",
+                  "project_licenses",
+                  "sites",
+                  "community",
+                  "selection"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ticket"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "group",
+          "owner",
+          "entry",
+          "mode",
+          "note",
+          "schedule"
+        ],
+        "title": "Entry",
         "type": "object"
       },
       "ErrorPayload": {
@@ -10935,6 +11226,78 @@
         "title": "OAuthProviderResponse",
         "type": "object"
       },
+      "Observation": {
+        "additionalProperties": false,
+        "properties": {
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next At"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{7,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,18}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          },
+          "status": {
+            "enum": [
+              "enabled",
+              "disabled",
+              "running",
+              "pending",
+              "healthy",
+              "failed",
+              "unknown",
+              "succeeded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Observation",
+        "type": "object"
+      },
       "PasswordResetConfirmRequest": {
         "properties": {
           "email": {
@@ -12296,6 +12659,62 @@
         "title": "PushSubscriptionStateResponse",
         "type": "object"
       },
+      "Receipt": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "maximum": 1000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "result": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "skipped"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{7,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,18}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
       "RefreshRequest": {
         "properties": {
           "refresh_token": {
@@ -12376,6 +12795,34 @@
           "resend_after_seconds"
         ],
         "title": "RegistrationStartResponse",
+        "type": "object"
+      },
+      "Request": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "review",
+              "prepare",
+              "publish",
+              "rollback",
+              "repair",
+              "refresh"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "batch": {
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
+            "title": "Batch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch",
+          "action"
+        ],
+        "title": "Request",
         "type": "object"
       },
       "ResendVerificationRequest": {
@@ -13784,6 +14231,35 @@
         "title": "SiteSettingUpdateRequest",
         "type": "object"
       },
+      "SlotChange": {
+        "additionalProperties": false,
+        "properties": {
+          "slots": {
+            "items": {
+              "enum": [
+                "10:00",
+                "14:00",
+                "18:00"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Slots",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "slots"
+        ],
+        "title": "SlotChange",
+        "type": "object"
+      },
       "SpaceChecklistItem": {
         "properties": {
           "done": {
@@ -15067,6 +15543,101 @@
           "topic_count"
         ],
         "title": "TagResponse",
+        "type": "object"
+      },
+      "Ticket": {
+        "properties": {
+          "action": {
+            "enum": [
+              "review",
+              "prepare",
+              "publish",
+              "rollback",
+              "repair",
+              "refresh"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "batch": {
+            "title": "Batch",
+            "type": "string"
+          },
+          "claimed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Receipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "task",
+          "batch",
+          "action",
+          "status",
+          "created_at",
+          "claimed_at",
+          "finished_at",
+          "receipt"
+        ],
+        "title": "Ticket",
         "type": "object"
       },
       "TodoDraft": {
@@ -19744,6 +20315,279 @@
           }
         ],
         "summary": "List Sources",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/tasks": {
+      "get": {
+        "description": "原任务状态不依赖启用控制权。",
+        "operationId": "task_overview_api_v1_admin_automation_tasks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Board_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Task Overview",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/tasks/{key}/slots": {
+      "put": {
+        "description": "只修改原内容执行器时段子集。",
+        "operationId": "change_channel_api_v1_admin_automation_tasks__key__slots_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[a-z0-9_]+$",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_int_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Change Channel",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/tasks/{key}/tickets": {
+      "get": {
+        "description": "逐页回看原执行者回执，每次最多 20 条加一条游标证据。",
+        "operationId": "task_history_api_v1_admin_automation_tasks__key__tickets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[a-z0-9_]+$",
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_Ticket__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Task History",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "固定动作申请；仅已确认的榜单刷新在当前请求执行。",
+        "operationId": "request_operation_api_v1_admin_automation_tasks__key__tickets_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[a-z0-9_]+$",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Ticket_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Request Operation",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/automation/tickets/{ident}": {
+      "put": {
+        "description": "批准交接或撤回尚未领取的批次。",
+        "operationId": "review_operation_api_v1_admin_automation_tickets__ident__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ident",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Ident",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Ticket_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Review Operation",
         "tags": [
           "admin"
         ]

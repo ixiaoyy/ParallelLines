@@ -75,7 +75,7 @@
   .admin-console-shell__nav {
     overflow-y: auto; scrollbar-width: thin; scrollbar-color: #495870 transparent;
     position: relative; min-height: 0; padding: 14px 13px;
-    grid-auto-rows: max-content; align-content: start; gap: 3px;
+    grid-auto-rows: max-content; align-content: start; gap: 2px;
     flex: 1;
   }
   .admin-console-shell__group {
@@ -85,7 +85,7 @@
   }
   .admin-console-shell__nav-item {
     color: var(--admin-text);
-    min-height: clamp(35px, 3.95dvh, 44px);
+    min-height: clamp(34px, 3.78dvh, 44px);
     gap: 12px; padding: 0 13px; border-radius: 8px; font-size: 14px;
     &::before { display: none; }
     .anticon { font-size: 17px; }

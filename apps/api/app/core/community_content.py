@@ -9,6 +9,8 @@ class CommunityContentSettings(BaseSettings):
 
     enabled: bool = False
     start_at: datetime | None = None
+    # 默认不读新表，不影响未升级的独立 worker。
+    control_enabled: bool = False
     model_config = SettingsConfigDict(
         env_prefix="COMMUNITY_CONTENT_", env_file=".env", extra="ignore"
     )

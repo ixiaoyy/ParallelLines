@@ -3,6 +3,8 @@ FROM ${BASE_IMAGE}
 
 # 生产使用已核实的现用 API 镜像为基底，只覆盖本项文件，不携带其他工作区变更。
 COPY app/core/community_content.py /app/app/core/community_content.py
+COPY app/models/operation.py /app/app/models/operation.py
+COPY app/services/community_control.py /app/app/services/community_control.py
 COPY app/services/community_schedule.py /app/app/services/community_schedule.py
 COPY app/services/scheduled_content.py /app/app/services/scheduled_content.py
 COPY app/services/overseas_content.py /app/app/services/overseas_content.py

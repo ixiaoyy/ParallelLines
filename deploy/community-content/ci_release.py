@@ -59,7 +59,52 @@ def restore(record):
     r.save(record)
 
 
-def apply(files):
+# 新交接只增加策略模块和表映射，历史 13 文件版本仍可恢复。
+BASE_FILES = {
+    "app/core/community_content.py",
+    "app/services/community_schedule.py",
+    "app/services/scheduled_content.py",
+    "app/services/overseas_content.py",
+    "app/services/account_commands.py",
+    "app/services/living_forum.py",
+    "app/services/daily_reading.py",
+    "app/services/daily_reading_provider.py",
+    "app/workers/community_content.py",
+    "app/workers/community_content_health.py",
+    "scripts/collect_weibo_hot_search.py",
+    "scripts/plan_living_forum_day.py",
+    "scripts/publish_daily_reading.py",
+}
+CONTROL_FILES = {"app/models/operation.py", "app/services/community_control.py"}
+
+
+def verify_files(files, enable_control):
+    """限定原清单或完整新清单；不接受只交付一半的新模块。"""
+    names = set(files)
+    require(len(files) == len(names) and (
+        names == BASE_FILES | CONTROL_FILES or (not enable_control and names == BASE_FILES)
+    ), "incomplete_content_package")
+
+
+def require_control_schema(container):
+    """只在申请开通控制时，以现用内容实例核对新表可读；失败不停止旧实例。"""
+    probe = (
+        "import asyncio;from sqlalchemy import text;"
+        "from app.db.session import AsyncSessionLocal,engine\n"
+        "async def check():\n"
+        " async with AsyncSessionLocal() as s:\n"
+        "  await s.execute(text('SELECT task_key,version,slots,heartbeat_at,observation "
+        "FROM operation_policies LIMIT 0'))\n"
+        "  await s.execute(text('SELECT task_key,batch,status FROM task_operations LIMIT 0'))\n"
+        "  await s.rollback()\n"
+        " await engine.dispose()\n"
+        "asyncio.run(asyncio.wait_for(check(),10));print('ready')"
+    )
+    require(docker("exec",container,"python","-B","-c",probe,timeout=18)=="ready",
+            "control_schema_not_ready")
+
+
+def apply(files, *, enable_control=False):
     """校验挂载和导入，保留上传及运行参数，只在内容队列空闲时切换。"""
     old = r.inspect(r.NAME)
     require(old and old["Image"] == BASE and old["HostConfig"]["RestartPolicy"]["Name"] == "unless-stopped"
@@ -68,6 +113,11 @@ def apply(files):
     expected = {"/app/" + f: hashlib.sha256((ROOT / f).read_bytes()).hexdigest() for f in files}
     previous = Path(old["Config"]["Labels"].get(LABEL, ""))
     planned = copy.deepcopy(old)
+    # 原部署不自动开启；首次显式接入必须已由运维复核 0131 和原执行器归属。
+    if enable_control:
+        require_control_schema(old["Id"])
+        env = [v for v in planned["Config"]["Env"] if not v.startswith("COMMUNITY_CONTENT_CONTROL_ENABLED=")]
+        planned["Config"]["Env"] = [*env, "COMMUNITY_CONTENT_CONTROL_ENABLED=true"]
     mounts = planned["HostConfig"]["Mounts"]
     for item in list(mounts):
         target = item["Target"]
@@ -80,7 +130,7 @@ def apply(files):
     if previous.parent == r.RELEASE_BASE and previous.name.startswith("ci-"):
         prior = json.loads((previous / "rollout.json").read_text())
         require(prior["phase"] == "active" and prior["new_id"] == old["Id"], "receipt_drift")
-        if prior["files"] == expected:
+        if prior["files"] == expected and planned["Config"]["Env"] == old["Config"]["Env"]:
             print("community unchanged")
             return
     else:
@@ -93,7 +143,8 @@ def apply(files):
         mounts.append({"Type": "bind", "Source": path, "Target": "/app/" + f, "ReadOnly": True})
     docker("run", "--rm", "--network=none", "--read-only", "--tmpfs", "/tmp", *flags, BASE,
            "python", "-B", "-c", "from app.services.account_commands import build_provisioned_user;"
-           "import app.services.living_forum, app.services.scheduled_content, app.workers.community_content",
+           "import app.services.living_forum, app.services.scheduled_content, app.workers.community_content"
+           + (";import app.services.community_control" if CONTROL_FILES.issubset(files) else ""),
            timeout=75)
     record = {"transaction": ROOT.name, "old_id": old["Id"], "new_image": BASE,
               "phase": "prepared", "files": expected}
@@ -125,13 +176,14 @@ if __name__ == "__main__":
     require(ROOT.parent == r.RELEASE_BASE and re.fullmatch(r"ci-[a-f0-9]{40}-[0-9]+-[0-9]+", ROOT.name),
             "unexpected_release_directory")
     files = re.findall(r"^COPY (\S+) /app/\1$", (ROOT / "Dockerfile").read_text(), re.M)
-    require(len(files) == 13 and len(set(files)) == 13, "incomplete_content_package")
+    enable = sys.argv[1:] == ["--enable-control"]
+    verify_files(files, enable)
     r.RELEASES[ROOT.name] = (tuple(files), "previous_release_restored")
     r.select_release(ROOT)
     with r.mutation_lock():
         if sys.argv[1:] == ["recover"]:
             restore(json.loads(r.RECORD.read_text()))
-        elif not sys.argv[1:] and not r.RECORD.exists():
-            apply(files)
+        elif (not sys.argv[1:] or enable) and not r.RECORD.exists():
+            apply(files, enable_control=enable)
         else:
             raise r.RolloutError("invalid_release_request")

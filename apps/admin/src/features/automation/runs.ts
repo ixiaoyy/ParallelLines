@@ -6,6 +6,7 @@ export type Run = ApiSchema<"RunSummary">;
 type Filters = { status: string; queue: string; task: string; before: string };
 
 export const tasks: Record<string, string> = {
+  project_verified_account: "跨站账号开户",
   automation_run: "自动化流程", community_content_slot: "圈子时段任务", afei_life_tick: "阿废世界推进",
   cleanup_expired_uploads: "清理临时上传", cleanup_expired_sessions: "清理过期会话",
   create_notification: "创建站内通知", send_notification_email: "发送通知邮件",
@@ -15,6 +16,7 @@ export const tasks: Record<string, string> = {
   publish_living_forum_day: "旧圈子发布", publish_daily_reading: "旧读书发布",
 };
 export const queues: Record<string, string> = {
+  account_projection: "跨站账号",
   community_content: "圈子内容", maintenance: "系统维护", mail: "邮件", notifications: "站内通知",
   webhooks: "外部投递", default: "通用队列",
 };

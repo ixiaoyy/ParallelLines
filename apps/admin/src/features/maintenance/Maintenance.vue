@@ -16,7 +16,7 @@ const checks: Source[] = ["games", "game_origins", "covers", "toolbox", "sites",
 
 <template>
   <section class="flow-space maintenance-page">
-    <header class="flow-head"><div><small>{{ t("用户与系统") }}</small><h1>{{ t("项目维护") }}</h1></div></header>
+    <header class="flow-head"><div><small>{{ t("用户与系统") }}</small><h1>{{ t("项目维护") }}</h1></div><RouterLink to="/automation/tasks">{{ t("任务总览") }} →</RouterLink></header>
     <nav :aria-label="t('项目维护')">
       <RouterLink v-for="(label,key) in sections" :key="key" :aria-current="tab === key ? 'page' : undefined"
         :to="{ query: {view: key} }">{{ t(label) }}</RouterLink>

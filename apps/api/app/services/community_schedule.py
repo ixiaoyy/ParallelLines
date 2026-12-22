@@ -62,13 +62,24 @@ def parse_content_payload(payload: dict[str, object]) -> tuple[str, datetime]:
 
 
 async def enqueue_content_slots(
-    service: BackgroundJobService, *, now: datetime, start_at: datetime
+    service: BackgroundJobService,
+    *,
+    now: datetime,
+    start_at: datetime,
+    policies: dict[str, list[str]] | None = None,
 ) -> int:
     """沿用现有队列唯一幂等键，为六项内容任务分别安排当前新时段；不触及旧队列。"""
 
     count = 0
     for scheduled in due_content_slots(now, start_at):
         for channel in CONTENT_CHANNELS:
+            # 只影响尚未入队的时段。已入队的重试、幂等键和过期保护完全沿用原入口。
+            if (
+                policies
+                and channel in policies
+                and scheduled.strftime("%H:%M") not in policies[channel]
+            ):
+                continue
             await service.enqueue(
                 CONTENT_TASK,
                 queue=CONTENT_QUEUE,

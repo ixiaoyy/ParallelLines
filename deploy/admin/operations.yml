@@ -1,0 +1,5 @@
+# 仅在已登记管理中心的 API 激活操作与回执。内容执行器另行授权切换。
+services:
+  api:
+    environment:
+      ADMIN_OPERATIONS_ENABLED: "true"

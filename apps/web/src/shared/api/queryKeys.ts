@@ -63,6 +63,8 @@ export const queryKeys = {
     ["admin", "fablespace", "access-grants", params] as const,
   adminSystem: ["admin", "system"] as const,
   automationModel: ["admin", "automation", "model"] as const,
+  operationBoard: ["admin", "operation-board"] as const,
+  operationTickets: (key: string, before: string) => ["admin", "operation-tickets", key, before] as const,
   automationSources: ["admin", "automation", "sources"] as const,
   workflows: ["admin", "automation", "workflows"] as const,
   workflowPage: (query: string) => ["admin", "automation", "workflows", "page", query] as const,

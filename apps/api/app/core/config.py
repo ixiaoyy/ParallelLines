@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     admin_automation_enabled: bool = False
     admin_automation_network_enabled: bool = False
     admin_automation_ai_enabled: bool = False
+    # 原任务总览默认只读；0131 和原执行器就绪后才启用策略、采样及申请。
+    admin_operations_enabled: bool = False
 
     # Disabled until the owner approves the separate OP/client trust setup.
     chat_sso_enabled: bool = False

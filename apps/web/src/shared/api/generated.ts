@@ -343,6 +343,9 @@ export interface components {
     ApiResponse_BackupRestoreResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_Board_: {
+      [key: string]: unknown;
+    };
     ApiResponse_BoardDetailResponse_: {
       [key: string]: unknown;
     };
@@ -493,6 +496,9 @@ export interface components {
     ApiResponse_InboundEmailResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_int_: {
+      [key: string]: unknown;
+    };
     ApiResponse_InteractionStateResponse_: {
       [key: string]: unknown;
     };
@@ -608,6 +614,9 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_list_TagResponse__: {
+      [key: string]: unknown;
+    };
+    ApiResponse_list_Ticket__: {
       [key: string]: unknown;
     };
     ApiResponse_list_TopicResponse__: {
@@ -746,6 +755,9 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_str_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_Ticket_: {
       [key: string]: unknown;
     };
     ApiResponse_TokenPair_: {
@@ -933,6 +945,13 @@ export interface components {
     };
     BadgeRevokeRequest: {
       reason?: string | null;
+    };
+    Board: {
+      enabled: boolean;
+      generated_at: string;
+      items: Array<components["schemas"]["Entry"]>;
+      network: boolean;
+      slots: Array<"10:00" | "14:00" | "18:00">;
     };
     BoardCreateRequest: {
       allowed_tags?: Array<string>;
@@ -1421,6 +1440,9 @@ export interface components {
       tomorrow_plan?: Array<string>;
       work_date: string;
     };
+    Decision: {
+      decision: "approve" | "cancel";
+    };
     DjAdminItem: {
       answer: string;
       attribution: string;
@@ -1610,6 +1632,29 @@ export interface components {
       notify_topic_new_post?: boolean | null;
       quiet_hours_end?: number | null;
       quiet_hours_start?: number | null;
+    };
+    Entry: {
+      actions?: Array<"review" | "prepare" | "publish" | "rollback" | "repair" | "refresh">;
+      controlled?: boolean;
+      entry: string;
+      group: string;
+      heartbeat?: string | null;
+      key: string;
+      label: string;
+      latest?: components["schemas"]["RunSummary"] | null;
+      mode: "channel" | "interval" | "event" | "host" | "offline" | "project" | "cache" | "source" | "retired";
+      next_at?: string | null;
+      note: string;
+      observation?: components["schemas"]["Observation"] | null;
+      origin?: "host" | "actions" | "desktop" | null;
+      owner: string;
+      schedule: string;
+      slots?: Array<"10:00" | "14:00" | "18:00"> | null;
+      source?: "games" | "game_origins" | "covers" | "toolbox" | "hot_lists" | "project_versions" | "project_licenses" | "sites" | "community" | "selection" | null;
+      stale?: boolean;
+      task?: string | null;
+      ticket?: components["schemas"]["Ticket"] | null;
+      version?: number;
     };
     ErrorPayload: {
       code: string;
@@ -2152,6 +2197,13 @@ export interface components {
     OAuthProviderResponse: {
       providers: Array<string>;
     };
+    Observation: {
+      last_at?: string | null;
+      next_at?: string | null;
+      revision?: string | null;
+      run?: string | null;
+      status: "enabled" | "disabled" | "running" | "pending" | "healthy" | "failed" | "unknown" | "succeeded";
+    };
     PasswordResetConfirmRequest: {
       email?: string | null;
       new_password: string;
@@ -2412,6 +2464,12 @@ export interface components {
       subscription?: components["schemas"]["PushSubscriptionResponse"] | null;
       supported?: boolean;
     };
+    Receipt: {
+      count?: number | null;
+      result: "succeeded" | "failed" | "skipped";
+      revision?: string | null;
+      run?: string | null;
+    };
     RefreshRequest: {
       refresh_token: string;
     };
@@ -2426,6 +2484,10 @@ export interface components {
       expires_in_seconds: number;
       resend_after_seconds: number;
       verification_required?: boolean;
+    };
+    Request: {
+      action: "review" | "prepare" | "publish" | "rollback" | "repair" | "refresh";
+      batch: string;
     };
     ResendVerificationRequest: {
       email: string;
@@ -2637,6 +2699,10 @@ export interface components {
     SiteSettingUpdateRequest: {
       value: unknown;
     };
+    SlotChange: {
+      slots: Array<"10:00" | "14:00" | "18:00">;
+      version: number;
+    };
     SpaceChecklistItem: {
       done?: boolean;
       id: string;
@@ -2834,6 +2900,18 @@ export interface components {
       name: string;
       slug: string;
       topic_count: number;
+    };
+    Ticket: {
+      action: "review" | "prepare" | "publish" | "rollback" | "repair" | "refresh";
+      batch: string;
+      claimed_at: string | null;
+      created_at: string;
+      finished_at: string | null;
+      id: string;
+      job_id?: string | null;
+      receipt: components["schemas"]["Receipt"] | null;
+      status: string;
+      task: string;
     };
     TodoDraft: {
       items: Array<components["schemas"]["TodoItem"]>;
@@ -3466,6 +3544,19 @@ export interface paths {
     };
     "/api/v1/admin/automation/sources": {
       get: { response: components["schemas"]["ApiResponse_WorkflowCapabilities_"]; operationId: "list_sources_api_v1_admin_automation_sources_get" };
+    };
+    "/api/v1/admin/automation/tasks": {
+      get: { response: components["schemas"]["ApiResponse_Board_"]; operationId: "task_overview_api_v1_admin_automation_tasks_get" };
+    };
+    "/api/v1/admin/automation/tasks/{key}/slots": {
+      put: { response: components["schemas"]["ApiResponse_int_"]; operationId: "change_channel_api_v1_admin_automation_tasks__key__slots_put" };
+    };
+    "/api/v1/admin/automation/tasks/{key}/tickets": {
+      get: { response: components["schemas"]["ApiResponse_list_Ticket__"]; operationId: "task_history_api_v1_admin_automation_tasks__key__tickets_get" };
+      post: { response: components["schemas"]["ApiResponse_Ticket_"]; operationId: "request_operation_api_v1_admin_automation_tasks__key__tickets_post" };
+    };
+    "/api/v1/admin/automation/tickets/{ident}": {
+      put: { response: components["schemas"]["ApiResponse_Ticket_"]; operationId: "review_operation_api_v1_admin_automation_tickets__ident__put" };
     };
     "/api/v1/admin/automation/workflows": {
       get: { response: components["schemas"]["ApiResponse_WorkflowPage_"]; operationId: "list_workflows_api_v1_admin_automation_workflows_get" };

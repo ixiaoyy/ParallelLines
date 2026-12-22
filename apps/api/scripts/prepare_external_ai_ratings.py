@@ -270,18 +270,17 @@ def prepare_bundles(document: dict) -> list[AiImportBundle]:
     return bundles
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", type=Path)
-    parser.add_argument("--output-dir", required=True, type=Path)
-    args = parser.parse_args()
-    raw = args.input.read_bytes()
+def export_bundles(source: Path, output: Path, *, max_bundles: int | None = None) -> dict:
+    """转换并生成原版清单，返回批次信息。仅交接工具指定额外数量上限。"""
+    raw = source.read_bytes()
     document = _object(json.loads(raw.decode("utf-8")), "source package")
     bundles = prepare_bundles(document)
+    if max_bundles is not None and not 0 < len(bundles) <= max_bundles:
+        raise ValueError("invalid_bundle_count")
     pending = {f"{bundle.batch.id}.json": bundle.model_dump_json(indent=2) + "\n"
                for bundle in bundles}
     manifest = {
-        "source_package": args.input.name,
+        "source_package": source.name,
         "source_package_sha256": hashlib.sha256(raw).hexdigest(),
         "rule_version": bundles[0].rule.version,
         "weight_version": bundles[0].weight_scheme.version,
@@ -293,12 +292,21 @@ def main() -> None:
     }
     pending["manifest.json"] = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
     for name, content in pending.items():
-        target = args.output_dir / name
+        target = output / name
         if target.exists() and target.read_text(encoding="utf-8") != content:
             raise FileExistsError(f"refusing to overwrite changed prepared output: {target}")
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
     for name, content in pending.items():
-        (args.output_dir / name).write_text(content, encoding="utf-8")
+        (output / name).write_text(content, encoding="utf-8")
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    args = parser.parse_args()
+    manifest = export_bundles(args.input, args.output_dir)
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
 
 

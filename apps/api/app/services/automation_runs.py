@@ -13,9 +13,10 @@ from app.schemas.admin_automation import RunDetail, RunEvent, RunPage, RunSummar
 from app.schemas.automation_workflows import WorkflowStep
 from app.services.community_schedule import CONTENT_CHANNELS, CONTENT_TASK
 
-QUEUES = {"community_content", "default", "maintenance", "mail", "notifications", "webhooks"}
+QUEUES = {"account_projection", "community_content", "default", "maintenance", "mail", "notifications", "webhooks"}
 TASKS = {
     CONTENT_TASK,
+    "project_verified_account",
     "automation_run",
     "afei_life_tick",
     "cleanup_expired_uploads",

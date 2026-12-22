@@ -73,6 +73,7 @@ async function toggle(flow: Workflow) {
     <header v-if="!editing" class="flow-head">
       <div><small>{{ t("自动化中心") }}</small><h1>{{ t(schedules ? "执行计划" : "工作流") }}</h1></div>
       <div class="flow-buttons">
+        <RouterLink v-if="schedules" to="/automation/tasks">{{ t("原任务时段与状态") }} →</RouterLink>
         <UiButton tone="subtle" @click="refresh"><ReloadOutlined /> {{ t("刷新") }}</UiButton>
         <UiButton v-if="catalog.data.value?.enabled" @click="$router.push('/automation/sources')"><PlusOutlined /> {{ t("新建工作流") }}</UiButton>
       </div>
@@ -94,7 +95,7 @@ async function toggle(flow: Workflow) {
       <template v-else>
         <div v-if="!list.data.value?.items.length" class="flow-empty">
           <component :is="schedules ? ScheduleOutlined : BranchesOutlined" aria-hidden="true" />
-          <h2>{{ t(schedules ? "暂无每日执行计划" : "还没有工作流") }}</h2>
+          <h2>{{ t(schedules ? "工作流暂未设置每日计划" : "还没有工作流") }}</h2>
           <p>{{ t(schedules ? "在工作流中设置每日执行时间，保存后再启用。" : "选择来源，添加筛选规则，先预览差异再提交。") }}</p>
           <RouterLink to="/automation/sources">{{ t("选择数据源") }} →</RouterLink>
         </div>

@@ -61,6 +61,7 @@ from app.models.moderation import (
     SpamAction,
 )
 from app.models.news import FrontierNewsAiRun, FrontierNewsItem, FrontierNewsSource
+from app.models.operation import TaskOperation, TaskPolicy
 from app.models.product_access import ProductAccessGrant
 from app.models.push import PushSubscription
 from app.models.search import SearchDocument, SearchLog
@@ -106,6 +107,8 @@ __all__ = [
     "AutomationCandidate",
     "AutomationRevision",
     "AutomationWorkflow",
+    "TaskOperation",
+    "TaskPolicy",
     "BackgroundJob",
     "BackgroundJobLog",
     "Board",

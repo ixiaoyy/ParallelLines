@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import type { RouteRecordRaw } from "vue-router";
 import {
   AppstoreOutlined, BarChartOutlined, InboxOutlined, FolderOpenOutlined,
-  ToolOutlined, ScheduleOutlined, BranchesOutlined, DatabaseOutlined, AuditOutlined,
+  UnorderedListOutlined, ToolOutlined, ScheduleOutlined, BranchesOutlined, DatabaseOutlined, AuditOutlined,
   HistoryOutlined, ReadOutlined, SafetyCertificateOutlined, UserOutlined, CommentOutlined, SettingOutlined,
 } from "@ant-design/icons-vue";
 import { CALLBACK_PATH, SITE_LINKS, mainAuthOrigin, topicDetailPath, loadUnifiedCallback } from "@management";
@@ -15,6 +15,7 @@ export const pages = [
   { name: "catalog", path: "/games/catalog", section: "内容与游戏", label: "目录管理", icon: FolderOpenOutlined, load: () => import("./features/catalog/CatalogAdminPage.vue"), tab: "catalog" },
   { name: "dongjing", path: "/dongjing", section: "内容与游戏", label: "什么动静", icon: ReadOutlined, load: () => import("./features/dongjing/DongjingAdminPage.vue") },
   { name: "admin-moderation", path: "/moderation", section: "内容与游戏", label: "审核与举报", short: "审核", icon: SafetyCertificateOutlined, load: () => import("./features/moderation/ModerationPage.vue"), moderation: true },
+  { name: "automation-tasks", path: "/automation/tasks", section: "自动化中心", label: "任务总览", short: "总览", icon: UnorderedListOutlined, load: () => import("./features/operations/TaskBoard.vue") },
   { name: "automation-flows", path: "/automation/workflows", section: "自动化中心", label: "工作流", icon: BranchesOutlined, load: () => import("./features/automation/Workflows.vue") },
   { name: "automation-sources", path: "/automation/sources", section: "自动化中心", label: "数据源", icon: DatabaseOutlined, load: () => import("./features/automation/Sources.vue") },
   { name: "automation-schedules", path: "/automation/schedules", section: "自动化中心", label: "执行计划", short: "计划", icon: ScheduleOutlined, load: () => import("./features/automation/Workflows.vue") },

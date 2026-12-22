@@ -5,7 +5,7 @@ test("跨站接续并使用全部九页，投稿审核和反馈冲突保留原�
   const state = await setup(page, "admin");
   const navigation = page.locator("#admin-console-navigation nav");
   await page.goto(admin + "/");
-  await expect(navigation.getByRole("link")).toHaveCount(15);
+  await expect(navigation.getByRole("link")).toHaveCount(16);
   await expect(page.locator(".admin-summary-strip")).toContainText("103");
   await expect(page.locator(".task-line[href]")).toHaveCount(5);
   await expect(page.locator(".task-ring strong")).toHaveText("6");
@@ -118,7 +118,7 @@ test("窄屏抽屉可达全部菜单，切页恢复焦点并可查看投稿", as
   await expect(page.getByText("星海漫游")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("mobile.png") });
   await page.getByRole("button", { name: "打开后台导航" }).click();
-  await expect(page.locator("#admin-console-navigation nav a")).toHaveCount(15);
+  await expect(page.locator("#admin-console-navigation nav a")).toHaveCount(16);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "打开后台导航" })).toBeFocused();
   for (const width of [320, 860, 861]) {

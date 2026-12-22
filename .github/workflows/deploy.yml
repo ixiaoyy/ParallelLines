@@ -421,6 +421,10 @@ jobs:
                     exit 1
                   fi
                 done
+                # 在替换前等待维护队列空闲；旧环境不依赖新表和控制开关。
+                if test -f .deployment/admin-operations-enabled; then
+                  sudo -n python3 -B deploy/admin/idle.py
+                fi
                 record_release "$@"
                 ;;
               deploy-nginx)
@@ -474,6 +478,9 @@ jobs:
               deploy-backend)
                 # API 完成迁移且健康后才启动同一版本的 worker。
                 $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 240 api
+                if test -f .deployment/admin-operations-enabled; then
+                  sudo -n python3 -B deploy/admin/idle.py
+                fi
                 $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 90 worker
                 $COMPOSE $COMPOSE_FILES exec -T nginx nginx -s reload
                 PHASE="backend deploy"

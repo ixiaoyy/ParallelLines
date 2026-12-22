@@ -63,6 +63,15 @@ class BackupService:
         current_user: User,
         payload: BackupCreateRequest,
     ) -> BackupArtifactResponse:
+        artifact, _ = await self.queue_site_backup(current_user, payload)
+        await self.session.commit()
+        artifact = await self._require_artifact(artifact.id)
+        return BackupArtifactResponse.from_model(artifact)
+
+    async def queue_site_backup(
+        self, current_user: User, payload: BackupCreateRequest,
+    ) -> tuple[BackupArtifact, str]:
+        """沿用原管理员校验，返回备份及队列编号；提交归调用方，以便和认领一起落库。"""
         self._require_admin(current_user)
         backup_id_suffix = utcnow().strftime("%Y%m%d%H%M%S")
         artifact = BackupArtifact(
@@ -87,7 +96,7 @@ class BackupService:
             target_id=artifact.id,
             data={"include_uploads": payload.include_uploads},
         )
-        await BackgroundJobService(self.session).enqueue(
+        job = await BackgroundJobService(self.session).enqueue(
             "create_site_backup",
             queue="maintenance",
             payload={"backup_id": artifact.id},
@@ -96,9 +105,7 @@ class BackupService:
             max_attempts=1,
             commit=False,
         )
-        await self.session.commit()
-        artifact = await self._require_artifact(artifact.id)
-        return BackupArtifactResponse.from_model(artifact)
+        return artifact, job.id
 
     async def run_site_backup(self, backup_id: str) -> dict[str, object]:
         artifact = await self._require_artifact(backup_id)

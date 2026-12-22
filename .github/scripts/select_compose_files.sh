@@ -309,6 +309,16 @@ select_parallellines_compose_files() {
             COMPOSE_FILES="$COMPOSE_FILES --env-file .env"
         fi
         COMPOSE_FILES="$COMPOSE_FILES --env-file .deployment/admin-enabled -f docker-compose.admin.yml"
+        # 只有明确登记的站点才启用原任务控制；不把主机权限传给容器。
+        if test -e .deployment/admin-operations-enabled || test -L .deployment/admin-operations-enabled; then
+            if test -L .deployment/admin-operations-enabled || ! test -f .deployment/admin-operations-enabled ||
+               test "$(cat .deployment/admin-operations-enabled)" != "0131_operation_center" ||
+               test -L deploy/admin/operations.yml || ! test -s deploy/admin/operations.yml; then
+                echo "[deploy] invalid admin operations registration" >&2
+                return 1
+            fi
+            COMPOSE_FILES="$COMPOSE_FILES -f deploy/admin/operations.yml"
+        fi
         if test "$ADMIN_REDIRECTS_ENABLED" = true; then
             COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.admin-redirects.yml"
         fi
