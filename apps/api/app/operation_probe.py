@@ -10,15 +10,27 @@ from pathlib import Path
 
 from app.operation_registry import DESKTOP, HOST_ENTRIES, HOST_SLOTS, SERVICES, WORKFLOWS
 
+# pythonw 只隐藏自身。每一个命令行子进程都必须在创建时禁止分配控制台。
+NO_CONSOLE = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+
 
 def read(*args: str, timeout: int = 8) -> str:
     """仅供下列固定只读参数调用，不启动 shell，不向回执复制标准错误。"""
     proc = subprocess.run(
         args,
+        creationflags=NO_CONSOLE,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         timeout=timeout,
         check=True,
-        env={**os.environ, "LC_ALL": "C", "TZ": "UTC", "GH_PROMPT_DISABLED": "1"},
+        env={
+            **os.environ,
+            "LC_ALL": "C",
+            "TZ": "UTC",
+            "GH_PROMPT_DISABLED": "1",
+            "GH_NO_UPDATE_NOTIFIER": "1",
+            "GH_NO_EXTENSION_UPDATE_NOTIFIER": "1",
+        },
     )
     if len(proc.stdout) > 512 * 1024:
         raise ValueError("probe_too_large")
@@ -136,28 +148,28 @@ def host() -> dict:
     return result
 
 
+def latest_run(repo: str, file: str) -> list:
+    """直接按固定工作流文件读取最新运行，避免 gh run list 额外解析工作流和任务。"""
+    return json.loads(
+        read(
+            "gh",
+            "api",
+            f"repos/ixiaoyy/{repo}/actions/workflows/{file}/runs?per_page=1",
+            "--jq",
+            ".workflow_runs | map({databaseId: .id,status,conclusion,"
+            "headSha: .head_sha,updatedAt: .updated_at})",
+            timeout=12,
+        )
+    )
+
+
 def actions(only: str | None = None) -> dict:
     """逐一读取已登记工作流的最后一轮，失败中止，不派发或重试。"""
     items = {}
     for key, (_, repo, file) in WORKFLOWS.items():
         if only and key != only:
             continue
-        runs = json.loads(
-            read(
-                "gh",
-                "run",
-                "list",
-                "--repo",
-                "ixiaoyy/" + repo,
-                "--workflow",
-                file,
-                "--limit",
-                "1",
-                "--json",
-                "databaseId,status,conclusion,headSha,updatedAt",
-                timeout=12,
-            )
-        )
+        runs = latest_run(repo, file)
         if not runs:
             items[key] = {"status": "unknown"}
             continue

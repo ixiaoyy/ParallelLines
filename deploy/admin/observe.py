@@ -10,7 +10,7 @@ from pathlib import Path
 
 # 固定副本目录，不依赖可变工作区、当前目录或站点密钥。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from app.operation_probe import actions, desktop, host  # noqa: E402
+from app.operation_probe import NO_CONSOLE, actions, desktop, host  # noqa: E402
 
 IMPORT = [
     "docker",
@@ -52,7 +52,9 @@ def deliver(origin: str, target: str | None) -> None:
             target,
             *IMPORT,
         ]
-    result = subprocess.run(command, input=body, capture_output=True, timeout=48)
+    result = subprocess.run(
+        command, input=body, capture_output=True, timeout=48, creationflags=NO_CONSOLE
+    )
     if result.returncode or not re.fullmatch(
         rb"observations: [0-9]+", result.stdout.strip()
     ):
@@ -72,9 +74,11 @@ def main() -> int:
     ):
         parser.error("invalid deployment target")
     failed = False
+    statuses = {}
     for origin in ("host",) if args.mode == "host" else ("desktop", "actions"):
         try:
             deliver(origin, args.target)
+            statuses[origin] = "delivered"
         except (
             OSError,
             subprocess.SubprocessError,
@@ -83,7 +87,15 @@ def main() -> int:
             RuntimeError,
         ) as exc:
             print(origin, "observation_failed", type(exc).__name__, file=sys.stderr)
+            statuses[origin] = type(exc).__name__
             failed = True
+    # pythonw 没有终端；仅保留最近一次摘要，不记录地址、原始响应或身份信息。
+    if args.mode == "local" and sys.stdout is None:
+        path = Path(__file__).with_name("last-run.json")
+        path.with_suffix(".tmp").write_text(
+            json.dumps({"at": datetime.now(UTC).isoformat(), **statuses}), encoding="utf-8"
+        )
+        path.with_suffix(".tmp").replace(path)
     return int(failed)
 
 
