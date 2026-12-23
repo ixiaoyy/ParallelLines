@@ -100,8 +100,10 @@ async def existing(db: AsyncSession, draft: DjDraft) -> bool:
     return bool(matches)
 
 
-async def publish_one(db: AsyncSession, user: User, draft: DjDraft, image: bytes) -> None:
-    """只发布此次创建且未被修改的稿件，使用数据库回读版本和后台原有审计。"""
+async def save_verified(
+    db: AsyncSession, user: User, draft: DjDraft, image: bytes
+) -> tuple[str, DjPublish]:
+    """保存原图并回读版本，返回本次新稿的编号和发布参数；不主动更改可见性。"""
     settings = get_settings()
     with BytesIO(image) as stream:
         item_id = await dongjing_editor.draft(
@@ -118,11 +120,14 @@ async def publish_one(db: AsyncSession, user: User, draft: DjDraft, image: bytes
     stored = await dongjing_editor.media(db, settings, item_id, editor=user)
     if stored != encode_wish_photo(image):
         raise RuntimeError(f"草稿 #{item_id} 图片不符，停止发布")
-    await dongjing_editor.publish(
-        db, user, item_id, DjPublish(status="published", version=row.updated_at)
-    )
-    await db.refresh(row)
-    if row.status != "published":
+    return item_id, DjPublish(status="published", version=row.updated_at)
+
+
+async def publish_saved(db: AsyncSession, user: User, item_id: str, action: DjPublish) -> None:
+    """按已校验的版本发布，并回读实际状态。"""
+    await dongjing_editor.publish(db, user, item_id, action)
+    row = await db.get(DongjingItem, item_id, populate_existing=True)
+    if not row or row.status != "published":
         raise RuntimeError(f"#{item_id} 未公开")
     print(f"已发布 {row.position} #{item_id} {row.title}", flush=True)
 
@@ -145,7 +150,8 @@ async def main() -> None:
                 if await existing(db, draft):
                     continue
                 if args.run:
-                    await publish_one(db, user, draft, image)
+                    item_id, action = await save_verified(db, user, draft, image)
+                    await publish_saved(db, user, item_id, action)
                 else:
                     print(f"拟发布 第{draft.issue}期 {draft.position} {draft.title} {draft.cut}%")
     finally:

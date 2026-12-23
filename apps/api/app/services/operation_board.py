@@ -13,7 +13,7 @@ from app.schemas.operations import Board, Observation, Ticket
 from app.services.automation_runs import summarize
 from app.services.community_control import OWNER
 from app.services.community_schedule import CONTENT_QUEUE, CONTENT_TASK, CONTENT_TIMES
-from app.services.operation_catalog import catalog, intervals
+from app.services.operation_catalog import DONGJING_DAILY, DONGJING_TIME, catalog, intervals
 
 OWNER_TIMEOUT = timedelta(minutes=3)
 
@@ -98,7 +98,16 @@ async def board(db: AsyncSession, settings: Settings) -> Board:
         policy = policies.get(key)
         if key in tickets:
             row.ticket = ticket_view(tickets[key], linked)
-        if row.mode == "channel":
+        if key == DONGJING_DAILY:
+            # 计划未登记时默认暂停。预计触发与本机实际执行回执分开显示。
+            row.controlled = enabled
+            if policy:
+                row.version = policy.version
+                if policy.slots == [DONGJING_TIME]:
+                    row.slots = [DONGJING_TIME]
+                    row.schedule = f"每日 {DONGJING_TIME}"
+                    row.next_at = future(row.slots, now)
+        elif row.mode == "channel":
             row.heartbeat = owner.heartbeat_at if owner else None
             row.controlled = live(owner, now)
             row.stale = bool(owner and not row.controlled)

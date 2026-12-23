@@ -8,6 +8,9 @@ from app.services.automation_sources import UPSTREAM
 from app.services.community_schedule import CONTENT_CHANNELS, CONTENT_TASK, CONTENT_TIMES
 from app.services.workspace_hot_lists import HOT_SOURCES
 
+DONGJING_DAILY = "dongjing_auto_publish"
+DONGJING_TIME = "10:00"
+
 CHANNELS = {
     "weibo_snapshot": ("微博热搜快照", "采集前 20 条非广告热搜。热搜栏目复用同一时段的快照。"),
     "news": ("科技资讯", "OpenAI 和 Google 官方订阅源；按来源与事件去重。"),
@@ -219,6 +222,18 @@ def catalog(settings: Settings) -> dict[str, Entry]:
             source="hot_lists",
             actions=["refresh"],
         )
+    # 本机定时执行，后台只控制开关和回执，不接受任意脚本或手工交接申请。
+    add(
+        DONGJING_DAILY,
+        "什么动静 · 自动发布",
+        "内容采集",
+        "本机 Codex",
+        "scripts.dongjing_daily",
+        "offline",
+        "已暂停",
+        "每天北京时间 10:00 选取公开原截图。排除隐私风险和重复来源，合格内容直接发布。",
+        slots=[],
+    )
     for key, (label, entry, source, note) in SCRIPTS.items():
         owner = "工具箱仓库" if source == "toolbox" else "主站仓库"
         add(

@@ -16,6 +16,8 @@ RUN --mount=type=cache,id=parallellines-uv-py312,target=/root/.cache/uv \
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+# 受控运维命令只读标准输入，不将其他采集工具、批次文件或凭据打包进镜像。
+COPY scripts/publish_dongjing.py scripts/dongjing_daily.py ./scripts/
 
 ENV PATH="/app/.venv/bin:$PATH"
 

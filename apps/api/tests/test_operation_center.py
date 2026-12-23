@@ -1,7 +1,9 @@
 """在独立 SQLite、模拟探针及身份夹具验证原任务接入，绝不访问生产或运行运维脚本。"""
 
 import runpy
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -9,18 +11,23 @@ from unittest.mock import AsyncMock
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from PIL import Image
 from sqlalchemy import func, inspect, select
 
 from app import operation_probe as probe
 from app.core.exceptions import ConflictError, ValidationError
 from app.models.background_job import BackgroundJob
+from app.models.dongjing import DongjingItem
 from app.models.operation import TaskOperation, TaskPolicy
+from app.schemas.dongjing import DjDraft
 from app.schemas.operations import Receipt, Report
 from app.services import operation_board as overview
 from app.services import operation_control as ctl
 from app.services.background_jobs import BackgroundJobService
 from app.services.community_control import active_slots
 from app.services.community_schedule import CONTENT_CHANNELS, enqueue_content_slots
+from scripts import dongjing_daily as daily
+from scripts import publish_dongjing
 from tests.test_automation_workflows import definition, setup_flows, submit  # noqa: F401
 
 pytest_plugins = ["tests.test_unified_auth"]
@@ -116,6 +123,82 @@ async def test_board_and_native_slots(ops, client, monkeypatch):
     ):
         assert key in items
     assert not any(r["actions"] for r in items.values() if r["mode"] == "retired")
+
+
+async def test_daily_gate_and_receipt(ops, client, tmp_path, monkeypatch):
+    """隔离验证原图入库、同日拒重、暂停后不能续发，以及实际发布回执。"""
+    db, adapter, settings = ops
+    DongjingItem.__table__.create(db.get_bind())
+    settings.upload_storage_path = str(tmp_path)
+    monkeypatch.setattr(daily, "get_settings", lambda: settings)
+    monkeypatch.setattr(publish_dongjing, "get_settings", lambda: settings)
+    monkeypatch.setattr(daily, "utcnow", lambda: NOW + timedelta(minutes=15))
+
+    @asynccontextmanager
+    async def session():
+        try:
+            yield adapter
+        finally:
+            db.rollback()
+
+    monkeypatch.setattr(daily, "AsyncSessionLocal", session)
+    path = BASE + "/dongjing_auto_publish"
+    assert await daily.begin(adapter, "1") == {"state": "paused"}
+    await submit(client, "PUT", path + "/slots", 422, {"version": 0, "slots": ["14:00"]})
+    await submit(client, "PUT", path + "/slots", 200, {"version": 0, "slots": ["10:00"]})
+    await submit(client, "PUT", path + "/slots", 409, {"version": 0, "slots": []})
+    await submit(client, "POST", path + "/tickets", 422, {"action": "publish", "batch": "a"})
+    first = await daily.begin(adapter, "1")
+    assert first["state"] == "collecting"
+    assert (await daily.begin(adapter, "1"))["state"] == "already_started"
+    args = SimpleNamespace(**first, action="preview", editor_id="1")
+    img = BytesIO()
+    Image.new("RGB", (48, 32), "blue").save(img, "PNG")
+    draft = DjDraft(
+        issue=1, position=1, kind="reply", title="图中问答", context="", answer="",
+        prompt="查看回复", cut=60, source="https://gengtu.net/memes/example/",
+        attribution="测试", permission="仅测试", redacted=True,
+    )
+    batch = [(draft, img.getvalue())]
+    await daily.deliver(args, batch)
+    assert not db.scalar(select(DongjingItem))
+    args.action = "publish"
+    await daily.deliver(args, batch)
+    assert db.scalar(select(DongjingItem.status)) == "published"
+    receipt = (await submit(client, "GET", path + "/tickets"))[0]
+    assert receipt["status"] == "succeeded" and receipt["receipt"]["count"] == 1
+    with pytest.raises(ValueError, match="批次不匹配"):
+        await daily.deliver(args, batch)
+    monkeypatch.setattr(daily, "utcnow", lambda: NOW + timedelta(days=1, minutes=15))
+    second = await daily.begin(adapter, "1")
+    assert second["issue"] == 2
+    # 已发布、同链接存在风险的线索在抓图前移除，普通网名不误拦。
+    candidates = [
+        daily.Clue(source=draft.source, text="已发"),
+        daily.Clue(source="https://gengtu.net/memes/a/", text="店家追评"),
+        daily.Clue(source="https://gengtu.net/memes/a/", text="有订单号"),
+        daily.Clue(source="https://gengtu.net/memes/b/", text="网友小猫的回复"),
+    ]
+    assert await daily.screen(adapter, SimpleNamespace(**second, editor_id="1"), candidates) == [
+        "https://gengtu.net/memes/b/"
+    ]
+    await submit(client, "PUT", path + "/slots", 200, {"version": 1, "slots": []})
+    with pytest.raises(ValueError, match="已暂停"):
+        await daily.guard(adapter, SimpleNamespace(**second, editor_id="1"), "collecting")
+    await daily.finish(SimpleNamespace(**second, editor_id="1"), "collecting", "skipped", 0)
+    assert db.scalar(select(func.count(DongjingItem.id))) == 1
+    assert (await submit(client, "GET", path + "/tickets"))[0]["status"] == "skipped"
+
+
+def test_daily_exclusions():
+    """来源白名单、历史删除和高风险身份信息在下载前生效。"""
+    url = "https://gengtu.net/memes/example/"
+    assert daily.eligible(url, "网友小猫与同事的神回复")
+    assert not daily.eligible(url, "骑手姓名和订单号")
+    assert not daily.eligible(url + "?x=1", "原图")
+    assert not daily.eligible("https://gengtu.net.example.com/memes/test/", "原图")
+    for slug in daily.REMOVED:
+        assert not daily.eligible(f"https://gengtu.net/memes/{slug}/", "改了标题")
 
 
 async def test_claim_lifecycle(ops, client):

@@ -1,6 +1,43 @@
 import { test, expect } from "@playwright/test";
 import { admin, setup } from "./fixture";
 
+test("什么动静自动发布只允许启停并展示日批次回执", async ({page}, info) => {
+  await setup(page, "admin");
+  const key = "dongjing_auto_publish";
+  const now = "2026-12-23T10:08:00+08:00";
+  const ticket = {id:"72", task:key, batch:"2026-12-23", action:"publish", status:"succeeded",
+    created_at:now, finished_at:now, receipt:{result:"succeeded",count:4}};
+  let version = 1;
+  await page.route("**/api/v1/admin/automation/tasks**", async route => {
+    const req = route.request();
+    if (req.method() !== "GET") {
+      expect(req.method()).toBe("PUT");
+      expect(req.url()).toContain("/" + key + "/slots");
+      expect(req.postDataJSON()).toEqual({slots:version === 1 ? [] : ["10:00"], version});
+      return route.fulfill({json:{data:++version}});
+    }
+    const live = version !== 2;
+    const item = {key, label:"什么动静 · 自动发布",group:"内容采集",mode:"offline",owner:"本机 Codex",
+      entry:"scripts.dongjing_daily", controlled:true, version, ticket, actions:[],
+      schedule:live ? "每日 10:00" : "已暂停", slots:live ? ["10:00"] : [],
+      note:"每天北京时间 10:00 选取公开原截图。排除隐私风险和重复来源，合格内容直接发布。"};
+    const data = req.url().endsWith("/tickets") ? [ticket] : {items:[item],slots:["10:00"],enabled:true,generated_at:now};
+    return route.fulfill({json:{data}});
+  });
+  await page.goto(admin+"/automation/tasks?task="+key);
+  const detail = page.locator(".task-detail");
+  await expect(detail.locator("article")).toContainText("4 条");
+  await expect(detail.getByText("业务批次")).toHaveCount(0);
+  await detail.screenshot({path:info.outputPath("daily.png"),animations:"disabled"});
+  for (const action of ["暂停自动发布","启用自动发布"]) {
+    page.once("dialog",d=>d.accept());
+    await detail.getByRole("button",{name:action}).click();
+    await expect(detail.getByRole("status")).toHaveText(action.startsWith("暂停") ? "已暂停" : "已启用");
+  }
+  await expect(detail.getByRole("button",{name:"暂停自动发布"})).toBeVisible();
+  expect(version).toBe(3);
+});
+
 test("原任务总览分清观测、暂停、交接；筛选与取消不执行", async ({page}, info) => {
   const state = await setup(page,"admin");
   const now = "2026-12-21T18:53:00+08:00";

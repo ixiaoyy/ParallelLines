@@ -13,7 +13,9 @@ export const actionLabels = { review: "申请核查", prepare: "准备批次", r
 const statuses: Record<string,string> = {
   enabled: "已启用", disabled: "已停用", running: "运行中", healthy: "健康", failed: "失败", succeeded: "已完成",
   unknown: "未确认", pending: "排队中", requested: "待批准", approved: "待认领", claimed: "待回执", skipped: "已跳过", cancelled: "已撤回",
+  collecting: "采集中", publishing: "发布中",
 };
+export const dailyKey = "dongjing_auto_publish";
 export const label = (status: string) => t(statuses[status] ?? "未确认");
 export const open = (row: Entry) => !!row.ticket && ["requested","approved","claimed"].includes(row.ticket.status);
 
@@ -42,6 +44,12 @@ export function taskTitle(row: Entry) {
 }
 
 export function badge(row: Entry) {
+  // 启停状态优先于上次回执，旧的成功记录不代表今天已经执行。
+  if (row.key === dailyKey) {
+    if (!row.controlled) return t("未启用");
+    if (!row.slots?.length) return t("已暂停");
+    return row.ticket ? label(row.ticket.status) : t("已启用");
+  }
   if (row.mode === "retired" && row.stale) return t("观测过期");
   if (row.mode === "retired") return t(warning(row) ? "旧任务仍启用" : "历史任务");
   if (row.stale) return t("观测过期");

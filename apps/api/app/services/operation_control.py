@@ -25,7 +25,7 @@ from app.services.backups import BackupService
 from app.services.community_control import OWNER
 from app.services.community_schedule import CONTENT_TIMES, due_content_slots
 from app.services.operation_board import live, ticket_view
-from app.services.operation_catalog import catalog
+from app.services.operation_catalog import DONGJING_DAILY, DONGJING_TIME, catalog
 from app.services.workspace_hot_lists import FRESH_TTL_SECONDS, get_hot_list_snapshot
 
 OPEN = ("requested", "approved", "claimed")
@@ -61,6 +61,27 @@ async def change_slots(
 ):
     """在同一个原执行器锁下核对版本、快照依赖和在途时段，空数组表示暂停。"""
     item = entry(settings, key)
+    # 自动选片不依赖圈子心跳，唯一执行时间与本机调度一致。空数组立即暂停。
+    if key == DONGJING_DAILY:
+        if body.slots not in ([], [DONGJING_TIME]):
+            raise ValidationError("invalid_slot", "仅支持每天 10:00 或暂停")
+        row = await db.scalar(
+            select(TaskPolicy).where(TaskPolicy.task_key == key).with_for_update()
+        )
+        if (row.version if row else 0) != body.version:
+            raise ConflictError("policy_changed", "时段已被修改，请刷新核对")
+        if not row:
+            row = TaskPolicy(task_key=key)
+            db.add(row)
+        previous = row.slots or []
+        row.slots = body.slots
+        row.version = body.version + 1
+        audit(
+            db, actor, "slots", "native_task", key,
+            version=row.version, previous=previous, slots=row.slots,
+        )
+        await save(db)
+        return row.version
     if item.mode != "channel":
         raise ValidationError("schedule_owner", "只允许配置已登记的圈子栏目")
     keys = [OWNER, key, "circle_hot_search", "circle_weibo_snapshot"]

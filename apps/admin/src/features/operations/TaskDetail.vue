@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { Drawer } from "ant-design-vue";
 import { UiButton, uiText as t } from "@management";
 import { timeLabel, resultLabel, stateLabel } from "../automation/runs";
-import { actionLabels, badge, cadence, taskTitle, explain, label, open, requests, useHistory,
+import { actionLabels, badge, cadence, dailyKey, taskTitle, explain, label, open, requests, useHistory,
   type Board, type Entry, type Slot, type Act, type Ticket } from "./board";
 
 const props = defineProps<{ row: Entry; board: Board }>();
@@ -21,7 +21,8 @@ const canRollback = computed(() => action.value !== "rollback" ||
   (!props.row.stale && /^[0-9a-f]{40}$/.test(props.row.observation?.revision ?? "")));
 const validBatch = computed(() => needsRevision.value ? canRollback.value && /^[0-9a-f]{40}$/.test(batch.value) : /^[a-z0-9][a-z0-9._-]{0,79}$/.test(batch.value));
 const historyCursor = ref("");
-const hasHistory = props.board.enabled && !!props.row.actions?.length;
+const daily = props.row.key === dailyKey;
+const hasHistory = props.board.enabled && (daily || !!props.row.actions?.length);
 const history = useHistory(props.row.key,historyCursor,hasHistory);
 const page = computed(() => history.data.value ?? []);
 const record = computed(() => props.row.ticket);
@@ -52,6 +53,15 @@ async function apply(question:string, work:()=>Promise<string>) {
     await nextTick();
     feedback.value?.focus();
   }
+}
+/** 专用计划只允许启停，不创建交接申请，也不借用圈子的其他时段。 */
+function toggleDaily() {
+  const pause = !!props.row.slots?.length;
+  const prompt = pause ? "暂停自动发布？已发布的内容会保留。" : "每天 10:00 自动采集并直接发布符合条件的原图？";
+  void apply(t(prompt), async () => {
+    await requests.change(props.row.key, { version: props.row.version ?? 0, slots: pause ? [] : ["10:00"] });
+    return t(pause ? "已暂停" : "已启用");
+  });
 }
 function schedule() {
   const next = [...slots.value].sort();
@@ -115,7 +125,7 @@ function decide(item: Ticket, approve: boolean) {
         <RouterLink v-if="row.source" :to="{path:'/automation/workflows',query:{create:row.source}}">{{ t("新建复核流程") }} →</RouterLink>
         <RouterLink v-if="row.source" :to="{path:'/automation/candidates',query:{source:row.source}}">{{ t("查看候选") }} →</RouterLink>
         <RouterLink v-if="row.mode==='source'" to="/automation/workflows">{{ t("工作流") }} →</RouterLink>
-        <RouterLink v-if="row.mode==='project' || row.mode==='offline'" to="/maintenance">{{ t("项目维护") }} →</RouterLink>
+        <RouterLink v-if="row.mode==='project' || (row.mode==='offline' && !daily)" to="/maintenance">{{ t("项目维护") }} →</RouterLink>
         <RouterLink v-if="row.key.startsWith('dongjing')" to="/dongjing">{{ t("什么动静") }} →</RouterLink>
         <RouterLink v-if="row.source==='games' || row.source==='covers'" to="/games/catalog">{{ t("目录管理") }} →</RouterLink>
       </nav>
@@ -131,7 +141,17 @@ function decide(item: Ticket, approve: boolean) {
           <UiButton :disabled="!changed || busy" @click="schedule">{{ t(slots.length ? "保存时段" : "暂停栏目") }}</UiButton>
         </template>
       </section>
-      <section v-if="hasHistory">
+      <section v-if="daily">
+        <h3>{{ t("自动发布") }}</h3>
+        <p>{{ t("本机 Codex 到点执行。暂停后不再发布新内容，恢复后等下一次计划，不补发。") }}</p>
+        <UiButton v-if="row.controlled" :disabled="busy" @click="toggleDaily">
+          {{ t(row.slots?.length ? "暂停自动发布" : "启用自动发布") }}
+        </UiButton>
+        <p v-if="hasHistory && !history.isPending.value && !history.isError.value && !page.length">
+          {{ t("尚无执行回执") }}
+        </p>
+      </section>
+      <section v-else-if="hasHistory">
         <h3>{{ t("操作与交接") }}</h3>
         <template v-if="record && open(row)">
           <p><code>{{ row.key }}</code></p>
@@ -168,10 +188,10 @@ function decide(item: Ticket, approve: boolean) {
       </section>
       <p v-if="error || notice" ref="feedback" tabindex="-1" :role="error ? 'alert' : 'status'">{{ error || notice }}</p>
       <section v-if="hasHistory && (history.isError.value || page.length)">
-        <h3>{{ t("申请历史") }}</h3>
+        <h3>{{ t(daily ? "执行回执" : "申请历史") }}</h3>
         <p v-if="history.isError.value" role="alert">{{ t("暂时无法读取回执") }}</p>
         <article v-for="item in page.slice(0,20)" :key="item.id">
-          <header><b>#{{ item.id }} · {{ t(actionLabels[item.action]) }}</b>{{ label(item.status) }}</header>
+          <header><b>#{{ item.id }} · {{ t(daily ? "自动发布" : actionLabels[item.action]) }}</b>{{ label(item.status) }}</header>
           <code>{{ batchLabel(item) }}</code>
           <p>{{ timeLabel(item.finished_at || item.claimed_at || item.created_at,true) }}
             <span v-if="item.receipt?.count != null"> · {{ t("{n} 条",{n:item.receipt.count}) }}</span>
