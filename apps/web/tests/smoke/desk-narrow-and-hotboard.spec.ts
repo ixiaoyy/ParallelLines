@@ -180,6 +180,19 @@ test("待办：快速录入、已完成折叠、提前提醒、稍后提醒与�
   // 待办不再引导用户开启专注计时
   await expect(todo.locator(".focus-bar")).toHaveCount(0);
 
+  // 添加前可直接选择提醒。游客的云同步保持禁用，提示音用同一开关表示两种状态。
+  await expect(todo.getByRole("button", { name: "设置提醒", exact: true })).toBeVisible();
+  await todo.getByRole("button", { name: "提醒设置" }).click();
+  const settings = page.getByRole("dialog", { name: "提醒设置" });
+  await expect(settings.getByRole("switch", { name: "云同步" })).toBeDisabled();
+  const sound = settings.getByRole("switch", { name: "本页提示音" });
+  await expect(sound).not.toBeChecked();
+  await sound.click();
+  await expect(sound).toBeChecked();
+  await sound.click();
+  await expect(sound).not.toBeChecked();
+  await page.keyboard.press("Escape");
+
   const input = todo.getByRole("textbox", { name: "添加待办" });
   await input.fill("整理会议纪要");
   await todo.getByRole("button", { name: "添加", exact: true }).click();

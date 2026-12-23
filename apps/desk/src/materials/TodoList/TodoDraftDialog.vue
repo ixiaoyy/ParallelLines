@@ -1,94 +1,98 @@
 <template>
   <button v-if="entryAvailable" type="button" :class="source ? 'screenshot-todo' : 'ai-add'"
     aria-haspopup="dialog" :disabled="disabled" @pointerdown.stop @click.stop="openDraft">
+    <TodoIcon v-if="!source" name="spark" :size="17"/>
     {{ source ? '整理为待办' : 'AI 添加' }}
   </button>
-  <dialog ref="panel" class="draft-dialog" :aria-label="source ? '截图整理为待办' : '一句话添加待办'"
-    @close="reset" @cancel="reset" @pointerdown.stop @click.stop @keydown.stop>
-    <header>
-      <strong>{{ rows.length ? '确认待办清单' : source ? '截图整理为待办' : '一句话添加待办' }}</strong>
-      <button type="button" aria-label="关闭" class="close" @click="close">×</button>
-    </header>
-    <div v-if="!rows.length" class="entry" @paste.stop="!pending && pasteScreenshot($event)">
-      <label v-if="!source || !preview">把要做的事写在一起，最多 10 条
-        <textarea ref="input" v-model="text" :rows="preview ? 2 : 4" :disabled="pending"
-          placeholder="明早十点开会，下午三点交设计稿，后天交电费" />
-      </label>
-      <input ref="picker" hidden type="file" accept="image/png,image/jpeg,image/webp,image/bmp"
-        :disabled="pending" @change="pickScreenshot" />
-      <div v-if="!preview" class="attachment">
-        <button type="button" :disabled="pending" @click="picker?.click()">添加截图</button>
-        <span>也可直接粘贴，图片不上传</span>
-      </div>
-      <div v-else class="source">
-        <div class="original" tabindex="0" role="region" aria-label="对照截图原文">
-          <img :src="preview" alt="待办截图预览" :class="{ zoom: actualSize }" />
-        </div>
-        <div class="attachment">
-          <button v-if="recognized === null" type="button" :disabled="reading || pending" @click="readScreenshot">
-            {{ reading ? '本机取字中…' : '本机取字' }}
-          </button>
-          <button type="button" :aria-pressed="actualSize" @click="actualSize = !actualSize">
-            {{ actualSize ? '适应宽度' : '原图大小' }}
-          </button>
-          <button type="button" class="remove" :disabled="pending" @click="clearScreenshot">
-            {{ reading ? '取消取字' : '移除截图' }}
-          </button>
-        </div>
-      </div>
-      <p v-if="imageError" role="alert" class="warning">{{ imageError }}</p>
-      <label v-if="recognized !== null" class="extracted">截图文字 · 请核对后再生成
-        <textarea ref="extracted" v-model="recognized" rows="4" :disabled="pending" />
-      </label>
-      <p>未注明日期时，添加到 {{ defaultDate }}。下一步可调整提醒。</p>
-      <p>生成时发送上方文字、日期、当前时间（分钟）和时区，消耗账号额度。截图和已有待办不上传。</p>
-    </div>
-    <template v-else>
-      <label v-if="source && (targets.length > 1 || !destination)" class="target">
-        保存到
-        <select :value="destination ? destinationId : ''" :disabled="!targets.length" @change="chooseDestination">
-          <option value="" disabled>{{ targets.length ? '请选择待办卡片' : '没有可用的待办卡片' }}</option>
-          <option v-for="target in targets" :key="target.id" :value="target.id">{{ target.label }}</option>
-        </select>
-      </label>
-      <div class="ordering">
-        <span>{{ destination?.timing ? '保存到账号云清单 · ' + destination.timing.timezone : '仅存本机 · 提醒需保持工作台打开' }}</span>
-        <button v-if="rows.length > 1" type="button" @click="orderByTime">按时间排</button>
-      </div>
-      <div ref="list" class="list">
-        <div v-for="(row, i) in rows" :key="row.sourceIndex" class="draft-row" :class="{ invalid: issues[i] }">
-          <label><input v-model="row.selected" type="checkbox" :aria-label="'添加第 ' + (i + 1) + ' 条'" /></label>
-          <input v-model="row.content" type="text" :disabled="!row.selected" :aria-label="'第 ' + (i + 1) + ' 条内容'" />
-          <PlanFields class="fields" :plan="row" :prefix="'第 ' + (i + 1) + ' 条'" :disabled="!row.selected">
-            <div class="row-tools">
-              <template v-if="rows.length > 1">
-                <button type="button" class="move up" :disabled="i === 0" :aria-label="'上移第 ' + (i + 1) + ' 条'"
-                  @click="move(i, -1)">↑</button>
-                <button type="button" class="move" :disabled="i === rows.length - 1" :aria-label="'下移第 ' + (i + 1) + ' 条'"
-                  @click="move(i, 1)">↓</button>
-              </template>
+  <!-- 切换网格和窄屏流式布局会移动卡片，弹层独立挂载以保留模态焦点和顶层顺序。 -->
+  <Teleport to="#desk-page">
+    <dialog ref="panel" class="draft-dialog todo-ui todo-layer" :class="{ 'td-light': store.global.deskTheme?.mode === 'light' }" :aria-label="source ? '截图整理为待办' : '一句话添加待办'"
+      @close="reset" @cancel="reset" @pointerdown.stop @click.stop @keydown.stop>
+      <div class="td-layer-content">
+        <header class="td-head">
+          <TodoIcon name="spark" class="spark" :size="20" />
+          <strong>{{ rows.length ? '确认待办清单' : source ? '截图整理为待办' : '一句话添加待办' }}</strong>
+          <button type="button" aria-label="关闭" class="td-icon" @click="close"><TodoIcon name="close"/></button>
+        </header>
+        <div v-if="!rows.length" class="entry td-scroll" @paste.stop="!pending && pasteScreenshot($event)">
+          <label v-if="!source || !preview">一次可整理 1 到 10 条待办
+            <textarea class="td-control" ref="input" v-model="text" :rows="preview ? 2 : 4" :disabled="pending"
+              placeholder="明早十点开会，下午三点交设计稿，后天交电费" />
+          </label>
+          <input ref="picker" hidden type="file" accept="image/png,image/jpeg,image/webp,image/bmp"
+            :disabled="pending" @change="pickScreenshot" />
+          <div v-if="!preview" class="attachment">
+            <button type="button" :disabled="pending" @click="picker?.click()"><TodoIcon name="image" :size="16"/>添加截图</button>
+            <span>也可直接粘贴，图片不上传</span>
+          </div>
+          <div v-else class="source">
+            <div class="original" tabindex="0" role="region" aria-label="对照截图原文">
+              <img :src="preview" alt="待办截图预览" :class="{ zoom: actualSize }" />
             </div>
-          </PlanFields>
+            <div class="attachment">
+              <button v-if="recognized === null" type="button" :disabled="reading || pending" @click="readScreenshot">
+                {{ reading ? '本机取字中…' : '本机取字' }}
+              </button>
+              <button type="button" :aria-pressed="actualSize" @click="actualSize = !actualSize">
+                {{ actualSize ? '适应宽度' : '原图大小' }}
+              </button>
+              <button type="button" class="remove" :disabled="pending" @click="clearScreenshot">
+                {{ reading ? '取消取字' : '移除截图' }}
+              </button>
+            </div>
+          </div>
+          <p v-if="imageError" role="alert" class="td-warn">{{ imageError }}</p>
+          <label v-if="recognized !== null" class="extracted">截图文字 · 请核对后再生成
+            <textarea class="td-control" ref="extracted" v-model="recognized" rows="4" :disabled="pending" />
+          </label>
+          <p>未注明日期时，添加到 {{ defaultDate }}。下一步可调整提醒。</p>
+          <p>生成将发送上方文字、日期、当前时间（分钟）和时区，消耗账号额度。不发送图片或已有清单。</p>
         </div>
+        <template v-else>
+          <label v-if="source && (targets.length > 1 || !destination)" class="target">
+            保存到
+            <select :value="destination ? destinationId : ''" :disabled="!targets.length" @change="chooseDestination">
+              <option value="" disabled>{{ targets.length ? '请选择待办卡片' : '没有可用的待办卡片' }}</option>
+              <option v-for="target in targets" :key="target.id" :value="target.id">{{ target.label }}</option>
+            </select>
+          </label>
+          <div class="ordering">
+            <span>{{ destination?.timing ? '保存到账号云清单 · ' + destination.timing.timezone : '仅存本机 · 提醒需保持工作台打开' }}</span>
+            <button v-if="rows.length > 1" type="button" @click="orderByTime">按时间排</button>
+          </div>
+          <div ref="list" class="list td-scroll">
+            <div v-for="(row, i) in rows" :key="row.sourceIndex" class="draft-row" :class="{ invalid: issues[i], excluded: !row.selected }">
+              <label><input v-model="row.selected" type="checkbox" :aria-label="'添加第 ' + (i + 1) + ' 条'" /></label>
+              <input v-model="row.content" type="text" :disabled="!row.selected" :aria-label="'第 ' + (i + 1) + ' 条内容'" />
+              <div v-if="rows.length > 1" class="row-tools">
+                <button type="button" class="td-icon" :disabled="i === 0" :aria-label="'上移第 ' + (i + 1) + ' 条'"
+                  @click="move(i, -1)"><TodoIcon name="up" /></button>
+                <button type="button" class="td-icon" :disabled="i === rows.length - 1" :aria-label="'下移第 ' + (i + 1) + ' 条'"
+                  @click="move(i, 1)"><TodoIcon name="down" /></button>
+              </div>
+              <PlanFields class="fields" :plan="row" :prefix="'第 ' + (i + 1) + ' 条'" :disabled="!row.selected" />
+            </div>
+          </div>
+        </template>
+        <p v-if="firstIssue >= 0" role="status" class="td-warn">
+          第 {{ firstIssue + 1 }} 条：{{ issues[firstIssue] }}，请修改或取消勾选。
+        </p>
+        <p v-else-if="error" role="alert" class="td-warn">{{ error }}</p>
+        <footer class="td-footer">
+          <button v-if="rows.length" class="td-link td-start" type="button" @click="editSource">改原文</button>
+          <button class="td-btn" type="button" @click="close">取消</button>
+          <button v-if="rows.length" type="button" class="td-primary"
+            :disabled="!destination || !selected.length || firstIssue >= 0" @click="confirm">
+            确认添加（{{ selected.length }}）
+          </button>
+          <button v-else type="button" class="td-primary"
+            :disabled="pending || !prompt || (source && !targets.length)" @click="generate">
+            {{ pending ? '正在整理…' : '生成待办' }}
+          </button>
+        </footer>
       </div>
-    </template>
-    <p v-if="firstIssue >= 0" role="status" class="warning">
-      第 {{ firstIssue + 1 }} 条：{{ issues[firstIssue] }}，请修改或取消勾选。
-    </p>
-    <p v-else-if="error" role="alert" class="warning">{{ error }}</p>
-    <footer>
-      <button v-if="rows.length" type="button" @click="editSource">改原文</button>
-      <button type="button" @click="close">取消</button>
-      <button v-if="rows.length" type="button" class="primary"
-        :disabled="!destination || !selected.length || firstIssue >= 0" @click="confirm">
-        确认添加（{{ selected.length }}）
-      </button>
-      <button v-else type="button" class="primary"
-        :disabled="pending || !prompt || (source && !targets.length)" @click="generate">
-        {{ pending ? '正在整理…' : '生成待办' }}
-      </button>
-    </footer>
-  </dialog>
+    </dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -99,6 +103,9 @@ import { workspaceAiPolicy } from '@/parallellines/materials/AiSearch/vision'
 import { browserCalendar, draftIssues, requestTodoDraft, sortDraft } from './todoDraft'
 import type { DraftRow } from './schedule'
 import PlanFields from './PlanFields.vue'
+import TodoIcon from './TodoIcon.vue'
+import { useStore } from '@/store'
+import './todo-ui.scss'
 import { useTodoScreenshot } from './useTodoScreenshot'
 
 const props = defineProps<{
@@ -107,6 +114,7 @@ const props = defineProps<{
   source?: () => ScreenshotTodoSource | undefined
   disabled?: boolean
 }>()
+const store = useStore()
 const panel = ref<HTMLDialogElement>()
 const input = ref<HTMLTextAreaElement>()
 const extracted = ref<HTMLTextAreaElement>()
@@ -308,129 +316,53 @@ function confirm() {
   @media (pointer: coarse) { min-height: 44px; }
 }
 .ai-add {
-  flex: none;
-  height: 44px;
-  padding: 0 10px;
-  color: #fff;
-  background: rgba(32, 83, 160, 0.64);
-  border: 1px solid rgba(180, 216, 255, 0.48);
-  border-radius: 12px;
-  font-size: 13px;
-  cursor: pointer;
-  &:hover { background: #2563eb; }
+  white-space: nowrap; height: 46px; flex: none; padding: 0 12px; color: var(--td-accent);
+  border: 1px solid color-mix(in srgb, var(--td-accent) 27%, transparent);
+  background: var(--td-active); border-radius: 11px; font-size: 13px; font-weight: 600;
+  &:hover { border-color: var(--td-accent); }
 }
-.draft-dialog {
-  box-sizing: border-box;
-  width: min(580px, calc(100vw - 24px));
-  max-height: calc(100dvh - 40px);
-  padding: 18px 22px 22px;
-  margin: auto;
-  border: 1px solid #43546c;
-  border-radius: 18px;
-  color: #f8fafc;
-  background: #142033;
-  box-shadow: 0 18px 70px #0005;
-  color-scheme: dark;
-  --desk-theme-text: #f8fafc;
-  --desk-theme-muted: #becce0;
-  --desk-theme-hover: #0d182a;
-  --desk-theme-line: #465977;
-  text-align: left;
-  user-select: text;
-  font-size: 14px;
-  line-height: 1.55;
-  &[open] { display: flex; flex-direction: column; }
-  &::backdrop { background: #040b1870; backdrop-filter: blur(5px); }
-  header, footer { display: flex; align-items: center; gap: 8px; }
-  header { justify-content: space-between; margin-bottom: 12px; font-size: 19px; }
-  footer { justify-content: flex-end; flex-wrap: wrap; margin-top: 18px; }
-  p { margin: 9px 0 0; font-size: 13px; color: #becce0; }
-  .warning { color: #ffce95; font-size: 13px; }
-  button {
-    color: #f1f5f9; background: #283b55; min-height: 44px; padding: 0 14px;
-    font: inherit; font-weight: 500; border: 0; border-radius: 10px; cursor: pointer;
-    &:hover:not(:disabled) { filter: brightness(1.15); }
-    &.primary { background: #2563eb; color: white; }
-    &.close { background: transparent; font-size: 24px; margin-right: -10px; }
-  }
-  input, textarea, select {
-    color: inherit; background: #0d182a; border: 1px solid #465977;
-    padding: 10px; border-radius: 8px; font: inherit; min-width: 0;
-    width: 100%; box-sizing: border-box; min-height: 44px;
-  }
-  textarea { resize: vertical; margin-top: 8px; display: block; }
-  textarea::placeholder { color: #9aacc4; }
-  :disabled { opacity: 0.55; cursor: default; }
-  :focus-visible { outline: 2px solid #80c1ff; outline-offset: 1px; }
-  .entry, .list { min-height: 0; overflow-y: auto; padding: 3px 4px; }
-  .entry { margin: 0 -4px; }
-  .attachment, .ordering, .row-tools {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    color: #becce0;
-    button {
-      flex-shrink: 0;
-      font: inherit;
-      padding: 0 9px;
-      color: #9ecbff;
-      background: transparent;
-      &:hover:not(:disabled) { background: #253952; }
-    }
-  }
-  .attachment {
-    margin-top: 10px;
-    button:not(.remove) { background: #233755; }
-    .remove { margin-left: auto; padding-right: 0; color: #d3deed; }
-  }
-  .source { margin-top: 14px; }
+dialog.draft-dialog {
+  --panel: 566px;
+  .spark { color: var(--td-accent); }
+  .entry label { display: block; font-weight: 500; }
+  .entry textarea { margin-top: 8px; font-weight: 400; display: block; }
+  p:not(.td-warn), .ordering, .attachment { color: var(--td-sub); font-size: 13px; }
+  .entry p { margin: 8px 0 0; }
+  .td-layer-content > .td-warn { padding-inline: 20px; }
+  .attachment, .ordering, .row-tools, .target { display: flex; gap: 8px; align-items: center; }
+  .attachment button, .ordering button { font-size: 13px; color: var(--td-accent); padding: 0 6px; flex: none; }
+  .attachment { margin-top: 8px; flex-wrap: wrap; }
+  .attachment .remove { margin-left: auto; }
   .original {
-    overflow: auto;
-    max-height: min(190px, 24dvh);
-    border-radius: 8px;
-    background: #0d182a;
+    overflow: auto; max-height: min(200px, 26dvh); border-radius: 8px; background: var(--td-soft); margin: 10px 0;
     img { display: block; max-width: 100%; margin: auto; }
     img.zoom { max-width: none; }
   }
-  .extracted { display: block; margin-top: 12px; }
-  .target {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 8px;
-    white-space: nowrap;
-    select { flex: 1; }
-  }
-  .ordering { justify-content: space-between; padding-bottom: 6px; }
-  .list { max-height: 62dvh; border-block: 1px solid #314258; }
+  .extracted { margin-top: 10px; }
+  .target, .ordering { margin: 0 22px; }
+  .target select { flex: 1; min-height: 44px; border: 1px solid var(--td-line); border-radius: 8px; }
+  .ordering { justify-content: space-between; margin-top: -5px; padding-bottom: 8px; }
+  .list { padding-bottom: 4px; }
   .draft-row {
-    display: grid;
-    grid-template-columns: 27px minmax(0, 1fr);
-    gap: 3px 6px;
+    border-top: 1px solid var(--td-line);
+    padding: 8px 0 12px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto;
     align-items: center;
-    padding: 12px 0 5px;
-    & + .draft-row { border-top: 1px solid #314258; }
-    label { display: grid; align-items: center; min-height: 44px; }
-    [type=checkbox] { width: 18px; height: 18px; min-height: 0; accent-color: #409eff; }
-    &.invalid input:not([type=checkbox]) { border-color: #dfac74; }
+    label { min-height: 44px; display: grid; align-items: center; cursor: pointer; }
+    [type=checkbox] { width: 18px; height: 18px; accent-color: #409eff; }
+    [type=text] { min-height: 42px; padding: 0 5px; font-size: 16px; font-weight: 550; border-radius: 7px; }
+    [type=text]:hover { background: var(--td-soft); }
+    &.excluded [type=text] { opacity: .55; text-decoration: line-through; }
+    &.invalid { border-top-color: var(--td-alert); }
   }
-  .fields { grid-column: 1 / -1; margin-top: 6px; }
-  .row-tools {
-    margin-left: auto;
-    gap: 0;
-    .move { width: 44px; font-size: 19px; color: #d3deed; }
-    .up { margin-left: auto; }
-
-  }
-  @media (max-width: 485px) {
-    padding: 12px 14px 16px;
-    .draft-row { grid-template-columns: 24px minmax(0,1fr); }
-
-    .row-tools, .attachment, .ordering { font-size: 12px; }
-    .row-tools button { padding: 0 3px; }
-    footer { gap: 5px; }
-    footer button { font-size: 13px; padding: 0 8px; }
+  .fields { grid-column: 2 / -1; }
+  .row-tools { gap: 0; }
+}
+@media (max-width: 500px) {
+  dialog.draft-dialog {
+    .fields { grid-column: 1 / -1; }
+    .target, .ordering { margin-inline: 16px; font-size: 12px; }
+    .td-footer { gap: 4px; }
+    .td-btn, .td-primary { padding: 0 9px; }
   }
 }
 </style>

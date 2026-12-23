@@ -25,11 +25,11 @@ async function openDesk(page: Page, now = "2026-11-27T09:00:00+08:00") {
 test("窄屏解锁可排序；跨年日历完整，选日后新增待办不受遮挡", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openDesk(page);
-  const edit = page.locator(".desk-quick-bar").getByRole("button", { name: /编辑$/ });
-  const bars = page.locator(".compact-edit-bar");
+  const edit = page.locator(".desk-quick-bar").getByRole("button", { name: "编辑布局" });
+  const bars = page.locator(".card-edit-bar.is-compact:not(.is-locked)");
   await edit.click();
   await expect(bars.first()).toBeVisible();
-  const labels = bars.locator(".compact-edit-name");
+  const labels = bars.locator(".card-edit-name");
   const second = await labels.nth(1).innerText();
   await bars.first().getByTitle("下移").click();
   await expect(labels.first()).toHaveText(second);
@@ -57,7 +57,17 @@ test("窄屏解锁可排序；跨年日历完整，选日后新增待办不受�
   await expect(dateTrigger).toHaveText(/2027年1月31日/);
 
   await card.getByRole("button", { name: "新增待办" }).click();
-  const input = card.locator(".list input.edit");
+  // 窄屏通过底部编辑面板创建；确认选日和时间不会被外部桌面的编辑模式截走。
+  const editor = page.getByRole("dialog", { name: "添加待办" });
+  const input = editor.getByRole("textbox", { name: "添加待办" });
+  await editor.getByRole("button", { name: "日期和时间" }).click();
+  const schedule = page.getByRole("dialog", { name: "日期和时间" });
+  await expect(schedule.getByRole("button", { name: "2027-01-31" })).toHaveAttribute("aria-pressed", "true");
+  await schedule.getByRole("button", { name: "12:00", exact: true }).click();
+  await schedule.getByRole("button", { name: "确定" }).click();
+  await editor.getByRole("button", { name: "设置提醒" }).click();
+  await page.getByRole("button", { name: "提前 15 分钟", exact: true }).click();
+  await expect(editor).toContainText("11:45");
   await input.fill("一月底待办");
   await input.press("Enter");
   await expect(card.getByText("一月底待办", { exact: true })).toBeVisible();

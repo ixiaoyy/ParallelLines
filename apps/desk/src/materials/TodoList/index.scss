@@ -1,112 +1,75 @@
 .todo-list-card {
-  --ink: var(--desk-theme-text, #f8fafc);
-  --sub: var(--desk-theme-muted, #c4d0df);
-  --stroke: var(--desk-theme-line, #ffffff2b);
-  --hover: var(--desk-theme-hover, #ffffff10);
-  --link: var(--desk-theme-accent, #90c8ff);
-  width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column;
-  overflow: auto; color: var(--ink); container-type: inline-size; scrollbar-width: thin;
-  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  color-scheme: dark;
-  button, input, textarea { font: inherit; color: inherit; border: 0; background: none; min-width: 0; }
-  button { cursor: pointer; min-height: 44px; padding: 0 6px; }
-  button:hover:not(:disabled) { background: var(--hover); border-radius: 8px; }
-  button:disabled { opacity: .5; cursor: default; }
-  :focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
-  .todo-header, nav, .todo-composer, .add-bar, .task-row, .meta, .alarm-label, header, .setting {
-    display: flex; align-items: center;
-  }
-  .todo-heading { margin: 0 auto 0 0; font-size: 18px; font-weight: 650; }
-  .reminder-settings, .edit { flex: none; width: 44px; color: var(--sub); }
-  .reminder-settings.linked { display: flex; align-items: center; gap: 4px; width: auto; font-size: 12px; }
-  .sync-error { text-align: left; font-size: 13px; color: var(--link); }
-  .date-trigger {
-    display: flex; align-items: center; gap: 6px; font-size: 13px;
-    padding: 0 4px; font-variant-numeric: tabular-nums;
-  }
-  nav {
-    flex: none; gap: clamp(5px, 3cqw, 20px); margin-bottom: 10px; border-bottom: 1px solid var(--stroke);
-    button {
-      position: relative; min-width: 44px; padding: 0 4px; color: var(--sub); font-size: 14px;
-      &[aria-pressed=true] { font-weight: 600; color: var(--ink); }
-      &[aria-pressed=true]::after {
-        content: ''; position: absolute; inset: auto 2px -1px; height: 3px; border-radius: 3px; background: var(--link);
-      }
+  width: 100%; height: 100%; display: flex; flex-direction: column;
+  overflow: auto; scrollbar-width: thin; container-type: inline-size;
+  padding: calc(var(--inset) * .42) var(--inset);
+}
+.td-toolbar, .td-nav, .td-composer-row, .td-heading, .empty-hint, .group-name {
+  display: flex; align-items: center;
+}
+.td-toolbar, .td-nav, .td-composer-row { flex: none; }
+.td-heading {
+  gap: 8px; font-size: 18px; font-weight: 650; letter-spacing: -.02em;
+  margin: 0 auto 0 0; white-space: nowrap;
+}
+.count {
+  color: var(--td-accent); font-size: 12px; background: var(--td-active); padding: 1px 7px;
+  border-radius: 12px; font-weight: 600;
+}
+.date-trigger { color: var(--td-sub); padding: 0 6px; font-size: 13px; }
+.td-icon.settings {
+  margin-right: -7px;
+  &.linked { width: auto; min-width: 44px; padding: 0 6px; color: var(--td-accent); font-size: 12px; }
+}
+.td-nav {
+  gap: clamp(4px, 3cqw, 22px); margin: -3px 0 5px; border-bottom: 1px solid var(--td-line);
+  button {
+    padding: 0 6px; color: var(--td-sub); min-width: 44px;
+    position: relative; font-size: 14px;
+    &[aria-pressed=true] { color: var(--td-fg); font-weight: 600; }
+    &[aria-pressed=true]::after {
+      content: ''; position: absolute; inset: auto 3px -1px; height: 3px; border-radius: 2px;
+      background: var(--td-accent);
     }
   }
-  .composer-wrap { flex: none; margin: 0 0 5px; }
-  .expanded { display: flex; flex: 1; flex-direction: column; min-height: 160px; margin: 0; }
-  .todo-composer { gap: 6px; }
+}
+.td-composer-row {
+  gap: 8px; align-items: flex-start; margin-bottom: 3px;
   .ai-entry:empty { display: none; }
-  .add-bar {
-    flex: 1; min-width: 0; background: var(--hover); border: 1px solid var(--stroke);
-    border-radius: 11px; gap: 6px; padding: 0 6px 0 10px;
-    &:focus-within { border-color: var(--link); }
-    span { font-size: 18px; color: var(--sub); }
-  }
-  .add-input {
-    flex: 1; outline: none; font-size: 15px; padding: 0; height: 42px;
-    &::placeholder { color: var(--sub); }
-  }
-  .add-submit { font-weight: 600; color: var(--link); min-width: 44px; font-size: 14px; }
-  .cancel { font-size: 14px; }
-  .details, .todo-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
-  .details {
-    margin-top: 8px; padding: 0 3px 8px;
-    button, p { font-size: 13px; }
-    p { margin: 3px 0 5px; }
-    textarea { box-sizing: border-box; width: 100%; padding: 8px; background: var(--hover); border-radius: 8px; margin-top: 6px; }
-    .danger { color: #ffaba4; order: -1; }
-    .warning { color: #ffbf87; }
-  }
-  .task-list { padding: 0; margin: 0; list-style: none; }
-  .task-row {
-    gap: 2px; border-bottom: 1px solid var(--stroke);
-    .task-checkbox {
-      flex: none; position: relative; width: 44px; display: grid; place-content: center;
-      margin-left: -9px; font-size: 13px; font-weight: 700; background: transparent; color: var(--sub);
-      &::before {
-        content: ''; width: 17px; height: 17px; border: 1.6px solid currentColor; border-radius: 6px;
-        position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-      }
-      &:hover, &.checked { color: var(--link); }
-    }
-    .task-main {
-      flex: 1; min-width: 0; padding: 9px 0; text-align: left; line-height: 1.45;
-      overflow-wrap: anywhere; white-space: normal;
-      &:hover { background: none; }
-    }
-    .meta { flex-wrap: wrap; gap: 3px 10px; font-size: 12px; color: var(--sub); font-variant-numeric: tabular-nums; margin-top: 3px; }
-    .overdue { color: #ffada1; font-weight: 600; }
-    .alarm-label { gap: 4px; }
-    .alarm-label :deep(svg) { width: 14px; height: 14px; }
-  }
-  .completed-list, .completed-toggle, .empty-hint { color: var(--sub); font-size: 13px; }
-  .empty-hint { margin: 18px auto; text-align: center; }
-  dialog {
-    margin: auto; width: min(364px, calc(100vw - 20px)); box-sizing: border-box;
-    max-height: calc(100dvh - 24px); background: #142033; color: #f8fafc;
-    border: 1px solid #43546c; padding: 10px 14px 16px; border-radius: 16px; font-size: 14px;
-    &::backdrop { background: #070c1870; backdrop-filter: blur(4px); }
-    header, .setting { justify-content: space-between; width: 100%; }
-    header { font-size: 17px; font-weight: 600; }
-    header button { width: 44px; font-size: 22px; }
-    overflow-y: auto;
-    p { color: #bdcbe1; line-height: 1.6; }
-    b { color: #97cbff; }
-  }
-  // 窄屏右侧有工作台悬浮菜单，留出编辑按钮的点击位置。
-  @media (max-width: 900px) {
-    .task-row .edit { margin-right: 26px; }
-  }
-  @container (max-width: 300px) {
-    .todo-heading { font-size: 15px; }
-    .date-trigger { font-size: 12px; }
-    .date-trigger svg, .linked :deep(svg) { display: none; }
-    nav { gap: 2px; justify-content: space-between; }
-    nav button { font-size: 13px; }
-    .add-bar { gap: 0; padding: 0 3px 0 8px; }
-    .add-bar span { display: none; }
-    .add-input { font-size: 14px; }
-  }
+}
+.new-todo {
+  flex: 1; justify-content: flex-start; background: var(--td-soft); border-radius: var(--td-round);
+  border: 1px solid var(--td-line); padding: 0 10px; color: var(--td-sub); font-size: 14px;
+  svg { color: var(--td-accent); }
+  span { font-size: 12px; margin-left: auto; }
+}
+.todo-body { flex: 1; min-height: 86px; overflow-y: auto; scrollbar-width: thin; }
+// 在矮卡片里输入时，不在编辑区下方露出半行无法操作的事项。
+.todo-body.composing { min-height: 0; container: td-remaining / size; }
+@container td-remaining (height < 44px) {
+  .task-list, .group-name, .completed-toggle { display: none; }
+}
+.task-list { padding: 0; margin: 0; list-style: none; }
+.group-name {
+  gap: 7px; margin: 5px 0 0; font-size: 12px; font-weight: 600; background: var(--td-soft);
+  border-radius: 7px; padding: 4px 9px;
+  span { font-weight: 400; opacity: .8; }
+  &.overdue { color: var(--td-alert); }
+}
+.empty-hint {
+  justify-content: center; min-height: 78px; font-size: 13px; gap: 8px; color: var(--td-sub);
+}
+.completed-toggle { color: var(--td-sub); font-size: 13px; padding: 0 6px; }
+@container (max-width: 360px) {
+  .td-heading { font-size: 16px; }
+  .date-trigger { font-size: 12px; }
+  .date-trigger svg:first-child, .count { display: none; }
+  .td-nav { justify-content: space-between; gap: 2px; }
+  .td-nav button { padding: 0 4px; font-size: 13px; }
+  .td-toolbar:has(.linked) .date-trigger { padding: 0 2px; }
+}
+@container (max-width: 298px) {
+  .new-todo span, .date-trigger svg:last-child { display: none; }
+  .td-heading { font-size: 15px; }
+  .td-toolbar { flex-wrap: wrap; }
+  .td-toolbar:has(.linked) .date-trigger { max-width: 117px; }
 }

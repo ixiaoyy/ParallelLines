@@ -1,111 +1,86 @@
 <template>
-  <div class="todo-list-card material-todolist"
-    :style="{ fontSize: (Number(componentSetting.baseFontSize) || 15) + 'px', padding: (componentSetting.padding ?? 14) + 'px' }"
+  <div class="todo-list-card todo-ui material-todolist" :class="{ 'td-light': store.global.deskTheme?.mode === 'light' }"
+    :style="{ fontSize: (Number(componentSetting.baseFontSize) || 15) + 'px', '--inset': (componentSetting.padding ?? 14) + 'px' }"
     @contextmenu="store.isLock && $event.stopPropagation()" @click.stop @keydown.stop>
-    <div v-if="!expanded" class="todo-header">
-      <h3 class="todo-heading">{{ heading }}</h3>
-      <button class="reminder-settings" :class="{ linked }" aria-label="提醒设置" title="提醒设置" @click="openSettings()">
-        <span v-if="linked" class="cloud-state">{{ cloud.dirty || cloud.error ? '未同步' : cloud.busy ? '同步中' : '云端' }}</span>
-        <BellIcon />
-      </button>
+    <div class="td-toolbar">
+      <h3 class="td-heading">{{ heading }}<span v-if="pending.length" class="count">{{ pending.length }}</span></h3>
       <button class="date-trigger" aria-label="选择待办日期" aria-haspopup="dialog" @click="openCalendar">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <rect x="3" y="4.5" width="18" height="16.5" rx="3" /><path d="M8 2v5M16 2v5M3 9h18"/>
-        </svg>
-        {{ dateLabel }} <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        <TodoIcon name="calendar" :size="16" />
+        {{ dateLabel }}<TodoIcon name="down" :size="13" />
+      </button>
+      <button class="td-icon settings" :class="{ linked }" aria-label="提醒设置" title="提醒设置" @click="settingsOpen = true">
+        <span v-if="linked" class="cloud-state">{{ cloud.dirty || cloud.error ? '未同步' : cloud.busy ? '同步中' : '云端' }}</span>
+        <TodoIcon name="bell" />
       </button>
     </div>
-    <nav v-if="!expanded" aria-label="查看待办">
+    <nav aria-label="查看待办" class="td-nav">
       <button v-for="(label, i) in tabs" :key="label" :aria-pressed="view === i" @click="view = i">{{ label }}</button>
     </nav>
-    <div class="composer-wrap" :class="{ expanded }">
-      <div class="todo-composer">
-        <form class="add-bar" @submit.prevent="submit">
-          <span aria-hidden="true">{{ editing ? '✎' : '＋' }}</span>
-          <input ref="input" class="add-input" v-model="text" :aria-label="editing ? '编辑待办' : '添加待办'"
-            placeholder="添加待办" @focus="begin" @input="recognize" @keydown.esc.prevent="reset">
-          <button type="submit" class="add-submit" :disabled="!text.trim()">{{ editing ? '保存' : '添加' }}</button>
-        </form>
-        <button v-if="expanded" type="button" class="cancel" @click="reset">取消</button>
-        <div v-show="!expanded" class="ai-entry">
-          <TodoDraftDialog v-if="element.i !== 'preview-only'" :key="element.i"
-            :handoff-id="isAction ? undefined : element.i"
-            :card="{ date: selectedDate, timing, existing: map, save: saveDraft }" />
-        </div>
-      </div>
-      <div v-if="expanded" class="details">
-        <p v-if="linked" class="cloud-hint">云清单 · {{ cloud.prefs.timezone }} · 保存后同步到账号</p>
-        <p v-if="warning" class="warning" role="alert">{{ warning }}</p>
-        <p v-if="editing && editing.item.repeat && editing.item.repeat !== 'none'">编辑整个重复计划，日期为首次发生日</p>
-        <PlanFields :plan="plan" @customize="customize">
-          <button v-if="plan.reminders.length" type="button" @click="openSettings()">提醒设置</button>
-          <button v-if="!showNote" type="button" @click="showNote = true">＋ 备注</button>
-          <button v-if="editing" type="button" class="danger" @click="remove">{{ confirmDelete ? '确认删除' : '删除' }}</button>
-        </PlanFields>
-        <textarea v-if="showNote" v-model="plan.note" aria-label="备注" placeholder="备注" rows="2" />
+
+    <div class="td-composer-row">
+      <button v-if="mobile" class="new-todo" aria-label="新增待办" @click="openEditor()">
+        <TodoIcon name="plus" /> 添加待办
+        <span>日期 · 提醒</span>
+      </button>
+      <TodoQuickAdd v-else :key="scope" v-bind="formProps" @expand="expanded = $event" />
+      <div v-show="mobile || !expanded" class="ai-entry">
+        <TodoDraftDialog v-if="element.i !== 'preview-only'" :key="element.i"
+          :handoff-id="isAction ? undefined : element.i"
+          :card="{ date: selectedDate, timing, existing: map, save: saveDraft }" />
       </div>
     </div>
 
-    <div v-if="!expanded" class="todo-body">
-      <button v-if="!isAction && cloud.card && cloud.card === element.i && (cloud.error || cloud.dirty && !cloud.busy)" class="sync-error" @click="openSettings">
-        {{ cloud.error || '有未同步修改' }} · 查看
-      </button>
-      <ul class="task-list" v-if="pending.length">
-        <li v-for="e in pending" :key="keyOf(e)" class="task-row">
-          <button role="checkbox" aria-checked="false" class="task-checkbox" :aria-label="'完成 ' + e.item.content" @click="toggle(e)" />
-          <button class="task-main" @click="edit(e)">
-            <span class="task-text">{{ e.item.content }}</span>
-            <span class="meta">
-              <span v-if="late(e)" class="overdue">已逾期</span>
-              {{ dayjs(e.date).format('M月D日') }} {{ e.item.time }}
-              <span v-if="e.item.repeat && e.item.repeat !== 'none'">{{ repeats[e.item.repeat] }}</span>
-              <span v-if="alarmText(e)" class="alarm-label"><BellIcon />{{ alarmText(e) }}</span>
-            </span>
-          </button>
-          <button class="edit" :aria-label="'编辑 ' + e.item.content" @click="edit(e)">•••</button>
-        </li>
-      </ul>
-      <p v-if="!pending.length && !done.length" class="empty-hint">暂无待办</p>
+    <div class="todo-body" :class="{ composing: expanded }">
+      <button v-if="!isAction && cloud.card && cloud.card === element.i && (cloud.error || cloud.dirty && !cloud.busy)"
+        class="td-link" @click="settingsOpen = true">{{ cloud.error || '有未同步修改' }} · 查看</button>
+      <template v-for="group in groups" :key="group.key">
+        <h4 v-if="group.label" class="group-name" :class="{ overdue: group.key === 'late' }">
+          {{ group.label }}<span>{{ group.rows.length }}</span>
+        </h4>
+        <ul class="task-list">
+          <TodoTaskItem v-for="e in group.rows" :key="keyOf(e)" :entry="e" :today="today"
+            @toggle="toggle(e)" @edit="openEditor(e)" />
+        </ul>
+      </template>
+      <div v-if="!pending.length && !done.length && !expanded" class="empty-hint">
+        <TodoIcon name="list" :size="22"/><span>暂无待办</span>
+      </div>
       <button v-if="done.length" class="completed-toggle" :aria-expanded="showCompleted" @click="showCompleted = !showCompleted">
-        {{ showCompleted ? '⌄' : '›' }} 已完成 {{ done.length }}
+        <TodoIcon :name="showCompleted ? 'down' : 'right'" :size="15" />已完成 {{ done.length }}
       </button>
       <ul v-if="showCompleted && done.length" class="task-list completed-list">
-        <li v-for="e in done" :key="keyOf(e)" class="task-row">
-          <button role="checkbox" aria-checked="true" class="task-checkbox checked" :aria-label="'取消完成 ' + e.item.content" @click="toggle(e)">✓</button>
-          <span class="task-main"><s>{{ e.item.content }}</s> · {{ dayjs(e.date).format('M月D日') }}</span>
-          <button class="edit" :aria-label="e.item.repeat && e.item.repeat !== 'none' ? '编辑重复计划' : '删除待办'" @click="deleteDone(e)">{{ e.item.repeat && e.item.repeat !== 'none' ? '•••' : '×' }}</button>
-        </li>
+        <TodoTaskItem v-for="e in done" :key="keyOf(e)" :entry="e" :today="today" done
+          @toggle="toggle(e)" @edit="openEditor(e)" @remove="deleteDone(e)" />
       </ul>
     </div>
-    <dialog ref="calendar" aria-label="选择待办日期" @close="calendarOpen = false">
-      <header>选择待办日期<button aria-label="关闭" @click="calendar?.close()">×</button></header>
-      <DatePicker v-if="calendarOpen" :date="selectedDate" :todo="map" @select-date="selectDay" />
-    </dialog>
-    <dialog ref="settings" aria-label="提醒设置" @close="settingsOpen = false">
-      <header>提醒设置<button aria-label="关闭" @click="settings?.close()">×</button></header>
-      <p>页面提醒和提示音需保持工作台打开。返回后补提醒最近一小时错过的事项。</p>
-      <button class="setting" :aria-pressed="systemEnabled" @click="toggleSystem">系统通知 <b>{{ systemEnabled ? '已开启' : '开启' }}</b></button>
-      <button class="setting" :aria-pressed="soundEnabled" @click="toggleSound">本页提示音 <b>{{ soundEnabled ? '已开启' : '开启' }}</b></button>
-      <p role="status">{{ hint }}</p>
-      <CloudSettings v-if="!isAction && settingsOpen" :card-id="element.i" :local="local" />
-    </dialog>
+    <!-- 切换网格和窄屏流式布局会移动卡片，弹层独立挂载以保留模态焦点和顶层顺序。 -->
+    <Teleport to="#desk-page">
+      <DatePicker v-if="calendarAnchor" title="选择待办日期" :anchor="calendarAnchor" browse :today="today"
+        :date="selectedDate" :todo="map" @pick="selectDay" @close="calendarAnchor = undefined" />
+      <TodoQuickAdd v-if="editorOpen" popup :entry="editing" v-bind="formProps" @close="editorOpen = false" />
+      <TodoSettings v-if="settingsOpen" :card-id="isAction ? undefined : element.i" :local="local"
+        @close="settingsOpen = false" />
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, h, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import dayjs from 'dayjs'
 import { ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import DatePicker from './DatePicker.vue'
 import TodoDraftDialog from './TodoDraftDialog.vue'
-import PlanFields from './PlanFields.vue'
-import CloudSettings from './CloudSettings.vue'
+import TodoQuickAdd from './TodoQuickAdd.vue'
+import TodoTaskItem from './TodoTaskItem.vue'
+import TodoSettings from './TodoSettings.vue'
+import TodoIcon from './TodoIcon.vue'
 import { cloud, changeCloud } from './cloudTodos'
-import { quickPlan } from './quickPlan'
-import { now, systemEnabled, soundEnabled, toggleSound, toggleSystem, hint } from './reminders'
-import { changeTodos, checked, dayFormat, displayTime, entries, fireAt, locate, occurs, planFor, planIssue, readTodos,
-  repeats, toTodo, toggleDone, type Entry, type DraftRow, type TodoMap } from './schedule'
+import { now } from './reminders'
+import { changeTodos, checked, dayFormat, displayTime, entries, locate, occurs, readTodos,
+  toTodo, toggleDone, type Entry, type DraftRow, type Plan, type TodoMap } from './schedule'
+import './todo-ui.scss'
 
 const props = defineProps<{ element: ComponentOptions; componentSetting: Record<string, unknown>; isAction?: boolean }>()
 const store = useStore()
@@ -124,36 +99,21 @@ const dateLabel = computed(() => {
   return day.format(day.year() === dayjs(today.value).year() ? 'M月D日' : 'YYYY年M月D日') + ' · 周' + '日一二三四五六'[day.day()]
 })
 const heading = computed(() => view.value === 0 ? '今日待办' : (tabs[view.value] ?? '当日') + '待办')
-const calendar = ref<HTMLDialogElement>()
-const calendarOpen = ref(false)
-const settings = ref<HTMLDialogElement>()
+const calendarAnchor = ref<HTMLElement>()
 const settingsOpen = ref(false)
-
-/** 每次打开重新确认是否包含原有本机待办，不继承上次的勾选。 */
-function openSettings() {
-  settingsOpen.value = true
-  settings.value?.showModal()
-}
 const showCompleted = ref(false)
-const input = ref<HTMLInputElement>()
-const expanded = ref(false)
-const text = ref('')
-const plan = ref(planFor(today.value))
 const editing = ref<Entry>()
-const showNote = ref(false)
-const confirmDelete = ref(false)
-const warning = ref('')
-let manual = false
-let recognitionIssue = ''
-// 切换清单或账号时清空编辑草稿，避免将上一个清单的正文带入新目标。
-watch(() => [linked.value, cloud.owner].join(':'), () => {
-  if (linked.value || editing.value?.item.timing || plan.value.timing) reset()
+const editorOpen = ref(false)
+const expanded = ref(false)
+const narrow = useMediaQuery('(max-width: 640px)')
+// 写到一半改变屏幕方向时不销毁正在输入的行。
+const mobile = computed(() => narrow.value && !expanded.value)
+const formProps = computed(() => ({ date: selectedDate.value, timing: timing.value, save, removeEntry }))
+const scope = computed(() => linked.value ? 'cloud:' + cloud.owner : 'local')
+watch(scope, () => {
+  expanded.value = editorOpen.value = false
+  editing.value = undefined
 })
-
-/** 图标仅辅助可见时间和有名称的设置按钮。 */
-const BellIcon = () => h('svg', { viewBox: '0 0 24 24', width: 17, height: 17, fill: 'none', stroke: 'currentColor',
-  'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true },
-[h('path', { d: 'M5 10a7 7 0 0 1 14 0c0 5 2 6 2 7H3c0-1 2-2 2-7m5 10q2 3 4 0' })])
 
 /** 未来七天含今天；重复事项按需展开，保留各次完成状态，不给本地布局批量写入未来记录。 */
 const visible = computed(() => {
@@ -197,34 +157,37 @@ const done = computed(() => visible.value.filter(checked))
 /** 旧任务尚无 ID，同一天使用其原下标区分。 */
 function keyOf(e: Entry) { return [e.date, e.start, e.item.id || e.index].join(':') }
 
-/** 全天任务到次日才逾期。 */
-function late(e: Entry) {
-  return e.date < today.value || !!e.item.time && fireAt(e.date, e.item.time, 0, e.item.timing) < now.value
-}
+// 日视图省掉重复日期，只突出历史逾期项。跨日视图以自然日为组。
+const groups = computed(() => {
+  const byDay = new Map<string, Entry[]>()
+  for (const e of pending.value) {
+    const key = view.value === 0 && e.date < today.value ? 'late' : e.date
+    const rows = byDay.get(key) ?? []
+    rows.push(e)
+    byDay.set(key, rows)
+  }
+  return [...byDay].map(([key, rows]) => {
+    const label = key === 'late' ? '已逾期' : view.value === 2 || view.value === 3
+      ? dayjs(key).format(key.slice(0, 4) === today.value.slice(0, 4) ? 'M月D日' : 'YYYY年M月D日')
+      : byDay.has('late') ? '今天' : ''
+    return { key, label, rows }
+  })
+})
 
-/** 列表优先展示下一次提醒，跨日补充日期。 */
-function alarmText(e: Entry) {
-  const times = planFor(e.start, e.item).reminders.filter(a => typeof a === 'number' || e.date === e.start)
-    .map(a => fireAt(e.date, e.item.time || '', a, e.item.timing))
-  const snooze = e.item.snooze?.[e.date]
-  if (snooze) times.push(snooze)
-  const upcoming = times.filter(t => t >= now.value).sort((a,b) => a-b)
-  if (!upcoming.length) return times.length ? '已到提醒时间' : ''
-  const next = displayTime(upcoming[0], timing.value)
-  return next.format(next.format(dayFormat) === e.date ? 'HH:mm' : 'M月D日 HH:mm') + (upcoming.length > 1 ? ' +' + (upcoming.length - 1) : '')
-}
+/** 选日只影响列表，编辑日程在确认后单独生效。 */
+function openCalendar(event: MouseEvent) { calendarAnchor.value = event.currentTarget as HTMLElement }
 
-/** 日历按需挂载，保留上次选择的月份。 */
-function openCalendar() {
-  calendarOpen.value = true
-  calendar.value?.showModal()
+/** 有原条目时编辑整条计划，窄屏新增在同一面板录入。 */
+function openEditor(entry?: Entry) {
+  editing.value = entry
+  editorOpen.value = true
 }
 
 /** 新增后直接定位到目标日期。 */
 function selectDay(date: string) {
   chosen.value = date
   view.value = date === today.value ? 0 : date === tomorrow.value ? 1 : 4
-  calendar.value?.close()
+  calendarAnchor.value = undefined
 }
 
 /** 只对真实卡片写回，异步草稿不覆盖已替换的目标。 */
@@ -253,101 +216,34 @@ function saveDraft(rows: DraftRow[]) {
   return true
 }
 
-/** 仅在第一次聚焦时采用当前浏览日期。 */
-function begin() {
-  if (expanded.value) return
-  plan.value = { ...planFor(selectedDate.value), timing: timing.value }
-  expanded.value = true
-}
-
-/** 手动调过的字段不再被输入覆盖。 */
-function customize() {
-  confirmDelete.value = false
-  manual = true
-  warning.value = ''
-  if (plan.value.time || (recognitionIssue === '请选择提醒时间' && plan.value.reminders.length)) recognitionIssue = ''
-}
-
-/** 不发送文字，直接预览本地识别结果。 */
-function recognize() {
-  confirmDelete.value = false
-  if (manual || editing.value) {
-    plan.value.content = text.value.trim()
-    return
-  }
-  const parsed = quickPlan(text.value, selectedDate.value, displayTime(Date.now(), timing.value), timing.value)
-  parsed.plan.note = plan.value.note
-  plan.value = parsed.plan
-  recognitionIssue = parsed.issue
-  warning.value = parsed.issue
-}
-
-/** 点击文字或行尾入口编辑，可直接改期。 */
-function edit(e: Entry) {
-  editing.value = e
-  plan.value = planFor(e.start, e.item)
-  showNote.value = !!plan.value.note
-  text.value = e.item.content
-  expanded.value = true
-  void nextTick(() => input.value?.focus())
-}
-
-/** 放弃或提交后清空本次草稿和二次确认状态。 */
-function reset() {
-  expanded.value = showNote.value = manual = confirmDelete.value = false
-  editing.value = undefined
-  text.value = warning.value = recognitionIssue = ''
-  input.value?.blur()
-}
-
-/** 以提交瞬间校验，改期在同一份组件副本内移动，不会先删后写。 */
-function submit() {
-  const draft = plan.value
-  if (editing.value || (manual && !draft.content)) draft.content = text.value.trim()
-  const e = editing.value
-  warning.value = recognitionIssue || planIssue(draft, Date.now(), e)
-  if (warning.value) {
-    input.value?.closest('.composer-wrap')?.querySelector('.details')?.scrollTo(0, 0)
-    return
-  }
-  if (e && map.value[e.start]?.[e.index] !== e.item) {
-    warning.value = '待办已更新，请取消后重新打开'
-    return
-  }
+/** 修改必须落在原记录，避免其他页面刷新后按旧下标覆盖。 */
+function save(plan: Plan, e?: Entry) {
+  if (e && map.value[e.start]?.[e.index] !== e.item) return '待办已更新，请取消后重新打开'
   if (!update(data => {
     if (e) data[e.start].splice(e.index, 1)
-    const list = data[draft.date] ??= []
-    list.splice(e?.start === draft.date ? e.index : 0, 0, toTodo(draft, e))
-  })) {
-    warning.value = linked.value ? '云清单暂不可写，请查看同步状态' : '当前不是可保存的待办卡片'
-    return
-  }
-  selectDay(e && draft.date === e.start && draft.repeat === e.item.repeat ? e.date : draft.date)
-  reset()
+    const list = data[plan.date] ??= []
+    list.splice(e?.start === plan.date ? e.index : 0, 0, toTodo(plan, e))
+  })) return linked.value ? '云清单暂不可写，请查看同步状态' : '当前不是可保存的待办卡片'
+  selectDay(e && plan.date === e.start && plan.repeat === e.item.repeat ? e.date : plan.date)
+  return ''
+}
+
+/** 删除重复计划时整条移除，不把未来发生日遗留在提醒中。 */
+function removeEntry(e: Entry) {
+  if (map.value[e.start]?.[e.index] !== e.item) return '待办已更新，请取消后重新打开'
+  return update(data => data[e.start].splice(e.index, 1)) ? '' : '删除失败，请稍后再试'
 }
 
 /** 完成或恢复当前发生日。 */
 function toggle(e: Entry) { update(data => toggleDone(data, e)) }
 
-/** 删除需确认一次，重复计划一并删除。 */
-function remove() {
-  if (!confirmDelete.value) {
-    confirmDelete.value = true
-    return
-  }
-  const e = editing.value
-  if (e && map.value[e.start]?.[e.index] === e.item) update(data => data[e.start].splice(e.index, 1))
-  reset()
-}
-
 /** 删除已完成的普通任务，重复计划从编辑入口统一管理。 */
 function deleteDone(e: Entry) {
-  if (e.item.repeat && e.item.repeat !== 'none') return edit(e)
+  if (e.item.repeat && e.item.repeat !== 'none') return openEditor(e)
   update(data => {
     const { list, index } = locate(data, e)
     if (index >= 0) list.splice(index, 1)
   })
 }
 </script>
-
 <style scoped lang="scss" src="./index.scss"></style>

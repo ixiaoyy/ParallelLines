@@ -1,15 +1,20 @@
 <template>
   <Teleport to="body">
-    <aside v-if="active" class="todo-notice" role="alert" aria-label="待办提醒">
-      <header>待办提醒 · {{ dayjs(active.date).format('M月D日') }} {{ active.item.time }}
-        <button aria-label="关闭本次提醒" @click="dismiss()">×</button>
-      </header>
-      <strong>{{ active.item.content }}</strong>
-      <p v-if="conflict === active.key">其他页面已修改清单，请刷新后再操作。</p>
+    <aside v-if="active" class="todo-ui todo-notice" role="alert" aria-label="待办提醒"
+      :class="{ 'td-light': store.global.deskTheme?.mode === 'light' }">
+      <div class="notice-icon"><TodoIcon name="bell" :size="19"/></div>
+      <div class="summary">
+        <strong>{{ active.item.content }}</strong>
+        <p class="td-sub">待办提醒 · {{ dayjs(active.date).format('M月D日') }} {{ active.item.time || '全天' }}</p>
+      </div>
+      <button class="td-icon" type="button" aria-label="关闭本次提醒" title="关闭本次提醒" @click="dismiss()">
+        <TodoIcon name="close" />
+      </button>
+      <p v-if="conflict === active.key" class="td-warn">其他页面已修改清单，请刷新后再操作。</p>
       <footer>
-        <button @click="processNotice(10)">10 分钟后</button>
-        <button @click="processNotice(60)">1 小时后</button>
-        <button class="complete" @click="processNotice(0)">完成</button>
+        <button class="td-primary" @click="processNotice(0)"><TodoIcon name="check" :size="16"/>完成</button>
+        <button class="td-btn" @click="processNotice(10)">10 分钟后</button>
+        <button class="td-btn" @click="processNotice(60)">1 小时后</button>
       </footer>
     </aside>
   </Teleport>
@@ -17,6 +22,8 @@
 
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import TodoIcon from './TodoIcon.vue'
+import './todo-ui.scss'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useStore } from '@/store'
 import { changeTodos, locate, toggleDone, type TodoMap } from './schedule'
@@ -202,15 +209,23 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .todo-notice {
-  position: fixed; z-index: 10000; right: 12px; bottom: max(18px,env(safe-area-inset-bottom));
-  width: min(340px, calc(100vw - 24px)); box-sizing: border-box;
-  background: #142033; color: #f8fafc; border-radius: 16px; border: 1px solid #465977;
-  padding: 6px 14px 14px; box-shadow: 0 16px 54px #0005;
-  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  header { color: #a9d2ff; font-size: 14px; }
-  strong { display: block; max-height: 30vh; overflow: auto; overflow-wrap: anywhere; margin: 4px 0 16px; }
-  button { color: white; background: #2a405f; border: none; border-radius: 9px; min-height: 44px; cursor: pointer; flex: 1; }
-  header button { background: transparent; font-size: 22px; flex: 0 0 44px; }
-  .complete { background: #2563eb; }
+  position: fixed; z-index: 10000; right: 14px; bottom: max(18px, env(safe-area-inset-bottom));
+  width: min(374px, calc(100vw - 28px)); background: var(--td-bg); color: var(--td-fg);
+  border-radius: 16px; border: 1px solid var(--td-line); padding: 14px;
+  box-shadow: 0 14px 54px #07101c45;
+  display: grid; grid-template-columns: 36px 1fr 32px; gap: 12px; align-items: center;
+  &.td-light {
+    --td-bg: #fff; --td-fg: #202e44; --td-sub: #526176; --td-accent: #2062c6;
+  }
+  .notice-icon {
+    width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%;
+    color: var(--td-accent); background: var(--td-active);
+  }
+  .summary { min-width: 0; }
+  strong { display: block; max-height: 24dvh; overflow: auto; overflow-wrap: anywhere; font-size: 15px; }
+  .td-icon { margin-left: -8px; }
+  footer, .td-warn { grid-column: 1 / -1; }
+  footer { display: flex; gap: 7px; }
+  footer button { flex: 1; padding: 0 3px; font-size: 13px; }
 }
 </style>
