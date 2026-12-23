@@ -88,9 +88,29 @@
     padding: 10px 12px 10px 22px;
     strong { flex: 1; font-size: 18px; font-weight: 650; }
   }
+  // 只修饰卡片和弹层的滚动区，保留原生拖动、触控及高对比度模式。
+  @media (forced-colors: none) {
+    &.todo-list-card, .todo-body, .td-scroll {
+      --td-thumb: color-mix(in srgb, var(--td-fg) 32%, transparent);
+      &:hover, &:focus-within { --td-thumb: color-mix(in srgb, var(--td-fg) 52%, transparent); }
+      @supports selector(::-webkit-scrollbar) {
+        &::-webkit-scrollbar { width: 10px; height: 10px; }
+        &::-webkit-scrollbar-track, &::-webkit-scrollbar-corner { background: transparent; }
+        &::-webkit-scrollbar-button { display: none; }
+        &::-webkit-scrollbar-thumb {
+          min-height: 28px; border: 3px solid transparent; border-radius: 12px;
+          background: var(--td-thumb) padding-box;
+        }
+        &::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: var(--td-sub); }
+      }
+      @supports not selector(::-webkit-scrollbar) {
+        scrollbar-width: thin; scrollbar-color: var(--td-thumb) transparent;
+      }
+    }
+  }
   .td-scroll {
     min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-    scrollbar-width: thin; padding: 0 22px 20px;
+    padding: 0 22px 20px;
   }
   .td-footer {
     justify-content: flex-end; padding: 12px 22px; border-top: 1px solid var(--td-line);

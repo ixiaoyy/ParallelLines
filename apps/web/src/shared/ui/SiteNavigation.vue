@@ -3,7 +3,7 @@ import { uiText } from "@/shared/i18n/locale";
 import { useRoute } from "vue-router";
 import FeedbackEntry from "@/features/feedback/FeedbackEntry.vue";
 
-import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
+import { IS_FORUM_SITE, SITE_LINKS } from "@/shared/site/links";
 
 withDefaults(defineProps<{ tone?: "default" | "catalog" }>(), { tone: "default" });
 // 产品间使用完整地址，论坛构建中的游戏入口不能误指向当前论坛首页。
@@ -21,8 +21,6 @@ const route = useRoute();
     <a :href="SITE_LINKS.tools" :class="{ 'is-active': route.name === 'tools' }" :aria-current="route.name === 'tools' ? 'page' : undefined">{{ uiText("工具") }}</a>
     <span aria-hidden="true">|</span>
     <a :href="SITE_LINKS.chat">{{ uiText("聊天") }}</a>
-    <span aria-hidden="true">|</span>
-    <a :href="IS_SUBDOMAIN_SITE ? SITE_LINKS.dongjing : '/dongjing'">{{ uiText("什么动静") }}</a>
     <!-- 旧工具独立渲染，不经过站点顶栏。 -->
     <FeedbackEntry v-if="route.path.startsWith('/tools')" page="tools" />
   </nav>

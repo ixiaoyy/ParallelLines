@@ -85,6 +85,9 @@
             v-if="!isInBatch"
             v-show="!componentSetting.hiddenAddBtn || list.length === 0"
             class="item btn-add-item"
+            role="button" tabindex="0" :aria-label="$t('添加书签')"
+            @keydown.enter.stop.prevent="handleAddNewBookmark()"
+            @keydown.space.stop.prevent="handleAddNewBookmark()"
             @click="handleAddNewBookmark()"
           >
             <div class="btn-add-wrapper">
@@ -97,6 +100,8 @@
     </div>
     <ConfigDialog
       ref="configDialog"
+      :bookmarks="list"
+      @closed="configDialogClosed = true"
       :box-size="boxSize"
       :box-radius="boxRadius"
       :icon-size="iconSize"
@@ -177,6 +182,9 @@
                   (folderOpener.children && folderOpener.children.length === 0)
               "
               class="item btn-add-item"
+              role="button" tabindex="0" :aria-label="$t('添加书签')"
+              @keydown.enter.stop.prevent="handleAddNewBookmark(folderOpener)"
+              @keydown.space.stop.prevent="handleAddNewBookmark(folderOpener)"
               :style="{ width: boxWrapperSize, height: boxWrapperSize, padding }"
               @click="handleAddNewBookmark(folderOpener)"
             >
@@ -479,9 +487,6 @@ const importBookmark = (bookmarkData: any[]) => {
   bookmark.push(...data)
   store.editComponent(element)
   if (props.isAction) store.updateActionElement(element)
-  setTimeout(() => {
-    configDialogClosed.value = true
-  }, 400)
 }
 
 const jump = (element: Bookmark, $event?: any) => {
@@ -685,21 +690,8 @@ onBeforeUnmount(() => {
   bookmarkEl.value.removeEventListener('dragenter', dragEnterEvent)
 })
 </script>
+<style lang="scss" scoped src="./bookmark-panels.scss"></style>
 <style lang="scss" scoped>
-.wrapper {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  justify-content: center;
-  user-select: none;
-  .bookmark-wrapper {
-    width: 100%;
-    &.on-drag-enter {
-      background: rgba(230, 201, 141, 0.25)
-    }
-  }
-}
 .bookmark-draggable-wrapper {
   display: flex;
   flex-wrap: wrap;
@@ -793,130 +785,5 @@ onBeforeUnmount(() => {
       background: rgba(255,255,255,0.1);
     }
   }
-}
-.bookmark-popover-wrapper {
-  background: rgba(#242428, 0.9);
-  backdrop-filter: blur(8px);
-  width: 100%;
-  height: 100%;
-  padding: 10px;
-  border-radius: 4px;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 0 8px rgba(0,0,0,0.2);
-  .title {
-    font-weight: bold;
-    color: #fff;
-    font-size: 20px;
-    padding-left: 8px;
-    // border-left: 4px solid #b8b8e4;
-    margin-bottom: 12px;
-  }
-  .bookmark-draggable-wrapper {
-    width: 100%;
-    height: 100%;
-    flex: 1;
-    overflow-y: auto;
-  }
-}
-
-.batch-operation-wrapper {
-  position: absolute;
-  bottom: 20px;
-  width: 480px;
-  max-width: 90vw;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(#292942, 0.95);
-  height: 44px;
-  border-radius: 22px;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  color: #b8b6b6;
-  .close-btn {
-    display: flex;
-    height: 32px;
-    align-items: center;
-    justify-content: center;
-    font-size: 16px;
-    cursor: pointer;
-    &:hover {
-      color: #f5f5f7;
-    }
-  }
-  .selected-count {
-    display: flex;
-    align-items: center;
-    margin-left: 10px;
-    flex: 1;
-    line-height: 20px;
-    .num {
-      display: block;
-      height: 20px;
-      line-height: 20px;
-      font-size: 14px;
-      font-weight: bold;
-      color: rgb(226, 226, 226);
-      border-radius: 10px;
-      padding: 0 10px;
-      margin: 0 6px;
-      background: rgb(83, 77, 94);
-    }
-  }
-  .operation-btn-wrapper {
-    display: flex;
-    align-items: center;
-    .move-btn,
-    .del-btn {
-      padding: 0 12px;
-      height: 28px;
-      border-radius: 14px;
-      display: flex;
-      align-items: center;
-      cursor: pointer;
-      color: rgb(226, 226, 226);
-      font-size: 14px;
-      line-height: 1;
-      svg {
-        margin-right: 2px;
-      }
-    }
-    .move-btn {
-      background: rgb(83, 77, 94);
-      margin-right: 8px;
-      &:hover {
-        background: rgb(101, 96, 110);
-      }
-    }
-    .del-btn {
-      background: rgb(224, 93, 93);
-      &:hover {
-        background: rgb(206, 101, 101);
-      }
-    }
-  }
-}
-@keyframes tada {
-  from {
-    transform: rotate3d(0, 0, 1, -3deg);
-  }
-  25% {
-    transform: rotate3d(0, 0, 1, 0);
-  }
-  50% {
-    transform: rotate3d(0, 0, 1, 3deg);
-  }
-  75% {
-    transform: rotate3d(0, 0, 1, 0);
-  }
-  to {
-    transform: rotate3d(0, 0, 1, -3deg);
-  }
-}
-.bounce-icon {
-  animation-name: tada;
-  animation-duration: 0.25s;
-  animation-iteration-count: infinite;
 }
 </style>

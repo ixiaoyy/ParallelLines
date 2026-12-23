@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { uiText } from "@/shared/i18n/locale";
-import { IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
+import { SITE_LINKS } from "@/shared/site/links";
 
 import CatalogIcon from "./CatalogIcon.vue";
 </script>
@@ -11,7 +11,6 @@ import CatalogIcon from "./CatalogIcon.vue";
     <a :href="SITE_LINKS.forum"><CatalogIcon name="circle" />{{ uiText("圈子") }}</a>
     <a :href="SITE_LINKS.tools"><CatalogIcon name="tools" />{{ uiText("工具") }}</a>
     <a :href="SITE_LINKS.chat">{{ uiText("聊天") }}</a>
-    <a :href="IS_SUBDOMAIN_SITE ? SITE_LINKS.dongjing : '/dongjing'">{{ uiText("什么动静") }}</a>
     <a href="https://pingxingxian.space/christmas-tree/index.html" :title="uiText('圣诞许愿树')">
       <img src="/wish-tree-lights.svg" width="26" height="26" :alt="uiText('圣诞许愿树')" />
     </a>

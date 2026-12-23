@@ -58,12 +58,9 @@ export function publicToolPinStatus(store: BookmarkStore, request: PublicTool): 
   return bookmarks.some(widget => isAlreadyPinned(widget, request)) ? 'duplicate' : 'ready'
 }
 
-/** Existing Desk bookmark format; shared by the shortcut library and allowlisted landing. */
-export function appendDeskBookmark(component: ComponentOptions, entry: PublicTool, id: string): ComponentOptions {
-  const next: ComponentOptions = JSON.parse(JSON.stringify(component))
-  next.componentSetting ||= {}
-  if (!Array.isArray(next.componentSetting.bookmark)) next.componentSetting.bookmark = []
-  next.componentSetting.bookmark.push({
+/** 将选中的站内入口和新 ID 转成普通文字书签，不写入组件或触发跳转。 */
+export function createDeskBookmark(entry: PublicTool, id: string): Bookmark {
+  return {
     id: `pin-${id}`,
     title: entry.title,
     url: entry.url,
@@ -72,7 +69,15 @@ export function appendDeskBookmark(component: ComponentOptions, entry: PublicToo
     bgColor: entry.color,
     iconPath: '#ffffff',
     type: 'icon',
-  })
+  }
+}
+
+/** Existing Desk bookmark format; shared by the shortcut library and allowlisted landing. */
+export function appendDeskBookmark(component: ComponentOptions, entry: PublicTool, id: string): ComponentOptions {
+  const next: ComponentOptions = JSON.parse(JSON.stringify(component))
+  next.componentSetting ||= {}
+  if (!Array.isArray(next.componentSetting.bookmark)) next.componentSetting.bookmark = []
+  next.componentSetting.bookmark.push(createDeskBookmark(entry, id))
   return next
 }
 

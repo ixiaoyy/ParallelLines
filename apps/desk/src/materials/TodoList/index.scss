@@ -1,6 +1,6 @@
 .todo-list-card {
   width: 100%; height: 100%; display: flex; flex-direction: column;
-  overflow: auto; scrollbar-width: thin; container-type: inline-size;
+  overflow: auto; container-type: inline-size;
   padding: calc(var(--inset) * .42) var(--inset);
 }
 .td-toolbar, .td-nav, .td-composer-row, .td-heading, .empty-hint, .group-name {
@@ -42,7 +42,7 @@
   svg { color: var(--td-accent); }
   span { font-size: 12px; margin-left: auto; }
 }
-.todo-body { flex: 1; min-height: 86px; overflow-y: auto; scrollbar-width: thin; }
+.todo-body { flex: 1; min-height: 86px; overflow-y: auto; }
 // 在矮卡片里输入时，不在编辑区下方露出半行无法操作的事项。
 .todo-body.composing { min-height: 0; container: td-remaining / size; }
 @container td-remaining (height < 44px) {

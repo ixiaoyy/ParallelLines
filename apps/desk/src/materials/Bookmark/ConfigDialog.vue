@@ -3,11 +3,16 @@
     v-model="dialogVisible"
     :title="state.formData.id ? $t('编辑书签'): $t('添加书签')"
     width="min(480px, 98vw)"
-    height="min(520px, 90vh)"
+    height="min(600px, 90vh)"
     custom-class="bookmark-config-dialog"
     @close="close"
   >
-    <el-form ref="form" label-width="110px" :model="state.formData" :rules="state.formRules">
+    <div v-if="allowPicker" class="bookmark-modes">
+      <button type="button" :aria-pressed="picking" @click="picking = true">{{ $t('站内精选') }}</button>
+      <button type="button" :aria-pressed="!picking" @click="picking = false">{{ $t('手动添加') }}</button>
+    </div>
+    <BookmarkPicker v-if="picking" :bookmarks="destination" :folder="sourceParent?.title" @select="addShortcut" />
+    <el-form v-show="!picking" ref="form" label-width="110px" :model="state.formData" :rules="state.formRules">
       <el-form-item :label="$t('类型')">
         <el-radio-group v-model="state.formData.type" :disabled="!!state.formData.id">
           <el-radio label="icon">
@@ -102,7 +107,7 @@
         </div>
       </el-form-item>
     </el-form>
-    <template #footer>
+    <template v-if="!picking" #footer>
       <div class="footer" style="text-align: right;padding: 12px;">
         <button type="button" class="btn" @click="closeDialog">
           {{ $t('取消') }}
@@ -117,7 +122,10 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, reactive, computed, toRaw } from 'vue'
+import { ref, reactive, computed, toRaw, type PropType } from 'vue'
+import BookmarkPicker from './BookmarkPicker.vue'
+import { createDeskBookmark } from '@/parallellines/publicToolPin'
+import type { ShortcutEntry } from '@/parallellines/shortcutCatalog'
 import { bookmarkIconSource, bookmarkIconText, bookmarkTextColor } from '@/utils/bookmarkIcon'
 import StandardColorPicker from '@/components/FormControl/StandardColorPicker.vue'
 import IconifyPicker from '@/components/Tools/IconifyPicker.vue'
@@ -129,8 +137,9 @@ const iconTypeList = [
   { label: '图片图标', value: 'network' }
 ]
 
-const emit = defineEmits(['add', 'edit', 'import'])
-defineProps({
+const emit = defineEmits(['add', 'edit', 'import', 'closed'])
+const props = defineProps({
+  bookmarks: { type: Array as PropType<Bookmark[]>, required: true },
   boxSize: String,
   boxRadius: String,
   iconSize: String
@@ -162,6 +171,20 @@ const state = reactive({
   }
 })
 const sourceParent = ref<Bookmark | null>()
+const allowPicker = ref(false)
+const picking = ref(false)
+// 文件夹可能在弹窗打开后更新，按当前组件和目标 ID 判断，不误写到其他书签栏。
+const destination = computed(() => sourceParent.value
+  ? props.bookmarks.find(item => item.id === sourceParent.value?.id)?.children
+  : props.bookmarks)
+
+/** 只有主动点添加才生成书签，沿用手动添加的组件编辑和持久化路径。 */
+function addShortcut(entry: ShortcutEntry) {
+  if (!dialogVisible.value || !destination.value) return
+  emit('add', createDeskBookmark(entry, uid()), toRaw(sourceParent.value))
+  closeDialog()
+}
+
 function checkIconPath (rule: any, value: string, callback: any) {
   if (state.formData.iconType === 'network' && !bookmarkIconSource(value)) {
     callback(new Error('请输入图标地址'))
@@ -205,8 +228,10 @@ const submit = () => {
   });
 }
 
-const open = (params?: Bookmark, parent?: Bookmark) => {
+const open = (params?: Bookmark | null, parent?: Bookmark | null) => {
   loading.value = false
+  // 编辑和拖入网址仍直接打开已有表单，只有空白新增才先显示站内候选。
+  allowPicker.value = picking.value = !params
   if (params) {
     if (params.id) {
       // Preserve safe existing image icons, including cached data images.
@@ -222,9 +247,7 @@ const open = (params?: Bookmark, parent?: Bookmark) => {
         bgColor: params.bgColor,
         children: params.children || []
       }
-    } else {
-      state.formData.url = params?.url
-    }
+    } else state.formData.url = params.url
   }
   if (parent) {
     sourceParent.value = parent
@@ -232,7 +255,7 @@ const open = (params?: Bookmark, parent?: Bookmark) => {
   dialogVisible.value = true
 }
 const close = () => {
-  form.value.resetFields()
+  form.value?.resetFields()
   state.formData = {
     id: '',
     type: 'icon',
@@ -245,9 +268,9 @@ const close = () => {
   }
   sourceParent.value = null
   transformBookmark.value = []
+  emit('closed')
 }
 const closeDialog = () => {
-  close()
   dialogVisible.value = false
 }
 
@@ -329,6 +352,26 @@ defineExpose({
 </script>
 
 <style lang="scss" scoped>
+.bookmark-modes {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: #edf1f6;
+  button {
+    flex: 1;
+    min-height: 36px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+    color: #52627a;
+    background: transparent;
+    border: 0;
+    border-radius: 9px;
+    &[aria-pressed=true] { background: #fff; color: #164f9f; box-shadow: 0 1px 4px #1426451a; }
+  }
+}
 .icon-img-preview-box {
   display: flex;
   align-items: center;

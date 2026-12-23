@@ -320,6 +320,12 @@
 
   "编辑书签": "Edit",
   "添加书签": "Add",
+  "站内精选": "ParallelLines",
+  "手动添加": "Add manually",
+  "搜索站点或工具": "Search sites or tools",
+  "已添加": "Added",
+  "没有匹配的站点或工具": "No matching sites or tools",
+  "目标文件夹已不存在": "This folder no longer exists",
   "类型": "Type",
   "图标": "Icon",
   "文件夹": "Folder",

@@ -37,7 +37,8 @@ try {
         boxSize: 44, boxRadius: 14, iconSize: 19, textFontSize: 12, jumpType: 1,
         bookmark: [
           { id: 'local', title: '本地图标', url: target, type: 'icon', iconType: 'network', iconPath: dataImage },
-          { id: 'legacy', title: '旧书签', url: target, type: 'icon', iconType: 'network', iconPath: legacy }
+          { id: 'legacy', title: '旧书签', url: target, type: 'icon', iconType: 'network', iconPath: legacy },
+          { id: 'folder', title: '常用', type: 'folder', children: [] }
         ]
       }),
       make('Collection', 'privacy-collection', 5, {
@@ -67,6 +68,17 @@ try {
   await keyboard.locator('.keys-box[title="空图标"]').click()
   await page.keyboard.press('KeyW')
   await bookmarks.locator('.btn-add-item').click()
+  const addSite = page.getByRole('button', { name: '添加 什么动静', exact: true })
+  await addSite.waitFor()
+  assert.equal(await bookmarks.locator('[title="什么动静"]').count(), 0)
+  await page.getByPlaceholder('搜索站点或工具').fill('神回复')
+  await addSite.click()
+  const site = bookmarks.locator('[title="什么动静"]')
+  await site.waitFor()
+  await site.click()
+  await bookmarks.locator('.btn-add-item').click()
+  assert.ok(await page.getByRole('button', { name: '已添加 什么动静' }).isDisabled())
+  await page.getByRole('button', { name: '手动添加' }).click()
   await page.getByPlaceholder('请输入网站地址').fill(target)
   await page.getByPlaceholder('请输入网站名称').focus()
   assert.equal(await page.getByPlaceholder('请输入网站名称').inputValue(), '')
@@ -77,7 +89,15 @@ try {
   await page.reload()
   await newBookmark.waitFor()
   await newBookmark.click()
-  assert.deepEqual(opened, [target, target, target])
+  assert.equal(await site.count(), 1)
+  // 文件夹里的加号必须写到当前文件夹，不能误追加到外层书签栏。
+  await bookmarks.locator('[title="常用"]').click()
+  const folder = page.locator('.bookmark-popover-wrapper:visible')
+  await folder.getByRole('button', { name: '添加书签' }).click()
+  await page.getByRole('button', { name: '添加 平行人生' }).click()
+  await folder.locator('[title="平行人生"]').waitFor({ timeout: 5000 })
+  assert.equal(await bookmarks.locator('.bookmark-wrapper [title="平行人生"]').count(), 0)
+  assert.deepEqual(opened, [target, target, 'https://pingxingxian.space/dongjing', target])
   assert.deepEqual(leaked, [])
   console.log('No metadata request on render, edit, save or reload; cached icons and exact click/keyboard targets retained.')
 } finally {
