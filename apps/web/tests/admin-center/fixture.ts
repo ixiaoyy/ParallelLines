@@ -90,9 +90,18 @@ export async function setup(page: Page, role: string) {
     if (endpoint === "/admin/analytics/overview") {
       state.period = url.searchParams.get("period") ?? "";
       state.site = url.searchParams.get("site") ?? "";
+      const totals = state.site === "model-api"
+        ? { pageviews: 0, visitors: 0, visits: 0, bounces: 0 }
+        : { pageviews: 16, visitors: 10, visits: 12, bounces: 2 };
       return send({
-        start_date: "2026-12-21", updated_at: now, totals: { pageviews: 16, visitors: 10, visits: 12, bounces: 2 },
-        trend: [{ label: "10:00", pageviews: 16, visitors: 10 }], sites: [{ name: "games", pageviews: 16, visitors: 10 }],
+        start_date: "2026-12-21", updated_at: now, totals,
+        trend: [{ label: "10:00", pageviews: totals.pageviews, visitors: totals.visitors }],
+        sites: [
+          { name: "games", pageviews: 16, visitors: 10 },
+          ...["desk", "forum", "tools", "ai-chat", "chatroom", "model-api"].map(name => ({
+            name, pageviews: 0, visitors: 0,
+          })),
+        ],
       });
     }
     if (endpoint === "/admin/catalog/submissions") return send(state.approved ? [] : [{

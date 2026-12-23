@@ -17,6 +17,7 @@ export const analyticsText: Record<string, string> = {
   "站点": "Site",
   "工具箱": "Toolbox",
   "多人聊天室": "Group chat",
+  "模型网关": "Model gateway",
   "浏览量": "Pageviews",
   "访客数": "Visitors",
   "访问次数": "Visits",

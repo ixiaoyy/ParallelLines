@@ -22,7 +22,15 @@ from app.schemas.analytics import (
 
 _DAYS = {"today": 1, "7d": 7, "30d": 30}
 _SITES = get_args(AnalyticsSite)
-_SITE_ROWS = TypeAdapter(list[AnalyticsSiteRow])
+
+
+class _TagRow(BaseModel):
+    name: str
+    pageviews: NonNegativeInt
+    visitors: NonNegativeInt
+
+
+_SITE_ROWS = TypeAdapter(list[_TagRow])
 
 
 class _Point(BaseModel):
@@ -54,7 +62,7 @@ def _buckets(
 async def read_report(
     settings: Settings, period: AnalyticsPeriod, site: AnalyticsSite | None
 ) -> AdminAnalyticsReport:
-    """读取已鉴权管理员选定的时段和站点；分站对照表始终涵盖同一时间窗的六站。"""
+    """读取已鉴权管理员选定的时段和站点；分站对照表始终使用同一时间窗。"""
     key = settings.umami_report_api_key
     if not settings.umami_report_website_id or not key or not key.get_secret_value().strip():
         raise AppError("analytics_not_configured", "访问报表尚未配置", status_code=503)
@@ -87,7 +95,7 @@ async def read_report(
             series = _Series.model_validate_json(trend.raise_for_status().content)
             # 普通 metrics 的 y 是去重访客；expanded 才同时给出浏览量和访客数。
             tags = await client.get(
-                "metrics/expanded", params={**window, "type": "tag", "limit": "6"}
+                "metrics/expanded", params={**window, "type": "tag", "limit": str(len(_SITES))}
             )
             rows = _SITE_ROWS.validate_json(tags.raise_for_status().content)
     except (TimeoutError, httpx.HTTPError, ValueError):
@@ -95,9 +103,14 @@ async def read_report(
         raise AppError("analytics_unavailable", "暂时无法读取访问统计", status_code=502) from None
 
     # 只在分站查询成功后补零，确保没流量的站点也可以选择。
-    by_site = {row.name: row for row in rows}
+    # 上游可能先上线新标签；未知项不应让当期整个报表失败。
+    by_site = {row.name: row for row in rows if row.name in _SITES}
     sites = [
-        by_site[name] if name in by_site else AnalyticsSiteRow(name=name, pageviews=0, visitors=0)
+        AnalyticsSiteRow(
+            name=name,
+            pageviews=by_site[name].pageviews if name in by_site else 0,
+            visitors=by_site[name].visitors if name in by_site else 0,
+        )
         for name in _SITES
     ]
     return AdminAnalyticsReport(

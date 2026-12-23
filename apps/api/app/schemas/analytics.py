@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, NonNegativeInt
 
 AnalyticsPeriod = Literal["today", "7d", "30d"]
-AnalyticsSite = Literal["desk", "forum", "games", "tools", "ai-chat", "chatroom"]
+AnalyticsSite = Literal["desk", "forum", "games", "tools", "ai-chat", "chatroom", "model-api"]
 
 
 class AnalyticsTotals(BaseModel):

@@ -6,6 +6,7 @@ export const siteLabels = {
   tools: "工具箱",
   "ai-chat": "AI Chat",
   chatroom: "多人聊天室",
+  "model-api": "模型网关",
 } as const;
 
 export type AnalyticsPeriod = keyof typeof periods;

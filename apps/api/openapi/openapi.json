@@ -1590,7 +1590,8 @@
               "games",
               "tools",
               "ai-chat",
-              "chatroom"
+              "chatroom",
+              "model-api"
             ],
             "title": "Name",
             "type": "string"
@@ -19844,7 +19845,8 @@
                     "games",
                     "tools",
                     "ai-chat",
-                    "chatroom"
+                    "chatroom",
+                    "model-api"
                   ],
                   "type": "string"
                 },

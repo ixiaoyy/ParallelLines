@@ -2,6 +2,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, type Plugin } from "vite";
+import { standaloneAnalytics } from "./standalone-analytics";
 
 const devApiProxyTarget = process.env.VITE_DEV_API_PROXY_TARGET;
 // 后台多来源联调时，统一登录需要看到与浏览器 Origin 一致的主站 Host；其他开发代理维持原样。
@@ -96,6 +97,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     vue(),
     staticAssetPreconnect(),
+    standaloneAnalytics(),
     ...(mode === "forum" ? [forumEntryHtml()] : mode === "games" ? [gamesEntryHtml()] : []),
   ],
   // 同一业务源码分别发布独立前端，运行时不会按任意 Host 猜测产品或共享浏览器令牌。
@@ -106,7 +108,7 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     rollupOptions: {
-      // 反馈页独立启动，不加载主站登录、路由、统计或访客身份。
+      // 反馈页独立启动，不加载主站登录、路由或访客身份。
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         feedback: fileURLToPath(new URL("./feedback.html", import.meta.url)),

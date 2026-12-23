@@ -84,6 +84,8 @@ jobs:
           node-version: '22.14.0'
       - name: Build the selected service on GitHub
         if: inputs.reuse_run == ''
+        env:
+          VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$REV"

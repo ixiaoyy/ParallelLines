@@ -256,7 +256,7 @@ export interface components {
       visitors: number;
     };
     AnalyticsSiteRow: {
-      name: "desk" | "forum" | "games" | "tools" | "ai-chat" | "chatroom";
+      name: "desk" | "forum" | "games" | "tools" | "ai-chat" | "chatroom" | "model-api";
       pageviews: number;
       visitors: number;
     };

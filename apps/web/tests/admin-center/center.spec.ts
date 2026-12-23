@@ -1,6 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { admin, main, setup } from "./fixture";
 
+test("访问统计可以选择新增的模型网关站点", async ({ page }, testInfo) => {
+  const state = await setup(page, "admin");
+  await page.goto(admin + "/analytics");
+  await expect(page.getByRole("button", { name: "游戏，浏览量 16，访客数 10" })).toBeVisible();
+  const gateway = page.getByRole("button", { name: "模型网关，浏览量 0，访客数 0" });
+  await gateway.click();
+  await expect(gateway).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => state.site).toBe("model-api");
+  await expect(page.getByText("所选时段暂无浏览记录")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("analytics-gateway.png"), animations: "disabled" });
+  expect(state.errors).toEqual([]);
+});
+
 test("跨站接续并使用全部九页，投稿审核和反馈冲突保留原语义", async ({ page }, testInfo) => {
   const state = await setup(page, "admin");
   const navigation = page.locator("#admin-console-navigation nav");

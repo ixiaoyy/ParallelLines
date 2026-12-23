@@ -1,0 +1,182 @@
+.profile-settings-card {
+  border-color: rgba(var(--primary-rgb), 0.12);
+  background: var(--bg-surface);
+}
+
+.profile-settings-card :deep(.ant-card-body) {
+  display: grid;
+  gap: 0.95rem;
+  padding: clamp(1rem, 2.2vw, 1.25rem);
+}
+
+.profile-settings-card__head {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.profile-settings-card__head > strong {
+  color: var(--title);
+  font-size: 1.05rem;
+  font-weight: 850;
+}
+
+.profile-settings-card__head > p {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.profile-settings-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.72rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.9rem;
+}
+
+.profile-settings-form label {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.profile-settings-form label:nth-child(2),
+.profile-settings-form .profile-message-actions {
+  grid-column: 1 / -1;
+}
+
+.profile-settings-form input,
+.profile-settings-form textarea,
+.profile-settings-form select,
+.profile-account-form input,
+.profile-account-subform input,
+.profile-account-form :deep(.password-field input),
+.profile-account-subform :deep(.password-field input) {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  color: var(--title);
+  background: var(--bg-surface);
+  font: inherit;
+}
+
+.profile-settings-form input,
+.profile-settings-form select,
+.profile-account-form input,
+.profile-account-subform input,
+.profile-account-form :deep(.password-field input),
+.profile-account-subform :deep(.password-field input) {
+  min-height: 2.5rem;
+  padding: 0 0.72rem;
+}
+
+.profile-settings-form textarea {
+  min-height: 5.6rem;
+  padding: 0.65rem 0.72rem;
+  resize: vertical;
+}
+
+.profile-settings-form input:focus,
+.profile-settings-form textarea:focus,
+.profile-settings-form select:focus,
+.profile-account-form input:focus,
+.profile-account-subform input:focus,
+.profile-account-form :deep(.password-field input:focus),
+.profile-account-subform :deep(.password-field input:focus),
+.profile-message-form input:focus,
+.profile-message-form textarea:focus {
+  border-color: var(--btn-primary-border);
+  outline: 2px solid var(--theme-focus-ring);
+}
+
+.profile-settings-form__toggle {
+  align-content: center;
+  grid-template-columns: auto 1fr;
+}
+
+.profile-settings-form__toggle input {
+  width: auto;
+}
+
+.profile-settings-card--account {
+  border-color: rgba(var(--accent-geek-rgb), 0.18);
+}
+
+.profile-account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.profile-account-form,
+.profile-account-subform {
+  display: grid;
+  gap: 0.72rem;
+}
+
+.profile-account-form {
+  align-content: start;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.9rem;
+  background: var(--bg-subtle);
+}
+
+.profile-account-form header {
+  display: grid;
+  gap: 0.18rem;
+}
+
+.profile-account-form h3,
+.profile-account-form p {
+  margin: 0;
+}
+
+.profile-account-form h3 {
+  color: var(--title);
+  font-size: 1rem;
+  font-weight: 850;
+}
+
+.profile-account-form header p {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.profile-account-form label,
+.profile-account-subform label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.profile-account-form :deep(.password-field input),
+.profile-account-subform :deep(.password-field input) {
+  padding-right: 2.65rem;
+}
+
+.profile-account-subform--confirm {
+  border-top: 1px dashed var(--border);
+  padding-top: 0.72rem;
+}
+
+.profile-form-status {
+  margin: 0;
+  border: 1px solid rgba(var(--accent-geek-rgb), 0.24);
+  border-radius: 0.65rem;
+  padding: 0.58rem 0.68rem;
+  color: var(--success);
+  background: rgba(var(--accent-geek-rgb), 0.08);
+  font-size: 0.86rem;
+  font-weight: 780;
+  line-height: 1.45;
+}
+
+.profile-form-status--error {
+  border-color: var(--danger-border);
+  color: var(--danger);
+  background: var(--danger-bg);
+}
