@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: inventory
-        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend, prepare-responses, deploy-responses, deploy-components]
+        options: [inventory, preflight, prepare, deploy, enable-personal, frontend-status, frontend-health, deploy-frontend, responses-status, prepare-responses, deploy-responses, deploy-components]
       chat_revision:
         description: Reviewed Chat commit SHA for preparing Responses or an existing revision-based operation
         type: string
@@ -43,7 +43,7 @@ permissions:
 
 concurrency:
   # 独立健康通道不等待发布锁；写操作沿现有生产发布互斥组串行。
-  group: ${{ (inputs.operation == 'inventory' || inputs.operation == 'preflight' || inputs.operation == 'frontend-status' || inputs.operation == 'frontend-health') && format('chat-read-{0}', inputs.operation) || inputs.operation == 'prepare-responses' && 'chat-responses-prepare' || 'deploy-production' }}
+  group: ${{ (inputs.operation == 'inventory' || inputs.operation == 'preflight' || inputs.operation == 'frontend-status' || inputs.operation == 'frontend-health' || inputs.operation == 'responses-status') && format('chat-read-{0}', inputs.operation) || inputs.operation == 'prepare-responses' && 'chat-responses-prepare' || 'deploy-production' }}
   cancel-in-progress: false
   # 保持串行写入；允许最多 100 个任务等待，避免后来的发布挤掉前一项。
   queue: max
@@ -96,7 +96,7 @@ jobs:
           digest=os.environ.get('ARTIFACT_SHA256','')
           revisionless = ('inventory','frontend-status','frontend-health')
           packaged = ('prepare','deploy','enable-personal','deploy-frontend')
-          if operation not in (*revisionless,'preflight',*packaged,'prepare-responses','deploy-responses','deploy-components'): raise SystemExit('Unsupported Chat operation')
+          if operation not in (*revisionless,'preflight',*packaged,'responses-status','prepare-responses','deploy-responses','deploy-components'): raise SystemExit('Unsupported Chat operation')
           source=Path('.github/scripts/chat_ops.py').read_text(encoding='utf-8')
           if operation in ('deploy-frontend','deploy-components'):
               marker="\nif __name__ == '__main__':\n"
@@ -121,13 +121,15 @@ jobs:
               release = Path('.github/scripts/chat_component_release.py').read_text(encoding='utf-8')
               source = prefix+'\n'+module+'\n'+health+'\n'+release+'\ncomponent_entry(globals(), *sys.argv[1:])\n'
               args = [revision, backend or '-', digest or '-']
-          elif operation in ('prepare-responses','deploy-responses'):
+          elif operation in ('responses-status','prepare-responses','deploy-responses'):
               # 只为 Responses 操作装配单独的维护模块，其他发布入口保持原样。
               prefix, marker, _ = source.rpartition("\nif __name__ == '__main__':\n")
               if not marker: raise SystemExit('Chat operation entry point not found')
               module=Path('.github/scripts/chat-responses-op.py').read_text(encoding='utf-8')
               source=prefix+'\n'+module+'\nresponses_entry(sys.argv[1:])\n'
-              if operation == 'deploy-responses':
+              if operation == 'responses-status':
+                  args = [operation]
+              elif operation == 'deploy-responses':
                   prepared=os.environ['PREPARED_ID']
                   if not re.fullmatch('[a-f0-9]{40}-[0-9]{15,22}',prepared): raise SystemExit('Prepared image ID required')
                   args=[operation,prepared]

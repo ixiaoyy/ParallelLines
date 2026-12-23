@@ -227,11 +227,68 @@ print(json.dumps(asyncio.run(asyncio.wait_for(main(),timeout=20))))
     return {'deployed': True, 'image': image, 'model': model, 'previous_hidden': True, 'paid_requests': 0}
 
 
+def responses_status(observed):
+    """只读复核两档 Astra 的实际可见性和转换器，不调用模型、不读连接配置。"""
+    program = r"""
+import ast
+import asyncio
+import hashlib
+import json
+from pathlib import Path
+from open_webui.models.config import Config
+from open_webui.models.models import Models
+
+IDS = ('gpt-6.2-astra', 'gpt-6.3-astra')
+
+async def main():
+    path = Path('/app/backend/open_webui/routers/openai.py')
+    if path.stat().st_size > 2 * 1024 * 1024:
+        raise ValueError('unexpected converter source size')
+    text = path.read_text(encoding='utf-8')
+    matches = [n for n in ast.parse(text).body
+               if isinstance(n, ast.FunctionDef) and n.name == 'convert_to_responses_payload']
+    if len(matches) != 1:
+        raise ValueError('unexpected converter source')
+    fn = ast.get_source_segment(text, matches[0])
+    strings = {n.value for n in ast.walk(matches[0])
+               if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    model_states = {}
+    for key in IDS:
+        model = await Models.get_model_by_id(key)
+        model_states[key] = {'exists': model is not None,
+                             'active': bool(model and model.is_active),
+                             'hidden': bool(model and getattr(model.meta, 'hidden', False))}
+    legacy_default = False
+    for key in ('ui.default_models','ui.default_pinned_models','task.model','task.model.external'):
+        value = await Config.get(key)
+        if isinstance(value, str):
+            value = value.split(',')
+        if isinstance(value, list) and any(isinstance(item, str) and item.strip() == IDS[0] for item in value):
+            legacy_default = True
+    return {'models': model_states, 'legacy_is_default': legacy_default,
+            'converter_sha256': hashlib.sha256(fn.encode('utf-8')).hexdigest(),
+            'converter_mentions_astra63': IDS[1] in strings}
+
+print(json.dumps(asyncio.run(asyncio.wait_for(main(),timeout=20))))
+"""
+    proc = subprocess.run(
+        ['docker', 'exec', '-e', 'ENABLE_DB_MIGRATIONS=false', '-e', 'FROM_INIT_PY=false',
+         '-i', CONTAINER.lstrip('/'), 'python', '-B', '-'],
+        input=program.encode(), capture_output=True, timeout=40,
+    )
+    check(proc.returncode == 0, 'native_responses_status_failed')
+    check(target()['image_id'] == observed['image_id'], 'responses_status_image_changed')
+    return {'complete': True, 'read_only': True, 'image': observed['image'],
+            **json.loads(proc.stdout.splitlines()[-1])}
+
+
 def responses_entry(args):
     """由既有 Chat workflow 传入已校验的固定操作，不执行包内的任意入口。"""
     os.umask(0o077)
     try:
-        if args[0] == 'prepare-responses' and len(args) == 6:
+        if args == ['responses-status']:
+            result = responses_status(target())
+        elif args[0] == 'prepare-responses' and len(args) == 6:
             _, revision, digest, model, previous, package = args
             check(re.fullmatch(r'[a-f0-9]{40}', revision), 'invalid_responses_revision')
             result = prepare_responses(revision, digest, target(), model, previous, package)
