@@ -47,8 +47,6 @@ async function fixture(context: BrowserContext, origin: string, state: { signedI
       case "/auth/verify-email":
         state.signedIn = true;
         return reply({ access_token: "fixture.access", refresh_token: "fixture.refresh", token_type: "bearer" });
-      case "/site/visits":
-        return reply({});
     }
     return route.fulfill({ status: 404, json: { error: { code: "fixture_unhandled" } } });
   });
@@ -119,8 +117,7 @@ test("无效的新片段清旧邀请，查询参数不会被当成邀请", async
   await expect(isolated.getByRole("alert")).toContainText("没有有效邀请");
   await expect(isolated).toHaveURL(origin + INVITE);
   await isolated.getByRole("link", { name: "返回游戏" }).click();
-  await expect.poll(() => requests.filter(({ url }) => url.endsWith("/site/visits")).map(({ body }) => body)).toHaveLength(1);
-  expect(requests.find(({ url }) => url.endsWith("/site/visits"))?.body).not.toContain(INVITE);
+  expect(requests.filter(({ url }) => url.endsWith("/site/visits"))).toHaveLength(0);
 });
 
 test("只信任实时主站身份；换号中的不一致阻止交接", async ({ context, page, baseURL }) => {

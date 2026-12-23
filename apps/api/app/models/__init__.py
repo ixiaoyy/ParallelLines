@@ -78,6 +78,7 @@ from app.models.user import (
 )
 from app.models.wish_tree import WishTree, WishTreeItem, WishTreeLight
 from app.models.workspace import UserWorkspaceConfig
+from app.models.workspace_todo import WorkspaceReminder, WorkspaceTodos
 
 apply_schema_comments(Base.metadata)
 
@@ -177,5 +178,7 @@ __all__ = [
     "UserSecurityToken",
     "UserSession",
     "UserWorkspaceConfig",
+    "WorkspaceReminder",
+    "WorkspaceTodos",
     "topic_tags",
 ]

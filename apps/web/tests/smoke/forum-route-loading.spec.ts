@@ -4,17 +4,26 @@ import { fixture } from "./fixtures/forum";
 
 test.use({ serviceWorkers: "block", locale: "zh-CN" });
 
-test("圈子窄屏并列入口、发布按钮居中和公共论坛刷新", async ({ page }, testInfo) => {
+test("圈子窄屏并列入口、发布按钮居中和话题刷新", async ({ page }, testInfo) => {
   await fixture(page);
   await page.setViewportSize({ width: 390, height: 820 });
   await page.goto("/");
   const nav = page.locator(".forum-section-nav");
   const space = nav.getByRole("link", { name: "我的空间", exact: true });
-  const forum = nav.getByRole("link", { name: "公共论坛", exact: true });
+  const forum = nav.getByRole("link", { name: "话题", exact: true });
+  await expect(nav.getByRole("link", { name: "圈友动态" })).toHaveAttribute("aria-current", "page");
+  await space.click();
   await expect(space).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "我的空间", exact: true })).toBeVisible();
   await expect(forum).toBeInViewport();
   expect((await space.boundingBox())?.y).toEqual((await forum.boundingBox())?.y);
+  const feed = nav.getByRole("link", { name: "圈友动态", exact: true });
+  await expect(feed).toBeInViewport();
+  expect((await feed.boundingBox())?.y).toEqual((await space.boundingBox())?.y);
+  await feed.click();
+  await expect(page).toHaveURL(/\/\?view=feed$/);
+  await expect(feed).toHaveAttribute("aria-current", "page");
+  await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
   await forum.click();
   await expect(page).toHaveURL(/\/forum$/);
   await page.reload();
@@ -32,7 +41,7 @@ test("圈子窄屏并列入口、发布按钮居中和公共论坛刷新", async
 });
 
 const asset = /\/assets\/([^/]+)\.(?:js|css)$/;
-const otherPage = /^(?:HomePage|BoardDirectoryPage|UserDirectoryPage|EventsPage|SearchPage|AuthPage|ChatSsoPage|ChatEntryLoading|UserProfilePage|AdminDashboardPage|ModerationPage)[.-]/;
+const otherPage = /^(?:HomePage|BoardDirectoryPage|UserDirectoryPage|EventsPage|SearchPage|AuthPage|TopicDetailPage|ChatSsoPage|ChatEntryLoading|UserProfilePage|AdminDashboardPage|ModerationPage)[.-]/;
 
 for (const role of ["guest", "admin"] as const) {
   test(`圈子首页按需加载其他路由（${role}）`, async ({ page }) => {
@@ -50,10 +59,13 @@ for (const role of ["guest", "admin"] as const) {
     if (role === "admin") {
       await expect.poll(() => state.requested.includes("GET /auth/me")).toBe(true);
     }
+    await expect(page.locator(".space-community-section")).toBeVisible();
     // 等过原有延迟和空闲超时；避免只在预取尚未触发时检查请求。
     await page.waitForTimeout(6_500);
     expect(chunks.some((name) => name.startsWith("SpacePage-"))).toBe(true);
     expect(chunks.filter((name) => otherPage.test(name))).toEqual([]);
+    expect(state.requested).toContain("GET /space/feed");
+    expect(state.requested).not.toContain("GET /space/me");
 
     await search.fill("固定主题");
     await search.press("Enter");

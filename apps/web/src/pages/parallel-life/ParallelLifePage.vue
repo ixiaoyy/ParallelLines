@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FeedbackEntry from "@/features/feedback/FeedbackEntry.vue";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   AppstoreOutlined, CalendarOutlined, CameraOutlined, HeartFilled, PictureOutlined, PlusOutlined,
@@ -140,6 +141,7 @@ async function choose(play: Play) {
         <nav>
           <button :aria-pressed="!inAlbum" @click="inAlbum = false"><AppstoreOutlined /> 探索</button>
           <button :aria-pressed="inAlbum" @click="inAlbum = true"><PictureOutlined /> 我的图鉴</button>
+            <FeedbackEntry page="life" />
         </nav>
       </div>
     </header>

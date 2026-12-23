@@ -110,6 +110,22 @@
       <img src="@/assets/life-cards.svg" width="25" height="25" alt="" />
     </a>
 
+    <button
+      type="button"
+      class="quick-pill feedback-trigger"
+      title="意见反馈"
+      aria-label="意见反馈"
+      aria-haspopup="dialog"
+      :aria-expanded="showFeedback"
+      @click="showThemePanel = false; showFeedback = true"
+    >
+      <svg class="quick-icon" aria-hidden="true" viewBox="0 0 20 20">
+        <path d="M5 3h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 4h6m-6 4h4" />
+      </svg>
+      <span>反馈</span>
+    </button>
+    <DeskFeedback v-if="showFeedback" @close="showFeedback = false" />
+
     <!-- 移出工具栏的模糊定位层，让手机上的面板固定到视口。 -->
     <Teleport v-if="showThemePanel" to="#desk-page">
       <DeskThemePanel
@@ -276,6 +292,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import DeskFeedback from './DeskFeedback.vue'
 import { ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import { uid } from '@/utils'
@@ -295,6 +312,7 @@ import { appendDeskBookmark } from '@/parallellines/publicToolPin'
 import { fetchProjectShortcuts } from '@/parallellines/publicShortcutCatalog'
 
 const props = defineProps<{ officePetEnabled: boolean; palette?: DeskPalette }>()
+const showFeedback = ref(false)
 const emit = defineEmits<{
   (event: 'add-component'): void
   (event: 'toggle-office-pet'): void

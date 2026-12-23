@@ -8,9 +8,11 @@ test("独立论坛根入口保留原主站内容、筛选、旧首页和帖子�
   const state = await fixture(page);
   await page.goto("/");
   await expect(page.locator(".space-page")).toBeVisible();
-  const sections = page.getByRole("navigation", { name: "圈子与论坛导航", exact: true }).first();
+  const sections = page.getByRole("navigation", { name: "圈子导航", exact: true }).first();
+  await expect(sections.getByRole("link", { name: "圈友动态" })).toHaveAttribute("aria-current", "page");
+  await sections.getByRole("link", { name: "我的空间" }).click();
   await expect(sections.getByRole("link", { name: "我的空间" })).toHaveAttribute("aria-current", "page");
-  await sections.getByRole("link", { name: "公共论坛" }).click();
+  await sections.getByRole("link", { name: "话题" }).click();
   await expect(page).toHaveURL(/\/forum$/);
   await expect(page.locator(".forum-home")).toBeVisible();
   await expect(page.locator(".catalog-page")).toHaveCount(0);

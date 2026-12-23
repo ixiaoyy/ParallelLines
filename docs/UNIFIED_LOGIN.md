@@ -2,7 +2,7 @@
 
 ## 范围和行为
 
-主站是唯一普通账号凭据入口；圈子、Chat、New API 使用主站稳定用户 ID 和当前浏览器会话。
+主站是唯一普通账号凭据入口；圈子、独立游戏站、Chat、New API 使用主站稳定用户 ID 和当前浏览器会话。
 公开内容均可匿名进入，受限操作再引导登录。Chat 游客可以输入草稿，发送、选模型、历史和上传需要登录；
 返回后恢复草稿但不自动发送。界面不展示验收、协议或草稿存储机制说明，仅在实际失败时提供必要恢复操作。
 
@@ -24,7 +24,8 @@ API：`apps/api/app/api/v1/auth_unified.py`、`services/unified_auth.py`、`sche
 | 旧主站迁移 | 无中央 Cookie 时可迁移原带 sid 的主站会话；已有中央 Cookie 不接受旧本地身份覆盖 |
 | 显式换号 | 真正完成主站登录后才 `bootstrap(replace=true)`；浏览器指针代次与父 sid 序列化，旧响应不可认领新身份 |
 | 圈子登录 | 固定 client `parallellines-circle`，S256 PKCE、一次码60秒、固定 `/auth/unified/callback`；不传 refresh |
-| 圈子 API | 最长300秒原生 access；401仅同身份续发，换号中不把旧操作重放给新账号 |
+| 游戏站登录 | 固定 client `parallellines-games`，复用同一授权流程，但只接受游戏站回调；不读主站本地令牌 |
+| 子站 API | 最长300秒原生 access；401仅同身份续发，换号中不把旧操作重放给新账号 |
 | 状态通知 | 主站 `/auth/unified/state`，固定来源/source/request_id；只传 authenticated/subject/auth_epoch/available |
 | 退出 | 一次票据到主站 `/auth/unified/logout`，旧票据不清后来换成的新账号 |
 | 私有缓存 | 切换先隔离请求上下文、取消旧查询并清缓存，迟到响应和迟到清缓存不能覆盖新账号 |

@@ -20,7 +20,7 @@ try {
       const page = await context.newPage()
       await page.route('**/*', route => {
         const req = route.request(), url = new URL(req.url())
-        if (url.origin !== origin || url.pathname === '/traffic-collector.v1.js'
+        if (url.origin !== origin
           || url.pathname === '/cdn-cgi/rum') return route.abort()
         if (/workspace\/ai\/(stream|ticket)/.test(url.pathname)) authenticatedRoutes.push(url.pathname)
         if (!['GET', 'HEAD'].includes(req.method())) return route.abort()

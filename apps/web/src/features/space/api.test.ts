@@ -20,6 +20,27 @@ const PAYLOAD: SpaceJournalCreatePayload = {
   tags: ["记录"], media_urls: [], checklist: [], unlock_at: "2026-12-01",
 };
 
+describe("英文界面只改变错误提示", () => {
+  it("格式失败显示英文但保持原始本机记录", async () => {
+    const { currentLocale } = await import("@/shared/i18n/locale");
+    currentLocale.value = "en-US";
+    const original = '{"journals":"原始坏数据不可清空"}';
+    storage.values.set(KEY, original);
+    expect(() => api.getPendingLocalSpaceSummary()).toThrow("Local records have an invalid format");
+    expect(storage.values.get(KEY)).toBe(original);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("英文界面保存的中文手账、账单备注和金额保持原值", async () => {
+    const { currentLocale } = await import("@/shared/i18n/locale");
+    currentLocale.value = "en-US";
+    const entry = await api.createSpaceJournal(PAYLOAD);
+    expect(entry).toMatchObject({ title: PAYLOAD.title, content: PAYLOAD.content, tags: PAYLOAD.tags, mood: PAYLOAD.mood });
+    const transaction = await api.createSpaceLedgerEntry({ entry_date: PAYLOAD.entry_date, kind: "expense", amount_cents: 1234, category: "dining", note: "餐费原备注不可翻译", payment_method: "wechat" });
+    expect(transaction).toMatchObject({ amount_cents: 1234, category: "dining", note: "餐费原备注不可翻译", payment_method: "wechat" });
+  });
+});
+
 /** 每例使用独立的内存值，精确检查原始快照及实际写入次数。 */
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -61,7 +82,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(NOW));
   storage = memoryStorage();
-  vi.stubGlobal("window", { localStorage: storage });
+  vi.stubGlobal("window", { localStorage: storage, navigator: { language: "zh-CN" } });
   client.getAccessToken.mockReturnValue(null);
   client.hasAccessToken.mockReturnValue(false);
   api = await import("./api");

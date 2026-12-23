@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { uiText } from "@/shared/i18n/locale";
 import { useRoute } from "vue-router";
+import FeedbackEntry from "@/features/feedback/FeedbackEntry.vue";
 
 import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE, SITE_LINKS } from "@/shared/site/links";
 
@@ -22,6 +23,8 @@ const route = useRoute();
     <a :href="SITE_LINKS.chat">{{ uiText("聊天") }}</a>
     <span aria-hidden="true">|</span>
     <a :href="IS_SUBDOMAIN_SITE ? SITE_LINKS.dongjing : '/dongjing'">{{ uiText("什么动静") }}</a>
+    <!-- 旧工具独立渲染，不经过站点顶栏。 -->
+    <FeedbackEntry v-if="route.path.startsWith('/tools')" page="tools" />
   </nav>
 </template>
 

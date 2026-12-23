@@ -40,8 +40,8 @@
       <label v-if="recognized !== null" class="extracted">截图文字 · 请核对后再生成
         <textarea ref="extracted" v-model="recognized" rows="4" :disabled="pending" />
       </label>
-      <p>未注明日期时，添加到 {{ defaultDate }}。时间只写入正文，不设置提醒。</p>
-      <p>生成时发送上方文字、日期和时区，消耗账号额度。截图和已有待办不上传。</p>
+      <p>未注明日期时，添加到 {{ defaultDate }}。下一步可调整提醒。</p>
+      <p>生成时发送上方文字、日期、当前时间（分钟）和时区，消耗账号额度。截图和已有待办不上传。</p>
     </div>
     <template v-else>
       <label v-if="source && (targets.length > 1 || !destination)" class="target">
@@ -52,29 +52,25 @@
         </select>
       </label>
       <div class="ordering">
-        <span>仅添加勾选项到本机</span>
-        <button v-if="rows.length > 1" type="button" @click="orderByTime">按时间排 · 今天优先</button>
+        <span>{{ destination?.timing ? '保存到账号云清单 · ' + destination.timing.timezone : '仅存本机 · 提醒需保持工作台打开' }}</span>
+        <button v-if="rows.length > 1" type="button" @click="orderByTime">按时间排</button>
       </div>
       <div ref="list" class="list">
         <div v-for="(row, i) in rows" :key="row.sourceIndex" class="draft-row" :class="{ invalid: issues[i] }">
           <label><input v-model="row.selected" type="checkbox" :aria-label="'添加第 ' + (i + 1) + ' 条'" /></label>
           <input v-model="row.content" type="text" :disabled="!row.selected" :aria-label="'第 ' + (i + 1) + ' 条内容'" />
-          <input v-model="row.date" type="date" :disabled="!row.selected" :aria-label="'第 ' + (i + 1) + ' 条日期'" />
-          <div class="row-tools">
-            <button v-if="destination && !destination.timerActive" type="button" :aria-pressed="focus === row" :disabled="!row.selected"
-              :aria-label="'添加后专注第 ' + (i + 1) + ' 条'" @click="focus = focus === row ? undefined : row">
-              {{ focus === row ? '已选专注' : '添加后专注' }} · {{ destination.minutes }} 分钟
-            </button>
-            <template v-if="rows.length > 1">
-              <button type="button" class="move up" :disabled="i === 0" :aria-label="'上移第 ' + (i + 1) + ' 条'"
-                @click="move(i, -1)">↑</button>
-              <button type="button" class="move" :disabled="i === rows.length - 1" :aria-label="'下移第 ' + (i + 1) + ' 条'"
-                @click="move(i, 1)">↓</button>
-            </template>
-          </div>
+          <PlanFields class="fields" :plan="row" :prefix="'第 ' + (i + 1) + ' 条'" :disabled="!row.selected">
+            <div class="row-tools">
+              <template v-if="rows.length > 1">
+                <button type="button" class="move up" :disabled="i === 0" :aria-label="'上移第 ' + (i + 1) + ' 条'"
+                  @click="move(i, -1)">↑</button>
+                <button type="button" class="move" :disabled="i === rows.length - 1" :aria-label="'下移第 ' + (i + 1) + ' 条'"
+                  @click="move(i, 1)">↓</button>
+              </template>
+            </div>
+          </PlanFields>
         </div>
       </div>
-      <p v-if="destination?.timerActive">保留当前计时，新增待办不会中断它。</p>
     </template>
     <p v-if="firstIssue >= 0" role="status" class="warning">
       第 {{ firstIssue + 1 }} 条：{{ issues[firstIssue] }}，请修改或取消勾选。
@@ -85,7 +81,7 @@
       <button type="button" @click="close">取消</button>
       <button v-if="rows.length" type="button" class="primary"
         :disabled="!destination || !selected.length || firstIssue >= 0" @click="confirm">
-        {{ focus ? '添加并专注' : '确认添加' }}（{{ selected.length }}）
+        确认添加（{{ selected.length }}）
       </button>
       <button v-else type="button" class="primary"
         :disabled="pending || !prompt || (source && !targets.length)" @click="generate">
@@ -100,7 +96,9 @@ import { computed, inject, nextTick, onUnmounted, ref, watch } from 'vue'
 import { cloudSyncState, getMainAccessToken } from '@/parallellines/cloudSync'
 import { todoHandoffKey, type ScreenshotTodoSource, type TodoDestination } from '@/parallellines/todoHandoff'
 import { workspaceAiPolicy } from '@/parallellines/materials/AiSearch/vision'
-import { browserCalendar, draftIssues, requestTodoDraft, sortDraft, type DraftRow } from './todoDraft'
+import { browserCalendar, draftIssues, requestTodoDraft, sortDraft } from './todoDraft'
+import type { DraftRow } from './schedule'
+import PlanFields from './PlanFields.vue'
 import { useTodoScreenshot } from './useTodoScreenshot'
 
 const props = defineProps<{
@@ -115,7 +113,7 @@ const extracted = ref<HTMLTextAreaElement>()
 const list = ref<HTMLDivElement>()
 const text = ref('')
 const rows = ref<DraftRow[]>([])
-const focus = ref<DraftRow>()
+const reviewedAt = ref(Date.now())
 const {
   picker, preview, actualSize, recognized, reading, imageError,
   pickScreenshot, pasteScreenshot, readScreenshot, clearScreenshot, acceptScreenshot,
@@ -132,7 +130,7 @@ const destinationId = ref('')
 const destination = computed(() => props.card ?? handoff?.destination(destinationId.value))
 const handoffDate = ref('')
 const defaultDate = computed(() => props.card?.date ?? handoffDate.value)
-const issues = computed(() => draftIssues(rows.value, destination.value?.existing ?? {}))
+const issues = computed(() => draftIssues(rows.value, destination.value?.existing ?? {}, reviewedAt.value))
 const firstIssue = computed(() => issues.value.findIndex(Boolean))
 const error = ref('')
 const enabled = ref(false)
@@ -141,20 +139,19 @@ const pending = ref(false)
 let owner: string | null = null
 let active: AbortController | undefined
 
-// 取消勾选或计时已启动时撤销本次专注选择，重新勾选不自动恢复。
-watch(() => [focus.value?.selected, destination.value?.timerActive], () => {
-  if (!focus.value?.selected || destination.value?.timerActive || !destination.value) focus.value = undefined
-})
-watch(destinationId, () => { focus.value = undefined; error.value = '' })
+watch(destinationId, () => { error.value = '' })
+// 打开中的草稿不能因卡片切换为云清单就自动改变上传范围。
+watch(() => !!props.card?.timing, () => { if (panel.value?.open) close() })
 
-/** 只更新保存目标，不重新识别、不重新生成，不继承上一个卡片的专注选择。 */
+/** 只更新保存目标，不重新识别或生成。 */
 function chooseDestination(event: Event) {
   destinationId.value = (event.target as HTMLSelectElement).value
+  for (const row of rows.value) row.timing = destination.value?.timing
 }
 
-/** 排序只改变当前预览；已选择的专注对象随行移动，不按旧下标猜测。 */
+/** 排序只改变当前预览；每条时间设置随行移动。 */
 function orderByTime() {
-  rows.value = sortDraft(rows.value, browserCalendar(new Date()).local_date)
+  rows.value = sortDraft(rows.value, browserCalendar(new Date(), destination.value?.timing?.timezone).local_date)
   if (list.value) list.value.scrollTop = 0
 }
 
@@ -171,7 +168,6 @@ async function move(index: number, step: -1 | 1) {
 /** 返回编辑不重复识图或发请求，保留用户核对过的两段原文。 */
 function editSource() {
   rows.value = []
-  focus.value = undefined
   error.value = ''
   void nextTick(() => (input.value ?? extracted.value)?.focus())
 }
@@ -181,7 +177,6 @@ function reset() {
   clearScreenshot()
   if (props.source) owner = null
   destinationId.value = handoffDate.value = ''
-  focus.value = undefined
   active?.abort()
   active = undefined
   pending.value = false
@@ -249,7 +244,7 @@ function openDraft() {
     owner = getMainAccessToken()
     // 没有唯一目标时，默认日期用今天，避免等用户选卡后擅自改动已经生成的日期。
     destinationId.value = targets.value.length === 1 ? targets.value[0].id : ''
-    handoffDate.value = destination.value?.date ?? browserCalendar(new Date()).local_date
+    handoffDate.value = destination.value?.date ?? browserCalendar(new Date(), destination.value?.timing?.timezone).local_date
   }
   if (!currentAccount() || (source && !acceptScreenshot(source))) return
   panel.value.showModal()
@@ -266,8 +261,11 @@ async function generate() {
   active = request
   const timer = window.setTimeout(() => request.abort(), 65000)
   try {
-    const result = await requestTodoDraft(owner, prompt.value, defaultDate.value, request.signal)
-    if (request === active && currentAccount()) rows.value = result
+    const result = await requestTodoDraft(owner, prompt.value, defaultDate.value, request.signal, destination.value?.timing)
+    if (request === active && currentAccount()) {
+      reviewedAt.value = Date.now()
+      rows.value = result
+    }
   } catch (reason) {
     if (request !== active || !currentAccount()) return
     error.value = reason instanceof Error && reason.name === 'Error'
@@ -283,9 +281,10 @@ async function generate() {
 
 /** 确认不再请求模型；重新检查用户选择和最新的本地清单。 */
 function confirm() {
+  reviewedAt.value = Date.now()
   if (!currentAccount() || !selected.value.length || firstIssue.value >= 0) return
   const target = props.card ?? handoff?.destination(destinationId.value)
-  if (!target?.save(selected.value, focus.value)) {
+  if (!target?.save(selected.value)) {
     error.value = props.source ? '待办卡片已改变，请重新选择。' : '待办组件已改变，请关闭后重新打开。'
     return
   }
@@ -310,7 +309,7 @@ function confirm() {
 }
 .ai-add {
   flex: none;
-  height: 42px;
+  height: 44px;
   padding: 0 10px;
   color: #fff;
   background: rgba(32, 83, 160, 0.64);
@@ -322,7 +321,7 @@ function confirm() {
 }
 .draft-dialog {
   box-sizing: border-box;
-  width: min(534px, calc(100vw - 24px));
+  width: min(580px, calc(100vw - 24px));
   max-height: calc(100dvh - 40px);
   padding: 18px 22px 22px;
   margin: auto;
@@ -332,6 +331,10 @@ function confirm() {
   background: #142033;
   box-shadow: 0 18px 70px #0005;
   color-scheme: dark;
+  --desk-theme-text: #f8fafc;
+  --desk-theme-muted: #becce0;
+  --desk-theme-hover: #0d182a;
+  --desk-theme-line: #465977;
   text-align: left;
   user-select: text;
   font-size: 14px;
@@ -400,10 +403,10 @@ function confirm() {
     select { flex: 1; }
   }
   .ordering { justify-content: space-between; padding-bottom: 6px; }
-  .list { max-height: 55dvh; border-block: 1px solid #314258; }
+  .list { max-height: 62dvh; border-block: 1px solid #314258; }
   .draft-row {
     display: grid;
-    grid-template-columns: 27px minmax(0, 1fr) 155px;
+    grid-template-columns: 27px minmax(0, 1fr);
     gap: 3px 6px;
     align-items: center;
     padding: 12px 0 5px;
@@ -412,17 +415,18 @@ function confirm() {
     [type=checkbox] { width: 18px; height: 18px; min-height: 0; accent-color: #409eff; }
     &.invalid input:not([type=checkbox]) { border-color: #dfac74; }
   }
+  .fields { grid-column: 1 / -1; margin-top: 6px; }
   .row-tools {
-    grid-column: 2 / -1;
+    margin-left: auto;
     gap: 0;
     .move { width: 44px; font-size: 19px; color: #d3deed; }
     .up { margin-left: auto; }
-    [aria-pressed=true] { color: #fff; background: #204785; }
+
   }
   @media (max-width: 485px) {
     padding: 12px 14px 16px;
     .draft-row { grid-template-columns: 24px minmax(0,1fr); }
-    [type=date] { grid-column: 2; }
+
     .row-tools, .attachment, .ordering { font-size: 12px; }
     .row-tools button { padding: 0 3px; }
     footer { gap: 5px; }

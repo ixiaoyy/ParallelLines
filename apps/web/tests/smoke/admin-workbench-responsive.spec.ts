@@ -4,6 +4,10 @@ import type { Page } from "@playwright/test";
 import type { AdminSystemOverviewResponse } from "../../src/features/admin/model";
 import type { UserPublic } from "../../src/features/auth/model";
 
+// 原有用例验证中文布局；显式固定浏览器语言，新英文用例另行覆盖。
+// HEAD现行工作台为/admin/forum，/admin保留目录管理；旧夹具改用真实归属入口。
+test.use({ locale: "zh-CN", serviceWorkers: "block" });
+
 const adminUser: UserPublic = {
   id: "admin-1",
   username: "operator",
@@ -84,6 +88,13 @@ interface AdminApiOptions {
 async function mockAdminApi(page: Page, options: AdminApiOptions = {}) {
   await page.addInitScript(() => {
     window.localStorage.setItem("parallellines.access_token", "responsive-test-token");
+  });
+
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    const origin = new URL(process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:5173").origin;
+    return url.pathname.startsWith("/api/v1/") ? route.fallback()
+      : url.origin === origin ? route.continue() : route.abort();
   });
 
   await page.route("**/api/v1/**", async (route) => {
@@ -168,9 +179,10 @@ test("admin workbench keeps core information dense and reachable across viewport
 }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await mockAdminApi(page);
-  await page.goto("/admin");
+  await page.goto("/admin/forum");
 
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.locator(".admin-console-shell__bottom-item small")).toHaveText(["工作台", "分析", "用户", "审核", "系统"]);
   await expect(page.locator(".admin-summary-item")).toHaveCount(4);
   await expect(page.getByRole("heading", { name: "需要处理" })).toBeVisible();
 
@@ -273,7 +285,8 @@ test("admin workbench keeps core information dense and reachable across viewport
 
     if (viewport.width <= 860) {
       expect(layout.bottomNavVisible).toBe(true);
-      expect(layout.bottomItems).toHaveLength(6);
+      // 当前工作台导航为工作台、分析、用户、审核、系统五项；逐项保留触控尺寸检查。
+      expect(layout.bottomItems).toHaveLength(5);
       for (const item of layout.bottomItems) {
         expect(item.width).toBeGreaterThanOrEqual(44);
         expect(item.height).toBeGreaterThanOrEqual(44);
@@ -299,7 +312,7 @@ test("admin workbench preserves loading, healthy-empty, and request-error states
     releaseSystemRequest = resolve;
   });
   await mockAdminApi(page, { systemDelay });
-  await page.goto("/admin");
+  await page.goto("/admin/forum");
 
   await expect(page.locator(".admin-dashboard-skeleton")).toBeVisible();
   const skeletonCells = await page.locator(".admin-dashboard-skeleton i").evaluateAll((items) =>
@@ -325,18 +338,41 @@ test("admin workbench preserves loading, healthy-empty, and request-error states
   const healthyPage = await page.context().newPage();
   await healthyPage.setViewportSize({ width: 390, height: 844 });
   await mockAdminApi(healthyPage, { systemResponse: healthySystem });
-  await healthyPage.goto("/admin");
+  await healthyPage.goto("/admin/forum");
   await expect(healthyPage.getByText("当前没有需要立即处理的异常")).toBeVisible();
   await expect(healthyPage.getByText("暂无管理操作记录。")).toBeVisible();
 
   const errorPage = await page.context().newPage();
   await errorPage.setViewportSize({ width: 390, height: 844 });
   await mockAdminApi(errorPage, { systemStatus: 503 });
-  await errorPage.goto("/admin");
+  await errorPage.goto("/admin/forum");
   const errorAlert = errorPage.getByRole("alert");
   await expect(errorAlert).toContainText("运营数据暂时无法加载");
   const retryButton = errorAlert.getByRole("button", { name: "重新加载" });
   await expect(retryButton).toBeVisible();
   const retryBox = await retryButton.boundingBox();
   expect(retryBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+});
+
+test.describe("后台英文布局", () => {
+  test.use({ locale: "en-US" });
+  for (const width of [1440, 390, 320]) {
+    test(`英文工作台 ${width}px 切换与入口`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 950 });
+      await mockAdminApi(page);
+      await page.goto("/admin/forum");
+      await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
+      await expect(page.getByText("Pending reports", { exact: true })).toBeVisible();
+      const language = page.locator(".admin-console-shell__topbar .language-switcher select");
+      await expect(language).toBeVisible();
+      const bounds = await language.boundingBox();
+      expect(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`admin-en-${width}.png`), fullPage: true });
+      await language.selectOption("zh-CN");
+      await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
+      await page.reload();
+      await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+    });
+  }
 });

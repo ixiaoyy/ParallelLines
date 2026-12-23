@@ -139,11 +139,18 @@
   .catalog-header__actions { gap: 3px; }
   .catalog-grid:not(.catalog-grid--featured) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+// 中等宽度将产品导航独占第二行，保留搜索、反馈、投稿与账号的点击空间。
+@media (min-width: 761px) and (max-width: 1130px) {
+  .catalog-page { --catalog-header-height: 100px; }
+  .catalog-header__inner { flex-wrap: wrap; gap: 0 8px; }
+  .catalog-header__inner .catalog-site-navigation { flex-basis: 100%; order: 1; }
+}
 @media (max-width: 760px) {
   .catalog-header { position: relative; height: auto; }
   .catalog-menu { display: none; }
   // 独立一行产品导航，让英文标签与语言选择在窄屏仍完整可点。
-  .catalog-header__inner { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px 44px; grid-template-areas: "brand language language account" "navigation navigation navigation navigation" "search search search submit"; min-height: 68px; gap: 4px 8px; padding: 9px 12px; }
+  .catalog-header__inner { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px 44px; grid-template-areas: "brand language language account" "navigation navigation navigation navigation" "search search feedback submit"; min-height: 68px; gap: 4px 8px; padding: 9px 12px; }
+  .catalog-header__inner :deep(.pl-feedback-entry) { grid-area: feedback; }
   .catalog-brand { --catalog-brand-mark-size: 30px; grid-area: brand; gap: 4px; }
   .catalog-brand > span:not(.catalog-brand-mark) { font-size: 22px; letter-spacing: .4px; }
   .catalog-site-navigation { grid-area: navigation; justify-self: center; min-width: 0; margin-left: 0; }
@@ -152,7 +159,7 @@
   .catalog-header__actions .catalog-icon-button { display: none; }
   .catalog-header__actions > :not(.catalog-account):not(.catalog-icon-button) { grid-area: notification; min-width: 44px; min-height: 44px; }
   .catalog-header__actions :deep(.notification-trigger) { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
-  .catalog-header:has(.catalog-header__actions > :not(.catalog-account):not(.catalog-icon-button)) .catalog-header__inner { grid-template-areas: "brand language language account" "navigation navigation navigation navigation" "search search notification submit"; }
+  .catalog-header:has(.catalog-header__actions > :not(.catalog-account):not(.catalog-icon-button)) .catalog-header__inner { grid-template-areas: "brand language language account" "navigation navigation navigation navigation" "search notification feedback submit"; }
   .catalog-search { grid-area: search; width: 100%; height: 46px; max-width: none; margin: 0; }
   .catalog-search button { height: 44px; flex-basis: 44px; font-size: 20px; }
   .catalog-header__submit { grid-area: submit; width: 44px; min-height: 44px; padding: 0; }

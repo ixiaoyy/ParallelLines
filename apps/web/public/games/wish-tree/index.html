@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>A special gift for you, Merry Christmas!</title>
-    <script type="module" crossorigin src="/games/wish-tree/assets/index-DKkTk70L.js"></script>
-    <link rel="stylesheet" crossorigin href="/games/wish-tree/assets/index-W4YjgJcV.css">
+    <script type="module" crossorigin src="/games/wish-tree/assets/index-BH1LeZ5P.js"></script>
+    <link rel="stylesheet" crossorigin href="/games/wish-tree/assets/index-CJFFq2Kg.css">
   </head>
   <body>
     <audio
@@ -22,6 +22,7 @@
         if (!audio) return;
         audio.volume = 0.2;
         var tryPlay = function () {
+          if (audio.dataset.mutedByUser === "1") return;
           if (!audio.hasAttribute("src")) audio.src = audio.dataset.src;
           var p = audio.play();
           if (p && typeof p.catch === "function") {

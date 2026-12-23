@@ -88,6 +88,11 @@
   }
 }
 
+.desk-quick-bar .quick-pill.feedback-trigger[aria-expanded='true'] {
+  background: #409eff;
+  color: white;
+}
+
 .sync-dialog-body {
   padding: 6px 14px 14px;
   display: flex;
@@ -389,11 +394,12 @@
 }
 
 // 优先收起带图标的文字，给常驻闪卡和许愿树都留出点击空间。
-@media (max-width: 590px) {
+// 窄屏收起已有图标的文字，保证最右端的反馈不用横滑即可找到。
+@media (max-width: 636px) {
   .sync-pill .pill-text { display: none; }
 }
 
-@media (max-width: 510px) {
+@media (max-width: 590px) {
   .pet-label { display: none; }
 }
 
@@ -405,8 +411,13 @@
   .quick-pill { padding-inline: 3px; }
 }
 
-@media (max-width: 374px) {
+@media (max-width: 524px) {
   .pill-text {
     display: none;
   }
+}
+
+@media (max-width: 380px) {
+  .desk-quick-bar { padding-inline: 2px; gap: 0; }
+  .quick-pill { padding-inline: 2px; }
 }

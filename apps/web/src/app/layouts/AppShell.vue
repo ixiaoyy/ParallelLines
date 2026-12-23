@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FeedbackEntry from "@/features/feedback/FeedbackEntry.vue";
 import {
   CloseOutlined,
   DownOutlined,
@@ -122,6 +123,12 @@ const mobileNavigationBoards = computed(() => mobileBoardsQuery.data.value ?? []
 const mobileNavigationTags = computed(() => mobileTagsQuery.data.value ?? []);
 // Auth route already renders the login/register form, so the guest CTA is hidden there to avoid duplicate entry points.
 const isAuthRoute = computed(() => route.name === "auth");
+// 只映射所属产品，不从地址、标题或当前账号中采集内容。
+const feedbackPage = computed(() => {
+  if (route.path.startsWith("/tools")) return "tools";
+  if (isAuthRoute.value || route.path.startsWith("/account")) return "account";
+  return "circle";
+});
 // 游戏页独占视口，论坛导航仅在游乐场等普通页面显示。
 const isPlayGameRoute = computed(() =>
   route.name === "play-generals-soldiers" || route.name === "play-match3" || route.name === "play-melon" || route.name === "play-clockout",
@@ -489,6 +496,7 @@ function t(key: string, fallback: string) {
       </button>
 
       <div class="topbar-actions" :class="{ 'topbar-actions--guest': !currentUser }">
+        <FeedbackEntry :page="feedbackPage" />
         <LanguageSwitcher />
         <NotificationBell v-if="currentUser" class="topbar-notification" />
 
@@ -635,8 +643,10 @@ function t(key: string, fallback: string) {
       </section>
       <slot v-else />
     </main>
-    <footer v-if="!isAuthRoute && !isPlayGameRoute" class="forum-site-footer">
-      <SiteNavigation />
+    <footer v-if="!isPlayGameRoute" class="forum-site-footer">
+      <!-- 普通登录页不显示公共顶栏，仍可匿名反馈登录问题；统一登录协议页不挂载此外壳。 -->
+      <FeedbackEntry v-if="isAuthRoute" :page="feedbackPage" />
+      <SiteNavigation v-else />
     </footer>
   </div>
 </template>

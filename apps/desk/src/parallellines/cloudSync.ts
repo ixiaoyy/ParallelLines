@@ -652,7 +652,8 @@ export async function initCloudSync(store: any, recoverExpired = true): Promise<
   }, recoverExpired)
 }
 
-function checkedToken(store: any): string | null {
+/** 布局与云待办写入前共用的主站会话及本机归属复核；未经核实不返回令牌。 */
+export function checkedToken(store: any): string | null {
   if (activeController || !verifiedToken || !cloudSyncState.userId) return null
   if (getMainAccessToken() !== verifiedToken) {
     void initCloudSync(store)

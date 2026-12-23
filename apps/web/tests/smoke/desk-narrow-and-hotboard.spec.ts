@@ -170,13 +170,14 @@ test("1280px 桌面端：解锁后卡片直接显示编辑/删除按钮，添加
   expect(hotRequests.length).toBe(countBeforeGallery);
 });
 
-test("今日待办（Planify + Pomatez）：新增、已完成默认折叠、专注倒计时与秒表底栏", async ({ page }) => {
+test("待办：快速录入、已完成折叠、提前提醒、稍后提醒与完成", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.clock.setFixedTime(new Date(2026, 11, 23, 9, 0));
   await setupDesk(page);
 
   const todo = page.locator(".grid-item-TodoList");
   await expect(todo.getByRole("heading", { name: "今日待办" })).toBeVisible();
-  // 未开始计时前，底部专注条不显示
+  // 待办不再引导用户开启专注计时
   await expect(todo.locator(".focus-bar")).toHaveCount(0);
 
   const input = todo.getByRole("textbox", { name: "添加待办" });
@@ -195,21 +196,24 @@ test("今日待办（Planify + Pomatez）：新增、已完成默认折叠、专
   await todo.getByRole("button", { name: /已完成 1/ }).click();
   await expect(todo.locator(".completed-list").getByText("核对本周周报")).toBeVisible();
 
-  // 对「整理会议纪要」启动专注倒计时，底部专注条出现且显示「专注中」与 25:00
-  const row = todo.locator(".task-row").filter({ hasText: "整理会议纪要" });
-  await row.hover();
-  await row.getByRole("button", { name: /专注/ }).click();
-  await expect(row.getByText("专注中")).toBeVisible();
-  const focusBar = todo.locator(".focus-bar");
-  await expect(focusBar).toBeVisible();
-  await expect(focusBar.locator(".focus-clock")).toHaveText(/2[45]:[0-5]\d/);
-
-  // 暂停、切换秒表模式、结束关闭底栏
-  await focusBar.getByRole("button", { name: "暂停" }).click();
-  await expect(focusBar.getByRole("button", { name: "继续" })).toBeVisible();
-  await focusBar.locator(".focus-mode-icon").click();
-  await expect(focusBar.getByText("秒表正计时")).toBeVisible();
-  await expect(focusBar.locator(".focus-clock")).toHaveText("00:00");
-  await focusBar.getByRole("button", { name: "结束" }).click();
-  await expect(focusBar).toHaveCount(0);
+  // 切换日期不影响其他日期的提醒；稍后提醒只推迟通知，不移动会议。
+  await input.fill("明早十点开会，提前15分钟提醒我");
+  await input.press("Enter");
+  await expect(todo.locator(".task-row")).toContainText("09:45");
+  await todo.getByRole("button", { name: "今天", exact: true }).click();
+  const advance = async (minute: number) => {
+    await page.clock.setFixedTime(new Date(2026, 11, 24, 9, minute));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  };
+  const reminder = page.getByRole("alert", { name: "待办提醒" });
+  await advance(45);
+  await expect(reminder).toContainText("开会");
+  await reminder.getByText("10 分钟后").click();
+  await advance(54);
+  await expect(reminder).toHaveCount(0);
+  await advance(55);
+  await expect(reminder).toContainText("10:00");
+  await reminder.getByText("完成", { exact: true }).click();
+  await expect(reminder).toHaveCount(0);
+  await expect(todo.getByRole("checkbox", { name: "完成 开会", exact: true })).toHaveCount(0);
 });

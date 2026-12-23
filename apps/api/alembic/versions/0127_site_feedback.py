@@ -15,7 +15,9 @@ def upgrade() -> None:
     op.create_table(
         "site_feedback",
         sa.Column("id", sa.BigInteger, primary_key=True, autoincrement=True, comment="反馈 ID。"),
-        sa.Column("submission_id", sa.String(36), nullable=False, comment="单次提交的随机防重标识。"),
+        sa.Column(
+            "submission_id", sa.String(36), nullable=False, comment="单次提交的随机防重标识。"
+        ),
         sa.Column("kind", sa.String(16), nullable=False, comment="问题、功能建议或其他。"),
         sa.Column("content", sa.Text, nullable=False, comment="反馈正文。"),
         sa.Column("email", sa.String(254), comment="选填回复邮箱。"),

@@ -130,6 +130,40 @@ async def test_todo_draft_requires_opt_in_and_one_reviewed_answer(isolated_ai):
 
 
 @pytest.mark.asyncio
+async def test_todo_reminder_preview(isolated_ai):
+    """时间草稿与旧版共享审核、计费；非法固定时间和无依据提醒均不可发布。"""
+    application, observed = isolated_ai
+    application.dependency_overrides[workspace_ai.get_session] = lambda: AsyncMock()
+    observed.todo = True
+    observed.finish = "stop"
+    body = {
+        "text": "明早十点开会，提前15分钟提醒", "local_date": "2026-12-31",
+        "selected_date": "2026-12-28", "local_time": "23:55", "timezone": "Asia/Shanghai",
+    }
+    path = "/workspace/ai/todo-draft"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=application), base_url="http://isolated.invalid",
+        headers={"Authorization": "Bearer fixture"},
+    ) as client:
+        assert (await client.post(path, json={**body, "local_time": "25:01"})).status_code == 422
+        item = {
+            "date": "2027-01-01", "time": "10:00", "repeat": "none",
+            "content": "开会", "reminders": [15], "reminder_quote": "提前15分钟提醒",
+        }
+        observed.text = json.dumps({"items": [item]})
+        response = await client.post(path, json=body)
+        assert response.status_code == 200 and response.json() == {"items": [item]}
+        assert "23:55" in observed.wires[0]["messages"][0]["content"]
+        for change in [
+            {"time": "24:01"}, {"reminders": ["2027-02-29T09:00"]},
+            {"reminder_quote": "提前一小时"}, {"reminders": [-1]}, {"repeat": "hourly"},
+        ]:
+            observed.text = json.dumps({"items": [{**item, **change}]})
+            assert (await client.post(path, json=body)).status_code == 502
+        assert observed.issued == observed.releases == len(observed.wires) == 6
+
+
+@pytest.mark.asyncio
 async def test_workspace_ai_first_turn_followup_and_limits(isolated_ai):
     application, observed = isolated_ai
     async with httpx.AsyncClient(

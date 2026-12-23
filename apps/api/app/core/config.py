@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     workspace_ai_vision_enabled: bool = False
     # 待办解析单独启用；不影响手动待办或原有问答。
     workspace_ai_todo_enabled: bool = False
+    # 待办云清单与 AI、布局分别启用。未配置推送凭证时仍可同步和使用本机提醒。
+    workspace_todo_cloud_enabled: bool = False
+    workspace_todo_vapid_private_key: SecretStr | None = None
+    workspace_todo_vapid_subject: str | None = None
     # 阿废模型预览默认关闭；模拟网关只接回环地址，不复用工作台令牌。
     afei_model_preview_enabled: bool = False
     afei_model_preview_url: str | None = None

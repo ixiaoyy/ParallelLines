@@ -39,6 +39,7 @@ from app.api.v1 import (
     wish_tree,
     workspace,
     workspace_ai,
+    workspace_todos,
 )
 
 api_router = APIRouter()
@@ -80,6 +81,7 @@ api_router.include_router(space.router)
 api_router.include_router(wish_tree.router)
 api_router.include_router(workspace.router)
 api_router.include_router(workspace_ai.router)
+api_router.include_router(workspace_todos.router)
 api_router.include_router(parallel_life.router)
 api_router.include_router(drafts.router)
 api_router.include_router(api_seo_router)

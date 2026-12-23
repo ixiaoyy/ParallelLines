@@ -1,13 +1,12 @@
 import { computed, shallowReactive, type InjectionKey } from 'vue'
-import type { DraftRow, TodoMap } from '@/materials/TodoList/todoDraft'
+import type { DraftRow, TodoMap, Timing } from '@/materials/TodoList/schedule'
 
 export type ScreenshotTodoSource = { file: File; recognized?: string }
 export type TodoDestination = {
   date: string
   existing: TodoMap
-  timerActive: boolean
-  minutes: number
-  save: (items: DraftRow[], focus?: DraftRow) => boolean
+  timing?: Timing
+  save: (items: DraftRow[]) => boolean
 }
 type ReadTodoDestination = () => TodoDestination | undefined
 type TodoCard = Pick<ComponentOptions, 'i' | 'material' | 'refresh' | 'x' | 'y' | 'customId'>
@@ -33,7 +32,7 @@ export function createTodoHandoff(layout: { list: TodoCard[]; affix: TodoCard[] 
     }
   }
 
-  /** 返回选中卡片的当前日期、去重和专注所需状态；账号变更、卡片移除时不返回旧目标。 */
+  /** 返回选中卡片的当前日期、去重所需状态；账号变更、卡片移除时不返回旧目标。 */
   function destination(id: string) {
     if (targets.value.some(target => target.id === id)) return readers.get(id)?.()
   }

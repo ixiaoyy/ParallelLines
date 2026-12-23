@@ -27,8 +27,9 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
+import { checked, entries, occurs, type TodoMap } from './schedule'
 
-const props = defineProps<{ date: string; todo: Record<string, Array<{ isChecked: boolean }>> }>()
+const props = defineProps<{ date: string; todo: TodoMap }>()
 defineEmits<{ (event: 'selectDate', date: string): void }>()
 
 const { locale } = useI18n()
@@ -43,8 +44,12 @@ const weekdays = computed(() => {
   return Array.from({ length: 7 }, (_, i) => formatter.format(sunday.add(i, 'day').toDate()))
 })
 
-const pendingDates = computed(() => new Set(Object.keys(props.todo || {})
-  .filter(day => props.todo[day].some(item => !item.isChecked))))
+// 日历只展开当前月份网格，重复计划完成某一天后不清除其他日期的标记。
+const pendingDates = computed(() => {
+  const all = entries(props.todo)
+  return new Set(days.value.map(day => day.value).filter(date =>
+    all.some(entry => occurs(entry, date) && !checked({ ...entry, date }))))
+})
 
 const days = computed(() => {
   // 计算目标年月的完整周，不用系统当前年份，也不截掉需要第六周的日期。

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ADMIN_ORIGIN, ADMIN_SITE_ENABLED } from "@/shared/site/adminLinks";
+import FeedbackEntry from "@/features/feedback/FeedbackEntry.vue";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { Modal, message } from "ant-design-vue";
@@ -146,6 +147,7 @@ function tab(n: number) {
         <a :href="SITE_LINKS.main" class="dj-brand"><img src="/logo-lines-mark.png" alt="" />{{ t("平行线") }}</a>
         <LanguageSwitcher />
         <div class="dj-actions">
+          <FeedbackEntry page="dongjing" />
           <button @click="showFavorites"><FolderOpenOutlined /> {{ t("收藏夹") }}</button>
           <button @click="panel = 'badges'">
             <TrophyOutlined /> {{ feed?.wearing && titles[feed.wearing] ? t(titles[feed.wearing][0]) : t("我的称号") }}

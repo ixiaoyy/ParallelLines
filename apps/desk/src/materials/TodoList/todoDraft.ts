@@ -1,81 +1,45 @@
 import { getApiBase } from '@/parallellines/cloudSync'
 
-export type DraftRow = { date: string; content: string; selected: boolean; sourceIndex: number }
-export type TodoMap = Record<string, { content: string; isChecked: boolean; isEditing: boolean }[]>
+import { clockPattern, entries, occurs, planIssue, repeats, validAlarm, validDate, type DraftRow, type Repeat, type Timing, type TodoMap } from './schedule'
 
 // Adapted from DeepSeek Harness (MIT), Copyright (c) 2026 DeepSeek.
 // packages/context/time-context/src/timestamp.ts and packages/todo/tool-todo/src/index.ts
 // 完整声明随工作台发布：public/licenses/deepseek-harness.txt。
 
-/** 同一设备时区、同一时刻采样日历日。只传日期与时区，不发送精确操作时刻。 */
-export function browserCalendar(now: Date) {
+/** 同一设备时区、同一时刻采样日历日。时间只发到分钟，支持跨日的相对时间。 */
+export function browserCalendar(now: Date, zone?: string) {
   const formatter = new Intl.DateTimeFormat('en-US', {
-    year: 'numeric', month: '2-digit', day: '2-digit',
+    year: 'numeric', month: '2-digit', day: '2-digit', timeZone: zone,
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   })
   const parts = Object.fromEntries(formatter.formatToParts(now).map(part => [part.type, part.value]))
-  return { local_date: [parts.year, parts.month, parts.day].join('-'), timezone: formatter.resolvedOptions().timeZone }
-}
-
-const noTime = 24 * 60
-const chineseHours = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二']
-
-/** 只提取明确的时刻用于排序，不把「3 点建议」或「3 点半之后」当成有明确上午/下午的时刻。 */
-function minuteOfDay(content: string): number {
-  // 先匹配 24 小时数字表示（包括带 AM/PM 的 12 小时写法），再匹配带时段的中文写法。
-  // 没有时段时，形如「9 点 30 分」的数字写法仍算明确；不猜单独的「三点」。
-  const clock = /(?:^|[^\d])(?:(凌晨|早上|上午|中午|下午|晚上|晚|早)\s*)?([01]?\d|2[0-3])[:：]([0-5]\d)(?!\d)(?:\s*([ap]m)\b)?/i.exec(content)
-  const spoken = /(凌晨|早上|上午|中午|下午|晚上|晚|早)\s*([01]?\d|2[0-3]|十[一二]?|[零一二两三四五六七八九])\s*点\s*(半|[0-5]?\d\s*分?|零[一二三四五六七八九]分?)?(?!\d)|(?:^|[^\d])([01]?\d|2[0-3])\s*点\s*([0-5]?\d)\s*分/.exec(content)
-  let period = ''
-  let hour = 0
-  let minutes = 0
-  if (clock && (!spoken || clock.index <= spoken.index)) {
-    period = clock[1]
-    hour = Number(clock[2])
-    minutes = Number(clock[3])
-    const meridiem = clock[4]?.toLowerCase()
-    if (meridiem) {
-      if (hour < 1 || hour > 12) return noTime
-      return (hour % 12 + (meridiem === 'pm' ? 12 : 0)) * 60 + minutes
-    }
-  } else if (spoken) {
-    period = spoken[1]
-    const rawHour = spoken[2] ?? spoken[4]
-    const part = spoken[3] ?? spoken[5] ?? ''
-    hour = /^\d+$/.test(rawHour) ? Number(rawHour) : chineseHours.indexOf(rawHour.replace('两', '二'))
-    minutes = part === '半' ? 30 : part.startsWith('零')
-      ? chineseHours.indexOf(part[1]) : Number.parseInt(part || '0', 10)
-  } else return noTime
-
-  if (hour < 12 && (period === '下午' || period === '晚' || period === '晚上' ||
-    (period === '中午' && hour <= 3))) hour += 12
-  if (hour === 12 && period === '凌晨') hour = 0
-  return hour * 60 + minutes
+  return { local_time: parts.hour + ':' + parts.minute, local_date: [parts.year, parts.month, parts.day].join('-'), timezone: formatter.resolvedOptions().timeZone }
 }
 
 /** 仅在用户点击时重排预览：今天优先，其余按日期、时间排序；同一时刻保留已有顺序。 */
 export function sortDraft(rows: DraftRow[], today: string): DraftRow[] {
   return [...rows].sort((a, b) => {
-    if (a.date === b.date) return minuteOfDay(a.content) - minuteOfDay(b.content)
+    if (a.date === b.date) return (a.time || '24:00').localeCompare(b.time || '24:00')
     if (a.date === today || !b.date) return -1
     if (b.date === today || !a.date) return 1
     return a.date < b.date ? -1 : 1
   })
 }
 
-/** 将整表去重约束改为按日期提示，不回传本地清单，也不静默丢弃或覆盖同名事项。 */
-export function draftIssues(rows: DraftRow[], existing: TodoMap): string[] {
+/** 只拦截同日同一执行时间的同名事项；不回传本地清单。 */
+export function draftIssues(rows: DraftRow[], existing: TodoMap, now: number) {
+  const saved = entries(existing)
   const seen = new Set<string>()
   return rows.map(row => {
     if (!row.selected) return ''
+    const error = planIssue(row, now)
+    if (error) return error
     const content = row.content.trim()
-    if (!content) return '请填写待办内容'
-    if (!/^\d{4}-\d\d-\d\d$/.test(row.date)) return '缺少日期'
-    const key = row.date + ':' + content
+    const key = row.date + ':' + row.time + ':' + content
     if (seen.has(key)) return '与上面勾选的待办重复'
     seen.add(key)
-    const list = existing[row.date]
-    return Array.isArray(list) && list.some(item => typeof item?.content === 'string' && item.content.trim() === content)
-      ? '当天已有这条待办' : ''
+    return saved.some(e => occurs(e, row.date) && (e.item.time || '') === row.time && e.item.content.trim() === content)
+      ? '同一时间已有这条待办' : ''
   })
 }
 
@@ -94,12 +58,12 @@ const errors: Record<string, string> = {
 
 /** 单次请求草稿，错误不重试；返回值只允许用户编辑，不能直接写入组件。 */
 export async function requestTodoDraft(
-  token: string, text: string, selectedDate: string, signal: AbortSignal,
+  token: string, text: string, selectedDate: string, signal: AbortSignal, timing?: Timing,
 ): Promise<DraftRow[]> {
   const response = await fetch(getApiBase() + '/workspace/ai/todo-draft', {
     method: 'POST', cache: 'no-store', redirect: 'error', signal,
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, selected_date: selectedDate, ...browserCalendar(new Date()) }),
+    body: JSON.stringify({ text, selected_date: selectedDate, ...browserCalendar(new Date(), timing?.timezone) }),
   })
   if (response.status === 401) throw new Error('登录已失效，请重新登录')
   const data = await response.json()
@@ -107,10 +71,15 @@ export async function requestTodoDraft(
   const items: unknown = data?.items
   if (!Array.isArray(items) || !items.length || items.length > 10) throw new Error(errors.workspace_ai_invalid_reply)
   return items.map((item, sourceIndex) => {
+    // 老接口没有时间字段，仍可在确认页补全；显式不提醒的空数组不能被默认值覆盖。
+    const time = item?.time ?? ''
+    const repeat = item?.repeat ?? 'none'
+    const lead = timing ? timing.advance : 0
+    const reminders = item?.reminders ?? (time && lead !== null ? [lead] : [])
     if (typeof item?.content !== 'string' || !item.content.trim() ||
-      (item.date !== null && (typeof item.date !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(item.date)))) {
-      throw new Error(errors.workspace_ai_invalid_reply)
-    }
-    return { date: item.date ?? '', content: item.content.trim(), selected: true, sourceIndex }
+      (item.date !== null && !validDate(item.date)) || typeof time !== 'string' || (time && !clockPattern.test(time)) ||
+      typeof repeat !== 'string' || !Object.hasOwn(repeats, repeat) ||
+      !Array.isArray(reminders) || !reminders.every(validAlarm)) throw new Error(errors.workspace_ai_invalid_reply)
+    return { timing, date: item.date ?? '', content: item.content.trim(), time, repeat: repeat as Repeat, reminders, selected: true, sourceIndex }
   })
 }

@@ -39,6 +39,7 @@
     <GlobalConfig v-if="globalConfigMounted" v-model:visible="globalConfigVisible" />
     <AuxiliaryConfig v-if="auxiliaryConfigMounted" v-model:visible="auxiliaryConfigVisible" />
     <TabCarousel />
+    <TodoNotices />
     <DeskPublicToolPin v-if="toolPinRequest" :request="toolPinRequest" @close="toolPinRequest = null" />
   </div>
 </template>
@@ -69,6 +70,8 @@ import { startCloudSync } from '@/parallellines/cloudSync'
 import { createTodoHandoff, todoHandoffKey } from '@/parallellines/todoHandoff'
 import { DEFAULT_DESK_PRESET, deskPalette, type DeskThemeSetting } from '@/parallellines/deskTheme'
 
+// 提醒层独立于卡片挂载；时区计算和推送逻辑不并入首屏主包。
+const TodoNotices = defineAsyncComponent(() => import('@/materials/TodoList/TodoNotices.vue'))
 const BaseConfig = defineAsyncComponent(() => import('@/components/BaseConfig.vue'))
 const GlobalConfig = defineAsyncComponent(() => import('@/components/GlobalConfig.vue'))
 const AuxiliaryConfig = defineAsyncComponent(() => import('@/components/AuxiliaryConfig.vue'))

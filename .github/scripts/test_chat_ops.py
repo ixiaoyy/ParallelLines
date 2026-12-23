@@ -180,7 +180,7 @@ class ChatOpsTests(unittest.TestCase):
 
             namespace.update(RESPONSES_ROOT=host, SIGNUP_LOCK=host / 'lock', target=lambda: observed, run=command,
                              os=SimpleNamespace(**{**vars(os), 'fchown': mock.Mock(), 'fchmod': mock.Mock()}),
-                             frontend_compose_command=lambda *_: ['compose'], frontend_traffic_input=lambda *_: '',
+                             frontend_compose_command=lambda *_: ['compose'],
                              signup_guard_contents=lambda: guard, replace_signup_guard=mock.Mock(),
                              frontend_health=mock.Mock(return_value={'health': 'starting'}),
                              public_chat_read=mock.Mock(return_value=b'OK'),
@@ -256,19 +256,6 @@ class ChatOpsTests(unittest.TestCase):
         ):
             with self.assertRaises(ops.OperationError):
                 util.patch_service(bad, 'openwebui', lambda service: service.update(image='chat:new'))
-
-    def test_frontend_traffic_interpolation_is_pinned_to_existing_overlay(self):
-        with tempfile.TemporaryDirectory() as directory:
-            overlay = Path(directory) / 'traffic-analytics-chat.overlay.yaml'
-            overlay.write_text('services:\n  openwebui:\n    image: ${CHAT_TRAFFIC_IMAGE:?Set the reviewed current-base traffic-loader image}\n')
-            with mock.patch.object(ops, 'TRAFFIC_OVERLAY', overlay), mock.patch.object(
-                ops, 'run', return_value=ops.TRAFFIC_IMAGE_ID
-            ) as run:
-                self.assertEqual(ops.frontend_traffic_input({'config_files': [str(overlay)]}), ops.TRAFFIC_IMAGE)
-                run.assert_called_once_with(['docker', 'image', 'inspect', '--format', '{{.Id}}', ops.TRAFFIC_IMAGE])
-                overlay.write_text('services:\n  openwebui:\n    image: ${OTHER_IMAGE}\n')
-                with self.assertRaisesRegex(ops.OperationError, 'frontend_traffic_overlay_changed'):
-                    ops.frontend_traffic_input({'config_files': [str(overlay)]})
 
     def test_frontend_updates_signup_guard_only_after_readback_and_restores_on_rollback(self):
         old, new = ('sha256:' + value * 64 for value in 'ab')

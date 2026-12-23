@@ -73,11 +73,9 @@ export async function fixture(page: Page, role?: "user" | "admin") {
     if (path === "/site/settings") {
       return send({ settings: { site_title: "平行线", site_tagline: "固定数据验证", brand_primary_color: "#d946ef" }, updated_at: null });
     }
-    if (path === "/site/visits") return send({ recorded: false });
     // 目录默认页已使用公开概览；空目录替身仍保留该真实响应结构。
     if (path === "/catalog/overview") return send({ categories: [], hero: { projects: [], total: 0, next_offset: null } });
     if (path === "/catalog" || path === "/admin/catalog") return send({ categories: [] });
-    if (path === "/admin/analytics") return send({ totals: { page_views: 0, unique_visitors: 0, external_referrals: 0 }, traffic_sources: [], entry_pages: [], daily: [] });
     if (path === "/auth/oauth/providers") return send({ providers: [] });
     if (path === "/auth/me") return send(user);
     if (path === "/auth/login") {
@@ -94,6 +92,18 @@ export async function fixture(page: Page, role?: "user" | "admin") {
     if (path === "/drafts/lookup") return send(null);
     if (path === "/notifications") return send({ notifications: [], unread_count: 0 });
     if (path === "/notifications/stream") return route.fulfill({ status: 204, body: "" });
+    if (path === "/space/me" && role && method === "GET") {
+      return send({
+        settings: { user_id: user.id, space_title: "", space_subtitle: "", cover_preset: "aurora", monthly_budget_cents: 0 },
+        journals: [], ledger_entries: [],
+        ledger_summary: {
+          month: url.searchParams.get("month"), total_expense_cents: 0, total_income_cents: 0,
+          monthly_budget_cents: 0, entry_count: 0, category_breakdown: [],
+        },
+      });
+    }
+    if (path === "/space/feed" && method === "GET") return send([]);
+    if (role && path === `/users/${user.username}/relationships/following` && method === "GET") return send([]);
     if (path === "/boards") return send([BOARD]);
     if (path === "/boards/lounge") return send({ ...BOARD, latest_topics: [state.topic], child_boards: [] });
     if (path === "/boards/lounge/topics" && method === "POST") {

@@ -17,7 +17,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.forum import Topic
 from app.models.interaction import Notification
 from app.models.user import UserSession
-from app.services import automation_jobs
+from app.services import automation_jobs, todo_delivery
 from app.services.afei import handle_life_tick
 from app.services.background_jobs import BackgroundJobHandler, BackgroundJobService
 from app.services.backups import BackupService
@@ -249,6 +249,7 @@ async def handle_retired_forum_job(
 
 JOB_HANDLERS: dict[str, BackgroundJobHandler] = {
     "afei_life_tick": handle_life_tick,
+    "workspace_todo_send": todo_delivery.deliver,
     automation_jobs.TASK: automation_jobs.handle,
     # 历史队列可能仍含论坛任务；统一跳过，通用维护与认证邮件照常执行。
     "recompute_hot_scores": handle_retired_forum_job,
@@ -308,6 +309,14 @@ async def run_once(
             and "maintenance" in queues
         ):
             await automation_jobs.enqueue_due(session, runtime_settings, utcnow())
+        # 先服务原队列。独立待办索引异常不能阻断认证邮件、维护等既有任务。
+        if (
+            enqueue_scheduled
+            and runtime_settings.workspace_todo_cloud_enabled
+            and "notifications" in queues
+        ):
+            await session.commit()
+            await todo_delivery.enqueue_due(session, runtime_settings, utcnow())
     return processed_count
 
 

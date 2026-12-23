@@ -35,12 +35,12 @@
 
 ---
 
-## 4. 跨站流量统计（`TrafficService` / `TrafficQueue`）
+## 4. 跨站流量统计（Umami）
 
 | 维度 | 本地源码实证 |
 | --- | --- |
-| **独立链路** | 入口：`api/v1/traffic.py`；队列：`services/traffic_queue.py`（独立 Redis 队列）；聚合与报表：`services/traffic.py`；消费：`workers/traffic.py` |
-| **隔离与演进边界** | 沿用现有独立 Redis 队列与可选 worker，**不再另建采集平台**；默认关闭，采集满载或 worker 异常不得阻断主站或子产品核心链路。Tavern 与 FableSpace 未视作已接入。 |
+| **独立链路** | [Umami 独立 Compose 与部署说明](../deploy/umami/README.md)，共享脱敏适配器将六类站点归到同一个 Website，以标签区分。 |
+| **隔离与演进边界** | 不进入业务事务；不保留旧写入接口或报表。默认关闭，采集失败不阻断站点；不读取聊天内容、房间标识或模型请求。 |
 
 ---
 

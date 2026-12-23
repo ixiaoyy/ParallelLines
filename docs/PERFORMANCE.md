@@ -77,7 +77,7 @@ CDN 发布时发现 `gd-super-chicken-td.webp` 仍命中旧字节缓存，源站
 
 ## CI 构建一次，部署消费同一产物
 
-调用链为 `.github/workflows/ci.yml` → `.github/scripts/deploy_artifacts.py` → `apps/web/Dockerfile.prebuilt` → `.github/workflows/deploy.yml`。
+主站调用链为 `.github/workflows/ci.yml` → `.github/scripts/deploy_artifacts.py` 和 `frontend_images.py` → `apps/web/Dockerfile.prebuilt` → `.github/workflows/deploy.yml`。独立管理中心复用镜像核验，另按 [管理中心交付与恢复](../apps/admin/RELEASE.md) 管理启用状态与回退。下列双标签和四组件回执规则仍用于原主站，不将管理中心并入 Web。
 
 1. CI 保存原 push 的 `before`、完整提交 ID、仓库、run ID、检查范围和制品范围。比较基线无法取得时按全范围构建和检查，不猜单个父提交；原 push 范围不是实际待发布范围。
 2. 前端 CI 用生产参数构建一次，将同次 `dist` 与 Nginx 配置封装为运行时镜像，不再次运行 Vite。源码 `Dockerfile` 仍可独立构建。

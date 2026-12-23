@@ -55,7 +55,6 @@ async function isolateBrandPage(page: Page, serverGraph?: JsonLdObject, faviconU
       if (method === "GET" && ["/api/v1/boards", "/api/v1/tags", "/api/v1/topics", "/api/v1/site/extensions", "/api/v1/auth/oauth/providers"].includes(url.pathname)) {
         return send([]);
       }
-      if (method === "POST" && url.pathname === "/api/v1/site/visits") return send({ recorded: false });
       unexpectedApi.push(`${method} ${url.pathname}`);
       return route.fulfill({ status: 501, headers, json: { error: { code: "unmocked_api", message: url.pathname } } });
     }

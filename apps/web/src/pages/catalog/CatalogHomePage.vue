@@ -18,6 +18,7 @@ import { buildSeoSiteDescription, buildSeoSiteName, SEO_SITE_TAGLINE } from "@/s
 import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
 import SiteNavigation from "@/shared/ui/SiteNavigation.vue";
 import CatalogSiteNavigation from "./CatalogSiteNavigation.vue";
+import FeedbackEntry from "@/features/feedback/FeedbackEntry.vue";
 import CatalogNavigation from "./CatalogNavigation.vue";
 import { useCatalogNavigation } from "./catalogNavigation";
 import type { CatalogFeed } from "./catalogNavigation";
@@ -424,6 +425,7 @@ FORM: 用户选定 Library 玉青＋温灰参考；推荐和分类来自当前 A
         <CatalogSiteNavigation />
         <LanguageSwitcher class="catalog-language" />
         <form class="catalog-search" role="search" @submit.prevent="submitSearch"><label class="catalog-search__label" for="catalog-query">{{ uiText("搜索游戏名称") }}</label><input id="catalog-query" ref="catalogSearchInput" v-model="searchInput" type="search" :placeholder="uiText('搜索游戏名称...')" autocomplete="off" @search="submitSearch" /><button type="submit" :aria-label="uiText('搜索')"><SearchOutlined aria-hidden="true" /></button></form>
+        <FeedbackEntry page="games" />
         <button type="button" class="catalog-header__submit" :aria-label="uiText('投稿游戏')" @click="submissionOpen = true"><SendOutlined aria-hidden="true" /><span>{{ uiText("投稿游戏") }}</span></button>
         <div class="catalog-header__actions">
           <NotificationBell v-if="currentUserQuery.data.value" />

@@ -760,6 +760,9 @@ export interface components {
     ApiResponse_Ticket_: {
       [key: string]: unknown;
     };
+    ApiResponse_TodoSnapshot_: {
+      [key: string]: unknown;
+    };
     ApiResponse_TokenPair_: {
       [key: string]: unknown;
     };
@@ -1361,6 +1364,20 @@ export interface components {
       country?: string | null;
       location_source: "ip" | "browser" | "manual";
       province?: string | null;
+    };
+    CloudTodo: {
+      completed?: Array<string>;
+      content: string;
+      day: string;
+      done?: boolean;
+      id: string;
+      note?: string;
+      reminders?: Array<number | string>;
+      repeat?: "none" | "daily" | "weekly" | "monthly";
+      snooze?: {
+      [key: string]: number;
+    };
+      time?: string | null;
     };
     DailyReportInput: {
       extra_work?: Array<string>;
@@ -2913,12 +2930,46 @@ export interface components {
       status: string;
       task: string;
     };
+    TodoChange: {
+      expected_revision: string;
+      items: Array<components["schemas"]["CloudTodo"]>;
+      preferences: components["schemas"]["TodoPreferences"];
+    };
+    TodoDevice: {
+      current: boolean;
+      device: string;
+      enabled: boolean;
+      label: string;
+    };
+    TodoDeviceChange: {
+      action: "subscribe" | "disable" | "test";
+      device: string;
+      subscription?: components["schemas"]["PushSubscriptionRequest"] | null;
+    };
     TodoDraft: {
       items: Array<components["schemas"]["TodoItem"]>;
     };
     TodoItem: {
       content: string;
       date: string | null;
+      reminder_quote?: string | null;
+      reminders?: Array<number | string> | null;
+      repeat?: "none" | "daily" | "weekly" | "monthly";
+      time?: string | null;
+    };
+    TodoPreferences: {
+      advance?: number | null;
+      all_day?: string;
+      email?: boolean;
+      timezone: string;
+    };
+    TodoSnapshot: {
+      devices: Array<components["schemas"]["TodoDevice"]>;
+      email_available: boolean;
+      items: Array<components["schemas"]["CloudTodo"]>;
+      preferences: components["schemas"]["TodoPreferences"] | null;
+      push_key: string | null;
+      revision: string;
     };
     TokenPair: {
       access_token: string;
@@ -4401,6 +4452,13 @@ export interface paths {
     };
     "/api/v1/workspace/hot-lists": {
       get: { response: components["schemas"]["ApiResponse_HotListSnapshot_"]; operationId: "get_workspace_hot_lists_api_v1_workspace_hot_lists_get" };
+    };
+    "/api/v1/workspace/todos": {
+      get: { response: components["schemas"]["ApiResponse_TodoSnapshot_"]; operationId: "get_todos_api_v1_workspace_todos_get" };
+      put: { response: components["schemas"]["ApiResponse_TodoSnapshot_"]; operationId: "put_todos_api_v1_workspace_todos_put" };
+    };
+    "/api/v1/workspace/todos/devices": {
+      post: { response: components["schemas"]["ApiResponse_TodoSnapshot_"]; operationId: "set_todo_device_api_v1_workspace_todos_devices_post" };
     };
     "/api/v1/workspace/weather-city": {
       post: { response: components["schemas"]["ApiResponse_Union_WeatherCity__NoneType__"]; operationId: "weather_city_api_v1_workspace_weather_city_post" };

@@ -50,6 +50,10 @@ async function fixture(page: Page, authenticated = true) {
   await page.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
+    // 头像框属于站内静态素材，直接用本仓库同名源图验证，其他跨域请求仍然拒绝。
+    if (url.href === "https://img.pingxingxian.space/static/web/avatar-frames/ultimate-animated.webp" && request.method() === "GET") {
+      return route.fulfill({ path: "../../static/web/avatar-frames/ultimate-animated.webp", contentType: "image/webp" });
+    }
     if (url.origin !== origin) {
       state.unexpected.push(`External: ${url.origin}${url.pathname}`);
       return route.abort();
@@ -62,7 +66,6 @@ async function fixture(page: Page, authenticated = true) {
     });
     if (path === "/site/settings") return send({ settings: { site_title: "平行线", site_tagline: "本地回归验证" }, updated_at: null });
     if (path === "/site/extensions" || path === "/tags") return send([]);
-    if (path === "/site/visits") return send({ recorded: false });
     if (path === "/auth/oauth/providers") return send({ providers: [] });
     if (path === "/auth/me") {
       if (state.meFails) return fail(503, "service_unavailable");

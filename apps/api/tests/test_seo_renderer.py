@@ -12,7 +12,7 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
-from app.api.seo import base_url
+from app.api.seo import base_url, robots_txt
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.models.user import User
@@ -259,6 +259,32 @@ def test_configured_canonical_origin_ignores_request_host_and_forwarded_headers(
     settings = Settings(public_site_url="https://pingxingxian.space/")
 
     assert base_url(request, settings) == "https://pingxingxian.space"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("hostname", "include_experiences"),
+    [("pingxingxian.space", True), ("games.pingxingxian.space", False)],
+)
+async def test_public_experiences_sitemap_is_advertised_on_main_host_only(
+    hostname: str, include_experiences: bool
+) -> None:
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "scheme": "https",
+            "path": "/robots.txt",
+            "server": (hostname, 443),
+            "headers": [(b"host", hostname.encode("ascii"))],
+        }
+    )
+
+    response = await robots_txt(request, cast(AsyncSession, object()))
+    declaration = b"Sitemap: https://pingxingxian.space/sitemap-experiences.xml\n"
+
+    assert (declaration in response.body) is include_experiences
+    assert b"/sitemap.xml" in response.body
 
 
 def test_canonical_config_rejects_paths_and_non_http_schemes() -> None:

@@ -1,0 +1,8 @@
+{
+  "name": "平行线工作台",
+  "short_name": "工作台",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "icons": [{"src": "favicon.png", "type": "image/png", "sizes": "any"}]
+}

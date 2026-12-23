@@ -2267,6 +2267,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_TodoSnapshot_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_TokenPair_": {
         "additionalProperties": true,
         "type": "object"
@@ -5912,6 +5916,104 @@
           "location_source"
         ],
         "title": "CityPreference",
+        "type": "object"
+      },
+      "CloudTodo": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Completed",
+            "type": "array"
+          },
+          "content": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "done": {
+            "default": false,
+            "title": "Done",
+            "type": "boolean"
+          },
+          "id": {
+            "pattern": "^[a-z0-9-]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Note",
+            "type": "string"
+          },
+          "reminders": {
+            "items": {
+              "anyOf": [
+                {
+                  "maximum": 10080.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d$",
+                  "type": "string"
+                }
+              ]
+            },
+            "maxItems": 16,
+            "title": "Reminders",
+            "type": "array"
+          },
+          "repeat": {
+            "default": "none",
+            "enum": [
+              "none",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "title": "Repeat",
+            "type": "string"
+          },
+          "snooze": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "title": "Snooze",
+            "type": "object"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          }
+        },
+        "required": [
+          "id",
+          "day",
+          "content"
+        ],
+        "title": "CloudTodo",
         "type": "object"
       },
       "DailyReportInput": {
@@ -15640,6 +15742,97 @@
         "title": "Ticket",
         "type": "object"
       },
+      "TodoChange": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "pattern": "^(0|[1-9]\\d{0,18})$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CloudTodo"
+            },
+            "maxItems": 500,
+            "title": "Items",
+            "type": "array"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/TodoPreferences"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "items",
+          "preferences"
+        ],
+        "title": "TodoChange",
+        "type": "object"
+      },
+      "TodoDevice": {
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "label",
+          "current",
+          "enabled"
+        ],
+        "title": "TodoDevice",
+        "type": "object"
+      },
+      "TodoDeviceChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "subscribe",
+              "disable",
+              "test"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "device": {
+            "pattern": "^[0-9a-f-]{36}$",
+            "title": "Device",
+            "type": "string"
+          },
+          "subscription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushSubscriptionRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "device"
+        ],
+        "title": "TodoDeviceChange",
+        "type": "object"
+      },
       "TodoDraft": {
         "additionalProperties": false,
         "properties": {
@@ -15677,6 +15870,65 @@
               }
             ],
             "title": "Date"
+          },
+          "reminder_quote": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder Quote"
+          },
+          "reminders": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "maximum": 10080.0,
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d$",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminders"
+          },
+          "repeat": {
+            "default": "none",
+            "enum": [
+              "none",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "title": "Repeat",
+            "type": "string"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
           }
         },
         "required": [
@@ -15684,6 +15936,104 @@
           "content"
         ],
         "title": "TodoItem",
+        "type": "object"
+      },
+      "TodoPreferences": {
+        "additionalProperties": false,
+        "properties": {
+          "advance": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0,
+            "title": "Advance"
+          },
+          "all_day": {
+            "default": "09:00",
+            "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "All Day",
+            "type": "string"
+          },
+          "email": {
+            "default": false,
+            "title": "Email",
+            "type": "boolean"
+          },
+          "timezone": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timezone"
+        ],
+        "title": "TodoPreferences",
+        "type": "object"
+      },
+      "TodoSnapshot": {
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/TodoDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "email_available": {
+            "title": "Email Available",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CloudTodo"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "preferences": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodoPreferences"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "push_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Key"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "items",
+          "preferences",
+          "devices",
+          "push_key",
+          "email_available"
+        ],
+        "title": "TodoSnapshot",
         "type": "object"
       },
       "TokenPair": {
@@ -36068,6 +36418,18 @@
                     "title": "Local Date",
                     "type": "string"
                   },
+                  "local_time": {
+                    "anyOf": [
+                      {
+                        "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Local Time"
+                  },
                   "selected_date": {
                     "format": "date",
                     "title": "Selected Date",
@@ -36369,6 +36731,125 @@
           }
         },
         "summary": "Get Workspace Hot Lists",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/todos": {
+      "get": {
+        "description": "读取账号云清单，未开启时不创建数据。",
+        "operationId": "get_todos_api_v1_workspace_todos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TodoSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Todos",
+        "tags": [
+          "workspace"
+        ]
+      },
+      "put": {
+        "description": "显式启用或按基准版本更新；设备订阅不接受快照覆盖。",
+        "operationId": "put_todos_api_v1_workspace_todos_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TodoChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TodoSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Put Todos",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/todos/devices": {
+      "post": {
+        "description": "登记、撤销或测试单台设备，不启动论坛推送。",
+        "operationId": "set_todo_device_api_v1_workspace_todos_devices_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TodoDeviceChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TodoSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Set Todo Device",
         "tags": [
           "workspace"
         ]

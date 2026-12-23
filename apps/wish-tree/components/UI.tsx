@@ -349,6 +349,11 @@ const UI: React.FC<{shared?:{tools:React.ReactNode;composer:React.ReactNode}}> =
 
         <div className="tree-locale absolute bottom-4 left-4 flex items-center gap-2 pointer-events-auto">
           <MusicButton zh={isZh} />
+          {/* 分享访问码只保留在原页，跨入口只附带固定的许愿树标识。 */}
+          <a href="/feedback.html#wish" target="_blank" rel="noopener noreferrer"
+             className="inline-flex min-h-11 items-center rounded-full bg-black/50 px-3 text-xs text-white">
+            {isZh ? "反馈" : "Feedback"}
+          </a>
           <button
             type="button"
             onClick={toggleLanguage}

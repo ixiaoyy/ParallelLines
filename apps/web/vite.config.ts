@@ -106,6 +106,11 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     rollupOptions: {
+      // 反馈页独立启动，不加载主站登录、路由、统计或访客身份。
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        feedback: fileURLToPath(new URL("./feedback.html", import.meta.url)),
+      },
       output: {
         // Splits large third-party packages into stable cacheable chunks.
         // Key parameter `id` is Rollup's resolved module path; return value names the target chunk.

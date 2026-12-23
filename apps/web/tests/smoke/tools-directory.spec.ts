@@ -19,7 +19,6 @@ test.beforeEach(async ({ context }) => {
       if (url.pathname.endsWith("/catalog/overview")) data = { categories: [], hero: { projects: [], total: 0, next_offset: null } };
       if (url.pathname.endsWith("/catalog")) data = { categories: [] };
       if (url.pathname.endsWith("/site/settings")) data = { settings: {}, updated_at: null };
-      if (url.pathname.endsWith("/site/visits")) data = { recorded: false };
       return route.fulfill({ json: { data } });
     }
     return route.continue();

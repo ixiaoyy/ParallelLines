@@ -8,6 +8,24 @@ const unauthorized = () => new Response(JSON.stringify({ error: { code: "invalid
 describe("API账号隔离与短令牌续发", () => {
   beforeEach(() => { vi.resetModules(); storage.clear(); vi.stubGlobal("window", { localStorage }); });
   afterEach(() => vi.unstubAllGlobals());
+  it("圈子临时草稿只随会话切换清空，同一身份的令牌续期不改变会话代数", async () => {
+    const client = await import("@/shared/api/client");
+    const revision = client.apiSessionRevision;
+    const initial = revision.value;
+    client.setAuthTokens("legacy", "refresh");
+    expect(revision.value).toBeGreaterThan(initial);
+    const login = revision.value;
+    client.clearAuthTokens();
+    expect(revision.value).toBeGreaterThan(login);
+    client.setApiIdentityContext("epoch-1");
+    client.setSessionAccessToken("short-1");
+    const unified = revision.value;
+    client.setApiIdentityContext("epoch-1");
+    client.setSessionAccessToken("short-2");
+    expect(revision.value).toBe(unified);
+    client.setApiIdentityContext("epoch-2");
+    expect(revision.value).toBeGreaterThan(unified);
+  });
   it("统一短token不保存refresh，磁盘其他账号不能悄悄改本页身份", async () => {
     const client = await import("@/shared/api/client");
     client.setAuthTokens("legacy", "refresh");
@@ -49,7 +67,9 @@ describe("API账号隔离与短令牌续发", () => {
     const client = await import("@/shared/api/client"); client.setAuthTokens("old", "legacy-refresh");
     const fetch = vi.fn().mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(ok({ access_token: "renewed", token_type: "bearer" })).mockResolvedValueOnce(ok("legacy"));
     vi.stubGlobal("fetch", fetch);
+    const revision = client.apiSessionRevision.value;
     expect(await client.apiRequest("/auth/me")).toBe("legacy");
+    expect(client.apiSessionRevision.value).toBe(revision);
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ refresh_token: "legacy-refresh" });
     expect(client.getAccessToken()).toBe("renewed");
   });

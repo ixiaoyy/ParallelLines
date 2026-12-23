@@ -21,7 +21,6 @@ test('account_main.py mounts only narrow auth/SSO routers and excludes users, in
 		'topics.router',
 		'posts.router',
 		'admin.router',
-		'traffic.router',
 		'space.router',
 		'moderation.router'
 	]) {

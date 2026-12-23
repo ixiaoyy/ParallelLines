@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FeedbackEntry from "@/features/feedback/FeedbackEntry.vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from "vue";
 import { useRoute } from "vue-router";
@@ -434,6 +435,7 @@ async function toggleReceiving() {
         <h1>{{ sharedTree?.title || "许愿星" }}</h1>
       </div>
       <div class="wish-tree__controls">
+        <FeedbackEntry page="wish" />
         <button v-if="!sceneError" class="wish-tree__tour" type="button" :aria-pressed="touring" @click="scene?.tour()">
           <svg class="wish-tree__icon" viewBox="0 0 18 18" aria-hidden="true">
             <path d="M9 2.5v13M4.2 6.4C2.7 7.2 2 8.2 2 9.3c0 2.1 3.1 3.7 7 3.7s7-1.6 7-3.7c0-1.1-.7-2.1-2.2-2.9" />

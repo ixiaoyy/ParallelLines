@@ -105,6 +105,7 @@ async function fixture(page: Page, options: { local?: LocalStore; cloud?: SpaceM
     settingsWrites: [] as Omit<SpaceSetting, "user_id">[], cloud: options.cloud,
     journalWrites: [] as SpaceJournalCreatePayload[], journalPatches: [] as { id: string; payload: SpaceJournalUpdatePayload }[],
     ledgerWrites: [] as SpaceLedgerCreatePayload[], failJournalWrites: false,
+    feed: [] as SpaceJournalItem[], follows: [] as string[], feedLimits: [] as string[],
   };
   await page.clock.setFixedTime(new Date(NOW));
   await page.addInitScript(({ key, local, authenticated }) => {
@@ -128,7 +129,6 @@ async function fixture(page: Page, options: { local?: LocalStore; cloud?: SpaceM
     const path = url.pathname.replace(/^\/api\/v1/, "");
     const send = (data: unknown) => route.fulfill({ json: { data } });
     if (path === "/site/settings") return send({ settings: { site_title: "平行线" }, updated_at: null });
-    if (path === "/site/visits") return send({ recorded: false });
     if (["/site/extensions", "/tags", "/boards"].includes(path)) return send([]);
     if (path === "/auth/oauth/providers") return send({ providers: [] });
     if (path === "/auth/me" && state.cloud) return send(USER);
@@ -136,7 +136,16 @@ async function fixture(page: Page, options: { local?: LocalStore; cloud?: SpaceM
     if (path === "/notifications") return send({ notifications: [], unread_count: 0 });
     if (path === "/notifications/stream") return route.fulfill({ status: 204, body: "" });
     if (path === "/space/me" && state.cloud) return send(state.cloud);
-    if (path === "/space/feed") return send([]);
+    if (path === "/space/feed") {
+      state.feedLimits.push(url.searchParams.get("limit") ?? "");
+      const scope = url.searchParams.get("scope");
+      const following = state.feed.filter(item => item.author && state.follows.includes(item.author.username));
+      const data = scope === "following" ? following : state.feed;
+      return route.fulfill({ json: { data, meta: { next_cursor: null, following_author_ids: following.map(item => item.user_id) } } });
+    }
+    if (path === `/users/${USER.username}/relationships/following` && state.cloud) {
+      return send(state.follows.map(username => ({ username })));
+    }
     if (path === "/space/settings" && request.method() === "PUT" && state.cloud) {
       const payload = request.postDataJSON() as Omit<SpaceSetting, "user_id">;
       state.settingsWrites.push(payload);
@@ -211,10 +220,246 @@ async function captureResponsive(page: Page, target: Locator, testInfo: TestInfo
   }
 }
 
+/** 从顶栏进入本人的社交空间，再打开个人工具；仅点击真实链接，便于验证跨视图状态。 */
+async function openPersonalTools(page: Page) {
+  await page.locator(".forum-section-nav").getByRole("link", { name: "我的空间", exact: true }).click();
+  await expect(page).toHaveURL(/\?view=mine$/);
+  await page.getByRole("link", { name: "个人工具", exact: true }).click();
+  await expect(page).toHaveURL(/\?view=tools$/);
+}
+
+test("圈子根页直接看图文动态，个人空间只展示分享记录，进入个人工具才显示私密记录", async ({ page }, testInfo) => {
+  const cloud = cloudWorkspace();
+  const personal = cloud.journals[0]!;
+  const picture = "/space/river-cover.webp";
+  const post: SpaceJournalItem = {
+    ...personal, id: "mine-public", visibility: "public", title: "", content: "沿着河岸骑到村口。",
+    media_urls: [picture], author: { id: USER.id, username: USER.username, display_name: "青山", level: 0 },
+  };
+  const friends: SpaceJournalItem = {
+    ...post, id: "mine-friends", visibility: "friends", content: "下次一起去郊游吧。", media_urls: [],
+  };
+  cloud.journals.push(post, friends);
+  const state = await fixture(page, { cloud });
+  state.feed = [post, friends];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const nav = page.locator(".forum-section-nav");
+  await expect(nav.getByRole("link")).toHaveText(["圈友动态", "话题", "我的空间"]);
+  await expect(page).toHaveTitle(/^圈友动态 · /);
+  await expect(nav.getByRole("link", { name: "圈友动态" })).toHaveAttribute("aria-current", "page");
+  const feed = page.locator(".space-community-section");
+  await expect(feed).toBeVisible();
+  await expect(feed).toContainText(post.content);
+  await expect(feed).toContainText(friends.content);
+  const photo = feed.locator(`.space-journal-card img[src="${picture}"]`);
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  const privateTools = page.locator(".space-composer__journal, .space-composer__ledger, .space-mini-ledger, .space-calendar-card, .space-ledger-section");
+  await expect(privateTools).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(personal.content);
+  await expect(page.locator("body")).not.toContainText(cloud.ledger_entries[0]!.note);
+  await captureResponsive(page, feed, testInfo, "circle-social-home");
+
+  await nav.getByRole("link", { name: "我的空间" }).click();
+  await expect(page).toHaveURL(/\?view=mine$/);
+  const profile = page.locator(".moment-profile");
+  await expect(profile).toBeVisible();
+  await expect(page.getByRole("button", { name: /^相册/ })).toBeVisible();
+  await expect(page).toHaveTitle(/^我的空间 · /);
+  await expect(page.getByText(post.content, { exact: true })).toBeVisible();
+  await expect(page.getByText(friends.content, { exact: true })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(personal.content);
+  await expect(page.locator("body")).not.toContainText(cloud.ledger_entries[0]!.note);
+  await expect(privateTools).toHaveCount(0);
+  await captureResponsive(page, profile, testInfo, "circle-social-profile");
+  await page.getByRole("button", { name: /^相册/ }).click();
+  await expect(profile.locator(".moment-album img")).toHaveCount(1);
+  await profile.getByRole("link", { name: "查看照片 1 / 1" }).click();
+  await expect(page.getByRole("dialog", { name: "照片" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("link", { name: "个人工具", exact: true }).click();
+  await expect(page).toHaveURL(/\?view=tools$/);
+  await expect(page.getByRole("textbox", { name: "手账正文", exact: true })).toBeVisible();
+  await expect(page.locator(".space-journal-timeline")).toContainText(personal.content);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  expect(state.journalWrites).toEqual([]);
+  expect(state.ledgerWrites).toEqual([]);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test("圈友动态只显示可见记录，按关注筛选，切回手账和记账各自保留草稿", async ({ page }, testInfo) => {
+  const cloud = cloudWorkspace();
+  const state = await fixture(page, { cloud });
+  const own = cloud.journals[0]!;
+  state.feed = [
+    { ...own, id: "friend", user_id: "102", title: "", content: "沿江骑了一圈，傍晚的风很舒服。", tags: ["骑行"], visibility: "friends",
+      author: { id: "102", username: "luna", display_name: "小满", level: 0 } },
+    { ...own, id: "public", user_id: "103", title: "", content: "把周末的读书清单分享给大家。", tags: ["读书"], visibility: "public",
+      author: { id: "103", username: "woods", display_name: "林间", level: 0 } },
+  ];
+  state.follows = ["luna"];
+  await page.goto("/space?view=tools");
+  const journal = page.getByRole("textbox", { name: "手账正文" });
+  await journal.fill("待保存的草稿");
+  await page.getByLabel("手账可见性").selectOption("friends");
+  await page.getByRole("button", { name: "随手记账" }).click();
+  const amount = page.locator(".ledger-amount-box input");
+  await amount.fill("12.65");
+  await expect(journal).toHaveCount(0);
+  expect(state.feedLimits).toEqual([]);
+  await page.locator(".forum-section-nav").getByRole("link", { name: "圈友动态", exact: true }).click();
+  await expect(page).toHaveURL(/\?view=feed$/);
+  await expect(page.locator(".space-journal-card")).toHaveCount(2);
+  await expect(page.locator(".space-journal-card").first()).toContainText("互关好友");
+  await expect(page.locator(".space-mini-ledger, .space-composer, .space-calendar-card")).toHaveCount(0);
+  await expect(page.locator(".space-page")).not.toContainText(own.content);
+  await captureResponsive(page, page.locator(".space-community-section"), testInfo, "circle-moments");
+  await page.getByRole("button", { name: "我关注的" }).click();
+  await expect(page.locator(".space-journal-card")).toHaveCount(1);
+  await expect(page.locator(".space-journal-card")).toContainText("小满");
+  await expect(page).toHaveURL(/scope=following/);
+  await expect(page.locator(".space-journal-card__follow-btn")).toHaveAttribute("aria-pressed", "true");
+  await openPersonalTools(page);
+  await expect(amount).toHaveValue("12.65");
+  await page.getByRole("button", { name: "我的手账", exact: true }).click();
+  await expect(journal).toHaveValue("待保存的草稿");
+  await expect(page.getByLabel("手账可见性")).toHaveValue("friends");
+  await page.getByRole("button", { name: "随手记账" }).click();
+  await expect(amount).toHaveValue("12.65");
+  expect(state.feedLimits).toEqual(["30", "30"]);
+  expect(state.journalWrites).toEqual([]);
+  expect(state.ledgerWrites).toEqual([]);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test("动态图片、表情、点赞及登出后对互关与草稿的隔离", async ({ page }, testInfo) => {
+  const cloud = cloudWorkspace();
+  const state = await fixture(page, { cloud });
+  const original = cloud.journals[0]!;
+  const photos = ["/fixture/space-image.svg", "/space/river-cover.webp"];
+  state.feed = [{
+    ...original, id: "visible", user_id: "102", content: "好友分享的图片", title: "", media_urls: photos,
+    visibility: "friends", author: { id: "102", username: "reader", display_name: "书友", level: 0 },
+  }];
+  const writes: string[] = [];
+  await page.route("**/space/journals/visible/*", async route => {
+    const action = new URL(route.request().url()).pathname.split("/").pop()!;
+    expect(route.request().method()).toBe("POST");
+    writes.push(action);
+    if (action === "react") expect(route.request().postDataJSON()).toEqual({ kind: "spark" });
+    const entry = state.feed[0]!;
+    entry.likes_count += 1;
+    if (action === "react") entry.reactions = { spark: 1 };
+    await route.fulfill({ json: { data: entry } });
+  });
+  await page.route("**/auth/logout", async route => {
+    state.feed = [];
+    await route.fulfill({ json: { data: {} } });
+  });
+  await page.goto("/space?view=tools");
+  await page.getByRole("textbox", { name: "手账正文" }).fill("仅本账号编辑的内容");
+  await page.locator(".forum-section-nav").getByRole("link", { name: "圈友动态", exact: true }).click();
+  await page.getByRole("link", { name: "查看照片 1 / 2" }).click();
+  const dialog = page.getByRole("dialog", { name: "照片" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog.locator("img")).toHaveAttribute("src", photos[1]!);
+  await expect.poll(() => dialog.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  const like = page.locator(".space-card-action--like");
+  await like.click();
+  await expect(like).toContainText("1");
+  await page.getByRole("button", { name: "回应" }).click();
+  await page.getByRole("button", { name: "同感" }).click();
+  await expect(like).toContainText("2");
+  expect(writes).toEqual(["like", "react"]);
+  await page.screenshot({ path: testInfo.outputPath("reactions.png") });
+  await page.locator(".account-menu summary").click();
+  await page.locator(".account-menu__item--danger").click();
+  await expect(page.locator(".auth-link--guest")).toBeVisible();
+  await expect(page.getByText("好友分享的图片")).toHaveCount(0);
+  await openPersonalTools(page);
+  await expect(page.getByRole("textbox", { name: "手账正文" })).toHaveValue("");
+  await expect(page.locator(".space-journal-card")).toHaveCount(0);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test("动态发布必须选择分享范围，确认公开前不发请求，失败保留图文，切换页面不混用私密草稿", async ({ page }, testInfo) => {
+  const state = await fixture(page, { cloud: cloudWorkspace() });
+  await page.route("**/api/v1/uploads", async route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataBuffer()?.toString("latin1")).toContain("space_image");
+    await route.fulfill({ json: { data: { is_image: true, url: "/uploads/871/content", kind: "space_image" } } });
+  });
+  const reads: string[] = [];
+  await page.route("**/api/v1/uploads/871/*", async route => {
+    expect(route.request().headers().authorization).toBe("Bearer fixture-only-not-a-real-token");
+    reads.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ path: "public/space/river-cover.webp", contentType: "image/webp" });
+  });
+  await page.goto("/");
+  const composer = page.locator(".moment-composer");
+  const input = composer.getByRole("textbox", { name: "动态内容" });
+  await input.fill("周末去江边骑车。 #骑行");
+  await composer.locator("input[type=file]").setInputFiles("public/space/river-cover.webp");
+  await expect(composer.locator(".moment-composer__gallery img")).toHaveAttribute("src", /^blob:/);
+  expect(reads).toEqual(["/api/v1/uploads/871/thumbnail"]);
+  await composer.getByLabel("地点（选填）").fill("江畔");
+  await composer.getByLabel("标签（选填）").fill("骑行，周末");
+  const submit = composer.getByRole("button", { name: "发布动态", exact: true });
+  const visibility = composer.getByLabel("可见范围");
+  await expect(visibility).toHaveValue("");
+  await expect(submit).toBeDisabled();
+  await visibility.selectOption("public");
+  page.once("dialog", async dialog => { expect(dialog.message()).toContain("公开"); await dialog.dismiss(); });
+  await submit.click();
+  expect(state.journalWrites).toHaveLength(0);
+  await visibility.selectOption("friends");
+  await captureResponsive(page, composer, testInfo, "moment-compose");
+  state.failJournalWrites = true;
+  await submit.click();
+  await expect(composer.getByRole("alert")).toBeVisible();
+  await expect(input).toHaveValue("周末去江边骑车。 #骑行");
+  await expect(composer.locator("img[alt=照片]")).toHaveCount(1);
+  await openPersonalTools(page);
+  await expect(page.getByRole("textbox", { name: "手账正文", exact: true })).toHaveValue("");
+  await page.locator(".forum-section-nav").getByRole("link", { name: "圈友动态" }).click();
+  await expect(visibility).toHaveValue("friends");
+  // 503 也可能是回执丢失，跨页不能直接重试。核对本人最新列表再恢复原来的手动发布动作。
+  await expect(submit).toBeDisabled();
+  await composer.getByRole("button", { name: "核对我的动态" }).click();
+  await expect(page.getByText("还没有分享过动态", { exact: true })).toBeVisible();
+  await composer.getByRole("button", { name: "未发出，继续编辑" }).click();
+  await expect(input).toBeFocused();
+  expect(state.journalWrites).toHaveLength(1);
+  await page.locator(".forum-section-nav").getByRole("link", { name: "圈友动态" }).click();
+  state.failJournalWrites = false;
+  await submit.click();
+  await expect(input).toHaveValue("");
+  expect(state.journalWrites).toHaveLength(2);
+  expect(state.journalWrites[1]).toMatchObject({
+    content: "周末去江边骑车。 #骑行", location: "江畔", tags: ["骑行", "周末"],
+    visibility: "friends", media_urls: ["/uploads/871/content"],
+  });
+  await page.locator(".forum-section-nav").getByRole("link", { name: "我的空间" }).click();
+  await expect(page.locator(".space-journal-card")).toHaveCount(1);
+  await expect(page.locator(".space-journal-card__photo img")).toHaveAttribute("src", /^blob:/);
+  expect(reads).toContain("/api/v1/uploads/871/content");
+  expect(state.ledgerWrites).toEqual([]);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
 test("新访客保持空数据，未填预算不回填金额，桌面和手机只显示未设置", async ({ page }, testInfo) => {
   const state = await fixture(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   await expect(page.locator(".space-hero__stats")).toContainText("0 篇手账");
   await expect(page.locator(".space-journal-card")).toHaveCount(0);
   await expect(page.locator(".space-mini-ledger")).toContainText("未设置");
@@ -248,7 +493,7 @@ test("真实预算和同名手账保留，小数预算不丢精度，月度卡�
   const original = existingLocalStore();
   const state = await fixture(page, { local: original });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   await expect(page.locator(".space-journal-card")).toHaveCount(1);
   await expect(page.locator(".space-journal-card__content")).toHaveText(original.journals[0]!.content);
   await expect(await openSettings(page)).toHaveValue("3000");
@@ -306,7 +551,7 @@ test("登录账户返回零预算时显示未设置，改空间名称仍向接�
     ledger_summary: { month: "2026-11", total_expense_cents: 0, total_income_cents: 0, monthly_budget_cents: 0, entry_count: 0, category_breakdown: [] },
   };
   const state = await fixture(page, { cloud });
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   await expect(page.locator(".space-mini-ledger")).toContainText("未设置");
   await expect(await openSettings(page)).toHaveValue("");
   await page.locator(".space-settings-drawer input[type=text]").first().fill("只修改云端空间名称");
@@ -325,7 +570,7 @@ test("非法预算不保存，真实单笔收入同步时不附加心情天气�
   original.settings.monthly_budget_cents = 0;
   original.ledgers = [];
   const state = await fixture(page, { local: original });
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   const budget = await openSettings(page);
   for (const value of ["-1", "1000000.01"]) {
     await budget.fill(value);
@@ -335,11 +580,12 @@ test("非法预算不保存，真实单笔收入同步时不附加心情天气�
     expect(await readLocal(page)).toEqual(original);
   }
   await page.getByRole("button", { name: /^收\s*起$/ }).click();
-  await page.getByRole("button", { name: "随手记一笔账" }).click();
+  await page.getByRole("button", { name: "随手记账" }).click();
   await page.getByRole("radiogroup", { name: "收支分类" }).getByRole("button", { name: "收入进账" }).click();
   await page.locator(".ledger-amount-box input").fill("25.68");
   await page.getByLabel("同时生成一张带账单胶囊的手账日签").check();
   await page.getByRole("button", { name: "记入账本", exact: true }).click();
+  await page.getByRole("button", { name: "我的手账" }).click();
   await expect(page.locator(".space-journal-card")).toHaveCount(2);
   const saved = (await readLocal(page))!;
   expect(saved.ledgers).toHaveLength(1);
@@ -359,7 +605,7 @@ test("非法预算不保存，真实单笔收入同步时不附加心情天气�
 
 test("常用编辑器默认私密且无预填心情，扩展功能可达，保存真实正文后卡片紧凑", async ({ page }, testInfo) => {
   const state = await fixture(page);
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   const editor = page.locator(".space-composer");
   const body = page.getByRole("textbox", { name: "手账正文", exact: true });
   await expect(body).toHaveValue("");
@@ -399,7 +645,7 @@ test("正文编辑完整预填旧字段，仅PATCH正文，失败保留草稿，
   const cloud = cloudWorkspace(richLocalStore());
   const original = structuredClone(cloud.journals[0]!);
   const state = await fixture(page, { cloud });
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   const body = page.getByRole("textbox", { name: "手账正文", exact: true });
   await body.fill("尚未发布的新手账草稿");
   await page.locator(".space-journal-card").getByRole("button", { name: "编辑", exact: true }).click();
@@ -416,8 +662,8 @@ test("正文编辑完整预填旧字段，仅PATCH正文，失败保留草稿，
   await expect(page.locator(".weather-chip[aria-pressed=true]")).toContainText("微风");
   await expect(page.locator(".theme-dot[aria-pressed=true]")).toHaveAttribute("title", "信纸：方格手账");
   await expect(page.locator(".draft-tag")).toHaveCount(2);
-  await expect(page.getByLabel("已完成的小目标", { exact: true })).toBeChecked();
-  await expect(page.getByLabel("尚未完成的小目标", { exact: true })).not.toBeChecked();
+  await expect(page.locator("#journal-more-options").getByLabel("已完成的小目标", { exact: true })).toBeChecked();
+  await expect(page.locator("#journal-more-options").getByLabel("尚未完成的小目标", { exact: true })).not.toBeChecked();
   await body.fill("只修改这段正文，其他资料保持不变。");
   state.failJournalWrites = true;
   await page.getByRole("button", { name: "保存修改", exact: true }).click();
@@ -444,7 +690,7 @@ test("正文编辑完整预填旧字段，仅PATCH正文，失败保留草稿，
 
 test("月度小结先预览默认私密，取消不保存，公开比例卡请求不包含精确金额", async ({ page }, testInfo) => {
   const state = await fixture(page, { cloud: cloudWorkspace() });
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   await page.getByRole("navigation", { name: "个人空间模块切换" }).getByRole("button", { name: /随手记账/ }).click();
   const open = page.getByRole("button", { name: "预览月度小结", exact: true });
   await open.click();
@@ -476,7 +722,7 @@ test("月度小结先预览默认私密，取消不保存，公开比例卡请�
 
 test("本地写入失败不报告成功且不丢输入，解除故障后同一草稿可重试保存", async ({ page }) => {
   const state = await fixture(page);
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   const body = page.getByRole("textbox", { name: "手账正文", exact: true });
   await body.fill("本机存储失败时必须保留的真实输入。");
   await blockLocalWrites(page);
@@ -501,8 +747,8 @@ test("记账成功但卡片失败明确提示，只重试卡片不重复创建�
   store.journals = []; store.ledgers = [];
   const state = await fixture(page, { cloud: cloudWorkspace(store) });
   state.failJournalWrites = true;
-  await page.goto("/space");
-  await page.getByRole("button", { name: "随手记一笔账" }).click();
+  await page.goto("/space?view=tools");
+  await page.getByRole("button", { name: "随手记账" }).click();
   await page.locator(".ledger-amount-box input").fill("19.99");
   await page.getByPlaceholder("一句话备注（例如：买独立游戏 / 桂花拿铁 / 稿费入账）").fill("本人填写的午饭账目");
   await page.getByLabel("同时生成一张带账单胶囊的手账日签").check();
@@ -533,7 +779,7 @@ test("普通手账和卡片改公开都需确认，取消后不提交；隐藏�
   const state = await fixture(page, { cloud });
   const dialogs: string[] = [];
   page.on("dialog", async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); });
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   const card = page.locator(".space-journal-card").filter({ hasText: store.journals[0]!.content });
   await expect(page.locator(".space-journal-card").filter({ has: page.locator(".space-journal-card__capsule-seal") }).getByRole("button", { name: "编辑", exact: true })).toBeDisabled();
   await expect(card.locator(".space-journal-card__ledger-pill")).toContainText("金额已隐藏");
@@ -560,7 +806,7 @@ test("本地队列同步遇云端未确认结果保留记录，持续提示核�
   emptyCloud.journals = []; emptyCloud.ledgers = [];
   const state = await fixture(page, { local, cloud: cloudWorkspace(emptyCloud) });
   state.failJournalWrites = true;
-  await page.goto("/space");
+  await page.goto("/space?view=tools");
   const sync = page.getByRole("button", { name: "同步到云端", exact: true });
   await expect(page.locator(".space-sync-banner")).toContainText("1 篇手账");
   await sync.click();
@@ -576,6 +822,75 @@ test("本地队列同步遇云端未确认结果保留记录，持续提示核�
   await expect(sync).toBeDisabled();
   expect(state.journalWrites).toHaveLength(1);
   expect(state.cloud!.journals).toEqual([]);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test("账号未确认不读本人工作区，空间读取失败时不能用空值改名或清空原预算", async ({ page }) => {
+  const cloud = cloudWorkspace();
+  const original = {
+    space_title: "傍晚散步", space_subtitle: "路过小店", cover_preset: "meadow" as const, monthly_budget_cents: 123456,
+  };
+  Object.assign(cloud.settings, original);
+  const state = await fixture(page, { cloud });
+  let reads = 0;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/v1/auth/me", async route => {
+    await pending;
+    return route.fallback();
+  });
+  await page.route("**/api/v1/space/me?*", route => {
+    if (++reads === 1) return route.fulfill({ status: 503, json: {
+      error: { code: "space_read_unavailable", message: "空间数据暂时无法读取，请稍后重试。" },
+    } });
+    return route.fallback();
+  });
+  try {
+    await page.goto("/?view=mine");
+    await expect(page.locator(".space-page")).toBeVisible();
+    await expect(page.getByText(original.space_title)).toHaveCount(0);
+    expect(reads).toBe(0);
+  } finally {
+    release();
+  }
+  const change = page.getByRole("button", { name: "设置此刻状态" });
+  const settings = page.getByRole("button", { name: "空间装扮 / 预算" });
+  await expect(page.getByText("动态暂时无法加载")).toBeVisible();
+  await expect(change).toBeDisabled();
+  await expect(settings).toBeDisabled();
+  expect(reads).toBe(1);
+  expect(state.settingsWrites).toEqual([]);
+  await page.getByRole("button", { name: "重新加载" }).click();
+  await expect(page.getByRole("heading", { name: original.space_title })).toBeVisible();
+  await change.click();
+  await page.getByRole("button", { name: "📖 阅读中" }).click();
+  await expect(page.locator(".space-hero__live-status")).toHaveText("📖 阅读中");
+  expect(state.settingsWrites).toEqual([{ ...original, current_status: "📖 阅读中" }]);
+  expect(reads).toBe(2);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test("当前账号暂时读取失败可以原地重试，错误归属的空间不能展示或编辑", async ({ page }) => {
+  const cloud = cloudWorkspace();
+  cloud.settings.space_title = "错配的私人空间";
+  cloud.settings.user_id = "999";
+  const state = await fixture(page, { cloud });
+  let reads = 0;
+  await page.route("**/api/v1/auth/me", route => route.fulfill({
+    status: 503, json: { error: { code: "unavailable", message: "服务不可用" } },
+  }), { times: 1 });
+  await page.route("**/api/v1/space/me?*", route => { reads++; return route.fallback(); });
+  await page.goto("/?view=mine");
+  await expect(page.getByText("暂时无法确认当前账号，请重试。")).toBeVisible();
+  expect(reads).toBe(0);
+  await page.getByRole("button", { name: "重试" }).click();
+  await expect(page.getByText("动态暂时无法加载")).toBeVisible();
+  expect(reads).toBe(1);
+  await expect(page.getByText("错配的私人空间")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "空间装扮 / 预算" })).toBeDisabled();
+  expect(state.settingsWrites).toEqual([]);
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });

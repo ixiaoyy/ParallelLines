@@ -241,8 +241,6 @@ async function installFixture(page: Page, admin = false): Promise<FixtureState> 
       await send({ settings: { site_title: "平行线", site_tagline: "前端固定数据验证", brand_primary_color: "#409EFF" }, updated_at: null });
     } else if (path === "/site/extensions" || path === "/admin/badges") {
       await send([]);
-    } else if (path === "/site/visits" && request.method() === "POST") {
-      await send({ recorded: false });
     } else if (path === "/auth/me") {
       await send({ ...currentAdmin, locale: "zh-CN", interface_theme: "system" });
     } else if (path === "/auth/fablespace/access") {

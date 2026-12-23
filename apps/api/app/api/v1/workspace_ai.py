@@ -218,7 +218,7 @@ async def stream_answer(request: Request, settings: SettingsDep, session: Sessio
 
 
 @router.post(
-    "/todo-draft", response_model=TodoDraft,
+    "/todo-draft", response_model=TodoDraft, response_model_exclude_unset=True,
     openapi_extra={"requestBody": {"required": True, "content": {
         "application/json": {"schema": TodoInput.model_json_schema()},
     }}},
@@ -262,7 +262,7 @@ async def todo_draft(
     try:
         # 草稿没有中间响应，给外层代理留出超时前返回可识别错误的时间。
         async with asyncio.timeout(45):
-            return await generate_todo_draft(prompt, model, complete)
+            return await generate_todo_draft(prompt, model, complete, data)
     except (httpx.HTTPError, TimeoutError):
         raise AppError(
             "workspace_ai_interrupted", "解析中断，未自动重试。", status_code=502,
