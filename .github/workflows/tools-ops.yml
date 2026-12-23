@@ -59,7 +59,7 @@ on:
         required: false
         default: ''
       expected_config_sha256:
-        description: Required for prepare-tls/deploy; trusted local preimage, not a masked log value
+        description: Trusted preimage for manual writes; verified Tools-only pushes may omit it
         type: string
         required: false
         default: ''
@@ -104,6 +104,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Verify the current Toolbox main push for automatic release
+        id: verify_tools
         if: inputs.source_tools_run != ''
         shell: bash
         env:
@@ -123,9 +124,23 @@ jobs:
                 .head_branch == "main" and .event == "push" and
                 .head_repository.full_name == "ixiaoyy/parallel-lines-tools" and
                 (.status != "completed" or .conclusion == "success"))' >/dev/null
+      # 排到生产发布锁后再取主站 main 的配置；只读文件，不在主站检出目录运行脚本。
+      # 已带摘要的旧调用仍须匹配原值，不能在不匹配时自动改用新摘要。
+      - name: Read the approved gateway configuration for this Tools push
+        id: gateway
+        if: steps.verify_tools.outcome == 'success' && inputs.expected_config_sha256 == ''
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          path: approved-main
+          sparse-checkout: deploy/nginx/default.conf
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Prepare the reviewed explicit operation
         id: payload
         shell: bash
+        env:
+          GATEWAY_CHECKOUT: ${{ steps.gateway.outcome }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -162,6 +177,12 @@ jobs:
               raise SystemExit("Previous tools release inputs are only allowed for deploy")
           if operation in ("prepare-tls", "reconcile-vhost-record", "restore-reviewed-vhost", "cleanup-reviewed-vhost", "deploy", "deploy-main-web"):
               expected = os.environ.get("EXPECTED_CONFIG_SHA256", "")
+              # 自动发布只信任本仓主线的完整前像。现场配置和容器挂载仍由 gateway_guard 独立核对。
+              if operation == "deploy" and tools_only and not expected and os.environ["GATEWAY_CHECKOUT"] == "success":
+                  config = Path("approved-main/deploy/nginx/default.conf")
+                  if config.is_symlink() or not config.is_file() or not 0 < config.stat().st_size <= 2 * 1024 * 1024:
+                      raise SystemExit("Missing or invalid main gateway configuration")
+                  expected = hashlib.sha256(config.read_bytes()).hexdigest()
               if not re.fullmatch(r"[0-9a-f]{64}", expected):
                   raise SystemExit("A trusted complete preimage is required")
           if operation in ("deploy", "rollback", "cleanup-reviewed-vhost"):

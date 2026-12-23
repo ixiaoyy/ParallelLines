@@ -27,7 +27,9 @@
 
 现场回执 `42508258911` 确认 gateway 为 `parallellines-nginx-1`，可复用网络为 `parallellines_default`，另两个既有网络不变；Certbot 为 `parallellines-certbot-1`、5.8.0，证书目录与 ACME webroot 对应现有 bind mounts。主站配置 tracked/clean。
 
-回执中 Git HEAD、SHA256 和部分 Docker ID 含 GitHub 自动屏蔽字符，属于未知数据，禁止猜测、拼回或解码。写阶段必须使用 root 从已知完整本地前像取得的 SHA256，在远端直接比较，只输出 `expectedPreimage` 布尔值。
+回执中 Git HEAD、SHA256 和部分 Docker ID 含 GitHub 自动屏蔽字符，属于未知数据，禁止猜测、拼回或解码。手动写入仍须由 root 提供已知完整本地前像的 SHA256，在远端直接比较，只输出 `expectedPreimage` 布尔值。
+
+仅当 `deploy`、`tools_only=true` 且 `source_tools_run` 通过最新工具箱主线构建校验时，才允许省略 `expected_config_sha256`。工作流取得生产锁后从本仓 `main` 检出 `deploy/nginx/default.conf` 并计算摘要。显式摘要始终优先。若主线网关变更尚未部署，等待主站发布完成后再派发；现场漂移时先核对差异，不得用现场摘要反向放行。
 
 ## Prepare TLS
 
