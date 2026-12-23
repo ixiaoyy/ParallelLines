@@ -22,6 +22,8 @@ LEGACY_APPLICATION_SOURCE = "dist/toolbox-source-local-20261109.zip"
 LEGACY_DOCKERFILE_SHA256 = "7c1b90a2bb2c2700e21f9359d63207bf2a4e71291037383a0e90e8fb5c7b33ac"
 # 精确批准工具容器公开 /search-index.json 的配置；原配置仍用于旧发布和回退。
 SEARCH_INDEX_NGINX_SHA256 = "161ea2e135a316d8b5db050b274e352de3e1b7aafc09c574e3118cefc6e6ae70"
+# 已审核的工具容器公开页面路由；仅允许通过发布包核验的 Nginx 字节。
+PUBLIC_LANDINGS_NGINX_SHA256 = "fac3b173a655203a99540da1e89f5cbb9f68bc8adfbc89d757b09f744499e6ca"
 # schema 1 已审核的封装/运行能力边界；变化必须连同 ops 合同评审，不能执行任意包内描述符。
 DESCRIPTOR_SHA256 = {
     "deploy/Dockerfile.prebuilt": "7fdcd571f8a9848e6bb8cd450897baefcc717c14e60b7693d5a200b87fd2fc6c",
@@ -151,7 +153,7 @@ def validate_descriptors(directory):
         if name == "deploy/Dockerfile.prebuilt":
             allowed.add(LEGACY_DOCKERFILE_SHA256)
         elif name == "deploy/nginx/default.conf":
-            allowed.add(SEARCH_INDEX_NGINX_SHA256)
+            allowed.update({SEARCH_INDEX_NGINX_SHA256, PUBLIC_LANDINGS_NGINX_SHA256})
         if len(data) > 65536 or digest not in allowed:
             raise ContractError("release_descriptor_requires_review")
         if name == "deploy/Dockerfile.prebuilt":
