@@ -1,0 +1,83 @@
+name: Release PingX Umami collector
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [publish, rollback]
+        required: true
+        default: publish
+      expected_sha:
+        description: Exact main revision containing the approved collector
+        type: string
+        required: true
+      rollback_release:
+        description: Prior GitHub run ID and attempt; rollback only
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  collector:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the reviewed template and operation
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          OPERATION: ${{ inputs.operation }}
+          ROLLBACK_RELEASE: ${{ inputs.rollback_release }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]]
+          if [[ "$OPERATION" == publish ]]; then
+            [[ -z "$ROLLBACK_RELEASE" ]]
+            release="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          else
+            [[ "$OPERATION" == rollback && "$ROLLBACK_RELEASE" =~ ^[0-9]{1,20}-[0-9]{1,8}$ ]]
+            release="$ROLLBACK_RELEASE"
+          fi
+          echo "COLLECTOR_RELEASE=$release" >> "$GITHUB_ENV"
+          python3 -B - "$RUNNER_TEMP/umami-collector-runtime.py" <<'PY'
+          import base64
+          from pathlib import Path
+          import sys
+          template = Path("deploy/umami/pingx.js").read_bytes()
+          assert len(template) <= 32768 and template.count(b"__PINGX_UMAMI_WEBSITE_ID__") == 1
+          script = Path(".github/scripts/release_umami_collector.py").read_bytes()
+          encoded = repr(base64.b64encode(template)).encode("ascii")
+          Path(sys.argv[1]).write_bytes(script + b"\nmain(" + encoded + b")\n")
+          PY
+      - name: Atomically switch only the collector on the production origin
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          key=$(mktemp); known=$(mktemp)
+          trap 'rm -f -- "$key" "$known"' EXIT
+          chmod 600 "$key"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$known" 2>/dev/null
+          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          timeout 100 ssh -T -p "$port" -i "$key" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n python3 -B - '$OPERATION' '$COLLECTOR_RELEASE'" \
+            < "$RUNNER_TEMP/umami-collector-runtime.py"
