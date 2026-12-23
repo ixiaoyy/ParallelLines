@@ -9,6 +9,8 @@ RUN --mount=type=cache,id=parallellines-desk-pnpm-11,target=/pnpm/store \
     pnpm install --store-dir=/pnpm/store
 
 COPY apps/desk ./
+# 工作台引用已有的主站品牌资源；独立镜像仍不复制主站代码或其他静态文件。
+COPY apps/web/public/favicon.png apps/web/public/apple-touch-icon.png apps/web/public/app-icon-192.png apps/web/public/logo-lines-mark.png /web/public/
 ARG VITE_DESK_BASE=/desk/
 ARG VITE_UMAMI_ANALYTICS_ENABLED=false
 ARG VITE_API_BASE_URL=/api/v1

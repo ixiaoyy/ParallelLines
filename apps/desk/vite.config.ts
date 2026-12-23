@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { resolve } from 'path'
 import Vue from '@vitejs/plugin-vue'
 import VueJSX from '@vitejs/plugin-vue-jsx'
@@ -10,6 +11,39 @@ import VueI18n from '@intlify/unplugin-vue-i18n/vite'
 
 const base = process.env.VITE_DESK_BASE || '/'
 const require = createRequire(import.meta.url)
+
+// 从主站现有标志生成 Desk 专用地址，绕开旧图标缓存，不更换扩展或其他站点的资源。
+const deskBrandFiles = {
+  'desk-brand-favicon.png': 'favicon.png',
+  'desk-brand-touch-180.png': 'apple-touch-icon.png',
+  'desk-brand-app-192.png': 'app-icon-192.png',
+  'desk-brand-app-512.png': 'logo-lines-mark.png',
+} as const
+
+function deskBranding(): Plugin {
+  const readBrand = (name: keyof typeof deskBrandFiles) =>
+    readFileSync(fileURLToPath(new URL('../web/public/' + deskBrandFiles[name], import.meta.url)))
+  return {
+    name: 'desk-branding',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = req.url?.split('?')[0]
+        const name = (Object.keys(deskBrandFiles) as (keyof typeof deskBrandFiles)[])
+          .find(file => path === base + file)
+        if (!name || !['GET', 'HEAD'].includes(req.method ?? '')) return next()
+        const body = readBrand(name)
+        res.setHeader('Content-Type', 'image/png')
+        res.setHeader('Content-Length', body.length)
+        res.end(req.method === 'HEAD' ? undefined : body)
+      })
+    },
+    generateBundle() {
+      for (const fileName of Object.keys(deskBrandFiles) as (keyof typeof deskBrandFiles)[]) {
+        this.emitFile({ type: 'asset', fileName, source: readBrand(fileName) })
+      }
+    },
+  }
+}
 
 // Tesseract requests canonical language filenames; serve only these same-origin assets.
 const ocrAssets: Plugin = {
@@ -87,6 +121,7 @@ export default defineConfig({
     }
   },
   plugins: [
+    deskBranding(),
     ocrAssets,
     Vue({ include: [/\.vue$/] }),
     VueJSX(),

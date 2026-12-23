@@ -104,7 +104,7 @@
           <div class="content flex-center-y">
             <div class="icon-wrapper">
               <img v-if="state.formData.siteIcon" :src="state.formData.siteIcon" />
-              <img v-else src="/favicon.ico">
+              <img v-else :src="defaultSiteIcon">
               <div v-if="state.formData.siteIcon" class="reset-text" @click="state.formData.siteIcon = ''">Clean</div>
             </div>
             <button type="button" class="btn btn-small btn-primary" style="height: 26px;padding: 0 8px;margin-right: 0;" @click="showIconPicker">
@@ -181,6 +181,7 @@ export default defineComponent({
   },
   setup(props, { emit }) {
     const store = useStore()
+    const defaultSiteIcon = import.meta.env.BASE_URL + 'desk-brand-favicon.png'
 
     const { t } = useI18n()
 
@@ -230,17 +231,19 @@ export default defineComponent({
       const changedBackground = state.formData.background !== store.global.background
       store.updateGlobal(changedBackground ? { ...state.formData, deskTheme: undefined } : state.formData)
       document.title = state.formData.siteTitle || '平行线工作台'
-      if (state.formData.siteIcon) {
-        const iconDom = document.querySelector("link[rel='icon']") as HTMLLinkElement
-        if (iconDom) {
-          iconDom.href = state.formData.siteIcon
-        }
+      // 清除自定义图标时立即恢复默认；已保存的非空图标仍优先于工作台品牌。
+      const iconDom = document.querySelector<HTMLLinkElement>("link[rel='icon']")
+      if (iconDom) iconDom.href = state.formData.siteIcon || defaultSiteIcon
+      if (!state.formData.siteIcon) {
+        const touchIcon = document.querySelector<HTMLLinkElement>("link[rel='apple-touch-icon']")
+        if (touchIcon) touchIcon.href = import.meta.env.BASE_URL + 'desk-brand-touch-180.png'
       }
       close()
     }
 
     return {
       backgroundPresets: DESK_BACKGROUND_PRESETS,
+      defaultSiteIcon,
       close,
       submit,
       state,
