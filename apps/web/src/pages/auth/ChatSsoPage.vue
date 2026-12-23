@@ -4,7 +4,7 @@ import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { apiPost, hasAccessToken, isAuthenticationError } from "@/shared/api/client";
+import { apiPost, getRefreshToken, hasAccessToken, isAuthenticationError } from "@/shared/api/client";
 import { trustedChatFinish } from "@/shared/router/authReturn";
 import UiButton from "@/shared/ui/Button.vue";
 import ChatEntryLoading from "./ChatEntryLoading.vue";
@@ -46,7 +46,12 @@ async function connectChat(): Promise<void> {
   controller = new AbortController();
   requestTimer = window.setTimeout(() => controller?.abort(), 15_000);
   try {
-    if (UNIFIED_AUTH_ENABLED && !await ensurePrimarySession()) { pending.value = false; await openMainLogin(interactionId); return; }
+    // 只有旧版主站凭据需要先迁移；中央 Cookie 由审批接口实时复核，未登录仍进入原登录页。
+    if (UNIFIED_AUTH_ENABLED && getRefreshToken() && !await ensurePrimarySession()) {
+      pending.value = false;
+      await openMainLogin(interactionId);
+      return;
+    }
     const approval = UNIFIED_AUTH_ENABLED ? await approveUnifiedChat(interactionId) : await apiPost<unknown, { interaction_id: string }>(
       "/auth/chat-sso/approve", { interaction_id: interactionId }, { signal: controller.signal },
     );

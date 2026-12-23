@@ -6,6 +6,22 @@ const directAuth = /^\/auth\/?$/.test(window.location.pathname);
 
 /** 直达授权页先办登录，保留原错误页；公开页面和回跳照常挂载 Vue。 */
 async function start(): Promise<void> {
+  if (UNIFIED_AUTH_ENABLED && !IS_SUBDOMAIN_SITE) {
+    // Chat 隐藏状态页只交换会话状态，不启动主站路由、界面和统计。
+    if (location.pathname === "/auth/unified/state" && window.parent !== window) {
+      const query = new URLSearchParams(location.search);
+      const ids = query.getAll("request_id");
+      if (query.getAll("client").length === 1 && query.get("client") === "chat" && ids.length === 1) {
+        const { watchStatusFrame } = await import("@/features/auth/unified/statusFrame");
+        watchStatusFrame("chat", ids[0]);
+        return;
+      }
+    }
+    // 与主站入口并行下载审批页，仍由路由挂载后唯一一次提交。
+    if (location.pathname === "/auth/chat") {
+      void import("@/pages/auth/ChatSsoPage.vue").catch(() => { /* 路由负责加载错误。 */ });
+    }
+  }
   if (directAuth && IS_SUBDOMAIN_SITE && UNIFIED_AUTH_ENABLED && window.top === window && !location.hash) {
     const values = new URLSearchParams(location.search).getAll("redirect");
     try {

@@ -285,7 +285,8 @@ export function startUnifiedBrowserSession(): () => void {
     syncMain = () => { authorityGeneration += 1; dirty = true; if (!running && !disposed) void drain(); };
     const unlisten = listenUnifiedChanges(syncMain);
     cancelChanges = () => { disposed = true; unlisten(); };
-    syncMain();
+    // 直达审批由 chat-approve 实时核中央 Cookie，不另行签发主站 access；旧凭据仍需迁移。
+    if (window.location.pathname !== "/auth/chat" || legacyRefresh) syncMain();
   }
   const focus = () => { if (IS_SUBDOMAIN_SITE) askStatus(); else syncMain(); };
   window.addEventListener("focus", focus);
