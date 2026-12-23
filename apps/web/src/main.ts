@@ -1,19 +1,32 @@
-import { IS_SUBDOMAIN_SITE } from "@/shared/site/links";
-import { beginSubdomainLogin, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
+import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE } from "@/shared/site/links";
+import { beginSubdomainLogin, CALLBACK_PATH, isStatusClient, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { isChatSsoContinuation } from "@/shared/router/authReturn";
 
 const directAuth = /^\/auth\/?$/.test(window.location.pathname);
 
 /** 直达授权页先办登录，保留原错误页；公开页面和回跳照常挂载 Vue。 */
 async function start(): Promise<void> {
+  // 隐藏窗口只办理授权或兑换；顶层回调仍交由路由接管并恢复页面。
+  if (UNIFIED_AUTH_ENABLED && window.parent !== window) {
+    if (IS_SUBDOMAIN_SITE && location.pathname === CALLBACK_PATH) {
+      const { finishSilentLogin } = await import("@/features/auth/unified/frameFlow");
+      await finishSilentLogin();
+      return;
+    }
+    if (!IS_SUBDOMAIN_SITE && location.pathname === "/auth/unified") {
+      const { authorizeFrame } = await import("@/features/auth/unified/frameFlow");
+      await authorizeFrame();
+      return;
+    }
+  }
   if (UNIFIED_AUTH_ENABLED && !IS_SUBDOMAIN_SITE) {
-    // Chat 隐藏状态页只交换会话状态，不启动主站路由、界面和统计。
+    // 已登记子站的隐藏状态页只交换会话状态，不启动主站路由、界面和统计。
     if (location.pathname === "/auth/unified/state" && window.parent !== window) {
       const query = new URLSearchParams(location.search);
       const ids = query.getAll("request_id");
-      if (query.getAll("client").length === 1 && query.get("client") === "chat" && ids.length === 1) {
+      if (query.getAll("client").length === 1 && isStatusClient(query.get("client")) && ids.length === 1) {
         const { watchStatusFrame } = await import("@/features/auth/unified/statusFrame");
-        watchStatusFrame("chat", ids[0]);
+        watchStatusFrame(query.get("client"), ids[0]);
         return;
       }
     }
@@ -42,6 +55,23 @@ async function start(): Promise<void> {
     if (!(redirect === "/admin" || redirect?.startsWith("/admin/")) && !isChatSsoContinuation(redirect, location.origin)) {
       // 普通账号页沿用站点导航；把外壳下载并行化，不让它成为表单的下一次往返。
       void import("@/app/layouts/AppShell.vue").catch(() => { /* Vue 仍处理外壳加载失败。 */ });
+    }
+  }
+  // 只预热地址已确定的首页代码，不在搜索、管理或登录回跳时读取额外业务数据。
+  const path = location.pathname;
+  if (window.top === window && (path === "/" || path === "/forum" || path === "/games")) {
+    if (UNIFIED_AUTH_ENABLED && IS_SUBDOMAIN_SITE) {
+      // 先开始主站状态同步；原启动入口幂等接手，下载失败仍由原入口报错。
+      void import("@/features/auth/unified/session").then(m => m.startUnifiedBrowserSession())
+        .catch(() => console.warn("unified_session_start_failed"));
+    }
+    // 路由随后使用同一模块，保留原本的加载失败处理。
+    if (IS_FORUM_SITE && path === "/") {
+      void import("@/pages/space/SpacePage.vue").catch(() => {});
+    } else if (path === "/forum") {
+      void import("@/pages/home/HomePage.vue").catch(() => {});
+    } else if (!IS_FORUM_SITE) {
+      void import("@/pages/catalog/CatalogHomePage.vue").catch(() => {});
     }
   }
   await import("@/app/bootstrap");

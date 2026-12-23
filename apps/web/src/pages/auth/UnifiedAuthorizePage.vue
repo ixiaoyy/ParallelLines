@@ -4,10 +4,7 @@ import LanguageSwitcher from "@/shared/ui/LanguageSwitcher.vue";
 import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { authorizeSubdomain, UnifiedApiError } from "@/features/auth/unified/api";
-import { ADMIN_CLIENT_ID, CALLBACK_PATH, CIRCLE_CLIENT_ID, GAMES_CLIENT_ID, mainAuthOrigin, statusClientOrigin,
-  SUBDOMAIN_STATUS_CLIENT, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
-import { ensurePrimarySession } from "@/features/auth/unified/session";
+import { authorizeBrowser } from "@/features/auth/unified/frameFlow";
 import UiButton from "@/shared/ui/Button.vue";
 import ChatEntryLoading from "./ChatEntryLoading.vue";
 
@@ -22,36 +19,12 @@ async function connect(): Promise<void> {
   if (pending.value) return;
   pending.value = true;
   error.value = "";
-  const { client_id: clientId, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: method } = route.query;
-  // 后台、圈子和游戏站各自只允许自己的固定回调，不能跨客户端接收授权码。
-  const client = clientId === CIRCLE_CLIENT_ID || clientId === GAMES_CLIENT_ID || clientId === ADMIN_CLIENT_ID ? clientId : null;
-  const expectedCallback = client ? statusClientOrigin(SUBDOMAIN_STATUS_CLIENT[client]) + CALLBACK_PATH : "";
-  if (!UNIFIED_AUTH_ENABLED || window.location.origin !== mainAuthOrigin() || !client
-    || redirectUri !== expectedCallback || typeof state !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(state)
-    || typeof challenge !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(challenge) || method !== "S256") {
-    pending.value = false; error.value = "登录未完成，请重试。"; return;
-  }
   try {
-    const session = await ensurePrimarySession();
-    if (!session) {
-      if (silent) {
-        const callback = new URL(expectedCallback);
-        callback.search = new URLSearchParams({ error: "login_required", state }).toString();
-        window.location.replace(callback.href);
-      } else await router.replace({ name: "auth", query: { redirect: route.fullPath, unified: "1" } });
-      return;
+    if (!await authorizeBrowser(route.query, silent)) {
+      await router.replace({ name: "auth", query: { redirect: route.fullPath, unified: "1" } });
     }
-    const destination = new URL(await authorizeSubdomain(client, { redirect_uri: redirectUri, state, code_challenge: challenge }));
-    if (destination.origin !== new URL(expectedCallback).origin || destination.pathname !== CALLBACK_PATH
-      || destination.username || destination.password || destination.hash || destination.searchParams.get("state") !== state
-      || !/^[A-Za-z0-9_-]{32,128}$/.test(destination.searchParams.get("code") || "")) throw new Error("invalid_redirect");
-    window.location.replace(destination.href);
-  } catch (failure) {
-    if (silent) {
-      const callback = new URL(expectedCallback);
-      callback.search = new URLSearchParams({ error: failure instanceof UnifiedApiError && failure.status === 401 ? "login_required" : "unavailable", state }).toString();
-      window.location.replace(callback.href);
-    } else error.value = "登录未完成，请重试。";
+  } catch {
+    error.value = "登录未完成，请重试。";
     pending.value = false;
   }
 }

@@ -7,12 +7,12 @@ import {
   unifiedAvailability, beginSubdomainLogin, startUnifiedBrowserSession, mainAuthOrigin,
 } from "@management";
 import Workspace from "./Workspace.vue";
+import { stopUnifiedBrowserSession } from "@management/session";
 
 const route = useRoute();
 const callback = computed(() => route.name === "callback");
 const starting = ref(false);
 const failed = ref(false);
-let stop: (() => void) | undefined;
 let firstVisit = true;
 
 /** 只从顶层窗口发起登录，回跳目标只能来自当前后台路由。 */
@@ -29,14 +29,14 @@ async function login() {
 }
 
 // 隐藏回调页只完成本次兑换，不能递归创建状态帧。顶层回调成功后再接入会话变化。
-watch(() => route.name, name => {
-  if (name && !callback.value && !stop) stop = startUnifiedBrowserSession();
-}, { immediate: true });
-watch(unifiedAvailability, state => {
-  if (state === "anonymous" && firstVisit && !callback.value) void login();
+watch([() => route.name, unifiedAvailability], ([name, state]) => {
+  if (!name || callback.value) return;
+  startUnifiedBrowserSession();
+  // 复核可能早于首个路由完成，初次匿名仍要使用最终目标地址发起登录。
+  if (state === "anonymous" && firstVisit) void login();
   if (state !== "pending") firstVisit = false;
-});
-onBeforeUnmount(() => stop?.());
+}, { immediate: true });
+onBeforeUnmount(stopUnifiedBrowserSession);
 const pending = computed(() => starting.value || unifiedAvailability.value === "pending");
 </script>
 

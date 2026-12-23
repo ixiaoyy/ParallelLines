@@ -22,9 +22,14 @@ export default function () {
       setValue()
     }, 200)
   }
-  // setValue()
-  onMounted(() => window.addEventListener('resize', onWindowSizeChange))
-  onUnmounted(() => window.removeEventListener('resize', onWindowSizeChange))
-  onWindowSizeChange()
+  onMounted(() => {
+    // 首次挂载即可量到容器宽度，卡片不必等待连续调整窗口时的 200ms 防抖。
+    setValue()
+    window.addEventListener('resize', onWindowSizeChange)
+  })
+  onUnmounted(() => {
+    window.removeEventListener('resize', onWindowSizeChange)
+    window.clearTimeout(timer)
+  })
   return { windowWidth, windowHeight, screenMode, fr }
 }

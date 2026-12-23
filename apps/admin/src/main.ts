@@ -1,9 +1,10 @@
-import { createApp } from "vue";
-import { VueQueryPlugin } from "@tanstack/vue-query";
-import { queryClient } from "@management";
-import App from "./App.vue";
-import { router } from "./router";
-import "./admin.scss";
+import { CALLBACK_PATH, finishSilentLogin, startUnifiedBrowserSession } from "@management/session";
 
-// 管理中心没有公开站初始化、访客流量采集或论坛通知轮询。
-createApp(App).use(VueQueryPlugin, { queryClient }).use(router).mount("#app");
+// 后台回调帧只执行兑换，不加载管理工作区和整套组件库。
+if (window.parent !== window && location.pathname === CALLBACK_PATH) {
+  void finishSilentLogin();
+} else {
+  // 顶层回调先兑换，普通页面让身份复核与工作区下载并行；权限门禁仍在 App 和 Workspace。
+  if (location.pathname !== CALLBACK_PATH) startUnifiedBrowserSession();
+  void import("./bootstrap").catch(error => console.error("admin_start_failed", error));
+}

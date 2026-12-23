@@ -26,8 +26,8 @@ export function watchStatusFrame(client: unknown, requestId: unknown): () => voi
     const currentRevision = revision;
     let state: UnifiedState | undefined;
     try {
-      // Chat 只需权威状态，不消费主站短令牌；旧凭据迁移、其他客户端仍走原会话流程。
-      if (client === "chat" && !getRefreshToken()) {
+      // 各已登记子站只消费权威状态，不需要主站短令牌；保留旧凭据迁移与失效清理。
+      if (!getRefreshToken()) {
         state = await fetchUnifiedState();
       }
       // 旧 access 遇到匿名状态时仍交原流程复核和清理，避免跨标签换号时误删。
