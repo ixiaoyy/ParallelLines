@@ -5,7 +5,7 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { apiPost, getRefreshToken, hasAccessToken, isAuthenticationError } from "@/shared/api/client";
-import { trustedChatFinish } from "@/shared/router/authReturn";
+import { submitChatApproval, takeChatApprovalFailure } from "@/features/auth/unified/chatApproval";
 import UiButton from "@/shared/ui/Button.vue";
 import ChatEntryLoading from "./ChatEntryLoading.vue";
 import { approveUnifiedChat, UnifiedApiError } from "@/features/auth/unified/api";
@@ -23,10 +23,6 @@ let requestTimer: number | undefined;
 let navigationTimer: number | undefined;
 let submittedForm: HTMLFormElement | null = null;
 let disposed = false;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 /** Prove main login over its normal bearer API, then POST only the one-time approval to the OP. */
 async function connectChat(): Promise<void> {
@@ -46,6 +42,9 @@ async function connectChat(): Promise<void> {
   controller = new AbortController();
   requestTimer = window.setTimeout(() => controller?.abort(), 15_000);
   try {
+    // 首次挂载若来自直达审批失败，消费原结果，不能重复发审批请求。
+    const directFailure = takeChatApprovalFailure(interactionId);
+    if (directFailure) throw directFailure.cause;
     // 只有旧版主站凭据需要先迁移；中央 Cookie 由审批接口实时复核，未登录仍进入原登录页。
     if (UNIFIED_AUTH_ENABLED && getRefreshToken() && !await ensurePrimarySession()) {
       pending.value = false;
@@ -57,28 +56,8 @@ async function connectChat(): Promise<void> {
     );
     window.clearTimeout(requestTimer);
     if (disposed) return;
-    if (!isRecord(approval) || approval.interaction_id !== interactionId
-      || typeof approval.approval_code !== "string"
-      || !/^[A-Za-z0-9_-]{32,128}$/.test(approval.approval_code)) {
-      throw new Error("invalid_approval");
-    }
-    const finish = trustedChatFinish(approval.finish_url, window.location.origin);
-    if (!finish) throw new Error("invalid_finish");
     submittedForm?.remove();
-    const form = document.createElement("form");
-    form.method = "POST";
-    form.action = finish;
-    form.hidden = true;
-    for (const [name, value] of Object.entries({ interaction_id: interactionId, approval_code: approval.approval_code })) {
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = name;
-      input.value = value;
-      form.append(input);
-    }
-    document.body.append(form);
-    submittedForm = form;
-    form.submit();
+    submittedForm = submitChatApproval(interactionId, approval);
     navigationTimer = window.setTimeout(() => {
       if (disposed) return;
       pending.value = false;
@@ -95,6 +74,10 @@ async function connectChat(): Promise<void> {
       || (failure instanceof UnifiedApiError && failure.code === "unified_login_required")) {
       try { await openMainLogin(interactionId, true); return; }
       catch { /* Fall through to a recoverable error if main login cannot open. */ }
+    }
+    if (failure instanceof Error && failure.message === "chat_navigation_timeout") {
+      error.value = "聊天跳转未完成，请重试。";
+      return;
     }
     error.value = failure instanceof UnifiedApiError && failure.status === 403
       ? "当前账号暂不能使用聊天。" : "暂时无法进入聊天，请重试。";

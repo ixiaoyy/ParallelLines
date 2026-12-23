@@ -17,9 +17,15 @@ async function start(): Promise<void> {
         return;
       }
     }
-    // 与主站入口并行下载审批页，仍由路由挂载后唯一一次提交。
-    if (location.pathname === "/auth/chat") {
-      void import("@/pages/auth/ChatSsoPage.vue").catch(() => { /* 路由负责加载错误。 */ });
+    // 仅标准顶层审批入口跳过整站挂载。失败交给现有路由，其他链接不提前发送请求。
+    if (location.pathname === "/auth/chat" && window.top === window && !location.hash) {
+      const params = new URLSearchParams(location.search);
+      const id = params.get("interaction_id");
+      if (params.size === 1 && id && isChatSsoContinuation(location.pathname + location.search, location.origin)) {
+        // 入口分块未能下载时尚未发起审批，交给原路由加载并显示错误。
+        const approval = await import("@/features/auth/unified/chatApproval").catch(() => null);
+        if (approval) await approval.startChatApproval(id);
+      }
     }
   }
   if (directAuth && IS_SUBDOMAIN_SITE && UNIFIED_AUTH_ENABLED && window.top === window && !location.hash) {
