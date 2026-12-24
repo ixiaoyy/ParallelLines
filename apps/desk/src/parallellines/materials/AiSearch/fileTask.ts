@@ -1,6 +1,7 @@
 import { toolboxUrl } from '../../shortcutCatalog'
 import { parseImageCompressionTask } from './imageCompressionTask'
 import { parseSheetTask } from './sheetTask'
+import { parseListTask } from './listTask'
 
 const merge = /合并|合成|拼接/
 const extract = /提取|抽取|拆分|拆出|取出|导出|截取/
@@ -48,10 +49,17 @@ function parsePdfTask(input: string) {
   return { tool: 'pdf', kind: 'ready', title, pages, href: url.href } as const
 }
 
+const labels = {
+  image: { button: '查看压缩方案', label: '图片压缩方案', link: '打开工具箱选图' },
+  pdf: { button: '查看 PDF 方案', label: 'PDF 处理方案', link: '打开工具箱选文件' },
+  sheet: { button: '查看表格方案', label: '表格处理方案', link: '打开工具箱选文件' },
+  list: { button: '查看核对方案', label: '名单核对方案', link: '打开工具箱粘贴名单' }
+} as const
+
 /** 本地文件操作共用确认浮层，不自动调用模型或提交文件。 */
 export function parseFileTask(input: string) {
-  const task = parsePdfTask(input) ?? parseSheetTask(input)
-  if (task) return task
+  const task = parsePdfTask(input) ?? parseListTask(input) ?? parseSheetTask(input)
+  if (task) return { ...task, labels: labels[task.tool] }
   const image = parseImageCompressionTask(input)
-  return image ? { tool: 'image' as const, title: '批量压缩图片', ...image } : null
+  return image ? { tool: 'image' as const, title: '批量压缩图片', labels: labels.image, ...image } : null
 }

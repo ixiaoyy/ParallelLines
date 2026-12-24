@@ -111,7 +111,7 @@
           :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
-          {{ screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : fileIntent ? (fileIntent.tool === 'image' ? '查看压缩方案' : fileIntent.tool === 'pdf' ? '查看 PDF 方案' : '查看表格方案') : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
+          {{ screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
         </button>
 
         <button
@@ -142,10 +142,14 @@
       </div>
 
       <div v-if="floatingPanelOpen" class="search-floating-layer">
-        <section v-if="fileTask" class="direct-search-result file-result" :aria-label="fileTask.tool === 'image' ? '图片压缩方案' : fileTask.tool === 'pdf' ? 'PDF 处理方案' : '表格处理方案'">
+        <section v-if="fileTask" class="direct-search-result file-result" :aria-label="fileTask.labels.label">
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'list'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">在工具箱粘贴两列名单，查看交集、各自独有项及重复项。只传匹配选项，不传名单。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'sheet'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">在工具箱选择 Excel 或 CSV，核对列映射和冲突后导出。文件只在本机处理。</span>
@@ -168,7 +172,7 @@
           <div class="attachment-actions">
             <button type="button" class="mini-btn" @click="closeFilePlan">{{ fileTask.kind === 'ready' ? '修改指令' : '返回修改' }}</button>
             <a v-if="fileTask.kind === 'ready'" class="mini-btn primary" :href="fileTask.href"
-              target="_blank" rel="noopener noreferrer">{{ fileTask.tool === 'image' ? '打开工具箱选图' : '打开工具箱选文件' }} ↗</a>
+              target="_blank" rel="noopener noreferrer">{{ fileTask.labels.link }} ↗</a>
           </div>
         </section>
         <section v-else-if="quickVisible && quickAnswer" class="direct-search-result" aria-label="本机计算结果">
