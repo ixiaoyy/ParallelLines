@@ -19,7 +19,7 @@ import TodoDraftDialog from '@/materials/TodoList/TodoDraftDialog.vue'
 import { getQuickAnswer } from './quickAnswers'
 import { parseSearchWeather } from './searchWeather'
 import SearchWeatherResult from './SearchWeatherResult.vue'
-import { parseImageCompressionTask } from './imageCompressionTask'
+import { parseFileTask } from './fileTask'
 
 import { DEFAULT_SHORTCUTS, useShortcutEditor, type AiShortcutItem } from './useShortcutEditor'
 
@@ -312,12 +312,12 @@ export default defineComponent({
     const activeResultIndex = ref(-1)
     const explicitAi = ref(false)
     // 只接默认操作栏里的本机文本指令，保留显式引擎、附件、追问和已有快捷指令的提交行为。
-    const compressionIntent = computed(() =>
+    const fileIntent = computed(() =>
       activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value &&
       !aiPending.value && !voiceDraft.value && !ocrBusy.value
-        ? parseImageCompressionTask(queryText.value) : null)
-    const compressionVisible = ref(false)
-    const compressionTask = computed(() => compressionVisible.value ? compressionIntent.value : null)
+        ? parseFileTask(queryText.value) : null)
+    const filePlanVisible = ref(false)
+    const fileTask = computed(() => filePlanVisible.value ? fileIntent.value : null)
     const suggestionsDismissed = ref(false)
     const showingRecentLinks = computed(() => isInputFocused.value && !hasQuery.value && !aiResponseVisible.value && canUseDirectResult.value)
     const displayedResults = computed<OmniResultEntry[]>(() => {
@@ -336,12 +336,12 @@ export default defineComponent({
       !aiResponseVisible.value &&
       !quickVisible.value &&
       !weatherRequest.value &&
-      !compressionTask.value &&
+      !fileTask.value &&
       !suggestionsDismissed.value &&
       displayedResults.value.length > 0
     )
     const floatingPanelOpen = computed(() =>
-      Boolean((quickVisible.value && quickAnswer.value) || weatherRequest.value || compressionTask.value ||
+      Boolean((quickVisible.value && quickAnswer.value) || weatherRequest.value || fileTask.value ||
         showEntryDropdown.value || aiResponseVisible.value)
     )
     const handleInputFocus = () => {
@@ -390,9 +390,9 @@ export default defineComponent({
       quickVisible.value = false
       weatherRequest.value = null
       quickCopyLabel.value = '复制结果'
-      compressionVisible.value = false
+      filePlanVisible.value = false
     }
-    const closeCompression = () => {
+    const closeFilePlan = () => {
       dismissFloatingPanels()
       inputRef.value?.focus()
     }
@@ -463,9 +463,9 @@ export default defineComponent({
       }
       clearDirectResult()
       if (overridePrompt === undefined && !explicitEngine) {
-        if (compressionIntent.value) {
+        if (fileIntent.value) {
           aiResponseVisible.value = false
-          compressionVisible.value = true
+          filePlanVisible.value = true
           return
         }
         if (quickAnswer.value) {
@@ -528,7 +528,7 @@ export default defineComponent({
       // 打开登录弹窗时焦点会移到按钮，拦截同一次回车的默认点击。
       event.preventDefault()
       if (canUseDirectResult.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value &&
-          (!compressionIntent.value || activeResultIndex.value >= 0)) {
+          (!fileIntent.value || activeResultIndex.value >= 0)) {
         const entry = displayedResults.value[activeResultIndex.value] ??
           (directInput.value ? displayedResults.value[0] : undefined)
         if (entry) {
@@ -670,9 +670,9 @@ export default defineComponent({
       copyQuickAnswer,
       weatherIntent,
       weatherRequest,
-      compressionIntent,
-      compressionTask,
-      closeCompression,
+      fileIntent,
+      fileTask,
+      closeFilePlan,
       catalogFailed,
       catalogLoading,
       retryCatalog,
