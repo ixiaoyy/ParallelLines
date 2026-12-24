@@ -7,7 +7,8 @@ export type ImageCompressionTask =
 
 const verb = /压缩|压图|压到|压至|压成|转成|转换[成为]|缩到/
 const image = /图片|照片|图像|压图/
-const size = /(\d{1,9}(?:\.\d{1,6})?)\s*(kib|mib|kb|mb|字节)/gi
+// 连同小数点和数字间的空白一起取出，避免把 .2 或 ..2 的末尾单独识别为 2。
+const size = /([\d.][\d.\s]*)(kib|mib|kb|mb|字节)/gi
 const clarify = (message: string): ImageCompressionTask => ({ kind: 'clarify', message })
 
 /** 只接受明确的图片加工指令。识别到任务但参数不明确时留在本机澄清，不猜参数。 */
@@ -20,6 +21,12 @@ export function parseImageCompressionTask(input: string): ImageCompressionTask |
   const sizes = [...text.matchAll(size)]
   if (!sizes.length && /^(?:批量)?(?:压缩图片|图片压缩|照片压缩|压图)$/.test(text)) return null
   if (sizes.length !== 1) return clarify('请只指定一个单张目标，例如「把照片压到每张 200 KB 以内」。')
+  const [, rawNumber, unit] = sizes[0]
+  const number = rawNumber.trimEnd()
+  // 允许省略小数点前的零；只允许数值和单位之间留空，不能吞掉多余的小数点或截取尾数。
+  if (!/^(?:\d{1,9}|\d{0,9}\.\d{1,6})$/.test(number)) {
+    return clarify('请检查单张大小，例如 0.2 MB。小数最多保留 6 位。')
+  }
   const edges = [...text.matchAll(/长边(?:不超过|最多|至|为|限制为)?\s*(\d{1,5})\s*(?:px|像素)/g)]
   if (edges.length > 1) return clarify('请只指定一个长边上限，例如「长边不超过 1600 像素」。')
   const edge = edges.length ? Number(edges[0][1]) : 1920
@@ -36,7 +43,6 @@ export function parseImageCompressionTask(input: string): ImageCompressionTask |
   if (remainder) return clarify('只处理明确的单张大小、输出格式和长边上限。请改写后再试。')
 
   // 十进制 KB/MB 与二进制 KiB/MiB 明确区分；向下取整，不放宽用户给的上限。
-  const [, number, unit] = sizes[0]
   const [whole, fraction = ''] = number.split('.')
   const factor = { kb: 1000, mb: 1000000, kib: 1024, mib: 1048576, 字节: 1 }[unit as 'kb' | 'mb' | 'kib' | 'mib' | '字节']
   const bytes = Number(BigInt(whole + fraction) * BigInt(factor) / (10n ** BigInt(fraction.length)))
