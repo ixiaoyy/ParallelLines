@@ -36,6 +36,14 @@ jobs:
       RECEIPT: ${{ inputs.receipt_sha }}
       SOURCE_RUN: ${{ inputs.source_run }}
     steps:
+      - name: Check out the reviewed public version verifier
+        uses: actions/checkout@v4
+        with:
+          path: publisher
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/check_newapi_version.py
+          sparse-checkout-cone-mode: false
       - name: Verify the latest producer and exact component inventory
         shell: bash
         run: |
@@ -66,6 +74,7 @@ jobs:
         with:
           # 沿用 Astra 已发布的镜像切换、备份和恢复动作，不使用源仓传入的运维代码。
           ref: 05fca593188dcfe552cd5b13460dc8e806ca8a7c
+          path: pinned-gateway
           persist-credentials: false
           sparse-checkout: .github/scripts
       - name: Verify matching image, source and binary receipt
@@ -112,19 +121,39 @@ jobs:
           python3 -B - "$RUNNER_TEMP/life-operator.py" <<'PY'
           from pathlib import Path
           import sys
-          text = Path('.github/scripts/life-operator.py').read_text(encoding='utf-8')
+          text = Path('pinned-gateway/.github/scripts/life-operator.py').read_text(encoding='utf-8')
           old = "runtime_version=old['runtime_version'],"
           probe = """runtime_version=(receipt['version'] if docker('inspect', '--format',
                             '{{range .Config.Env}}{{if eq . "VERSION="}}compiled{{end}}{{end}}', NAME
                             ) == 'compiled' else old['runtime_version']),"""
           assert text.count(old) == 1, "pinned gateway runtime-version boundary changed"
           updated = text.replace(old, probe, 1)
+          # 在原事务内、写入激活回执之前核对公网；失败交回已有镜像回退。
+          anchor = ("                require(status_probe(False) == 200 and digest(LISTENER) == record['listener'], 'private_route_changed')\n"
+                    "            except Exception:")
+          assert updated.count(anchor) == 1, "pinned gateway rollback boundary changed"
+          updated = updated.replace(anchor, anchor.replace(
+              "\n            except Exception:",
+              "\n                verify_public_image(image, receipt['version'])\n            except Exception:",
+          ), 1)
+          verifier = Path('publisher/.github/scripts/check_newapi_version.py').read_text(encoding='utf-8')
+          updated = verifier + "\n\n" + updated
           compile(updated, 'life-operator.py', 'exec')
           Path(sys.argv[1]).write_text(updated, encoding='utf-8')
           PY
           timeout 670 scp -P "$port" "${opts[@]}" "$RUNNER_TEMP/gateway.oci.tar" "$remote:$incoming"
           timeout 540 ssh -T -p "$port" "${opts[@]}" "$remote" \
             "sudo -n python3 -B - image-only $incoming $receipt gpt-6.3-astra" < "$RUNNER_TEMP/life-operator.py"
+      - name: Prepare read-only backend checks for the web switch
+        if: inputs.digest != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            printf 'NEWAPI_VERSION_PROBE='
+            { cat publisher/.github/scripts/check_newapi_version.py; printf '\nverify_public_image()\n'; } | base64 -w0
+            printf '\n'
+          } >> "$GITHUB_ENV"
       - name: Switch only the mounted website with the installed release operator
         if: inputs.digest != ''
         uses: appleboy/ssh-action@v1.0.3
@@ -136,12 +165,18 @@ jobs:
           fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
           timeout: 30s
           command_timeout: 8m
-          envs: REV,SHA
+          envs: REV,SHA,NEWAPI_VERSION_PROBE
           script: |
             set -eu
             scratch=$(mktemp -d)
-            trap 'rm -f "$scratch/web.tar.gz"; rmdir "$scratch"' EXIT
+            trap 'rm -f "$scratch/web.tar.gz" "$scratch/version.py"; rmdir "$scratch"' EXIT
+            # 网页的提交不等于后端镜像版本；切换前后都校验当前后端。
+            test -n "$NEWAPI_VERSION_PROBE"
+            printf '%s' "$NEWAPI_VERSION_PROBE" | base64 -d > "$scratch/version.py"
+            test -s "$scratch/version.py"
+            sudo -n python3 -B - < "$scratch/version.py"
             curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 150 --max-filesize 134217728 \
               "https://github.com/ixiaoyy/parallellines-new-api/releases/download/gateway-$REV/web.tar.gz" -o "$scratch/web.tar.gz"
             sudo -n python3 -B /data/services/parallellines-new-api/ops/release-web.py publish "$REV" \
               --archive "$scratch/web.tar.gz" --sha256 "$SHA"
+            sudo -n python3 -B - < "$scratch/version.py"
