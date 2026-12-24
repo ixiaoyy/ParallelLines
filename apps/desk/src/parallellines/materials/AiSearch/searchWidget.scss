@@ -44,6 +44,11 @@
 }
 
 .direct-detail { display: block; color: var(--desk-theme-muted, #cbd5e1); font-size: 12px; }
+.compression-result {
+  // 复用搜索浮层样式，小屏时动作随说明换行，不挤压设置文字。
+  flex-wrap: wrap;
+  .direct-detail { margin-top: 4px; }
+}
 .entry-source { flex-shrink: 0; font-size: 11px; opacity: 0.78; }
 
 .shortcut-search-region {

@@ -111,7 +111,7 @@
           :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
-          {{ screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
+          {{ screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : compressionIntent ? '查看压缩方案' : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
         </button>
 
         <button
@@ -142,7 +142,27 @@
       </div>
 
       <div v-if="floatingPanelOpen" class="search-floating-layer">
-        <section v-if="quickVisible && quickAnswer" class="direct-search-result" aria-label="本机计算结果">
+        <section v-if="compressionTask" class="direct-search-result compression-result" aria-label="图片压缩方案">
+          <div role="status">
+            <strong>批量压缩图片</strong>
+            <template v-if="compressionTask.kind === 'ready'">
+              <span>每张 ≤ {{ compressionTask.bytes.toLocaleString('zh-CN') }} 字节 · {{ compressionTask.format === 'keep' ? '保留原格式' : compressionTask.format === 'webp' ? 'WebP' : compressionTask.format.toUpperCase() }}</span>
+              <span class="direct-detail">长边最多 {{ compressionTask.edge }} 像素，压缩时可能继续缩小。</span>
+              <span class="direct-detail">在工具箱选图后再开始，文件只在浏览器内处理。</span>
+              <details class="direct-detail">
+                <summary>旧版工具箱未带入设置？</summary>
+                请手动填写单张目标 {{ compressionTask.bytes / 1048576 }} MB，并核对格式和长边。
+              </details>
+            </template>
+            <span v-else>{{ compressionTask.message }}</span>
+          </div>
+          <div class="attachment-actions">
+            <button type="button" class="mini-btn" @click="closeCompression">{{ compressionTask.kind === 'ready' ? '修改指令' : '返回修改' }}</button>
+            <a v-if="compressionTask.kind === 'ready'" class="mini-btn primary" :href="compressionTask.href"
+              target="_blank" rel="noopener noreferrer">打开工具箱选图 ↗</a>
+          </div>
+        </section>
+        <section v-else-if="quickVisible && quickAnswer" class="direct-search-result" aria-label="本机计算结果">
           <div role="status">
             <span class="direct-detail">{{ quickAnswer.detail }}</span>
             <strong>{{ quickAnswer.value }}</strong>
