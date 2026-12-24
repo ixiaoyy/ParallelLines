@@ -1,20 +1,20 @@
 <template>
   <Teleport to="body">
     <dialog ref="dialog" class="monthly-review" aria-labelledby="monthly-review-heading" @cancel.prevent="dismiss">
-      <h2 id="monthly-review-heading">核对月度分析摘要</h2>
-      <p v-if="prompt">仅提交下方文字，不含原表、商品名或文件名。使用当前主站账号的工作台默认模型，按实际用量扣除本人额度，无法预估确切费用。</p>
+      <h2 id="monthly-review-heading">{{ translation ? '核对待发送的文档段落' : '核对月度分析摘要' }}</h2>
+      <p v-if="prompt">{{ translation ? '仅提交下方选中的原文段落和目标语言，不发送整个文件、文件名或其他段落。请确认有权发送这些内容。' : '仅提交下方文字，不含原表、商品名或文件名。' }}使用当前主站账号的工作台默认模型，按实际用量扣除本人额度，无法预估确切费用。</p>
       <pre v-if="prompt">{{ prompt }}</pre>
       <p role="status">{{ status }}</p>
       <template v-if="answer">
-        <h3>AI 解读 · 请核对数字和判断</h3>
-        <pre>{{ answer }}</pre>
+        <h3>{{ translation ? '译文草稿 · 请对照原文核对' : 'AI 解读 · 请核对数字和判断' }}</h3>
+        <pre>{{ displayAnswer }}</pre>
       </template>
       <div class="actions">
         <button type="button" autofocus @click="dismiss">{{ pending ? '停止并关闭' : '关闭' }}</button>
         <button v-if="prompt && !used" type="button" class="primary" :disabled="!canSubmit" @click="generate">
           确认使用本人额度生成一次
         </button>
-        <button v-if="answer" type="button" class="primary" @click="adopt">采用解读并返回工具箱</button>
+        <button v-if="answer" type="button" class="primary" @click="adopt">{{ translation ? '带回译文草稿' : '采用解读并返回工具箱' }}</button>
       </div>
     </dialog>
   </Teleport>
@@ -25,13 +25,17 @@ import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { aiOwner, deskAccess, SESSION_KEYS } from '../deskAccess'
 import { cloudSyncState } from '../cloudSync'
 import { monthlyPrompt } from '../monthlyPrompt'
+import { translationPrompt, translationReply } from '../translationPrompt'
 import { AiAccessError } from '../workspaceAi'
 import { streamAiAnswer } from '../materials/AiSearch/stream'
 
+const props = defineProps<{ translation: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const prompt = ref('')
 const answer = ref('')
+const displayAnswer = ref('')
+let ids: number[] = []
 const message = ref('正在连接工具箱…')
 const pending = ref(false)
 const used = ref(false)
@@ -57,6 +61,8 @@ function disconnect(reason: 'close' | 'not-sent' = 'close') {
   port = null
   pending.value = false
   answer.value = ''
+  displayAnswer.value = ''
+  ids = []
   prompt.value = ''
 }
 
@@ -100,12 +106,20 @@ async function generate() {
   port.postMessage('submitting')
   try {
     await streamAiAnswer(current, prompt.value, null, request.signal, chunk => {
-      if (text.length + chunk.length > 4000) throw new Error('answer_too_long')
+      if (text.length + chunk.length > (props.translation ? 10000 : 4000)) throw new Error('answer_too_long')
       text += chunk
     })
     if (controller !== request || current !== aiOwner()) return accountChanged()
     if (!text.trim()) throw new Error('empty_answer')
-    answer.value = text
+    if (props.translation) {
+      const verified = translationReply(text, ids)
+      if (!verified) throw new Error('invalid_translation')
+      answer.value = JSON.stringify(verified)
+      displayAnswer.value = verified.map(item => '段 ' + item.id + '\n' + item.text).join('\n\n')
+    } else {
+      answer.value = text
+      displayAnswer.value = text
+    }
     message.value = '内容只在采用后回传。采用不会再次调用模型。'
   } catch (error) {
     if (controller !== request) return
@@ -116,7 +130,8 @@ async function generate() {
       message.value = error.message + '。未发起生成。'
     } else {
       disconnect()
-      message.value = '未收到可用的完整解读，未自动重试。请先核对钱包记录。'
+      message.value = props.translation ? '未收到与所选段落对应的完整译文，未自动重试。请先核对钱包记录。' :
+        '未收到可用的完整解读，未自动重试。请先核对钱包记录。'
     }
   } finally {
     window.clearTimeout(timeout)
@@ -151,16 +166,18 @@ onMounted(() => {
       return
     }
     if (prompt.value || used.value) return
-    const value = monthlyPrompt(event.data)
+    const translation = props.translation ? translationPrompt(event.data) : null
+    const value = props.translation ? translation?.prompt : monthlyPrompt(event.data)
     if (!value) {
       disconnect()
-      message.value = '报告摘要格式无效，未提交。'
+      message.value = props.translation ? '段落或目标语言格式无效，未提交。' : '报告摘要格式无效，未提交。'
       return
     }
+    ids = translation?.ids ?? []
     prompt.value = value
     message.value = ''
   }
-  window.opener?.postMessage('monthly-review-ready-v1', 'https://tools.pingxingxian.space', [channel.port2])
+  window.opener?.postMessage(props.translation ? 'translation-review-ready-v1' : 'monthly-review-ready-v1', 'https://tools.pingxingxian.space', [channel.port2])
   window.opener = null
   expiry = window.setTimeout(() => {
     disconnect()

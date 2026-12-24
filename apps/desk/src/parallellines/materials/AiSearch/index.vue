@@ -146,6 +146,10 @@
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'translation'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">原件在本机读取。调用模型前需另行确认所选原文和本人额度，排版导出不收费。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'docFields'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">文件在浏览器内读取。核对原文位置、缺失项和不同候选后再导出 Excel。</span>

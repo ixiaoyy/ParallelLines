@@ -5,6 +5,7 @@ import { parseListTask } from './listTask'
 import { parseExtractTask } from './extractTask'
 import { parseMonthlyTask } from './monthlyTask'
 import { parseDocumentFields } from './documentFieldsTask'
+import { parseTranslationTask } from './translationTask'
 
 const merge = /合并|合成|拼接/
 const extract = /提取|抽取|拆分|拆出|取出|导出|截取/
@@ -72,6 +73,7 @@ const labels = {
   image: { button: '查看压缩方案', label: '图片压缩方案', link: '打开工具箱选图' },
   pdf: { button: '查看 PDF 方案', label: 'PDF 处理方案', link: '打开工具箱选文件' },
   sheet: { button: '查看表格方案', label: '表格处理方案', link: '打开工具箱选文件' },
+  translation: { button: '查看翻译方案', label: '文档翻译方案', link: '打开工具箱选文档' },
   docFields: { button: '查看提取方案', label: '文档提取方案', link: '打开工具箱选文档' },
   documents: { button: '查看比对方案', label: '文档比对方案', link: '打开工具箱选文档' },
   monthly: { button: '查看分析方案', label: '月度分析方案', link: '打开工具箱选表格' },
@@ -81,7 +83,7 @@ const labels = {
 
 /** 本地文件操作共用确认浮层，不自动调用模型或提交文件。 */
 export function parseFileTask(input: string) {
-  const task = parseDocumentCompare(input) ?? parseDocumentFields(input) ?? parsePdfTask(input) ??
+  const task = parseDocumentCompare(input) ?? parseTranslationTask(input) ?? parseDocumentFields(input) ?? parsePdfTask(input) ??
     parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ?? parseExtractTask(input)
   if (task) return { ...task, labels: labels[task.tool] }
   const image = parseImageCompressionTask(input)
