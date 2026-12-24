@@ -51,10 +51,27 @@ function parsePdfTask(input: string) {
   return { tool: 'pdf', kind: 'ready', title, pages, href: url.href } as const
 }
 
+/** 比对多版正文，不把请求原文、合同内容或文件名交给工具箱。 */
+function parseDocumentCompare(input: string) {
+  const text = input.normalize('NFKC').trim()
+  if (!/文档|合同|协议|条款|word|docx|pdf|文本版本/i.test(text) ||
+      !/对比|比对|比较|核对|差异|改了|不一样|区别|改动|条款变化/.test(text) ||
+      /如何|怎么|教程|软件|推荐|工具|为什么/.test(text) ||
+      !/^(?:请|帮|把|将|比较|对比|比对|核对|查|找|看|这|两|多|合同|文档|word|pdf|docx)/i.test(text)) return null
+  const title = '文档比对'
+  if (input.length > 200 || /[\r\n\t]|合并|翻译|总结|摘要|提取|改写|审查|审核|法律意见|风险|签署|发送|扫描|图片|逐字校对/.test(text)) {
+    return { tool: 'documents', title, kind: 'clarify',
+      message: '本次只比对文字。请在工具箱选可读取正文的 PDF、DOCX 或文本，不自动审查或改写合同。' } as const
+  }
+  return { tool: 'documents', title, kind: 'ready', href: new URL('office/document-compare', toolboxUrl).href,
+    detail: '选一份基准，逐版对照新增、删除和修改候选，定位到原页或段落。' } as const
+}
+
 const labels = {
   image: { button: '查看压缩方案', label: '图片压缩方案', link: '打开工具箱选图' },
   pdf: { button: '查看 PDF 方案', label: 'PDF 处理方案', link: '打开工具箱选文件' },
   sheet: { button: '查看表格方案', label: '表格处理方案', link: '打开工具箱选文件' },
+  documents: { button: '查看比对方案', label: '文档比对方案', link: '打开工具箱选文档' },
   monthly: { button: '查看分析方案', label: '月度分析方案', link: '打开工具箱选表格' },
   fields: { button: '查看提取方案', label: '字段提取方案', link: '打开工具箱粘贴原文' },
   list: { button: '查看核对方案', label: '名单核对方案', link: '打开工具箱粘贴名单' }
@@ -62,7 +79,7 @@ const labels = {
 
 /** 本地文件操作共用确认浮层，不自动调用模型或提交文件。 */
 export function parseFileTask(input: string) {
-  const task = parsePdfTask(input) ?? parseMonthlyTask(input) ?? parseListTask(input) ??
+  const task = parseDocumentCompare(input) ?? parsePdfTask(input) ?? parseMonthlyTask(input) ?? parseListTask(input) ??
     parseSheetTask(input) ?? parseExtractTask(input)
   if (task) return { ...task, labels: labels[task.tool] }
   const image = parseImageCompressionTask(input)
