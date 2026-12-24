@@ -146,6 +146,10 @@
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'docFields'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">文件在浏览器内读取。核对原文位置、缺失项和不同候选后再导出 Excel。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'documents'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">原件只在本机读取。图片、印章和版式差异需另行核对。</span>
