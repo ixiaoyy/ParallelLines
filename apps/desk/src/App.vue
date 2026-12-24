@@ -40,7 +40,7 @@
     <AuxiliaryConfig v-if="auxiliaryConfigMounted" v-model:visible="auxiliaryConfigVisible" />
     <TabCarousel />
     <TodoNotices />
-    <MonthlyReview v-if="reviewOpen" :translation="reviewOpen === 'translation'" @close="reviewOpen = null" />
+    <MonthlyReview v-if="reviewOpen" :kind="reviewOpen" @close="reviewOpen = null" />
     <DeskPublicToolPin v-if="toolPinRequest" :request="toolPinRequest" @close="toolPinRequest = null" />
   </div>
 </template>
@@ -75,9 +75,9 @@ import { DEFAULT_DESK_PRESET, deskPalette, type DeskThemeSetting } from '@/paral
 const MonthlyReview = defineAsyncComponent(() => import('@/parallellines/components/MonthlyReview.vue'))
 // 只有工具箱主动打开的专用顶层窗口才准备确认，不改变普通首页或固定工具入口。
 const reviewHash = window.location.hash
-const reviewOpen = ref<'monthly' | 'translation' | null>(window.top === window && !!window.opener &&
+const reviewOpen = ref<'monthly' | 'translation' | 'study' | null>(window.top === window && !!window.opener &&
   window.location.origin === 'https://pingxingxian.space' ?
-  reviewHash === '#translation-review-v1' ? 'translation' : reviewHash === '#monthly-review-v1' ? 'monthly' : null : null)
+  reviewHash === '#study-review-v1' ? 'study' : reviewHash === '#translation-review-v1' ? 'translation' : reviewHash === '#monthly-review-v1' ? 'monthly' : null : null)
 const TodoNotices = defineAsyncComponent(() => import('@/materials/TodoList/TodoNotices.vue'))
 const BaseConfig = defineAsyncComponent(() => import('@/components/BaseConfig.vue'))
 const GlobalConfig = defineAsyncComponent(() => import('@/components/GlobalConfig.vue'))

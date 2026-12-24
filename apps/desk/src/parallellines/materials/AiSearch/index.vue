@@ -146,6 +146,10 @@
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'study'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">原件在本机读取。每批明确确认发送范围与本人额度，只导出已对照原文的要点。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'translation'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">原件在本机读取。调用模型前需另行确认所选原文和本人额度，排版导出不收费。</span>
