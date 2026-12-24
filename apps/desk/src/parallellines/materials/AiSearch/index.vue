@@ -111,7 +111,7 @@
           :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
-          {{ screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : fileIntent ? (fileIntent.tool === 'image' ? '查看压缩方案' : '查看 PDF 方案') : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
+          {{ screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : fileIntent ? (fileIntent.tool === 'image' ? '查看压缩方案' : fileIntent.tool === 'pdf' ? '查看 PDF 方案' : '查看表格方案') : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
         </button>
 
         <button
@@ -142,10 +142,14 @@
       </div>
 
       <div v-if="floatingPanelOpen" class="search-floating-layer">
-        <section v-if="fileTask" class="direct-search-result file-result" :aria-label="fileTask.tool === 'image' ? '图片压缩方案' : 'PDF 处理方案'">
+        <section v-if="fileTask" class="direct-search-result file-result" :aria-label="fileTask.tool === 'image' ? '图片压缩方案' : fileTask.tool === 'pdf' ? 'PDF 处理方案' : '表格处理方案'">
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'sheet'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">在工具箱选择 Excel 或 CSV，核对列映射和冲突后导出。文件只在本机处理。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'pdf'">
               <span>{{ fileTask.pages ? '提取页码：' + fileTask.pages : '按文件列表从上到下合并，可调整顺序。' }}</span>
               <span class="direct-detail" v-if="fileTask.pages">按原文档顺序去重。若未预填，请在工具箱手动输入上述页码。</span>
