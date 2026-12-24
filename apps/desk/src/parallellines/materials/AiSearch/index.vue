@@ -146,6 +146,10 @@
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'resumeFit'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">只在本机使用简历和岗位要求。原件不变，不评分，不调用模型。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'study'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">原件在本机读取。每批明确确认发送范围与本人额度，只导出已对照原文的要点。</span>
