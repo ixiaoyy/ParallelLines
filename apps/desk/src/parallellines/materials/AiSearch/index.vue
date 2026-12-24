@@ -146,6 +146,10 @@
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'monthly'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">在工具箱选 Excel 或 CSV，下载含图表和公式的报告。AI 解读需另行确认并使用本人额度。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'fields'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">到工具箱查看提取规则和示例，再粘贴原文。缺失和解析失败会分别标明。</span>
