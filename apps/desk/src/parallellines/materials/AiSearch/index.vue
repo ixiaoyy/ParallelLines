@@ -146,6 +146,10 @@
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'fields'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">到工具箱查看提取规则和示例，再粘贴原文。缺失和解析失败会分别标明。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'list'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">在工具箱粘贴两列名单，查看交集、各自独有项及重复项。只传匹配选项，不传名单。</span>
