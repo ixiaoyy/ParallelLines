@@ -1,0 +1,63 @@
+name: Align New API status version
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact already-running New API source revision; never selects another image
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  version:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 05fca593188dcfe552cd5b13460dc8e806ca8a7c
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+          path: pinned-gateway
+      - name: Switch only the running gateway version override
+        env:
+          REV: ${{ inputs.revision }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          release="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          [[ "$REV" =~ ^[0-9a-f]{40}$ && "$release" =~ ^[0-9]{1,20}-[0-9]{1,8}$ ]]
+          key=$(mktemp); known=$(mktemp)
+          trap 'rm -f -- "$key" "$known"' EXIT
+          chmod 600 "$key"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$known" 2>/dev/null
+          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          python3 -B - "$RUNNER_TEMP/gateway-version.py" <<'PY'
+          from pathlib import Path
+          import sys
+          pinned = Path('pinned-gateway/.github/scripts/life-operator.py').read_bytes()
+          current = Path('.github/scripts/newapi-runtime-version.py').read_bytes()
+          helper = b"\nsupport = {'__name__': 'gateway_support'}\nexec(compile(" + repr(pinned).encode("ascii") + b", 'pinned-life-operator.py', 'exec'), support)\nversion_repair_entry(support)\n"
+          Path(sys.argv[1]).write_bytes(current + helper)
+          PY
+          timeout 430 ssh -T -p "$port" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n python3 -B - '$REV' '$release'" \
+            < "$RUNNER_TEMP/gateway-version.py"

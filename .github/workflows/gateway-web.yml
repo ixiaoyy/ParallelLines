@@ -108,9 +108,23 @@ jobs:
           incoming="/tmp/pl-life-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar"
           receipt=$(base64 -w0 "$RUNNER_TEMP/build.json")
           [[ "$receipt" =~ ^[A-Za-z0-9+/=]+$ ]]
+          # 若已用版本修复把 VERSION 清空，候选状态应跟随候选二进制，不沿用前一版本。
+          python3 -B - "$RUNNER_TEMP/life-operator.py" <<'PY'
+          from pathlib import Path
+          import sys
+          text = Path('.github/scripts/life-operator.py').read_text(encoding='utf-8')
+          old = "runtime_version=old['runtime_version'],"
+          probe = """runtime_version=(receipt['version'] if docker('inspect', '--format',
+                            '{{range .Config.Env}}{{if eq . "VERSION="}}compiled{{end}}{{end}}', NAME
+                            ) == 'compiled' else old['runtime_version']),"""
+          assert text.count(old) == 1, "pinned gateway runtime-version boundary changed"
+          updated = text.replace(old, probe, 1)
+          compile(updated, 'life-operator.py', 'exec')
+          Path(sys.argv[1]).write_text(updated, encoding='utf-8')
+          PY
           timeout 670 scp -P "$port" "${opts[@]}" "$RUNNER_TEMP/gateway.oci.tar" "$remote:$incoming"
           timeout 540 ssh -T -p "$port" "${opts[@]}" "$remote" \
-            "sudo -n python3 -B - image-only $incoming $receipt gpt-6.3-astra" < .github/scripts/life-operator.py
+            "sudo -n python3 -B - image-only $incoming $receipt gpt-6.3-astra" < "$RUNNER_TEMP/life-operator.py"
       - name: Switch only the mounted website with the installed release operator
         if: inputs.digest != ''
         uses: appleboy/ssh-action@v1.0.3
