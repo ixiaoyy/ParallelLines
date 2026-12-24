@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { getMainAccessToken } from '../../cloudSync'
+import { aiOwner } from '../../deskAccess'
 import type { ScreenshotTodoSource } from '@/parallellines/todoHandoff'
 import type { ScreenshotTable } from './screenshotTable'
 
@@ -38,14 +38,14 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
     ocrBusy.value = true
     mediaStatus.value = ''
     onRecognize()
-    const storageToken = getMainAccessToken()
+    const storageToken = aiOwner()
     const timer = window.setTimeout(() => request.abort(), 45_000)
     try {
       const ocr = await import('./localOcr')
       const result = asTable
         ? await ocr.recognizeScreenshotTable(file, request.signal)
         : await ocr.recognizeScreenshot(file, request.signal)
-      if (ocrRequest !== request || storageToken !== getMainAccessToken() || request.signal.aborted) return
+      if (ocrRequest !== request || storageToken !== aiOwner() || request.signal.aborted) return
       if (typeof result !== 'string') {
         screenshotTable.value = result
         tableOpen.value = true
@@ -79,19 +79,19 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
     }
     clearOcr()
     screenshotFile.value = file
-    ocrOwner = getMainAccessToken()
+    ocrOwner = aiOwner()
     imagePreview.value = URL.createObjectURL(file)
   }
 
   const extractScreenshotText = () => {
     if (busy() || ocrBusy.value) return
-    clearOcrForToken(getMainAccessToken())
+    clearOcrForToken(aiOwner())
     if (screenshotFile.value) void recognizeImage(screenshotFile.value, false)
   }
 
   const convertScreenshot = () => {
     if (busy() || ocrBusy.value) return
-    clearOcrForToken(getMainAccessToken())
+    clearOcrForToken(aiOwner())
     if (!screenshotFile.value) {
       mediaStatus.value = '请先在搜索框粘贴截图，或点击「添加图片」选图'
       return
@@ -124,7 +124,7 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
   /** 交接当前账号的截图及已有识别文字；不附带搜索词、书签或会话内容。 */
   function screenshotForTodo(): ScreenshotTodoSource | undefined {
     const file = screenshotFile.value
-    if (file && ocrOwner && ocrOwner === getMainAccessToken()) {
+    if (file && ocrOwner && ocrOwner === aiOwner()) {
       return { file, recognized: hasOcrText.value ? ocrText.value.trim() : undefined }
     }
   }

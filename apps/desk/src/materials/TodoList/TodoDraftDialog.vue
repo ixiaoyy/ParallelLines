@@ -97,9 +97,10 @@
 
 <script setup lang="ts">
 import { computed, inject, nextTick, onUnmounted, ref, watch } from 'vue'
-import { cloudSyncState, getMainAccessToken } from '@/parallellines/cloudSync'
+import { cloudSyncState } from '@/parallellines/cloudSync'
+import { aiOwner, deskAccess } from '@/parallellines/deskAccess'
 import { todoHandoffKey, type ScreenshotTodoSource, type TodoDestination } from '@/parallellines/todoHandoff'
-import { workspaceAiPolicy } from '@/parallellines/materials/AiSearch/vision'
+import { useWorkspaceAiPolicy } from '@/parallellines/workspaceAi'
 import { browserCalendar, draftIssues, requestTodoDraft, sortDraft } from './todoDraft'
 import type { DraftRow } from './schedule'
 import PlanFields from './PlanFields.vue'
@@ -141,7 +142,9 @@ const defaultDate = computed(() => props.card?.date ?? handoffDate.value)
 const issues = computed(() => draftIssues(rows.value, destination.value?.existing ?? {}, reviewedAt.value))
 const firstIssue = computed(() => issues.value.findIndex(Boolean))
 const error = ref('')
-const enabled = ref(false)
+// 截图转交只读已登记的待办卡片，不单独订阅模型列表。
+const policy = props.source ? ref(null) : useWorkspaceAiPolicy()
+const enabled = computed(() => !!cloudSyncState.userId && policy.value?.todo_draft_enabled === true)
 const entryAvailable = computed(() => props.source ? targets.value.length > 0 && !!props.source() : enabled.value)
 const pending = ref(false)
 let owner: string | null = null
@@ -199,42 +202,25 @@ function close() {
 }
 
 /** 账号和布局归属由原有云同步流程核实，未确认时只允许原来的本机手动添加。 */
-watch(() => cloudSyncState.userId, async (userId, _, onCleanup) => {
+watch(() => cloudSyncState.userId, userId => {
   close()
-  enabled.value = false
-  // 搜索入口复用卡片已经确认的能力，不为这次转交额外读取策略。
-  if (props.source) return
-  owner = userId ? getMainAccessToken() : null
-  if (!owner) return
-  const request = new AbortController()
-  onCleanup(() => request.abort())
-  const timer = window.setTimeout(() => request.abort(), 6000)
-  try {
-    const policy = await workspaceAiPolicy(owner, request.signal)
-    if (!request.signal.aborted && owner === getMainAccessToken()) {
-      enabled.value = policy?.todo_draft_enabled === true
-    }
-  } catch {
-    // 无法确认能力时不展示付费入口，手动操作不依赖策略服务。
-    if (!request.signal.aborted) enabled.value = false
-  } finally {
-    window.clearTimeout(timer)
-  }
+  owner = userId && !props.source ? aiOwner() : null
 }, { immediate: true, flush: 'sync' })
 
 /** 退出、切换账号或从页面缓存返回后，旧账号不能继续查看或提交预览。 */
 function currentAccount() {
-  if ((props.source || enabled.value) && owner && getMainAccessToken() === owner && cloudSyncState.userId) return true
+  // 同一会话刷新能力时允许保留已打开的原文，不能把短暂的空策略当成换号。
+  if (owner && aiOwner() === owner && cloudSyncState.userId) return true
   close()
-  enabled.value = false
   return false
 }
 
 window.addEventListener('storage', currentAccount)
 window.addEventListener('pageshow', currentAccount)
+watch(deskAccess, currentAccount, { flush: 'sync' })
 watch([enabled, () => props.handoffId], ([allowed, id], _, onCleanup) => {
   if (allowed && id && handoff) {
-    onCleanup(handoff.register(id, () => owner === getMainAccessToken() && cloudSyncState.userId ? props.card : undefined))
+    onCleanup(handoff.register(id, () => owner === aiOwner() && cloudSyncState.userId ? props.card : undefined))
   }
 }, { flush: 'sync' })
 onUnmounted(() => {
@@ -249,7 +235,7 @@ function openDraft() {
   const source = props.source?.()
   if (props.source) {
     if (!source || !targets.value.length) return
-    owner = getMainAccessToken()
+    owner = aiOwner()
     // 没有唯一目标时，默认日期用今天，避免等用户选卡后擅自改动已经生成的日期。
     destinationId.value = targets.value.length === 1 ? targets.value[0].id : ''
     handoffDate.value = destination.value?.date ?? browserCalendar(new Date(), destination.value?.timing?.timezone).local_date

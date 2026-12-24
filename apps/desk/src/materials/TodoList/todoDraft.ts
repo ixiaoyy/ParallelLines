@@ -1,4 +1,4 @@
-import { getApiBase } from '@/parallellines/cloudSync'
+import { postWorkspaceAi } from '@/parallellines/workspaceAi'
 
 import { clockPattern, entries, occurs, planIssue, repeats, validAlarm, validDate, type DraftRow, type Repeat, type Timing, type TodoMap } from './schedule'
 
@@ -58,13 +58,11 @@ const errors: Record<string, string> = {
 
 /** 单次请求草稿，错误不重试；返回值只允许用户编辑，不能直接写入组件。 */
 export async function requestTodoDraft(
-  token: string, text: string, selectedDate: string, signal: AbortSignal, timing?: Timing,
+  owner: string, text: string, selectedDate: string, signal: AbortSignal, timing?: Timing,
 ): Promise<DraftRow[]> {
-  const response = await fetch(getApiBase() + '/workspace/ai/todo-draft', {
-    method: 'POST', cache: 'no-store', redirect: 'error', signal,
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, selected_date: selectedDate, ...browserCalendar(new Date(), timing?.timezone) }),
-  })
+  const response = await postWorkspaceAi('todo-draft', owner, JSON.stringify({
+    text, selected_date: selectedDate, ...browserCalendar(new Date(), timing?.timezone),
+  }), signal)
   if (response.status === 401) throw new Error('登录已失效，请重新登录')
   const data = await response.json()
   if (!response.ok) throw new Error(errors[data?.error?.code] || '暂时无法解析，请稍后再试')

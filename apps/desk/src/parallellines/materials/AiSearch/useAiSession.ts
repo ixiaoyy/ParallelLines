@@ -1,21 +1,21 @@
 import { nextTick, ref, watch, type Ref } from 'vue'
-import { getMainAccessToken } from '../../cloudSync'
+import { aiOwner, deskAccess } from '../../deskAccess'
+import { AiAccessError } from '../../workspaceAi'
 import { AiSearchError, streamAiAnswer, type AiExchange } from './stream'
 
 interface AiSessionOptions {
   activeMode: Ref<string>
   queryText: Ref<string>
   inputRef: Ref<HTMLInputElement | undefined>
-  refreshImagePolicy: () => Promise<void>
   discardVoiceDraft: () => void
   cancelVoice: () => void
   clearOcr: () => void
-  clearOcrForToken: (token: string | null) => void
+  clearOcrForToken: (owner: string | null) => void
   clearSpeechDraftFlag: () => void
 }
 
 export function useAiSession({
-  activeMode, queryText, inputRef, refreshImagePolicy, discardVoiceDraft,
+  activeMode, queryText, inputRef, discardVoiceDraft,
   cancelVoice, clearOcr, clearOcrForToken, clearSpeechDraftFlag
 }: AiSessionOptions) {
   const aiResponseVisible = ref(false)
@@ -32,8 +32,8 @@ export function useAiSession({
   const followUp = ref(false)
   let lastExchange: AiExchange | null = null
   let controller: AbortController | null = null
-  let aiToken: string | null = null
-  let lastAuthToken = getMainAccessToken()
+  let answerOwner: string | null = null
+  let lastOwner = aiOwner()
 
   /** 追问只带最近一次完整回答；关闭页面或变更登录态即丢弃上下文。 */
   const startFollowUp = async () => {
@@ -50,20 +50,20 @@ export function useAiSession({
   }
 
   const resetAiSession = () => {
-    const currentToken = getMainAccessToken()
-    clearOcrForToken(currentToken)
-    if (currentToken !== lastAuthToken) {
-      lastAuthToken = currentToken
-      void refreshImagePolicy()
+    const currentOwner = aiOwner()
+    clearOcrForToken(currentOwner)
+    if (currentOwner !== lastOwner) {
+      if (lastOwner && activeMode.value === 'ai') queryText.value = ''
+      lastOwner = currentOwner
       discardVoiceDraft()
       cancelVoice()
     }
-    if (!aiToken || currentToken === aiToken) return
+    if (!answerOwner || currentOwner === answerOwner) return
     controller?.abort()
     clearOcr()
     cancelVoice()
     controller = null
-    aiToken = null
+    answerOwner = null
     lastExchange = null
     aiPending.value = aiComplete.value = followUp.value = aiResponseVisible.value = false
     aiLoginVisible.value = false
@@ -71,17 +71,22 @@ export function useAiSession({
     aiAnswer.value = aiStatus.value = queryText.value = ''
   }
 
+  // 本页 Cookie 接续也可能发现换号，不依赖其他标签页才会触发的 storage 事件。
+  watch(deskAccess, resetAiSession, { flush: 'sync' })
+
   /** 通过主站发起一次付费流，状态提示只针对本次提交，并保留失败草稿。 */
   const runAi = async (prompt: string, screenshotText = '', imageDataUrl?: string) => {
     if (controller) return
+    const changed = lastOwner && lastOwner !== aiOwner()
     resetAiSession()
+    if (changed) return
     queryText.value = prompt
-    const token = getMainAccessToken()
-    if (!token) {
+    const owner = aiOwner()
+    if (!owner) {
       aiLoginVisible.value = true
       return
     }
-    aiToken = token
+    answerOwner = owner
     const request = new AbortController()
     controller = request
     const timer = window.setTimeout(() => request.abort(), 115_000)
@@ -95,7 +100,7 @@ export function useAiSession({
       const fullPrompt = screenshotText
         ? prompt + '\n\n以下为本机 OCR 识别出的截图文字，可能有识别误差：\n' + screenshotText
         : prompt
-      await streamAiAnswer(token, fullPrompt, previous, request.signal, text => {
+      await streamAiAnswer(owner, fullPrompt, previous, request.signal, text => {
         aiAnswer.value += text
         aiStatus.value = ''
       }, imageDataUrl)
@@ -107,17 +112,21 @@ export function useAiSession({
       followUp.value = false
     } catch (error) {
       if (controller !== request) return
-      if (getMainAccessToken() !== token) {
+      if (aiOwner() !== owner) {
         resetAiSession()
         return
       }
+      if (aiStatus.value === '已停止') return
+      if (error instanceof AiAccessError && !error.loginRequired) {
+        aiStatus.value = error.message
+        return
+      }
       const code = error instanceof AiSearchError ? error.code : 'workspace_ai_interrupted'
-      if (code === 'workspace_ai_session_invalid') {
+      if (code === 'workspace_ai_session_invalid' || error instanceof AiAccessError) {
         aiResponseVisible.value = false
         aiLoginVisible.value = true
         return
       }
-      if (aiStatus.value === '已停止') return
       aiStatus.value = ({
         workspace_ai_insufficient_quota: '请联系管理员开通 AI 额度',
         workspace_ai_account_unbound: '请先绑定 New API 钱包',

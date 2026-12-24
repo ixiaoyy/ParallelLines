@@ -4,7 +4,8 @@ import draggable from 'vuedraggable'
 import { ElColorPicker, ElNotification } from 'element-plus'
 import { useStore } from '@/store'
 import { uid } from '@/utils'
-import { getMainAccessToken } from '../../cloudSync'
+import { aiOwner } from '../../deskAccess'
+import { useWorkspaceAiPolicy } from '../../workspaceAi'
 import { clearRecentLinks, parseDirectUrl, readRecentLinks, recordRecentLink, type OmniResultEntry, pendulumShortcut, popularSearchShortcuts, siteShortcuts, toolShortcuts } from '../../shortcutCatalog'
 import { searchDeskEntries } from '../../deskEntrySearch'
 import { loadPublicSearchCatalog, publicSearchCatalog } from '../../publicShortcutCatalog'
@@ -98,24 +99,9 @@ export default defineComponent({
     )
 
     const draftKey = 'pl_desk_ai_auth_draft:' + (props.element?.i || '')
-    const canAskImage = ref(false)
+    const policy = props.element?.i === 'preview-only' ? ref(null) : useWorkspaceAiPolicy()
+    const canAskImage = computed(() => visionIsAvailable(policy.value))
     const preparingImage = ref(false)
-    let imagePolicyRequest: AbortController | null = null
-
-    const refreshImagePolicy = async () => {
-      imagePolicyRequest?.abort()
-      canAskImage.value = false
-      const token = getMainAccessToken()
-      if (!token || props.element?.i === 'preview-only') return
-      const request = new AbortController()
-      imagePolicyRequest = request
-      const timeout = window.setTimeout(() => request.abort(), 6000)
-      try {
-        const available = await visionIsAvailable(token, request.signal)
-        if (!request.signal.aborted && token === getMainAccessToken()) canAskImage.value = available
-      } catch { /* Keep local image tools and ordinary search available. */ }
-      finally { window.clearTimeout(timeout) }
-    }
 
     const voiceDraft = ref<string | null>(null)
     const showVoiceHelp = ref(false)
@@ -301,7 +287,6 @@ export default defineComponent({
       activeMode,
       queryText,
       inputRef,
-      refreshImagePolicy,
       discardVoiceDraft,
       cancelVoice,
       clearOcr,
@@ -419,13 +404,13 @@ export default defineComponent({
 
     const submitImage = async (text: string) => {
       const file = screenshotFile.value
-      const token = getMainAccessToken()
-      if (!file || !token) return
+      const owner = aiOwner()
+      if (!file || !owner) return
       preparingImage.value = true
       mediaStatus.value = ''
       try {
         const image = await prepareVisionImage(file)
-        if (file !== screenshotFile.value || token !== getMainAccessToken() || !canAskImage.value) return
+        if (file !== screenshotFile.value || owner !== aiOwner() || !canAskImage.value) return
         clearDirectResult()
         activeMode.value = 'ai'
         await runAi(text || '请帮我看一下这张图', '', image)
@@ -448,12 +433,12 @@ export default defineComponent({
         mediaStatus.value = '请先选择填入听写结果，或丢弃草稿。'
         return
       }
-      if (clearOcrForToken(getMainAccessToken())) {
+      if (clearOcrForToken(aiOwner())) {
         mediaStatus.value = '登录状态已变化，请重新添加截图'
         return
       }
       if (overridePrompt === undefined && !explicitEngine && screenshotFile.value && !hasOcrText.value) {
-        if (!canAskImage.value || !getMainAccessToken()) {
+        if (!canAskImage.value || !aiOwner()) {
           mediaStatus.value = '首页原图搜索暂未开放。不会改搜文字，也不会上传图片。'
           return
         }
@@ -492,7 +477,7 @@ export default defineComponent({
       }
 
       // 仅当用户主动在设置中开启时才自动沉淀为快捷入口（默认关闭）
-      if (!screenshotText && autoSaveSearchToShortcut.value && activeMode.value === 'ai' && !followUp.value && getMainAccessToken()) {
+      if (!screenshotText && autoSaveSearchToShortcut.value && activeMode.value === 'ai' && !followUp.value && aiOwner()) {
         const exists = shortcuts.value.some((s) => s.prompt === text)
         if (!exists) {
           shortcuts.value.push({
@@ -595,7 +580,6 @@ export default defineComponent({
       inputRef.value?.select()
     }
     onMounted(() => {
-      void refreshImagePolicy()
       window.addEventListener('pointerdown', handleOutsidePointerDown)
       window.addEventListener('keydown', handleGlobalKeyDown)
       window.addEventListener('click', closeDropdown)
@@ -614,7 +598,6 @@ export default defineComponent({
       }
     })
     onUnmounted(() => {
-      imagePolicyRequest?.abort()
       clearOcr()
       cancelVoice()
       disposeAiSession()

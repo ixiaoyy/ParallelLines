@@ -1,4 +1,5 @@
-import { getApiBase, getMainAccessToken } from '../../cloudSync'
+import { aiOwner } from '../../deskAccess'
+import { postWorkspaceAi } from '../../workspaceAi'
 
 export interface AiExchange {
   prompt: string
@@ -40,23 +41,16 @@ async function readImageErrorCode(response: Response): Promise<string> {
 
 /** 发起一次受控流式请求；仅在收到 done 后视为成功，不自动重试付费调用。 */
 export async function streamAiAnswer(
-  token: string, prompt: string, previous: AiExchange | null, signal: AbortSignal,
+  owner: string, prompt: string, previous: AiExchange | null, signal: AbortSignal,
   onText: (text: string) => void,
   imageDataUrl?: string,
 ): Promise<void> {
-  const response = await fetch(getApiBase() + '/workspace/ai/stream', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({
-      prompt,
-      ...(previous ? { previous } : {}),
-      ...(imageDataUrl ? { image_data_url: imageDataUrl } : {}),
-    }),
-    cache: 'no-store',
-    redirect: 'error',
-    signal,
-  })
-  if (getMainAccessToken() !== token) {
+  const response = await postWorkspaceAi('stream', owner, JSON.stringify({
+    prompt,
+    ...(previous ? { previous } : {}),
+    ...(imageDataUrl ? { image_data_url: imageDataUrl } : {}),
+  }), signal)
+  if (aiOwner() !== owner) {
     await response.body?.cancel()
     throw new AiSearchError('account_changed')
   }
@@ -85,7 +79,7 @@ export async function streamAiAnswer(
     // 网络分块不等于事件边界；按服务端空行分帧，仅消费定义过的纯文本事件。
     while (!signal.aborted) {
       const { value, done } = await reader.read()
-      if (getMainAccessToken() !== token) throw new AiSearchError('account_changed')
+      if (aiOwner() !== owner) throw new AiSearchError('account_changed')
       if (signal.aborted) throw interrupted()
       if (done) break
       pending += decoder.decode(value, { stream: true })

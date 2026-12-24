@@ -1,6 +1,12 @@
 import { reactive } from 'vue'
+import {
+  SESSION_KEYS, deskAccess, getApiBase, getMainAccessToken, installDeskAccess,
+  publishDeskAccess, renewDeskAccess, ensureAiAccess, suspendDeskAccess,
+} from './deskAccess'
 import { isAllowedMaterial, isSafeHttpOrRelativeUrl } from './security'
 import { sanitizeDeskTheme } from './deskTheme'
+
+export { getApiBase, getMainAccessToken } from './deskAccess'
 
 export const WORKSPACE_SCHEMA_VERSION = 1
 export const MAX_SYNC_CONFIG_BYTES = 128 * 1024
@@ -411,24 +417,8 @@ export function applyCloudConfigToStore(store: any, cloudConfig: Record<string, 
   }
 }
 
-const SESSION_KEYS = ['parallellines.access_token', 'access_token']
-const SESSION_BOOTSTRAP = '/auth/unified/bootstrap'
 const LAYOUT_OWNER_KEY = 'pl_desk_cloud_layout_owner'
 const DRAFT_REVISION_KEY = 'pl_desk_cloud_draft_revision'
-
-/** 读取主站共享登录令牌；权限仍由实际请求的服务端复核。 */
-export function getMainAccessToken(): string | null {
-  try {
-    return window.localStorage.getItem(SESSION_KEYS[0]) || window.localStorage.getItem(SESSION_KEYS[1])
-  } catch {
-    return null
-  }
-}
-
-/** 返回工作台当前环境的主站 API 基址。 */
-export function getApiBase(): string {
-  return (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
-}
 
 export const cloudSyncState = reactive({
   status: 'guest' as CloudSyncStatus,
@@ -472,6 +462,7 @@ function suspendSession() {
   }
   cancelPending()
   verifiedToken = null
+  suspendDeskAccess()
   cloudSyncState.userId = null
   cloudSyncState.username = ''
 }
@@ -485,8 +476,17 @@ function showAccountChanged() {
   setStatus('account_changed', '此浏览器的布局已绑定另一账号。请换回原账号，或用独立浏览器资料同步当前账号。')
 }
 
+let cloudTask: Promise<boolean> | undefined
+
+/** 保留包含接续与重新核验的请求，AI 只等已有任务，不另外触发布局同步。 */
+function runCloudRequest(...args: Parameters<typeof performCloudRequest>) {
+  const task = performCloudRequest(...args)
+  cloudTask = task
+  return task
+}
+
 /** 整次操作只使用已捕获的 token；换号或卸载后不发送后续请求，也不消费旧响应。 */
-async function runCloudRequest(
+async function performCloudRequest(
   store: any,
   token: string,
   action: (request: (path: string, init?: RequestInit) => Promise<Response>, current: () => boolean) => Promise<boolean>,
@@ -502,15 +502,14 @@ async function runCloudRequest(
     return await action(async (path, init) => {
       if (!current()) throw new DOMException('Cloud session changed', 'AbortError')
       const headers = new Headers(init?.headers)
-      // 续发只使用主站 Cookie，不用过期 bearer 迁移或替换身份。
-      if (path !== SESSION_BOOTSTRAP) headers.set('Authorization', 'Bearer ' + token)
+      headers.set('Authorization', 'Bearer ' + token)
       const response = await fetch(getApiBase() + path, {
         ...init,
         headers,
         cache: 'no-store',
         signal: controller.signal,
       })
-      if (path !== SESSION_BOOTSTRAP && current() && response.status === 401) expired = true
+      if (current() && response.status === 401) expired = true
       return response
     }, current)
   } catch {
@@ -521,12 +520,12 @@ async function runCloudRequest(
     if (activeController === controller) {
       activeController = null
       if (getMainAccessToken() !== token) {
-        void initCloudSync(store, recoverExpired)
+        await initCloudSync(store, recoverExpired)
       } else if (expired) {
         // 先保存临时状态并停写，再尝试接续一次；失败的 PUT 不重发。
         suspendSession()
         setStatus('guest', '登录已过期，当前布局已保留')
-        if (recoverExpired) void recoverDeskAccess(store, token)
+        if (recoverExpired) await recoverDeskAccess(store, token)
       }
     }
   }
@@ -542,33 +541,28 @@ function requestRejected(response: Response): boolean {
 
 /** 只为本次失败且未换号的主站会话续发；重读云配置的 401 不再发起第二次续发。 */
 async function recoverDeskAccess(store: any, expiredToken: string): Promise<void> {
-  if (new URL(getApiBase(), window.location.origin).origin !== window.location.origin) return
-  await runCloudRequest(store, expiredToken, async (request, current) => {
-    const response = await request(SESSION_BOOTSTRAP, {
-      method: 'POST',
-      credentials: 'same-origin',
-      redirect: 'error',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ replace: false }),
-    })
-    if (!current() || response.status === 401 || response.status === 404) return false
-    if (!response.ok) throw new Error('Main session temporarily unavailable')
-    const { data } = await response.json()
-    if (!current()) return false
-    if (data?.authenticated !== true || typeof data.subject !== 'string' || !data.subject
-      || data.user?.id !== data.subject || data.token_type !== 'bearer'
-      || typeof data.access_token !== 'string' || !/^[A-Za-z0-9_.-]{1,8192}$/.test(data.access_token)) {
-      throw new Error('Invalid Main session response')
-    }
-    if (!layoutBelongsTo(data.subject)) {
+  await runCloudRequest(store, expiredToken, async (_, current) => {
+    const next = await renewDeskAccess(expiredToken)
+    if (!current() || !next) return false
+    if (!layoutBelongsTo(next.subject)) {
       showAccountChanged()
       return false
     }
-    // 同一凭据没有恢复效果，不再次触发初始化。新凭据由当前操作退出时统一重新核验。
-    if (data.access_token === expiredToken) return false
-    window.localStorage.setItem(SESSION_KEYS[0], data.access_token)
-    return true
+    return installDeskAccess(expiredToken, next)
   }, false)
+}
+
+/** 只在生成前等候云核验。同会话轮换时不重载布局，避免清空弹窗和编辑中的草稿。 */
+export async function prepareAiAccess(owner: string, signal: AbortSignal) {
+  await cloudTask
+  signal.throwIfAborted()
+  if (!deskAccess.value && ['offline', 'error', 'checking'].includes(cloudSyncState.status)) {
+    throw new Error('暂时无法确认登录状态')
+  }
+  const old = verifiedToken
+  const token = await ensureAiAccess(owner, signal, subject => !activeController && layoutBelongsTo(subject))
+  if (token && old && verifiedToken === old && token === getMainAccessToken()) verifiedToken = token
+  return token
 }
 
 function applySnapshot(store: any, snapshot: WorkspaceSnapshot) {
@@ -615,10 +609,17 @@ export async function initCloudSync(store: any, recoverExpired = true): Promise<
   setStatus('checking', '正在检查主站云配置…')
   await runCloudRequest(store, token, async (request, current) => {
     const me = await request('/auth/me')
-    if (!current() || requestRejected(me)) return false
+    if (!current()) return false
+    if (requestRejected(me)) {
+      // 主站资料接口暂不可用时仍允许独立搜索请求，401 则必须先走会话接续。
+      if (me.status >= 500) publishDeskAccess(token)
+      return false
+    }
     const { data: user } = await me.json()
     if (!current()) return false
     if (!user || typeof user.id !== 'string' || !user.id) {
+      // 登录已通过但资料不能用作布局归属；独立搜索仍由 AI 接口核验原凭据。
+      publishDeskAccess(token)
       setStatus('error', '无法确认当前账号，已暂停云同步')
       return false
     }
@@ -629,6 +630,7 @@ export async function initCloudSync(store: any, recoverExpired = true): Promise<
     // 先建立本地归属，再允许加载或提交布局；不修改已有本地布局与私密物料。
     window.localStorage.setItem(LAYOUT_OWNER_KEY, user.id)
     layoutOwner = user.id
+    publishDeskAccess(token, user.id)
     const resume = heldState
     if (resume) {
       setStatus(resume.status, resume.message)
