@@ -146,6 +146,10 @@
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'resize'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">核对目标后手动开始。保留原图，逐张查看实际像素与大小。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'resumeFit'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">只在本机使用简历和岗位要求。原件不变，不评分，不调用模型。</span>
