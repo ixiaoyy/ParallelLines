@@ -1,4 +1,6 @@
-import { getApiBase } from '@/parallellines/cloudSync'
+import { nextTick } from 'vue'
+import { cloudSyncState, getApiBase, prepareAiAccess as prepareDeskAccess } from '@/parallellines/cloudSync'
+import { aiOwner as deskOwner, deskAccess, getMainAccessToken } from '@/parallellines/deskAccess'
 import type { WeatherCity } from '@/parallellines/materials/WeatherCard/weather'
 
 export type CitySource = 'ip' | 'browser' | 'manual'
@@ -46,20 +48,37 @@ function isSnapshot(value: unknown): value is AccountCity {
     typeof c.location_updated_at === 'string' && Number.isFinite(Date.parse(c.location_updated_at))
 }
 
-/** 使用发起时的主站凭据读取或条件更新本人城市，失败交由用户重读，不自动重发写请求。 */
-export async function requestAccountCity(token: string, signal: AbortSignal, update?: Update) {
+/** 只在账号城市请求发出前接续；owner 是发起时的会话标识，不能用作请求凭据。 */
+export async function requestAccountCity(owner: string, signal: AbortSignal, update?: Update) {
+  // 时钟可能先于父组件挂载，等同轮工作台初始化登记核验任务后再取有效凭据。
+  await nextTick()
+  const prepared = await prepareDeskAccess(owner, signal)
+  signal.throwIfAborted()
+  // 布局绑定别的账号时，城市仍由独立的本人接口鉴权；不允许换用其他账号的凭据。
+  const token = cloudSyncState.status === 'account_changed' ? getMainAccessToken() : prepared
+  if (!token || owner !== deskOwner() || token !== getMainAccessToken()) {
+    throw new CitySyncError('登录已过期，请重新登录后再同步。')
+  }
   const headers = new Headers({ Authorization: 'Bearer ' + token })
   if (update) headers.set('Content-Type', 'application/json')
   const response = await fetch(getApiBase() + '/users/me/city', {
     method: update ? 'PUT' : 'GET', headers, signal, redirect: 'error',
     cache: 'no-store', credentials: 'omit', body: update && JSON.stringify(update)
   })
-  if (response.status === 401) throw new CitySyncError('登录已过期，请重新登录后再同步。')
+  if (response.status === 401) {
+    // 只标记被拒的那枚凭据，等用户主动重读时再核验，绝不重放已发出的 PUT。
+    if (deskAccess.value?.token === token) deskAccess.value.expiresAt = 0
+    throw new CitySyncError('登录凭据已失效，请重新读取城市。')
+  }
   if (response.status === 409) throw new CitySyncError('其他设备已修改城市，请重新读取。')
   if (!response.ok) throw new CitySyncError(update ? '城市同步未确认，请重新读取。' : '暂时无法读取账号城市。')
   const body: unknown = await response.json()
   if (!body || typeof body !== 'object' || !('data' in body) || !isSnapshot(body.data)) {
     throw new CitySyncError('账号城市数据不完整，请重新读取。')
+  }
+  const current = deskAccess.value
+  if (owner !== deskOwner() || (current?.subject && current.subject !== body.data.user_id)) {
+    throw new CitySyncError('账号已变化，请重新读取城市。')
   }
   return body.data
 }

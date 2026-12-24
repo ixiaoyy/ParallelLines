@@ -2,10 +2,12 @@ import {useEffect,useRef,useState,type ChangeEvent} from 'react';
 import UI from './UI';
 import {useStore} from '../store';
 import {TreeMorphState} from '../types';
-import {addItem,removeItem,setAccepting,issue,type Draft} from '../utils/sharedTree';
+import {addItem,removeItem,setAccepting,issue,WriteUnconfirmed,type Draft} from '../utils/sharedTree';
 import {sharedPlace} from '../utils/wishBranches';
 import {useSharedTree} from '../utils/useSharedTree';
 import InviteLink from './InviteLink';
+import TreeSessionGate from './TreeSessionGate';
+import type {TreeSession} from '../utils/treeSession';
 import PhotoPicker from './PhotoPicker';
 import {TOUCH_LAYOUT} from '../constants';
 
@@ -16,7 +18,12 @@ type PhotoDraft={file:File;url:string|null;status:'loading'|'ready'|'unreadable'
 
 /** 公共页面沿用同一棵三维树；内容以服务端为准，只发送访客明确提交的愿望和照片。 */
 export default function SharedUI({shareId}:{shareId:string}){
- const {tree,access,error,refresh,retry,thumbnails}=useSharedTree(shareId), zh=useStore(s=>s.language==='zh');
+ return <TreeSessionGate key={shareId}>{session=><SharedPanel shareId={shareId} session={session}/>}</TreeSessionGate>;
+}
+
+/** 草稿、临时照片和移除确认只属于当前身份与当前分享链接。 */
+function SharedPanel({shareId,session}:{shareId:string;session:TreeSession}){
+ const {tree,access,error,refresh,retry,thumbnails}=useSharedTree(shareId,session), zh=useStore(s=>s.language==='zh');
  const [text,setText]=useState(''),[busy,setBusy]=useState(false),[problem,setProblem]=useState('');
  const [photo,setPhoto]=useState<PhotoDraft|null>(null),[confirm,setConfirm]=useState(''),[panel,setPanel]=useState<'invite'|'items'>('invite');
  const dlg=useRef<HTMLDialogElement>(null),lock=useRef(false);
@@ -32,7 +39,15 @@ export default function SharedUI({shareId}:{shareId:string}){
  const show=(mode:'invite'|'items')=>{setConfirm('');setPanel(mode);if(!dlg.current?.open)dlg.current?.showModal();};
  const act=async(fn:()=>Promise<void>)=>{
    if(lock.current)return;lock.current=true;setBusy(true);setProblem('');
-   try{await fn();await refresh();}catch(e){setProblem(issue(e));}finally{lock.current=false;setBusy(false);}
+   try{
+     await fn();
+     await refresh();
+   }catch(e){
+     if(session.signal.aborted)return;
+     setProblem(issue(e));
+     // 断网时服务端可能已经提交；回读真实列表，保留原草稿请求号供用户核对。
+     if(e instanceof WriteUnconfirmed)await refresh();
+   }finally{lock.current=false;setBusy(false);}
  };
  function post(source:string|File){
    if(!tree?.accepting || count>=120)return;
@@ -42,7 +57,7 @@ export default function SharedUI({shareId}:{shareId:string}){
        pending.current={source,draft:{request_id:crypto.randomUUID(),place:sharedPlace(tree.items),
          ...(typeof source==='string'?{kind:'card',text:source}:{kind:'photo'})}};
      }
-     await addItem(access,pending.current.draft,typeof source==='string'?undefined:source);
+     await addItem(session,access,pending.current.draft,typeof source==='string'?undefined:source);
      pending.current=null;
      if(typeof source==='string')setText('');else setPhoto(null);
    });
@@ -91,10 +106,10 @@ export default function SharedUI({shareId}:{shareId:string}){
     <ul>{tree?.items.map(i=><li key={i.id} className="tree-shared-item">
       {i.has_photo&&thumbnails[i.id]&&<img src={thumbnails[i.id]} alt="" width="44" height="44" className="h-11 w-11 rounded object-cover"/>}
       <span className="min-w-0 flex-1">{i.has_photo?(zh?'照片':'Photo'):i.sealed?(zh?'未到拆信日':'Sealed letter'):i.text||(zh?'装饰':'Ornament')}</span>
-      {i.can_remove&&<button disabled={busy} onClick={()=>{if(confirm!==i.id){setConfirm(i.id);return;}void act(async()=>{await removeItem(access,i.id);setConfirm('');});}}>
+      {i.can_remove&&<button disabled={busy} onClick={()=>{if(confirm!==i.id){setConfirm(i.id);return;}void act(async()=>{await removeItem(session,access,i.id);setConfirm('');});}}>
       {confirm===i.id?(zh?'确认移除':'Confirm removal'):(zh?'移除':'Remove')}</button>}</li>)}</ul>
     {tree&&!count&&<p>{zh?'树上还没有共同挂上的内容。':'Nothing shared yet.'}</p>}
-    {tree?.can_manage&&<button disabled={busy} onClick={()=>void act(async()=>{await setAccepting(access,!tree.accepting);})}>
+    {tree?.can_manage&&<button disabled={busy} onClick={()=>void act(async()=>{await setAccepting(session,access,!tree.accepting);})}>
       {tree.accepting?(zh?'暂停添加':'Pause contributions'):(zh?'恢复添加':'Resume contributions')}</button>}
     </>}
     {(problem||error)&&<p role="alert">{problem||error} <button onClick={()=>void retry()}>{zh?'刷新':'Refresh'}</button></p>}

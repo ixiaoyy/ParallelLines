@@ -153,6 +153,31 @@ export async function retryPrimaryLogin(): Promise<UnifiedAccess | null> {
   return ensurePrimarySession();
 }
 
+/** 主站不可重放的操作在首次发送前调用。只接续确认时的账号和登录代次，不代发业务请求。 */
+export async function preparePrimarySubmission(subject: string, epoch: string | null): Promise<void> {
+  // 未开启统一登录的主站继续使用原登录协议，不额外发起中央登录请求。
+  if (!UNIFIED_AUTH_ENABLED) return;
+  if (IS_SUBDOMAIN_SITE || !epoch || current?.subject !== subject || current.auth_epoch !== epoch) {
+    throw new UnifiedApiError("identity_changed", "登录状态已变化，请重新打开页面。", 409);
+  }
+
+  // 沿用临期前十秒的余量；已有在途核验时须等它完成，不能抢用旧身份。
+  const generation = authorityGeneration;
+  if (primaryPromise || availability.value !== "authenticated" || !getAccessToken() ||
+      current.expiresAt <= Date.now() + 10_000) {
+    const access = await ensurePrimarySession();
+    if (!access) throw new UnifiedApiError("unified_login_required", "登录已失效，请重新登录。", 401);
+    // 等待中又排入了新一轮跨标签核验时，旧结果不能放行本次提交。
+    if (generation !== authorityGeneration || primaryPromise || access.subject !== subject || access.auth_epoch !== epoch ||
+        current?.subject !== subject || current.auth_epoch !== epoch || getAccessToken() !== access.access_token) {
+      throw new UnifiedApiError("identity_changed", "登录状态已变化，请重新确认。", 409);
+    }
+    if (current.expiresAt <= Date.now() + 10_000) {
+      throw new UnifiedApiError("unified_login_required", "登录即将到期，请重新登录。", 401);
+    }
+  }
+}
+
 export { beginSubdomainLogin, subdomainAuthorizeUrl } from "./protocol";
 
 /** 用隐藏授权帧续发子站凭据；只接收自己帧、当前子站来源和本次 state 的回信。 */

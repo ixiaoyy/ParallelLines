@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { treeVisitor } from './inviteIdentity';
 import { getPhoto, issue, snapshot, type Snapshot } from './sharedTree';
+import type { TreeSession } from './treeSession';
 import { sharedBranches } from './wishBranches';
 
 /** 快照与照片分开同步：单张照片失败不阻挡其他挂件，离开页面时取消在途请求。 */
-export function useSharedTree(share: string) {
+export function useSharedTree(share: string, session: TreeSession) {
   const access = useMemo(() => {
     const visitor = treeVisitor(share);
     return { share, visitor: visitor.id, persistent: visitor.persistent };
@@ -83,7 +84,7 @@ export function useSharedTree(share: string) {
       const c = new AbortController();
       current = c;
       try {
-        const data = await snapshot(access, c.signal);
+        const data = await snapshot(session, access, c.signal);
         if (stopped || c.signal.aborted) return;
         const next = JSON.stringify(data);
         if (next !== signature) {
@@ -130,7 +131,7 @@ export function useSharedTree(share: string) {
       cancelPhotos();
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [access]);
+  }, [access, session]);
   const zh = useStore(s => s.language === 'zh');
   const error = syncError || (photoError ? (zh ? '部分照片暂未加载，其他内容仍会同步。' : 'Some photos could not load. Other items still sync.') : '');
   return { access, tree, error, refresh, retry, thumbnails };

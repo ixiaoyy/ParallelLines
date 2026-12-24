@@ -3,7 +3,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { CloseOutlined, DeleteOutlined, DownloadOutlined, HeartFilled, HeartOutlined, LoadingOutlined, PictureOutlined, ShareAltOutlined } from "@ant-design/icons-vue";
 import { useRoute, useRouter } from "vue-router";
 import { SITE_LINKS } from "@/shared/site/links";
-import { ApiError, apiPost, hasAccessToken } from "@/shared/api/client";
+import { ApiError, apiPost, apiSessionRevision, hasAccessToken } from "@/shared/api/client";
+import { currentUnifiedState, preparePrimarySubmission } from "@/features/auth/unified/session";
+import { UnifiedApiError } from "@/features/auth/unified/api";
 import type { ApiSchema } from "@/shared/api/generated";
 import { createSpaceJournal } from "@/features/space/api";
 import { fantasyById } from "@/features/parallel-life/fantasy";
@@ -38,12 +40,16 @@ const selfReview = ref("");
 const idea = ref(props.work?.idea ?? (fantasy ? "" : props.params?.get("idea")?.slice(0, 240) || ""));
 const scene = ref(fantasy ? "" : props.params?.get("scene")?.slice(0, 240) || "");
 const pending = ref("");
+const checkingSession = ref(false);
 const generating = ref(false);
 const elapsedSeconds = ref(0);
 let waitTimer: number | undefined;
 const error = ref("");
 const message = ref("");
-const quote = ref<ApiSchema<"LifeQuote">>();
+// 本页报价随玩法和登录代次绑定，不把短令牌存进报价或本机图鉴。
+const quote = ref<ApiSchema<"LifeQuote"> & {
+  playId: string; epoch: string | null; revision: number; expiresAt: number;
+}>();
 const continuing = ref(false);
 const sharing = ref(false);
 const published = ref(false);
@@ -130,12 +136,20 @@ async function getQuote() {
   error.value = "";
   pending.value = "正在查询额度";
   try {
+    const playId = props.play.id;
+    const revision = apiSessionRevision.value;
+    // 与服务端 300 秒一次性报价对应，从询价开始保守计时，价格和最终有效性仍由后端裁决。
+    const expiresAt = Date.now() + 300_000;
     const path = "/parallel-life/quote" + (isPortrait ? "?portrait=true" : fantasy ? "?fantasy=" + fantasy.id : "");
     const offer = await apiPost<ApiSchema<"LifeQuote">, object>(path, {}, {
       signal: AbortSignal.any([session.signal, AbortSignal.timeout(15_000)]),
     });
-    if (offer.owner !== props.owner) throw new Error("账号已切换，请刷新页面。");
-    quote.value = offer;
+    if (session.signal.aborted || playId !== props.play.id) return;
+    if (offer.owner !== props.owner || revision !== apiSessionRevision.value) {
+      error.value = "登录状态已变化，请重新询价。";
+      return;
+    }
+    quote.value = { ...offer, playId, revision, expiresAt, epoch: currentUnifiedState().auth_epoch };
   } catch (e) {
     error.value = e instanceof ApiError && e.code !== "request_failed" && e.code !== "life_interrupted"
       ? e.message : "未能获取报价，请重新询价。";
@@ -168,16 +182,33 @@ async function select(file?: Blob) {
   }
 }
 
-/** 一次点击只消费一次报价；失败只能重新询价，成功时先展示、再保存。 */
+/** 用户确认后先锁定输入。核验完成前允许取消，生成一经发出就不再复用该报价。 */
 async function generate() {
-  if (pending.value || !ready.value || !quote.value) return;
+  if (pending.value || !ready.value || !quote.value || session.signal.aborted) return;
   const offer = quote.value;
-  quote.value = undefined;
-  generating.value = true;
-  startWaitTimer();
-  pending.value = isPortrait ? "正在画你的肖像，请留在此页" : "正在穿越，请留在此页";
+  checkingSession.value = true;
+  pending.value = "正在确认登录状态…";
   message.value = error.value = "";
   try {
+    // 已过期的报价直接退回询价；接续期间跨过有效期也不能自动按新价生成。
+    if (Date.now() < offer.expiresAt) await preparePrimarySubmission(offer.owner, offer.epoch);
+    if (session.signal.aborted || !dialog.value?.open || quote.value !== offer || !ready.value) return;
+    if (offer.owner !== props.owner || offer.playId !== props.play.id || offer.revision !== apiSessionRevision.value ||
+        offer.epoch !== currentUnifiedState().auth_epoch || !hasAccessToken()) {
+      quote.value = undefined;
+      error.value = "登录状态或玩法已变化，未提交生成请求。请重新打开。";
+      return;
+    }
+    if (Date.now() >= offer.expiresAt) {
+      quote.value = undefined;
+      error.value = "报价已过期，请重新询价并确认额度。";
+      return;
+    }
+    quote.value = undefined;
+    checkingSession.value = false;
+    generating.value = true;
+    startWaitTimer();
+    pending.value = isPortrait ? "正在画你的肖像，请留在此页" : "正在穿越，请留在此页";
     // 三种输入互斥；幻想续写只发原设定与下一幕，不上传照片或上一次成片。
     const base = { quote_id: offer.quote_id, mode: props.play.id };
     const payload = isPortrait ? {
@@ -195,6 +226,7 @@ async function generate() {
       idea: idea.value.trim(), scene: scene.value.trim(), continuation: continuing.value, universe: card.value?.universe || universe,
     };
     const data = await apiPost<ApiSchema<"LifeResult">, object>("/parallel-life/render", payload, {
+      redirect: "error",
       signal: AbortSignal.any([session.signal, AbortSignal.timeout(110_000)]),
     });
     if (session.signal.aborted) return;
@@ -214,8 +246,21 @@ async function generate() {
     // 猜画像直接展示五官和评价；其他玩法仍先拆包。
     if (!isPortrait && !session.signal.aborted && !unsaved.value) showingFoil.value = true;
   } catch (e) {
+    if (session.signal.aborted) return;
+    if (checkingSession.value) {
+      // 仅临时故障保留原输入和报价，必须由用户再次点击；这里还未发送生成正文。
+      if (e instanceof UnifiedApiError && (e.status === 401 || e.code === "identity_changed")) {
+        quote.value = undefined;
+        error.value = e.message + "未提交生成请求。";
+      } else {
+        error.value = "暂时无法确认登录状态，未提交生成请求。请稍后再试。";
+      }
+      return;
+    }
     // 代理也可能直接返回没有业务错误码的 413；不将请求上限当作原图上限。
-    if (e instanceof ApiError && e.status === 413) {
+    if (e instanceof ApiError && (e.status === 401 || e.code === "identity_changed")) {
+      error.value = "登录状态已变化，系统未重发生成请求。请先核对钱包记录。";
+    } else if (e instanceof ApiError && e.status === 413) {
       error.value = isPortrait ? "画像请求过长，请精简自评。" : fantasy
         ? "创作请求过长，请精简文字。" : "生成请求超过服务大小限制，请缩小照片后重试。";
     } else if (e instanceof ApiError && e.code === "workspace_ai_invalid_image") {
@@ -229,6 +274,7 @@ async function generate() {
     }
   } finally {
     stopWaitTimer();
+    checkingSession.value = false;
     generating.value = false;
     pending.value = "";
   }
@@ -336,9 +382,12 @@ async function discard() {
   }
 }
 
-/** 在途操作不能意外关闭，保存失败时保留下载机会。 */
+/** 只在尚未提交的核验阶段允许取消；不打断其他页面共用的登录接续。 */
 function close() {
-  if (!pending.value && (!unsaved.value || window.confirm("作品尚未保存，仍要关闭吗？"))) emit("close");
+  if (pending.value && !checkingSession.value) return;
+  if (unsaved.value && !window.confirm("作品尚未保存，仍要关闭吗？")) return;
+  session.abort();
+  emit("close");
 }
 </script>
 
@@ -351,7 +400,7 @@ function close() {
     <LifeFoil v-if="showingFoil && result" :work="result" @selectstart.prevent @done="showingFoil = false"
       @failed="showingFoil = false; message = '当前设备无法展示 3D 闪卡，已保留成片。'" />
     <section v-else>
-      <button class="life-close" aria-label="关闭" :disabled="!!pending" @click="close"><CloseOutlined /></button>
+      <button class="life-close" aria-label="关闭" :disabled="!!pending && !checkingSession" @click="close"><CloseOutlined /></button>
       <div v-if="result || photo" class="life-frame">
         <img :src="result?.image || photo" :alt="result ? '生成作品' : '参考照'" />
         <small v-if="!result">参考照</small>
@@ -421,7 +470,7 @@ function close() {
           <button v-if="!quote && !pending" class="life-secondary" @click="getQuote">重新询价</button>
           <button v-else class="life-primary" :disabled="!!pending || !quote" @click="generate">
             <template v-if="generating"><LoadingOutlined /> 生成中（{{ elapsedSeconds }}s）</template>
-            <template v-else>{{ quote ? '生成画像 · 预计 ' + quote.quota.toLocaleString() + ' 额度' : pending }}</template>
+            <template v-else>{{ pending || (quote ? '生成画像 · 预计 ' + quote.quota.toLocaleString() + ' 额度' : '') }}</template>
           </button>
         </PortraitQuiz>
         <template v-else>

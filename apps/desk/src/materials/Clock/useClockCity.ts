@@ -1,11 +1,19 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { cloudSyncState, getApiBase, getMainAccessToken } from '@/parallellines/cloudSync'
+import { cloudSyncState, getApiBase } from '@/parallellines/cloudSync'
+import { aiOwner as deskOwner, deskAccess, getMainAccessToken } from '@/parallellines/deskAccess'
 import { readWeatherCity, weatherCityById, type WeatherCity } from '@/parallellines/materials/WeatherCard/weather'
 import { cityPreference, CitySyncError, requestAccountCity, type AccountCity, type CitySource } from './accountCity'
 
 const CITY_KEY = 'pl_desk_clock_city_v1'
 const LOCATION_TIMEOUT = 12000
 class BrowserLocationError extends Error {}
+
+/** null 为真正游客；仍有旧凭据但会话已被拒绝时，不能认领账号或游客的偏好。 */
+function cityOwner(): string | null | undefined {
+  if (!getMainAccessToken()) return null
+  if (!deskAccess.value && cloudSyncState.userId) return undefined
+  return deskOwner() ?? undefined
+}
 
 /** 仅用户主动点击时询问一次；在浏览器内降为约 0.1 度的网格，不保留设备坐标。 */
 function browserArea(signal: AbortSignal) {
@@ -41,13 +49,15 @@ export function useClockCity() {
   const syncBusy = ref(false)
   const syncError = ref('')
   const sessionVersion = ref(0)
-  let token = getMainAccessToken()
+  // 城市和在途结果归属于本页会话，不绑定某一次签发的短令牌。
+  let sessionOwner = cityOwner()
   let active: AbortController | undefined
   let sync: AbortController | undefined
 
   /** 只有确认过账号归属才使用专属键，登录态尚未核实时禁止读写游客偏好。 */
   function localKey() {
-    if (!token) return CITY_KEY
+    if (sessionOwner === null) return CITY_KEY
+    if (!sessionOwner) return null
     return account.value ? CITY_KEY + ':' + account.value.user_id : null
   }
 
@@ -83,16 +93,17 @@ export function useClockCity() {
 
   /** 读写串行；换号即丢弃旧响应。无论请求还是解析失败都不把同步状态误报为成功。 */
   async function withAccount(task: (owner: string, signal: AbortSignal) => Promise<void>) {
-    if (!token || token !== getMainAccessToken() || sync) return
+    const owner = sessionOwner
+    if (!owner || owner !== cityOwner() || sync) return
     const controller = new AbortController()
     sync = controller
     syncBusy.value = true
     syncError.value = ''
     const timer = setTimeout(() => controller.abort(), 12000)
     try {
-      await task(token, controller.signal)
+      await task(owner, controller.signal)
     } catch (error) {
-      if (sync !== controller || token !== getMainAccessToken()) return
+      if (sync !== controller || owner !== cityOwner()) return
       syncError.value = error instanceof CitySyncError ? error.message : '城市同步未完成，请重新读取。'
     } finally {
       clearTimeout(timer)
@@ -116,13 +127,14 @@ export function useClockCity() {
       const place = mode === 'save' && result
         ? (result.country ? result : await weatherCityById(result.id, signal))
         : null
-      if (signal.aborted || getMainAccessToken() !== owner) return
+      if (signal.aborted || cityOwner() !== owner) return
       const next = await requestAccountCity(owner, signal, {
         expected_updated_at: previous.city?.location_updated_at ?? null,
         city: place ? cityPreference(place, method) : null
       })
       signal.throwIfAborted()
-      if (getMainAccessToken() !== owner || previous.user_id !== next.user_id) return
+      if (cityOwner() !== owner) return
+      if (previous.user_id !== next.user_id) throw new CitySyncError('账号已变化，请重新读取城市。')
       account.value = next
       if (place) city.value = place
       // 清除不会恢复任何旧偏好；仅关闭时可继续在本机查看当前城市。
@@ -146,7 +158,7 @@ export function useClockCity() {
 
   /** 更新本页；只有已显式开启同步才把主动切换和新的自动结果写入账号。 */
   function selectCity(result: WeatherCity, method: CitySource = 'manual') {
-    if (token !== getMainAccessToken()) return
+    if (sessionOwner !== cityOwner()) return
     const wasFixed = fixed.value
     cancelLocation()
     city.value = result
@@ -162,7 +174,7 @@ export function useClockCity() {
 
   /** 首访无正文；主动重新定位才传网格。总超时包含用户等待、连接和读取响应。 */
   async function locate(browser: boolean) {
-    if (syncBusy.value || token !== getMainAccessToken()) return
+    if (syncBusy.value || sessionOwner !== cityOwner()) return
     cancelLocation()
     const controller = new AbortController()
     active = controller
@@ -186,7 +198,7 @@ export function useClockCity() {
         locationError.value = '未能识别附近城市，请手动选择。'
         return
       }
-      if (token !== getMainAccessToken()) return
+      if (sessionOwner !== cityOwner()) return
       selectCity(match, browser ? 'browser' : 'ip')
       return true
     } catch (error) {
@@ -208,11 +220,11 @@ export function useClockCity() {
     cancelLocation()
     locationError.value = saveWarning.value = syncError.value = ''
     const version = sessionVersion.value
-    if (token) {
+    if (sessionOwner) {
       await withAccount(async (owner, signal) => {
         const snapshot = await requestAccountCity(owner, signal)
         signal.throwIfAborted()
-        if (getMainAccessToken() !== owner) return
+        if (cityOwner() !== owner) return
         account.value = snapshot
         const saved = snapshot.city
         if (!saved) {
@@ -227,22 +239,26 @@ export function useClockCity() {
         // 账号只保存编号和地名；其他设备按编号恢复城市中心，不按同名首条猜测。
         const place = await weatherCityById(saved.city_id, signal)
         signal.throwIfAborted()
-        if (getMainAccessToken() !== owner) return
+        if (cityOwner() !== owner) return
         city.value = { ...place, name: saved.city_name }
         saveLocal()
       })
+    } else if (sessionOwner === undefined) {
+      // 接续发现换号时磁盘上可能仍是旧凭据，不能读取旧账号城市或改写游客偏好。
+      syncError.value = '登录状态已变化，请重新登录后再同步。'
+      return
     } else {
       restoreLocal()
     }
-    if (version !== sessionVersion.value || token !== getMainAccessToken()) return
+    if (version !== sessionVersion.value || sessionOwner !== cityOwner()) return
     if (!fixed.value && (!syncError.value || !city.value)) void locate(false)
   }
 
   /** 主站登录、退出及换号期间，先中止旧操作并撤掉界面，再重新确定偏好归属。 */
   function checkSession() {
-    const current = getMainAccessToken()
-    if (token === current) return
-    token = current
+    const current = cityOwner()
+    if (sessionOwner === current) return
+    sessionOwner = current
     sync?.abort()
     sync = undefined
     syncBusy.value = false
@@ -252,7 +268,8 @@ export function useClockCity() {
     void reload()
   }
 
-  watch(() => cloudSyncState.userId, checkSession)
+  // 同页续期不会收到 storage 事件。同一会话继续使用原面板和版本，换号才清理。
+  watch([deskAccess, () => cloudSyncState.userId], checkSession)
   onMounted(() => {
     window.addEventListener('storage', checkSession)
     window.addEventListener('focus', checkSession)
