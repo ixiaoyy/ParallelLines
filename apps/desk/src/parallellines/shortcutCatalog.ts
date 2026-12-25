@@ -10,6 +10,15 @@ export interface ShortcutEntry {
   category: ShortcutCategory
   keywords?: string
   aliases?: readonly string[]
+  catalogFacts?: {
+    description?: string
+    category?: string
+    categorySlug?: string
+    formats?: readonly string[]
+    platforms?: readonly string[]
+    pricing?: string
+    action?: string
+  }
 }
 
 export interface OmniResultEntry {
@@ -106,6 +115,11 @@ export function gameShortcuts(payload: unknown, deduplicate = true): ShortcutEnt
         desc: typeof project.description === 'string' && project.description.trim()
           ? project.description.trim() : categoryName,
         keywords: [project.slug, project.author_name, categoryName].filter(part => typeof part === 'string').join(' '),
+        catalogFacts: {
+          category: categoryName,
+          categorySlug: typeof category.slug === 'string' ? category.slug : undefined,
+          description: typeof project.description === 'string' ? project.description.trim() : undefined,
+        },
         views: typeof project.view_count === 'number' ? project.view_count : 0,
       })
     }

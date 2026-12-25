@@ -113,7 +113,7 @@
           :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt || documentPrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
-          {{ documentPrompt ? '转文档' : screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
+          {{ documentPrompt ? '转文档' : screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : recommendationRequest ? '找入口' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
         </button>
 
         <button
@@ -144,7 +144,9 @@
       </div>
 
       <div v-if="floatingPanelOpen" class="search-floating-layer">
-        <section v-if="fileTask" class="direct-search-result file-result" :aria-label="fileTask.labels.label">
+        <CatalogRecommendations v-if="catalogRecommendation" :result="catalogRecommendation"
+          @edit="closeFilePlan" @retry="retryCatalog" @follow="handleResultClick" />
+        <section v-else-if="fileTask" class="direct-search-result file-result" :aria-label="fileTask.labels.label">
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>

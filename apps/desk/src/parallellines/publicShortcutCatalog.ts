@@ -45,9 +45,24 @@ function parseToolIndex(payload: unknown): ShortcutEntry[] {
       ? toolboxUrl.slice(0, -1) + rawUrl
       : rawUrl)
     if (!url) throw new Error('Invalid toolbox search URL')
+    const metadata = tool as Record<string, unknown>
+    const values = (key: string, allowed: readonly string[]) => {
+      const value = metadata[key]
+      return Array.isArray(value) && value.length > 0 &&
+        value.every(item => typeof item === 'string' && allowed.includes(item))
+        ? value as string[] : undefined
+    }
     return {
       title: tool.title.trim(), url, keywords: tool.keywords.join(' '),
       desc: '', icon: '工', color: '#1d4ed8', category: 'tools',
+      // v1 原字段仍可单独使用；旧产物或未知枚举不会被默认当成可用条件。
+      catalogFacts: {
+        description: typeof metadata.description === 'string' ? metadata.description.trim() : undefined,
+        formats: values('formats', ['online', 'desktop', 'extension']),
+        platforms: values('platforms', ['windows', 'macos', 'linux', 'chrome', 'edge', 'firefox', 'safari']),
+        pricing: typeof metadata.pricing === 'string' && ['free', 'freemium', 'paid'].includes(metadata.pricing) ? metadata.pricing : undefined,
+        action: typeof metadata.action === 'string' && ['online', 'download', 'extension-store'].includes(metadata.action) ? metadata.action : undefined,
+      },
     }
   })
 }

@@ -21,12 +21,14 @@ import { getQuickAnswer } from './quickAnswers'
 import { parseSearchWeather } from './searchWeather'
 import SearchWeatherResult from './SearchWeatherResult.vue'
 import { parseFileTask } from './fileTask'
+import { useCatalogRecommendations } from './useCatalogRecommendations'
 
 import { DEFAULT_SHORTCUTS, useShortcutEditor, type AiShortcutItem } from './useShortcutEditor'
 
 export type { AiShortcutItem } from './useShortcutEditor'
 
 const ScreenshotDocumentDialog = defineAsyncComponent(() => import('./ScreenshotDocumentDialog.vue'))
+const CatalogRecommendations = defineAsyncComponent(() => import('./CatalogRecommendations.vue'))
 
 const ENGINES = [
   { id: 'ai', label: '问 AI', short: '✦', color: '#6366f1', url: '' },
@@ -38,7 +40,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations },
   props: {
     element: {
       type: Object,
@@ -324,6 +326,11 @@ export default defineComponent({
         ? parseFileTask(queryText.value) : null)
     const filePlanVisible = ref(false)
     const fileTask = computed(() => filePlanVisible.value ? fileIntent.value : null)
+    const { recommendationRequest, catalogRecommendation, openRecommendations, closeRecommendations } =
+      useCatalogRecommendations(() => queryText.value, () =>
+        activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value &&
+        !aiPending.value && voiceDraft.value === null && !hasSpeechDraft && !ocrBusy.value &&
+        !documentPrompt.value && !tablePrompt.value && !directInput.value)
     const suggestionsDismissed = ref(false)
     const showingRecentLinks = computed(() => isInputFocused.value && !hasQuery.value && !aiResponseVisible.value && canUseDirectResult.value)
     const displayedResults = computed<OmniResultEntry[]>(() => {
@@ -343,11 +350,12 @@ export default defineComponent({
       !quickVisible.value &&
       !weatherRequest.value &&
       !fileTask.value &&
+      !catalogRecommendation.value &&
       !suggestionsDismissed.value &&
       displayedResults.value.length > 0
     )
     const floatingPanelOpen = computed(() =>
-      Boolean((quickVisible.value && quickAnswer.value) || weatherRequest.value || fileTask.value ||
+      Boolean((quickVisible.value && quickAnswer.value) || weatherRequest.value || fileTask.value || catalogRecommendation.value ||
         showEntryDropdown.value || aiResponseVisible.value)
     )
     const handleInputFocus = () => {
@@ -397,6 +405,7 @@ export default defineComponent({
       weatherRequest.value = null
       quickCopyLabel.value = '复制结果'
       filePlanVisible.value = false
+      closeRecommendations()
     }
     const closeFilePlan = () => {
       dismissFloatingPanels()
@@ -480,6 +489,12 @@ export default defineComponent({
       }
       clearDirectResult()
       if (overridePrompt === undefined && !explicitEngine) {
+        // 找目录是明确的本机操作，不因目录失败或零结果而回退到收费对话。
+        if (recommendationRequest.value) {
+          aiResponseVisible.value = false
+          openRecommendations()
+          return
+        }
         if (fileIntent.value) {
           aiResponseVisible.value = false
           filePlanVisible.value = true
@@ -545,7 +560,7 @@ export default defineComponent({
       // 打开登录弹窗时焦点会移到按钮，拦截同一次回车的默认点击。
       event.preventDefault()
       if (canUseDirectResult.value && !documentPrompt.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value &&
-          (!fileIntent.value || activeResultIndex.value >= 0)) {
+          ((!fileIntent.value && !recommendationRequest.value) || activeResultIndex.value >= 0)) {
         const entry = displayedResults.value[activeResultIndex.value] ??
           (directInput.value ? displayedResults.value[0] : undefined)
         if (entry) {
@@ -694,6 +709,8 @@ export default defineComponent({
       weatherRequest,
       fileIntent,
       fileTask,
+      recommendationRequest,
+      catalogRecommendation,
       closeFilePlan,
       catalogFailed,
       catalogLoading,
