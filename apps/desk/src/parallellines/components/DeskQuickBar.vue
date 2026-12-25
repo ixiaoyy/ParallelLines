@@ -229,11 +229,13 @@
       @meeting="showMyTools = false; showMeetingTemplate = true"
       @weekly="showMyTools = false; showWeeklyReport = true"
       @practice="showMyTools = false; showStudyPractice = true"
-      @product-material="showMyTools = false; showProductMaterial = true" />
+      @product-material="showMyTools = false; showProductMaterial = true"
+      @content-draft="showMyTools = false; showContentDraft = true" />
     <MeetingTemplateDialog v-if="showMeetingTemplate" @close="showMeetingTemplate = false" />
     <WeeklyReportDialog v-if="showWeeklyReport" @close="showWeeklyReport = false" />
     <StudyPracticeDialog v-if="showStudyPractice" @close="showStudyPractice = false" />
     <ProductMaterialDialog v-if="showProductMaterial" @close="showProductMaterial = false" />
+    <ContentDraftDialog v-if="showContentDraft" @close="showContentDraft = false" />
 
     <easy-dialog
       v-model="showSyncDialog"
@@ -342,6 +344,8 @@ const showStudyPractice = ref(false)
 const StudyPracticeDialog = defineAsyncComponent(() => import('../study-practice/StudyPracticeDialog.vue'))
 const showProductMaterial = ref(false)
 const ProductMaterialDialog = defineAsyncComponent(() => import('../product-material/ProductMaterialDialog.vue'))
+const showContentDraft = ref(false)
+const ContentDraftDialog = defineAsyncComponent(() => import('../content-draft/ContentDraftDialog.vue'))
 const emit = defineEmits<{
   (event: 'add-component'): void
   (event: 'toggle-office-pet'): void
