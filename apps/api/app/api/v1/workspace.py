@@ -73,7 +73,7 @@ class _PrivateWorkspaceRoute(APIRoute):
 router = APIRouter(prefix="/workspace", tags=["workspace"], route_class=_PrivateWorkspaceRoute)
 
 
-async def _read_workspace_update(request: Request) -> WorkspaceConfigUpdate:
+async def read_workspace_json(request: Request) -> bytearray:
     """按实际接收字节限制 UTF-8 JSON；解析前不缓存超过上限的请求体。"""
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     content_encoding = request.headers.get("content-encoding", "identity").strip().lower()
@@ -90,7 +90,11 @@ async def _read_workspace_update(request: Request) -> WorkspaceConfigUpdate:
                 body.extend(chunk)
     except TimeoutError:
         raise AppError("workspace_body_timeout", "读取同步请求超时", status_code=408) from None
-    return parse_workspace_update(body)
+    return body
+
+
+async def _read_workspace_update(request: Request) -> WorkspaceConfigUpdate:
+    return parse_workspace_update(await read_workspace_json(request))
 
 
 @router.get(

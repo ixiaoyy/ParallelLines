@@ -66,7 +66,11 @@
             <summary>来源登记和读取时间 · {{ sources.length }} 份</summary>
             <ul class="source-list">
               <li v-for="source in sources" :key="source.id">
-                <a :href="source.url" target="_blank" rel="noopener noreferrer">S{{ source.id }} · {{ source.title }} ↗</a>
+                <div class="between">
+                  <a :href="source.url" target="_blank" rel="noopener noreferrer">S{{ source.id }} · {{ source.title }} ↗</a>
+                  <button v-if="eligible && source.state === 'ready' && source.method === 'github'" type="button"
+                    :disabled="pending" @click="selectSubscription(source.url)">订阅该仓库</button>
+                </div>
                 <p class="muted">{{ readState(source) }} · {{ clock(source.readAt) }}</p>
                 <details v-if="source.state === 'ready' && source.text"><summary>查看原文快照</summary><pre class="source-text">{{ source.text }}</pre></details>
               </li>
@@ -138,17 +142,23 @@
       <p v-if="message" class="notice" role="status">{{ message }}</p>
     </div>
   </dialog>
+  <ResearchSubscriptionsDialog v-if="subscriptionRepository" :initial-repository="subscriptionRepository"
+    @close="subscriptionRepository = ''" />
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { readState } from './researchModel'
-import { researchLimits as limits } from './researchSources'
+import { releaseTarget, researchLimits as limits } from './researchSources'
 import ResearchComparison from './ResearchComparison.vue'
 import { usePublicResearch } from './usePublicResearch'
 
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
+const subscriptionRepository = ref('')
+const ResearchSubscriptionsDialog = defineAsyncComponent(
+  () => import('../research-subscriptions/ResearchSubscriptionsDialog.vue'),
+)
 const review = ref<HTMLElement>()
 const state = usePublicResearch()
 const { scope, sources, reports, active, kind, input, question, terms, followQuestion, followTerms, notes,
@@ -165,6 +175,11 @@ const choices = computed(() => {
     .sort((a,b) => Number(matched.has(b.id)) - Number(matched.has(a.id)))
 })
 const visible = computed(() => choices.value.slice(page.value * 12, (page.value + 1) * 12))
+/** 只交付仓库标识，不传问题、摘录、标题或历史版本的临时内容。 */
+function selectSubscription(url: string) {
+  const target = releaseTarget(url)
+  if (target?.tag) subscriptionRepository.value = target.repo.toLowerCase()
+}
 function clock(value: string) { return value.slice(0,19).replace('T', ' ') + ' UTC' }
 function edit() {
   if (window.confirm('修改问题或来源会清除本次报告与追问。需要保留时请先下载。继续修改？')) clearReports()

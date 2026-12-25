@@ -231,13 +231,16 @@
       @practice="showMyTools = false; showStudyPractice = true"
       @product-material="showMyTools = false; showProductMaterial = true"
       @content-draft="showMyTools = false; showContentDraft = true"
-      @research="showMyTools = false; showResearch = true" />
+      @research="showMyTools = false; showResearch = true"
+      @research-subscriptions="showMyTools = false; showResearchSubscriptions = true" />
     <MeetingTemplateDialog v-if="showMeetingTemplate" @close="showMeetingTemplate = false" />
     <WeeklyReportDialog v-if="showWeeklyReport" @close="showWeeklyReport = false" />
     <StudyPracticeDialog v-if="showStudyPractice" @close="showStudyPractice = false" />
     <ProductMaterialDialog v-if="showProductMaterial" @close="showProductMaterial = false" />
     <ContentDraftDialog v-if="showContentDraft" @close="showContentDraft = false" />
     <PublicResearchDialog v-if="showResearch" @close="showResearch = false" />
+    <ResearchSubscriptionsDialog v-if="showResearchSubscriptions" @close="showResearchSubscriptions = false"
+      @research="showResearchSubscriptions = false; showResearch = true" />
 
     <easy-dialog
       v-model="showSyncDialog"
@@ -350,6 +353,8 @@ const showContentDraft = ref(false)
 const ContentDraftDialog = defineAsyncComponent(() => import('../content-draft/ContentDraftDialog.vue'))
 const showResearch = ref(false)
 const PublicResearchDialog = defineAsyncComponent(() => import('../public-research/PublicResearchDialog.vue'))
+const showResearchSubscriptions = ref(false)
+const ResearchSubscriptionsDialog = defineAsyncComponent(() => import('../research-subscriptions/ResearchSubscriptionsDialog.vue'))
 const emit = defineEmits<{
   (event: 'add-component'): void
   (event: 'toggle-office-pet'): void
