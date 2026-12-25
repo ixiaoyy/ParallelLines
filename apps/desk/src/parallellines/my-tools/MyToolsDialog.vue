@@ -1,6 +1,9 @@
 <template>
   <dialog ref="dialog" class="recipe-dialog" aria-label="我的工具" @close="emit('close')">
     <header><h2>我的工具</h2><button type="button" @click="dialog?.close()">关闭</button></header>
+    <div class="actions" aria-label="内置模板">
+      <button type="button" @click="emit('meeting')">会议整理</button>
+    </div>
     <p v-if="!owner" role="status">当前账号未确认，暂不打开私人工具。</p>
     <template v-else>
       <p>{{ owner === 'guest' ? '访客' : '当前账号' }} · 本机保存。每次重跑都重新选文件，先预览，再手动导出。</p>
@@ -37,7 +40,7 @@ import { cloudSyncState } from '../cloudSync'
 import { currentToolOwner, deleteMyTool,getMyTool,listMyTools,type SavedTool } from './workflowStorage'
 import { launchSheetRecipe } from './myToolsLaunch'
 
-const emit=defineEmits<{close:[]}>()
+const emit=defineEmits<{close:[];meeting:[]}>()
 const dialog=ref<HTMLDialogElement>()
 const owner=ref(currentToolOwner())
 const items=shallowRef<SavedTool[]>([])

@@ -177,15 +177,26 @@ export async function saveCloud() {
 }
 
 /** 只编辑云端内存副本，不经布局的本机持久化插件。 */
-export function changeCloud(fn: (map: TodoMap) => void) {
+function applyCloudChange(fn: (map: TodoMap) => void) {
   if (cloud.busy || !cloud.card || cloud.revision === '0') return false
   const map: TodoMap = JSON.parse(JSON.stringify(cloud.map))
   fn(map)
   cloud.map = map
+  return true
+}
+
+export function changeCloud(fn: (map: TodoMap) => void) {
+  if (!applyCloudChange(fn)) return false
   void saveCloud()
   return true
 }
 
+/** 模板确认后走同一版本化保存。未确认的既有草稿不叠加写入，未收到回执不再次提交。 */
+export async function changeCloudConfirmed(fn: (map: TodoMap) => void): Promise<'saved-cloud' | 'blocked' | 'unknown'> {
+  if (cloud.dirty || cloud.busy || !cloudSyncState.userId || cloud.owner !== cloudSyncState.userId ||
+      !checkedToken(useStore()) || !applyCloudChange(fn)) return 'blocked'
+  return await saveCloud() ? 'saved-cloud' : 'unknown'
+}
 /** 仅显式刷新允许丢弃未同步草稿。 */
 export async function reloadCloud() {
   if (cloud.dirty && !window.confirm('放弃当前页面未同步的修改，加载云端最新清单？')) return

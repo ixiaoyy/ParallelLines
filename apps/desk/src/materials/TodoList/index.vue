@@ -65,7 +65,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, inject, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import dayjs from 'dayjs'
 import { ElNotification } from 'element-plus'
@@ -76,7 +76,10 @@ import TodoQuickAdd from './TodoQuickAdd.vue'
 import TodoTaskItem from './TodoTaskItem.vue'
 import TodoSettings from './TodoSettings.vue'
 import TodoIcon from './TodoIcon.vue'
-import { cloud, changeCloud } from './cloudTodos'
+import { cloud, changeCloud, changeCloudConfirmed } from './cloudTodos'
+import { smartCollectionScope } from '@/parallellines/cloudSync'
+import { todoHandoffKey, type MeetingDestination } from '@/parallellines/todoHandoff'
+import { draftIssues } from './todoDraft'
 import { now } from './reminders'
 import { changeTodos, checked, dayFormat, displayTime, entries, locate, occurs, readTodos,
   toTodo, toggleDone, type Entry, type DraftRow, type Plan, type TodoMap } from './schedule'
@@ -84,6 +87,7 @@ import './todo-ui.scss'
 
 const props = defineProps<{ element: ComponentOptions; componentSetting: Record<string, unknown>; isAction?: boolean }>()
 const store = useStore()
+const meetingHandoff = inject(todoHandoffKey)
 const local = computed(() => readTodos(props.componentSetting.todo))
 const linked = computed(() => !!cloud.card && cloud.revision !== '0' && !props.isAction && props.element.i === cloud.card)
 const timing = computed(() => linked.value ? cloud.prefs : undefined)
@@ -208,13 +212,49 @@ function update(fn: (map: TodoMap) => void) {
 
 /** 所有已勾选的日期一起保存，维持同时间的预览顺序。 */
 function saveDraft(rows: DraftRow[]) {
-  if (!rows.length || !update(data => {
-    for (const row of [...rows].reverse()) (data[row.date] ??= []).unshift(toTodo(row))
-  })) return false
+  if (!rows.length || !update(data => appendDrafts(data, rows))) return false
   selectDay(rows[0].date)
   if (!linked.value) ElNotification({ title: '已添加 ' + rows.length + ' 条待办', type: 'success' })
   return true
 }
+
+function appendDrafts(data: TodoMap, rows: DraftRow[]) {
+  for (const row of [...rows].reverse()) (data[row.date] ??= []).unshift(toTodo(row))
+}
+
+/** 只登记当前桌面的真实待办卡。绑定状态未确认时不能把原云清单当作本机清单写入。 */
+function meetingTarget(): MeetingDestination | undefined {
+  let account: ReturnType<typeof smartCollectionScope>
+  try { account = smartCollectionScope() } catch { return undefined }
+  const element = props.element
+  if (!account?.canReadSources || props.isAction || !element.i || element.refresh || !element.componentSetting ||
+      (cloud.card === element.i && !linked.value)) return undefined
+  const scopeKey = account.owner
+  const kind = linked.value ? 'cloud' : 'local'
+  return {
+    kind, date: selectedDate.value, existing: map.value, timing: timing.value,
+    writable: kind === 'local' || (!cloud.busy && !cloud.dirty),
+    async save(items) {
+      let current: ReturnType<typeof smartCollectionScope>
+      try { current = smartCollectionScope() } catch { return 'blocked' }
+      const card = (element.position === 1 ? store.list : store.affix).find(item => item.i === element.i)
+      if (!current?.canReadSources || current.owner !== scopeKey || card !== element || element !== props.element ||
+          kind !== (linked.value ? 'cloud' : 'local') || (cloud.card === element.i && !linked.value)) return 'blocked'
+      const chosen = items.filter(row => row.selected).map(row => ({...row,timing:timing.value}))
+      if (!chosen.length || chosen.length > 10 || draftIssues(chosen,map.value,Date.now()).some(Boolean)) return 'blocked'
+      if (kind === 'cloud') {
+        const status = await changeCloudConfirmed(data => appendDrafts(data, chosen))
+        if (status === 'saved-cloud' && card === props.element) selectDay(chosen[0].date)
+        return status
+      }
+      return saveDraft(chosen) ? 'saved-local' : 'blocked'
+    },
+  }
+}
+
+watch(() => props.isAction ? undefined : props.element.i, (id, _, onCleanup) => {
+  if (id && id !== 'preview-only' && meetingHandoff) onCleanup(meetingHandoff.registerMeeting(id,meetingTarget))
+}, { immediate:true,flush:'sync' })
 
 /** 修改必须落在原记录，避免其他页面刷新后按旧下标覆盖。 */
 function save(plan: Plan, e?: Entry) {

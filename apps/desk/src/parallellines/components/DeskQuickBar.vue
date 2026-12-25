@@ -225,7 +225,9 @@
 
     <!-- 云同步与冲突处理弹窗 -->
     <SmartCollectionDialog v-if="showSmartCollection" @close="showSmartCollection = false" />
-    <MyToolsDialog v-if="showMyTools" @close="showMyTools = false" />
+    <MyToolsDialog v-if="showMyTools" @close="showMyTools = false"
+      @meeting="showMyTools = false; showMeetingTemplate = true" />
+    <MeetingTemplateDialog v-if="showMeetingTemplate" @close="showMeetingTemplate = false" />
 
     <easy-dialog
       v-model="showSyncDialog"
@@ -326,6 +328,8 @@ const showSmartCollection = ref(false)
 const SmartCollectionDialog = defineAsyncComponent(() => import('./smart-collection/SmartCollectionDialog.vue'))
 const showMyTools = ref(false)
 const MyToolsDialog = defineAsyncComponent(() => import('../my-tools/MyToolsDialog.vue'))
+const showMeetingTemplate = ref(false)
+const MeetingTemplateDialog = defineAsyncComponent(() => import('../meeting-template/MeetingTemplateDialog.vue'))
 const emit = defineEmits<{
   (event: 'add-component'): void
   (event: 'toggle-office-pet'): void
