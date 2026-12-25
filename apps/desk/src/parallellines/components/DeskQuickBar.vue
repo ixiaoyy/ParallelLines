@@ -148,6 +148,8 @@
         <div class="catalog-header-actions">
           <button type="button" class="catalog-tab" aria-haspopup="dialog"
             @click="showCatalogDialog = false; showSmartCollection = true">智能收藏</button>
+          <button type="button" class="catalog-tab" aria-haspopup="dialog"
+            @click="showCatalogDialog = false; showMyTools = true">我的工具</button>
           <button type="button" class="catalog-close" aria-label="关闭快捷库" @click="showCatalogDialog = false">×</button>
         </div>
       </header>
@@ -223,6 +225,7 @@
 
     <!-- 云同步与冲突处理弹窗 -->
     <SmartCollectionDialog v-if="showSmartCollection" @close="showSmartCollection = false" />
+    <MyToolsDialog v-if="showMyTools" @close="showMyTools = false" />
 
     <easy-dialog
       v-model="showSyncDialog"
@@ -321,6 +324,8 @@ const props = defineProps<{ officePetEnabled: boolean; palette?: DeskPalette }>(
 const showFeedback = ref(false)
 const showSmartCollection = ref(false)
 const SmartCollectionDialog = defineAsyncComponent(() => import('./smart-collection/SmartCollectionDialog.vue'))
+const showMyTools = ref(false)
+const MyToolsDialog = defineAsyncComponent(() => import('../my-tools/MyToolsDialog.vue'))
 const emit = defineEmits<{
   (event: 'add-component'): void
   (event: 'toggle-office-pet'): void
