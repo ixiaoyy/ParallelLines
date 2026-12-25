@@ -3,6 +3,7 @@
     <header><h2>我的工具</h2><button type="button" @click="dialog?.close()">关闭</button></header>
     <div class="actions" aria-label="内置模板">
       <button type="button" @click="emit('meeting')">会议整理</button>
+      <button type="button" @click="emit('weekly')">生成周报</button>
     </div>
     <p v-if="!owner" role="status">当前账号未确认，暂不打开私人工具。</p>
     <template v-else>
@@ -40,7 +41,7 @@ import { cloudSyncState } from '../cloudSync'
 import { currentToolOwner, deleteMyTool,getMyTool,listMyTools,type SavedTool } from './workflowStorage'
 import { launchSheetRecipe } from './myToolsLaunch'
 
-const emit=defineEmits<{close:[];meeting:[]}>()
+const emit=defineEmits<{close:[];meeting:[];weekly:[]}>()
 const dialog=ref<HTMLDialogElement>()
 const owner=ref(currentToolOwner())
 const items=shallowRef<SavedTool[]>([])
