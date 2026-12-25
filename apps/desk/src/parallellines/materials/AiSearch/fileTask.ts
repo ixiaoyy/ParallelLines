@@ -72,7 +72,21 @@ function parseDocumentCompare(input: string) {
     detail: '选一份基准，逐版对照新增、删除和修改候选，定位到原页或段落。' } as const
 }
 
+/** 只进入现有本地抠图，复合要求不要误判为已支持的自动操作。 */
+function parseCutoutTask(input: string) {
+  const text=input.normalize('NFKC').trim()
+  if (!/抠图|扣图|去背|(?:删除|去掉|去除|清除|移除|擦掉).{0,8}背景|背景.{0,4}变透明/.test(text) ||
+      /教程|如何|怎么|推荐|工具|为什么|技巧/.test(text)) return null
+  const title='抠图与清除背景'
+  if (text.length>200 || /[\r\n\t]|批量|同时|替换|换背景|加背景|保留文字|去水印|压缩|裁剪|缩放/.test(text)) {
+    return {tool:'cutout',title,kind:'clarify',message:'本轮只支持单张图片清除背景并导出透明 PNG。换背景、批量和尺寸请分开处理。'} as const
+  }
+  return {tool:'cutout',title,kind:'ready',href:new URL('image-generic/remove-background',toolboxUrl).href,
+    detail:'在浏览器选择图片并清除背景，核对轮廓后保存透明 PNG。'} as const
+}
+
 const labels = {
+  cutout: { button: '查看抠图方案', label: '图片抠图方案', link: '打开工具箱选图片' },
   resize: { button: '查看尺寸方案', label: '图片尺寸方案', link: '打开工具箱选图片' },
   image: { button: '查看压缩方案', label: '图片压缩方案', link: '打开工具箱选图' },
   pdf: { button: '查看 PDF 方案', label: 'PDF 处理方案', link: '打开工具箱选文件' },
@@ -90,7 +104,7 @@ const labels = {
 /** 本地文件操作共用确认浮层，不自动调用模型或提交文件。 */
 export function parseFileTask(input: string) {
   const task = parseResumeFitTask(input) ?? parseDocumentCompare(input) ?? parseStudyTask(input) ?? parseTranslationTask(input) ?? parseDocumentFields(input) ?? parsePdfTask(input) ??
-    parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ?? parseExtractTask(input) ?? parseImageResizeTask(input)
+    parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ?? parseExtractTask(input) ?? parseCutoutTask(input) ?? parseImageResizeTask(input)
   if (task) return { ...task, labels: labels[task.tool] }
   const image = parseImageCompressionTask(input)
   return image ? { tool: 'image' as const, title: '批量压缩图片', labels: labels.image, ...image } : null
