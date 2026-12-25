@@ -1,0 +1,205 @@
+.ms-window {
+  overflow: auto;
+  aspect-ratio: 1;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ms-muted) transparent;
+  border-radius: 12px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+
+  &.enlarged {
+    container-type: inline-size;
+    scroll-snap-type: both mandatory;
+
+    .ms-board {
+      width: calc(100cqw / 5 * var(--cols));
+    }
+
+    .ms-cell {
+      scroll-snap-align: center;
+    }
+  }
+}
+
+@container (min-width: 342px) {
+  .ms-window.enlarged .ms-board {
+    width: calc(100cqw / 7 * var(--cols));
+  }
+}
+
+.ms-board {
+  --gap: 4px;
+  --radius: 8px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  gap: var(--gap);
+  aspect-ratio: 1;
+  container-type: inline-size;
+
+  &.cols-12 {
+    --gap: 3px;
+    --radius: 6px;
+  }
+
+  &.cols-16 {
+    --gap: 2.5px;
+    --radius: 5px;
+  }
+}
+
+.ms-cell {
+  --unit: calc(100cqw / var(--cols));
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--ms-tile-a);
+  box-shadow: inset 0 -2px 0 var(--ms-tile-lip);
+  color: var(--ms-ink);
+  font: 700 clamp(12px, calc(var(--unit) * 0.52), 24px)/1 "Inter", "PingFang SC", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 100ms ease, box-shadow 120ms ease;
+
+  &.alt {
+    background: var(--ms-tile-b);
+  }
+
+  svg,
+  span {
+    position: relative;
+    pointer-events: none;
+  }
+
+  svg {
+    width: 60%;
+    height: 60%;
+  }
+
+  &.open {
+    background: var(--ms-open-a);
+    box-shadow: none;
+    cursor: default;
+
+    &.alt {
+      background: var(--ms-open-b);
+    }
+  }
+
+  &.numbered {
+    cursor: pointer;
+  }
+
+  &.flagged {
+    background: var(--ms-flag-bg);
+    box-shadow: inset 0 -2px 0 var(--ms-flag-lip);
+
+    &.alt {
+      background: var(--ms-flag-bg-alt);
+    }
+  }
+
+  &.exploded {
+    background: var(--ms-boom-bg);
+    color: var(--ms-boom-ink);
+    box-shadow: none;
+  }
+
+  &.wrong {
+    background: var(--ms-wrong-bg);
+    box-shadow: none;
+
+    &::after {
+      content: "";
+      position: absolute;
+      width: 74%;
+      height: 1.8px;
+      border-radius: 2px;
+      background: var(--ms-wrong-slash);
+      transform: rotate(-45deg);
+    }
+  }
+
+  &.preview {
+    transform: translateY(1.5px);
+    background: var(--ms-tile-hover);
+    box-shadow: inset 0 0 0 1.5px var(--ms-preview-ring);
+  }
+
+  &.nudge {
+    animation: ms-nudge 260ms ease;
+  }
+
+  &.n1 { color: var(--ms-n1); }
+  &.n2 { color: var(--ms-n2); }
+  &.n3 { color: var(--ms-n3); }
+  &.n4 { color: var(--ms-n4); }
+  &.n5 { color: var(--ms-n5); }
+  &.n6 { color: var(--ms-n6); }
+  &.n7 { color: var(--ms-n7); }
+  &.n8 { color: var(--ms-n8); }
+
+  &:focus-visible {
+    outline: 2px solid var(--ms-accent);
+    outline-offset: -2px;
+    z-index: 1;
+  }
+}
+
+.finished .ms-cell {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .ms-board:not(.finished) .ms-cell:not(.open, .flagged):hover {
+    background: var(--ms-tile-hover);
+  }
+
+  .ms-board:not(.finished) .ms-cell.numbered:hover {
+    box-shadow: inset 0 0 0 1.5px var(--ms-preview-ring);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ms-board:not(.finished) .ms-cell {
+    &:not(.open):active {
+      transform: translateY(1.5px);
+      box-shadow: inset 0 -0.5px 0 var(--ms-tile-lip);
+    }
+
+    &.open {
+      animation: ms-reveal 180ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms) backwards;
+    }
+
+    &.flagged svg {
+      animation: ms-flag-pop 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+  }
+}
+
+@keyframes ms-reveal {
+  from {
+    transform: scale(0.88);
+    background: var(--ms-tile-a);
+  }
+}
+
+@keyframes ms-flag-pop {
+  0% { transform: scale(0.55); }
+  70% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
+@keyframes ms-nudge {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-2.5px); }
+  75% { transform: translateX(2.5px); }
+}

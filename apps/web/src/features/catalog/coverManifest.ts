@@ -1,5 +1,7 @@
 // 游戏专属插画按固定标识匹配，使用各自的版本化 CDN 地址。
 const CATALOG_COVER_PATHS: Readonly<Record<string, string>> = {
+  // 站内经典扫雷使用实际棋盘截图，保留原有 ClearField 外链封面。
+  minesweeper: "/catalog/2026-12-25-v1/covers/minesweeper.webp",
   // 0123 的两批原站封面分别使用 v2 和 v1，保留首批已登记的资源地址。
   sunhop: "/catalog/2026-12-12-v2/covers/sunhop.webp",
   "portal-maze": "/catalog/2026-12-12-v2/covers/portal-maze.webp",

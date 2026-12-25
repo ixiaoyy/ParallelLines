@@ -186,6 +186,18 @@ export const router = createRouter({
       },
     },
     {
+      path: "/play/minesweeper",
+      name: "play-minesweeper",
+      component: () => import("@/pages/play/MinesweeperPage.vue"),
+      meta: {
+        seo: {
+          title: "经典扫雷 · {siteTitle}",
+          description: "首翻安全，按数字推断雷位。可选三档难度，支持长按插旗、数字快开和分档计时。",
+          canonicalPath: "/play/minesweeper",
+        },
+      },
+    },
+    {
       path: "/tools",
       name: "tools",
       component: () => import("@/pages/tools/ToolsPage.vue"),
