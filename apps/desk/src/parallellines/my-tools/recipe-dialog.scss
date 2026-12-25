@@ -19,6 +19,7 @@ input { color:#182538; background:#f8fafc; }
 button:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible { outline:2px solid #83b9ff; outline-offset:1px; }
 .primary { background:#255b90; color:white; }
 a { color:#a7d2ff; }
+.actions a { display:inline-flex; align-items:center; min-height:35px; padding:4px 9px; border:1px solid #526c8c; border-radius:7px; }
 .minor { color:var(--desk-theme-muted,#cbd5e1); font-size:12px; }
 dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 10px; margin:3px 0; }
 dd { margin:0; overflow-wrap:anywhere; }

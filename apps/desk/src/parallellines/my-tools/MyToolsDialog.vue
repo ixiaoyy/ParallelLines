@@ -7,6 +7,7 @@
       <button type="button" @click="emit('practice')">学习练习</button>
       <button type="button" @click="emit('productMaterial')">商品资料整理</button>
       <button type="button" @click="emit('contentDraft')">内容草稿</button>
+      <a :href="sheetReconcileUrl" target="_blank" rel="noopener noreferrer">数据核对 ↗</a>
     </div>
     <p v-if="!owner" role="status">当前账号未确认，暂不打开私人工具。</p>
     <template v-else>
@@ -41,6 +42,7 @@
 import { onMounted,onUnmounted,ref,shallowRef,watch } from 'vue'
 import { deskAccess } from '../deskAccess'
 import { cloudSyncState } from '../cloudSync'
+import { sheetReconcileUrl } from '../shortcutCatalog'
 import { currentToolOwner, deleteMyTool,getMyTool,listMyTools,type SavedTool } from './workflowStorage'
 import { launchSheetRecipe } from './myToolsLaunch'
 
