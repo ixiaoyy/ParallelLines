@@ -1,4 +1,4 @@
-import { computed, defineComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import draggable from 'vuedraggable'
 import { ElColorPicker, ElNotification } from 'element-plus'
@@ -14,6 +14,7 @@ import { prepareVisionImage, visionIsAvailable } from './vision'
 import { getSpeechRecognition } from './speechInput'
 import ScreenshotTableDialog from './ScreenshotTableDialog.vue'
 import { isScreenshotTablePrompt } from './screenshotTable'
+import { screenshotDocumentIntent } from './screenshotDocument'
 import { useSearchScreenshot } from './useSearchScreenshot'
 import TodoDraftDialog from '@/materials/TodoList/TodoDraftDialog.vue'
 import { getQuickAnswer } from './quickAnswers'
@@ -25,6 +26,8 @@ import { DEFAULT_SHORTCUTS, useShortcutEditor, type AiShortcutItem } from './use
 
 export type { AiShortcutItem } from './useShortcutEditor'
 
+const ScreenshotDocumentDialog = defineAsyncComponent(() => import('./ScreenshotDocumentDialog.vue'))
+
 const ENGINES = [
   { id: 'ai', label: '问 AI', short: '✦', color: '#6366f1', url: '' },
   { id: 'google', label: '谷歌', short: 'G', color: '#ea4335', url: 'https://www.google.com/search?q=' },
@@ -35,7 +38,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ElColorPicker, ScreenshotTableDialog, SearchWeatherResult, TodoDraftDialog },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog },
   props: {
     element: {
       type: Object,
@@ -109,6 +112,7 @@ export default defineComponent({
     const listening = ref(false)
     const {
       imagePicker, ocrText, hasOcrText, screenshotFile, imagePreview, screenshotTable, tableOpen, ocrBusy, mediaStatus,
+      screenshotDocument, documentOpen, convertScreenshotDocument, isCurrentScreenshot,
       clearOcr, clearOcrForToken, extractScreenshotText, convertScreenshot, onImageFile, onPasteImage, screenshotForTodo,
     } = useSearchScreenshot(
       () => aiPending.value || listening.value,
@@ -118,6 +122,8 @@ export default defineComponent({
     // 当已有附件时，取字/转表格必须点明确的动作，不因搜索问题猜测要改图。
     const tablePrompt = computed(() => !screenshotFile.value && isScreenshotTablePrompt(queryText.value)
       && /截图|图片|screenshot|image/i.test(queryText.value))
+    const documentPrompt = computed(() => props.element?.i !== 'preview-only'
+      ? screenshotDocumentIntent(queryText.value, !!screenshotFile.value) : null)
     // 只上报默认静态快捷区的基线高度；输入下拉、AI 回答、附件草稿等临时状态绝不触发布局重算。
     if (props.element?.i === 'pl-ai-search') {
       useResizeObserver(searchContent, () => {
@@ -438,7 +444,7 @@ export default defineComponent({
 
     const handleSubmit = (overridePrompt?: string, explicitEngine = false) => {
       const text = (overridePrompt ?? queryText.value).trim()
-      if (props.element?.i !== 'preview-only' && overridePrompt === undefined && tablePrompt.value) {
+      if (props.element?.i !== 'preview-only' && overridePrompt === undefined && tablePrompt.value && !documentPrompt.value) {
         convertScreenshot()
         return
       }
@@ -450,6 +456,17 @@ export default defineComponent({
       }
       if (clearOcrForToken(aiOwner())) {
         mediaStatus.value = '登录状态已变化，请重新添加截图'
+        return
+      }
+      // 转文档是本机文件操作，放在带附件的计费看图分支之前。
+      if (overridePrompt === undefined && documentPrompt.value) {
+        clearDirectResult()
+        aiResponseVisible.value = false
+        if (documentPrompt.value === 'clarify') {
+          mediaStatus.value = '转文档只提取截图文字，不翻译、改写、还原排版或上传；表格请单独使用「转表格」。'
+        } else {
+          convertScreenshotDocument()
+        }
         return
       }
       if (overridePrompt === undefined && !explicitEngine && screenshotFile.value && !hasOcrText.value) {
@@ -527,7 +544,7 @@ export default defineComponent({
       if (event.isComposing) return
       // 打开登录弹窗时焦点会移到按钮，拦截同一次回车的默认点击。
       event.preventDefault()
-      if (canUseDirectResult.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value &&
+      if (canUseDirectResult.value && !documentPrompt.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value &&
           (!fileIntent.value || activeResultIndex.value >= 0)) {
         const entry = displayedResults.value[activeResultIndex.value] ??
           (directInput.value ? displayedResults.value[0] : undefined)
@@ -570,7 +587,7 @@ export default defineComponent({
       showEngineMenu.value = false
     }
     const handleOutsidePointerDown = (event: PointerEvent) => {
-      if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || aiLoginVisible.value) return
+      if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || documentOpen.value || aiLoginVisible.value) return
       const root = searchContent.value
       if (!root || !(event.target instanceof Node) || root.contains(event.target)) return
       dismissFloatingPanels()
@@ -583,7 +600,7 @@ export default defineComponent({
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented) return
       if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || aiLoginVisible.value) return
+        if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || documentOpen.value || aiLoginVisible.value) return
         if (document.querySelector('dialog[open], .easy-dialog-wrapper, .widget-studio-backdrop')) return
         if (floatingPanelOpen.value && (!aiPending.value || !aiResponseVisible.value)) {
           event.preventDefault()
@@ -651,6 +668,11 @@ export default defineComponent({
       tableOpen,
       tablePrompt,
       convertScreenshot,
+      documentPrompt,
+      screenshotDocument,
+      documentOpen,
+      convertScreenshotDocument,
+      isCurrentScreenshot,
       mediaStatus,
       showVoiceHelp,
       listening,

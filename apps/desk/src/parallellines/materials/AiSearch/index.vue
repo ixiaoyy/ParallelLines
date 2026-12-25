@@ -42,6 +42,8 @@
               @click="extractScreenshotText">{{ hasOcrText ? '重新取字' : '图转文字' }}</button>
             <button type="button" class="media-btn" :disabled="aiPending || listening"
               @click="convertScreenshot">{{ screenshotTable ? '查看表格' : '转表格' }}</button>
+            <button type="button" class="media-btn" :disabled="aiPending || listening || preparingImage"
+              @click="convertScreenshotDocument">{{ screenshotDocument ? '查看文档' : '转文档' }}</button>
             <TodoDraftDialog :source="screenshotForTodo"
               :disabled="aiPending || listening || preparingImage" />
           </div>
@@ -108,10 +110,10 @@
           type="button"
           class="submit-btn"
           :class="{ 'is-ai': activeMode === 'ai' }"
-          :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt) && (aiPending || ocrBusy))"
+          :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt || documentPrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
-          {{ screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
+          {{ documentPrompt ? '转文档' : screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
         </button>
 
         <button
@@ -272,6 +274,8 @@
 
       <ScreenshotTableDialog v-if="screenshotTable && screenshotFile" :file="screenshotFile"
         :result="screenshotTable" :open="tableOpen" @close="tableOpen = false" />
+      <ScreenshotDocumentDialog v-if="screenshotDocument && screenshotFile" :file="screenshotFile"
+        :result="screenshotDocument" :open="documentOpen" :is-current="isCurrentScreenshot" @close="documentOpen = false" />
 
       <!-- 下方可拖拽、可删除、可设置的快捷图标栏（弹层打开时保持占位隐藏，避免整页布局跳动） -->
       <div ref="shortcutBar" v-show="!screenshotFile && voiceDraft === null && !showVoiceHelp && !preparingImage" class="shortcut-bar" :class="{ 'is-floating-covered': floatingPanelOpen }">

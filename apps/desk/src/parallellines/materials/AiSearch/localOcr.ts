@@ -3,6 +3,7 @@ import workerPath from 'tesseract.js/dist/worker.min.js?url'
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url'
 import { detectScreenshotGrid } from './screenshotGrid'
 import type { ScreenshotTable } from './screenshotTable'
+import { screenshotDocumentFromPage } from './screenshotDocument'
 
 const langPath = new URL(
   import.meta.env.BASE_URL + 'assets/ocr-language-v2/', window.location.origin,
@@ -54,6 +55,16 @@ async function withScreenshotWorker<T>(
 export function recognizeScreenshot(file: File, signal: AbortSignal) {
   return withScreenshotWorker(file, signal, async (worker, canvas) =>
     (await worker.recognize(canvas)).data.text.trim())
+}
+
+/** 文档使用同一套本机语言资源，保留段落位置和识别疑点；不改动原取字或表格模式。 */
+export function recognizeScreenshotDocument(file: File, signal: AbortSignal) {
+  return withScreenshotWorker(file, signal, async (worker, canvas) => {
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO, user_defined_dpi: '150' })
+    signal.throwIfAborted()
+    const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true })
+    return screenshotDocumentFromPage(data, canvas.width, canvas.height)
+  })
 }
 
 export function recognizeScreenshotTable(file: File, signal: AbortSignal) {
