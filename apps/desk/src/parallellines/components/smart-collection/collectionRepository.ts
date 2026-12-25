@@ -69,6 +69,24 @@ export function listCollection(owner: string, current: () => boolean) {
   })
 }
 
+/** 提问前按已选 ID 逐条取当前版本，不重扫收藏夹；删除或修改后的快照不再可提交。 */
+export function collectionVersionsCurrent(
+  owner: string, versions: readonly Pick<CollectionItem,'id' | 'revision'>[], current: () => boolean,
+) {
+  if (!versions.length) return Promise.resolve(current())
+  return openTransaction<boolean>('readonly', current, (store, deliver) => {
+    let matched = true
+    let remaining = versions.length
+    for (const item of versions) {
+      const lookup = store.get([owner,item.id])
+      lookup.onsuccess = () => {
+        if (lookup.result?.revision !== item.revision) matched = false
+        if (--remaining === 0) deliver(matched)
+      }
+    }
+  })
+}
+
 /** 版本复核与写入在同一事务；独立的账号内唯一索引防止多标签页同时收藏重复链接。 */
 export function saveCollection(
   owner: string, id: string, revision: number | undefined, content: CollectionContent, current: () => boolean,

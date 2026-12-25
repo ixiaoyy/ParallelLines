@@ -2,8 +2,8 @@
   <dialog ref="dialog" class="smart-collection" aria-label="智能收藏" @cancel.prevent="requestClose" @close="emit('close')">
     <header class="shelf-header">
       <div>
-        <h2>智能收藏</h2>
-        <p>收下想再看的链接和笔记。只保存在当前浏览器，不随布局上传。</p>
+        <h2>{{ showingQuestions ? '对个人资料提问' : '智能收藏' }}</h2>
+        <p>{{ showingQuestions ? '先查本机原文。只有确认模型解读后，才发送下方勾选的引文和问题。' : '收下想再看的链接和笔记。只保存在当前浏览器，不随布局上传。' }}</p>
       </div>
       <button type="button" @click="requestClose">关闭</button>
     </header>
@@ -14,6 +14,8 @@
       <button type="button" @click="dialog?.close()">放弃并关闭</button>
     </div>
     <p v-if="!scope" class="shelf-note" role="status">当前主站账号未确认，收藏暂时不可读写。确认原账号后可继续。</p>
+    <PersonalMaterialQuestion v-else-if="showingQuestions" :owner="scope.owner" :items="rows" :loading="loading"
+      @back="showingQuestions = false" />
     <template v-else>
       <div class="shelf-controls">
         <span>{{ scope.account ? '当前账号 · 本机收藏' : '访客 · 本机收藏' }} · {{ rows.length }}/{{ limits.items }}</span>
@@ -22,6 +24,7 @@
           <button type="button" :disabled="!scope.canReadSources || writing || loading"
             :title="scope.canReadSources ? '' : '访客不能读取已绑定账号的书签'" @click="begin('bookmark')">选择书签</button>
           <button type="button" :disabled="writing || loading" @click="begin('note')">添加笔记</button>
+          <button type="button" :disabled="writing || loading" @click="openQuestions">对资料提问</button>
         </div>
       </div>
       <p v-if="loading" class="shelf-note" role="status">正在读取本机收藏…</p>
@@ -132,7 +135,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { useStore } from '@/store'
 import { shortcutUrl } from '../../shortcutCatalog'
 import { collectionContent, collectionLimits as limits, newDraft, searchCollection, suggestCollection,
@@ -141,6 +144,7 @@ import { bookmarkChoices, noteChoices, selectedNote } from './collectionSources'
 import { collectionMessage, useSmartCollection } from './useSmartCollection'
 
 const emit = defineEmits<{ (event: 'close'): void }>()
+const PersonalMaterialQuestion = defineAsyncComponent(() => import('../personal-material/PersonalMaterialQuestion.vue'))
 const store = useStore()
 const dialog = ref<HTMLDialogElement>()
 const editor = ref<HTMLFormElement>()
@@ -156,6 +160,7 @@ const pickedBookmark = ref('')
 const pickedNote = ref('')
 const deletePending = ref(false)
 const closePending = ref(false)
+const showingQuestions = ref(false)
 const localError = ref('')
 const notice = ref('')
 const initial = ref('')
@@ -171,7 +176,7 @@ function clearEditor() {
 }
 
 const { scope, rows, loading, writing, error, save, remove, mayReadSource, retry } =
-  useSmartCollection(() => { clearEditor(); query.value = '' })
+  useSmartCollection(() => { clearEditor(); query.value = ''; showingQuestions.value = false })
 const visible = computed(() => searchCollection(rows.value,query.value))
 const savedLink = computed(() => shortcutUrl(editing.value?.url))
 const matchingBookmarks = computed(() => {
@@ -199,6 +204,12 @@ function scrollToEditor() {
 
 const dirty = () => !!draft.value && JSON.stringify(draft.value) !== initial.value
 const mayReplaceDraft = () => !dirty() || window.confirm('放弃当前未保存的修改？')
+
+function openQuestions() {
+  if (writing.value || !mayReplaceDraft()) return
+  clearEditor()
+  showingQuestions.value = true
+}
 
 /** 来源列表只在点选对应操作时准备；当下未核对账号就不给读取旧布局。 */
 function begin(kind: CollectionKind) {
