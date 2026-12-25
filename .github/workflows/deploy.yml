@@ -159,6 +159,15 @@ jobs:
           path: ${{ runner.temp }}/parallellines-forum-web-image
           github-token: ${{ github.token }}
           run-id: ${{ env.SOURCE_RUN_ID }}
+      - name: Download the CI Games Web image
+        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && github.event_name == 'workflow_run'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: parallellines-games-web-${{ env.DEPLOY_SHA }}
+          path: ${{ runner.temp }}/parallellines-games-web-image
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
       - name: Reject missing exact Web artifacts before production writes
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && github.event_name == 'workflow_run'
         env:
@@ -220,6 +229,24 @@ jobs:
           load: true
           cache-from: type=gha,scope=forum-web
           cache-to: type=gha,mode=max,scope=forum-web
+      - name: Build Games Web once for an explicit manual deployment
+        if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile.games
+          build-args: |
+            VITE_API_BASE_URL=/api/v1
+            VITE_UNIFIED_AUTH_ENABLED=${{ vars.VITE_UNIFIED_AUTH_ENABLED || 'false' }}
+            VITE_ADMIN_SITE_ENABLED=${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}
+            VITE_UMAMI_ANALYTICS_ENABLED=${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
+            SOURCE_REVISION=${{ env.DEPLOY_SHA }}
+          tags: |
+            parallellines-games-web:${{ env.DEPLOY_SHA }}
+            parallellines-games-web:latest
+          load: true
+          cache-from: type=gha,scope=games-web
+          cache-to: type=gha,mode=max,scope=games-web
       - name: Export the manual Web image and receipt
         if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
         run: python3 .github/scripts/deploy_artifacts.py export-web --directory "$RUNNER_TEMP" --sha "$DEPLOY_SHA" --run-id "$GITHUB_RUN_ID"
@@ -443,6 +470,18 @@ jobs:
                   sudo docker tag "parallellines-forum-web:$DEPLOY_REVISION" "parallellines-forum-web:local"
                   rm -f "$FORUM_IMAGE_ARCHIVE" "${FORUM_IMAGE_ARCHIVE}.sha256"
                 fi
+                if [ "$GAMES_ENABLED" = true ]; then
+                  GAMES_IMAGE_ARCHIVE="/tmp/parallellines-games-web-$DEPLOY_REVISION.tar.gz"
+                  if [ ! -f "$GAMES_IMAGE_ARCHIVE" ] || [ ! -f "${GAMES_IMAGE_ARCHIVE}.sha256" ]; then
+                    echo "::error::Release pending: enabled Games has no exact artifact for $DEPLOY_REVISION."
+                    exit 1
+                  fi
+                  (cd /tmp && sha256sum -c "${GAMES_IMAGE_ARCHIVE}.sha256")
+                  sudo docker load -i "$GAMES_IMAGE_ARCHIVE"
+                  sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:$GAMES_IMAGE_TAG"
+                  sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:local"
+                  rm -f "$GAMES_IMAGE_ARCHIVE" "${GAMES_IMAGE_ARCHIVE}.sha256"
+                fi
                 ;;
             esac
 
@@ -489,6 +528,9 @@ jobs:
                 $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate web
                 if [ "$FORUM_ENABLED" = true ]; then
                   $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate forum-web
+                fi
+                if [ "$GAMES_ENABLED" = true ]; then
+                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate games-web
                 fi
                 $COMPOSE $COMPOSE_FILES exec -T nginx nginx -s reload
                 PHASE="frontend deploy"
@@ -551,6 +593,10 @@ jobs:
           FORUM_ARTIFACT="$RUNNER_TEMP/parallellines-forum-web-image/parallellines-forum-web-$DEPLOY_SHA"
           if [ -f "${FORUM_ARTIFACT}.tar.gz" ] && [ -f "${FORUM_ARTIFACT}.tar.gz.sha256" ]; then
             timeout 900 scp -P "${PORT}" -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 "${FORUM_ARTIFACT}.tar.gz" "${FORUM_ARTIFACT}.tar.gz.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/"
+          fi
+          GAMES_ARTIFACT="$RUNNER_TEMP/parallellines-games-web-image/parallellines-games-web-$DEPLOY_SHA"
+          if [ -f "${GAMES_ARTIFACT}.tar.gz" ] && [ -f "${GAMES_ARTIFACT}.tar.gz.sha256" ]; then
+            timeout 900 scp -P "${PORT}" -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 "${GAMES_ARTIFACT}.tar.gz" "${GAMES_ARTIFACT}.tar.gz.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/"
           fi
 
       - name: Deploy full stack (compose)

@@ -705,22 +705,22 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_ci_packages_same_dist_and_manual_build_remains_explicit(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         deploy = self.deploy
-        for command in ("run: pnpm --dir apps/web build", "run: pnpm --dir apps/web run build:forum"):
+        for command in ("run: pnpm --dir apps/web build", "run: pnpm --dir apps/web run build:forum", "run: pnpm --dir apps/web run build:games"):
             self.assertEqual([line.strip() for line in ci.splitlines()].count(command), 1)
-        self.assertEqual(ci.count("file: apps/web/Dockerfile.prebuilt"), 2)
+        self.assertEqual(ci.count("file: apps/web/Dockerfile.prebuilt"), 3)
         self.assertIn("VITE_API_BASE_URL: /api/v1", ci)
         self.assertIn("pnpm-workspace.yaml", ci)
         self.assertNotIn("actions/upload-artifact", deploy)
-        for asset in ("web", "forum-web"):
+        for asset in ("web", "forum-web", "games-web"):
             artifact = ci.split(f"    name: parallellines-{asset}-${{{{ github.sha }}}}\n", 1)[1].split("      - ", 1)[0]
             self.assertIn("overwrite: true", artifact)
             download = deploy.split(f"    name: parallellines-{asset}-${{{{ env.DEPLOY_SHA }}}}\n", 1)[1]
             self.assertIn("run-id: ${{ env.SOURCE_RUN_ID }}", download.split("      - ", 1)[0])
-        self.assertEqual(deploy.count("uses: docker/build-push-action@v6"), 3)
+        self.assertEqual(deploy.count("uses: docker/build-push-action@v6"), 4)
         self.assertEqual(deploy.count("context: ./apps/api"), 1)
         self.assertNotIn("$COMPOSE $COMPOSE_FILES build api", deploy)
         self.assertIn('sudo docker tag "$image" "parallellines-$service:latest"', deploy)
-        for mode in ("Web", "Forum Web"):
+        for mode in ("Web", "Forum Web", "Games Web"):
             manual = deploy.split(
                 f"- name: Build {mode} once for an explicit manual deployment", 1
             )[1].split("- name:", 1)[0]

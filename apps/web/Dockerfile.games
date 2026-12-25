@@ -4,7 +4,7 @@ FROM node:22-alpine AS build
 WORKDIR /repo
 RUN corepack enable
 
-# 与主站、圈子共用源码和锁文件，游戏站使用独立构建模式及产物目录。
+# 与主站、圈子共用源码和锁文件，游戏站使用独立构建模式及产物目录并随 CI/Deploy 自动更新。
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
 RUN --mount=type=cache,id=parallellines-pnpm-11,target=/pnpm/store \

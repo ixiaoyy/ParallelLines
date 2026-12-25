@@ -130,9 +130,9 @@ def write_receipt(directory: Path, sha: str, image_id: str, image_revision: str,
 
 
 def export_web_images(root: Path, sha: str, run_id: str, *, admin: bool = False) -> None:
-    """导出主站与圈子镜像，或独立导出后台镜像及其校验材料；任一导出失败即停止。"""
+    """导出主站、圈子与游戏站镜像，或独立导出后台镜像及其校验材料；任一导出失败即停止。"""
     revision(sha)
-    for image in ((ADMIN,) if admin else (WEB, "parallellines-forum-web")):
+    for image in ((ADMIN,) if admin else (WEB, "parallellines-forum-web", "parallellines-games-web")):
         directory = root / f"{image}-image"
         directory.mkdir(parents=True, exist_ok=True)
         archive = directory / f"{image}-{sha}.tar.gz"

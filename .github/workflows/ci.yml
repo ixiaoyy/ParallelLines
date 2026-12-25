@@ -271,12 +271,22 @@ jobs:
           VITE_ADMIN_SITE_ENABLED: ${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}
           VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
         run: pnpm --dir apps/web run build:forum
+      - name: Build games
+        env:
+          VITE_API_BASE_URL: /api/v1
+          VITE_STATIC_ASSET_BASE_URL: https://img.pingxingxian.space/static/web
+          VITE_PUBLIC_GAMES_URL: https://games.pingxingxian.space/
+          VITE_UNIFIED_AUTH_ENABLED: ${{ vars.VITE_UNIFIED_AUTH_ENABLED || 'false' }}
+          VITE_ADMIN_SITE_ENABLED: ${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}
+          VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
+        run: pnpm --dir apps/web run build:games
       # 只有本仓 main push 交付镜像；PR 仅运行检查，不进入生产产物链。
       - name: Prepare Web runtime context
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
         run: |
           python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-web-context"
           python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist-forum --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-forum-web-context"
+          python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist-games --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-games-web-context"
       - uses: docker/setup-buildx-action@v3
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
       - name: Package the dist without another Vite build
@@ -305,6 +315,19 @@ jobs:
           load: true
           cache-from: type=gha,scope=forum-web-runtime
           cache-to: type=gha,mode=max,scope=forum-web-runtime
+      - name: Package the Games Web dist without another Vite build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/parallellines-games-web-context
+          file: apps/web/Dockerfile.prebuilt
+          build-args: SOURCE_REVISION=${{ github.sha }}
+          tags: |
+            parallellines-games-web:${{ github.sha }}
+            parallellines-games-web:latest
+          load: true
+          cache-from: type=gha,scope=games-web-runtime
+          cache-to: type=gha,mode=max,scope=games-web-runtime
       - name: Export commit-bound Web image and receipt
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
         run: python3 .github/scripts/deploy_artifacts.py export-web --directory "$RUNNER_TEMP" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
@@ -324,6 +347,16 @@ jobs:
         with:
           name: parallellines-forum-web-${{ github.sha }}
           path: ${{ runner.temp }}/parallellines-forum-web-image/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+      - name: Publish the Games Web image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        uses: actions/upload-artifact@v4
+        with:
+          name: parallellines-games-web-${{ github.sha }}
+          path: ${{ runner.temp }}/parallellines-games-web-image/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
