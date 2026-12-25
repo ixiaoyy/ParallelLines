@@ -146,6 +146,10 @@
           <div role="status">
             <strong>{{ fileTask.title }}</strong>
             <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'productPhotos'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">先排主图和详情图，再核对画布和文件名。原图不上网。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'cutout'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">原图不上网。自动模型未就绪时可用纯色清除或画笔。</span>

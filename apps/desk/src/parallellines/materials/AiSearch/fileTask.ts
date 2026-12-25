@@ -9,6 +9,7 @@ import { parseTranslationTask } from './translationTask'
 import { parseStudyTask } from './studyTask'
 import { parseResumeFitTask } from './resumeFitTask'
 import { parseImageResizeTask } from './imageResizeTask'
+import { parseProductPhotosTask } from './productPhotosTask'
 
 const merge = /合并|合成|拼接/
 const extract = /提取|抽取|拆分|拆出|取出|导出|截取/
@@ -86,6 +87,7 @@ function parseCutoutTask(input: string) {
 }
 
 const labels = {
+  productPhotos: { button: '查看商品图方案', label: '商品图整理方案', link: '打开工具箱选商品图' },
   cutout: { button: '查看抠图方案', label: '图片抠图方案', link: '打开工具箱选图片' },
   resize: { button: '查看尺寸方案', label: '图片尺寸方案', link: '打开工具箱选图片' },
   image: { button: '查看压缩方案', label: '图片压缩方案', link: '打开工具箱选图' },
@@ -104,7 +106,7 @@ const labels = {
 /** 本地文件操作共用确认浮层，不自动调用模型或提交文件。 */
 export function parseFileTask(input: string) {
   const task = parseResumeFitTask(input) ?? parseDocumentCompare(input) ?? parseStudyTask(input) ?? parseTranslationTask(input) ?? parseDocumentFields(input) ?? parsePdfTask(input) ??
-    parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ?? parseExtractTask(input) ?? parseCutoutTask(input) ?? parseImageResizeTask(input)
+    parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ?? parseExtractTask(input) ?? parseProductPhotosTask(input) ?? parseCutoutTask(input) ?? parseImageResizeTask(input)
   if (task) return { ...task, labels: labels[task.tool] }
   const image = parseImageCompressionTask(input)
   return image ? { tool: 'image' as const, title: '批量压缩图片', labels: labels.image, ...image } : null
