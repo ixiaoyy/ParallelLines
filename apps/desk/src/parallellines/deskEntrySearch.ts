@@ -77,7 +77,7 @@ function entryUrl(value: unknown): string | null {
 }
 
 /** Read bookmarks from every visible Desk Bookmark widget, including affixed widgets. */
-function* localBookmarks(store: DeskBookmarkStore): Generator<{ title: string; url: unknown }> {
+export function* localBookmarks(store: DeskBookmarkStore): Generator<{ title: string; url: unknown }> {
   const seen = new WeakSet<object>()
   for (const group of [store.list, store.affix]) {
     if (!Array.isArray(group)) continue

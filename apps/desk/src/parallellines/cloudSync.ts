@@ -671,6 +671,19 @@ export function checkedToken(store: any): string | null {
   return null
 }
 
+/** 智能收藏只借已有的本机归属结论，不启动登录续期或云同步，也不把凭据用作存储键。 */
+export function smartCollectionScope() {
+  const token = getMainAccessToken()
+  const userId = cloudSyncState.userId
+  if (token) {
+    if (token !== verifiedToken || !userId || !layoutBelongsTo(userId)) return null
+    return { owner: 'account:' + userId, account: true, canReadSources: true }
+  }
+  // 登出不解除原布局的绑定。游客可使用独立收藏，但不能从原账号的布局拿书签或便签。
+  const bound = !!layoutOwner || !!window.localStorage.getItem(LAYOUT_OWNER_KEY)
+  return { owner: 'guest', account: false, canReadSources: !bound }
+}
+
 /** 只提交已核实账号的快照；首次写入和冲突后覆盖仍由用户显式确认。 */
 export async function pushCloudConfig(store: any, overrideExpectedRevision?: string): Promise<boolean> {
   const token = checkedToken(store)

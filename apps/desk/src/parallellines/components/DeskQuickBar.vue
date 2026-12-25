@@ -145,7 +145,11 @@
     >
       <header class="catalog-header">
         <h2>添加快捷入口</h2>
-        <button type="button" class="catalog-close" aria-label="关闭快捷库" @click="showCatalogDialog = false">×</button>
+        <div class="catalog-header-actions">
+          <button type="button" class="catalog-tab" aria-haspopup="dialog"
+            @click="showCatalogDialog = false; showSmartCollection = true">智能收藏</button>
+          <button type="button" class="catalog-close" aria-label="关闭快捷库" @click="showCatalogDialog = false">×</button>
+        </div>
       </header>
       <div class="catalog-body">
         <input
@@ -218,6 +222,8 @@
     </dialog>
 
     <!-- 云同步与冲突处理弹窗 -->
+    <SmartCollectionDialog v-if="showSmartCollection" @close="showSmartCollection = false" />
+
     <easy-dialog
       v-model="showSyncDialog"
       title="工作台云同步"
@@ -291,7 +297,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import DeskFeedback from './DeskFeedback.vue'
 import { ElNotification } from 'element-plus'
 import { useStore } from '@/store'
@@ -313,6 +319,8 @@ import { fetchProjectShortcuts } from '@/parallellines/publicShortcutCatalog'
 
 const props = defineProps<{ officePetEnabled: boolean; palette?: DeskPalette }>()
 const showFeedback = ref(false)
+const showSmartCollection = ref(false)
+const SmartCollectionDialog = defineAsyncComponent(() => import('./smart-collection/SmartCollectionDialog.vue'))
 const emit = defineEmits<{
   (event: 'add-component'): void
   (event: 'toggle-office-pet'): void
