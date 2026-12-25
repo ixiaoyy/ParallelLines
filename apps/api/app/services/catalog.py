@@ -10,7 +10,6 @@ import re
 from base64 import b64decode, urlsafe_b64encode
 from dataclasses import dataclass
 from datetime import datetime
-from urllib.parse import urlsplit
 
 from sqlalchemy import and_, case, func, literal, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -53,19 +52,9 @@ from app.schemas.catalog import (
 )
 from app.services.catalog_ai_ratings import CatalogAiRatingService
 from app.services.catalog_cache import invalidate_public_catalog_cache
+from app.services.catalog_destination import validate_destination
 
 logger = logging.getLogger(__name__)
-# 只允许已交付的游戏直达页，后台编辑与隐藏条目也使用同一白名单。
-INTERNAL_PROJECT_URLS = frozenset(
-    {
-        "/play/generals-soldiers",
-        "/play/snake-escape",
-        "/play/flappy-dunk",
-        "/games/illusion-prototype/index.html",
-        "/games/birdland/index.html",
-        "/games/double-pendulum/index.html",
-    }
-)
 RATING_UNAVAILABLE_MESSAGE = "评分暂时不可用，请稍后重试。"
 SAVE_FAILED_MESSAGE = "保存失败，请稍后重试。"
 HERO_BATCH_SIZE = 6
@@ -766,31 +755,8 @@ class CatalogService:
             logger.exception("catalog_save_failed")
             raise AppError("catalog_save_failed", SAVE_FAILED_MESSAGE, status_code=503) from exc
 
-    @staticmethod
-    def _validate_destination(kind: str, url: str) -> None:
-        # 外链仅允许 HTTPS；站内仅开放白名单登记的精确游戏地址。
-        if kind == "internal":
-            if url not in INTERNAL_PROJECT_URLS:
-                raise ValidationError()
-            return
-        if kind != "external" or any(char.isspace() or ord(char) < 32 for char in url):
-            raise ValidationError()
-        if "\\" in url:
-            raise ValidationError()
-        try:
-            parsed = urlsplit(url)
-            host = parsed.hostname
-            port = parsed.port
-        except ValueError as exc:
-            raise ValidationError() from exc
-        if (
-            parsed.scheme != "https"
-            or not host
-            or parsed.username
-            or parsed.password
-            or port == 0
-        ):
-            raise ValidationError()
+    # 后台编辑和投稿审核仍走同一入口，避免放宽任一来源的 URL 限制。
+    _validate_destination = staticmethod(validate_destination)
 
     @staticmethod
     def _numeric_id(value: str) -> str:

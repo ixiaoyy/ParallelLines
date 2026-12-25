@@ -34,7 +34,7 @@ SITE_DISCOVERY_TAGLINE = "发现游戏、工具与创意"
 SITE_TAGLINE_FALLBACK = "让答案可追溯"
 SITE_DESCRIPTION_FALLBACK = "发现游戏、实用工具与创意内容。"
 TOOLS_DESCRIPTION = "暂无可用工具。工具开放后会显示在这里。"
-# 仅登记当前已开放的三款直达游戏，文案与对应 Vue 路由一致；不扩展旧工具或论坛索引。
+# 仅登记已开放的直达游戏，文案与对应 Vue 路由一致；不扩展旧工具或论坛索引。
 PUBLIC_GAME_PAGES: dict[str, tuple[str, str]] = {
     "/play/generals-soldiers": (
         "将军战小兵",
@@ -47,6 +47,10 @@ PUBLIC_GAME_PAGES: dict[str, tuple[str, str]] = {
     "/play/flappy-dunk": (
         "飞翼灌篮",
         "点按让带翅膀的篮球跳跃，从上方穿过篮圈，挑战连续进球和最高分。",
+    ),
+    "/play/minesweeper": (
+        "经典扫雷",
+        "首翻安全，按数字推断雷位。可选三档难度，支持长按插旗、数字快开和分档计时。",
     ),
 }
 SITE_LOGO_FALLBACK = "/logo-lines-mark.png"
@@ -128,7 +132,7 @@ class SeoService:
         self.session = session
 
     async def sitemap_urls(self, base_url: str) -> list[SitemapUrl]:
-        """返回目录与三款已登记游戏的规范地址，不查询内容或编造更新时间。"""
+        """返回目录与已登记游戏的规范地址，不查询内容或编造更新时间。"""
 
         return [
             SitemapUrl(loc=absolute_url(base_url, "/")),

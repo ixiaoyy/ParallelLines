@@ -40,6 +40,8 @@ CATALOG_ASTRA_ILLUSTRATION_KEYS = tuple(
 )
 
 CATALOG_ASSET_KEYS = (
+    # 0133 只发布本地实玩截图的无损 WebP，保留 PNG 原件。
+    "catalog/2026-12-25-v1/covers/minesweeper.webp",
     # 0123 使用两个封面版本，发布目录前须核对 v2 的十张和 v1 的四张。
     "catalog/2026-12-12-v2/covers/sunhop.webp",
     "catalog/2026-12-12-v2/covers/portal-maze.webp",

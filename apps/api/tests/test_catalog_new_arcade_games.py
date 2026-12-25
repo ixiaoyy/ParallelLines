@@ -117,14 +117,16 @@ def test_missing_either_category_stops_before_first_write(migration_store, categ
 
 
 @pytest.mark.parametrize(
-    "url", ["/play/generals-soldiers", "/play/snake-escape", "/play/flappy-dunk"]
+    "url",
+    ["/play/generals-soldiers", "/play/snake-escape", "/play/flappy-dunk", "/play/minesweeper"],
 )
 def test_internal_game_whitelist_preserves_old_game_and_accepts_new_games(url):
     CatalogService._validate_destination("internal", url)
 
 
 @pytest.mark.parametrize(
-    "url", ["/play/unknown", "/admin", "/play/snake-escape/", "https://evil.test"]
+    "url",
+    ["/play/unknown", "/admin", "/play/snake-escape/", "/play/minesweeper/", "https://evil.test"],
 )
 def test_unregistered_internal_destinations_stay_rejected(url):
     with pytest.raises(ValidationError):

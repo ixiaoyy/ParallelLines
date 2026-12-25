@@ -123,6 +123,7 @@ def test_forum_home_does_not_expand_sitemap_or_openapi(forum_home):
         "https://pingxingxian.space/play/generals-soldiers",
         "https://pingxingxian.space/play/snake-escape",
         "https://pingxingxian.space/play/flappy-dunk",
+        "https://pingxingxian.space/play/minesweeper",
     ]
     assert calls == []
     route = next(route for route in public_seo_router.routes if route.path == "/forum")
@@ -204,10 +205,10 @@ def test_game_entries_render_html_without_redirect(monkeypatch, path, query):
 
 @pytest.mark.parametrize(
     "path",
-    ["/play/generals-soldiers", "/play/snake-escape", "/play/flappy-dunk"],
+    ["/play/generals-soldiers", "/play/snake-escape", "/play/flappy-dunk", "/play/minesweeper"],
 )
 def test_registered_game_routes_use_read_only_document_and_existing_shell(monkeypatch, path):
-    """只开放三条已登记首屏路由，查询参数不进入游戏识别或规范地址。"""
+    """只开放已登记首屏路由，查询参数不进入游戏识别或规范地址。"""
 
     route = next(route for route in public_seo_router.routes if route.path == path)
     request = Request(

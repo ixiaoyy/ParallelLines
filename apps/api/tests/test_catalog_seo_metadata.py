@@ -184,6 +184,7 @@ def test_catalog_sitemap_includes_only_root_and_registered_games(catalog_home):
         "https://pingxingxian.space/play/generals-soldiers",
         "https://pingxingxian.space/play/snake-escape",
         "https://pingxingxian.space/play/flappy-dunk",
+        "https://pingxingxian.space/play/minesweeper",
     ]
     assert all(item.lastmod is None for item in urls)
     assert calls == []
@@ -207,10 +208,15 @@ def test_catalog_sitemap_includes_only_root_and_registered_games(catalog_home):
             "飞翼灌篮",
             "点按让带翅膀的篮球跳跃，从上方穿过篮圈，挑战连续进球和最高分。",
         ),
+        (
+            "/play/minesweeper",
+            "经典扫雷",
+            "首翻安全，按数字推断雷位。可选三档难度，支持长按插旗、数字快开和分档计时。",
+        ),
     ],
 )
 def test_public_game_initial_html_matches_its_own_metadata(catalog_home, path, name, description):
-    """真实渲染三游戏首屏，禁止查询目录、评分或写入游戏统计。"""
+    """真实渲染游戏首屏，禁止查询目录、评分或写入游戏统计。"""
 
     service, identity, calls, _ = catalog_home("云游馆 & 游戏")
     origin = "https://pingxingxian.space"
@@ -263,9 +269,11 @@ def test_unregistered_game_does_not_read_brand_or_catalog(catalog_home, monkeypa
     assert calls == []
 
 
-@pytest.mark.parametrize("slug", ["generals-soldiers", "snake-escape", "flappy-dunk"])
+@pytest.mark.parametrize(
+    "slug", ["generals-soldiers", "snake-escape", "flappy-dunk", "minesweeper"]
+)
 def test_public_game_nginx_handoff_preserves_redirect_and_5xx_only_fallback(slug):
-    """检查三游戏的静态接线合同，不把配置文本检查当成 Nginx 运行验收。"""
+    """检查游戏的静态接线合同，不把配置文本检查当成 Nginx 运行验收。"""
 
     config = (Path(__file__).parents[3] / "deploy/nginx/default.conf").read_text(encoding="utf-8")
     page_block = re.search(rf"location = /play/{slug} \{{(.*?)\n    \}}", config, re.S)
