@@ -5,6 +5,7 @@
       <button type="button" @click="emit('meeting')">会议整理</button>
       <button type="button" @click="emit('weekly')">生成周报</button>
       <button type="button" @click="emit('practice')">学习练习</button>
+      <button type="button" @click="emit('productMaterial')">商品资料整理</button>
     </div>
     <p v-if="!owner" role="status">当前账号未确认，暂不打开私人工具。</p>
     <template v-else>
@@ -42,7 +43,7 @@ import { cloudSyncState } from '../cloudSync'
 import { currentToolOwner, deleteMyTool,getMyTool,listMyTools,type SavedTool } from './workflowStorage'
 import { launchSheetRecipe } from './myToolsLaunch'
 
-const emit=defineEmits<{close:[];meeting:[];weekly:[];practice:[]}>()
+const emit=defineEmits<{close:[];meeting:[];weekly:[];practice:[];productMaterial:[]}>()
 const dialog=ref<HTMLDialogElement>()
 const owner=ref(currentToolOwner())
 const items=shallowRef<SavedTool[]>([])

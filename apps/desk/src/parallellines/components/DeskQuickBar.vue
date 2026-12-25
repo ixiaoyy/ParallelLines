@@ -228,10 +228,12 @@
     <MyToolsDialog v-if="showMyTools" @close="showMyTools = false"
       @meeting="showMyTools = false; showMeetingTemplate = true"
       @weekly="showMyTools = false; showWeeklyReport = true"
-      @practice="showMyTools = false; showStudyPractice = true" />
+      @practice="showMyTools = false; showStudyPractice = true"
+      @product-material="showMyTools = false; showProductMaterial = true" />
     <MeetingTemplateDialog v-if="showMeetingTemplate" @close="showMeetingTemplate = false" />
     <WeeklyReportDialog v-if="showWeeklyReport" @close="showWeeklyReport = false" />
     <StudyPracticeDialog v-if="showStudyPractice" @close="showStudyPractice = false" />
+    <ProductMaterialDialog v-if="showProductMaterial" @close="showProductMaterial = false" />
 
     <easy-dialog
       v-model="showSyncDialog"
@@ -338,6 +340,8 @@ const showWeeklyReport = ref(false)
 const WeeklyReportDialog = defineAsyncComponent(() => import('../weekly-template/WeeklyReportDialog.vue'))
 const showStudyPractice = ref(false)
 const StudyPracticeDialog = defineAsyncComponent(() => import('../study-practice/StudyPracticeDialog.vue'))
+const showProductMaterial = ref(false)
+const ProductMaterialDialog = defineAsyncComponent(() => import('../product-material/ProductMaterialDialog.vue'))
 const emit = defineEmits<{
   (event: 'add-component'): void
   (event: 'toggle-office-pet'): void
