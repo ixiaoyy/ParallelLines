@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import FeedbackEntry from "@/features/feedback/FeedbackEntry.vue";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   AppstoreOutlined, CalendarOutlined, CameraOutlined, HeartFilled, PictureOutlined, PlusOutlined,
   SwapOutlined, ThunderboltOutlined,
@@ -8,7 +8,8 @@ import {
 import { useCurrentUser } from "@/features/auth/queries";
 import { fantasyById, fantasyPlays } from "@/features/parallel-life/fantasy";
 import { SITE_LINKS } from "@/shared/site/links";
-import { apiSessionRevision } from "@/shared/api/client";
+import { apiSessionRevision, getAccessToken } from "@/shared/api/client";
+import { UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { dailyEntry, entries, readWork } from "./album";
 import { byId, categories, custom, daily, plays, resumeRecipe, surprise, today, type Entry, type Play, type Work } from "./plays";
 import LifeStudio from "./LifeStudio.vue";
@@ -30,6 +31,9 @@ const more = ref(false);
 const loading = ref(false);
 const notice = ref("");
 const studio = ref<{ play: Play; work?: Work; params?: URLSearchParams }>();
+const MerchantStory = defineAsyncComponent(() => import("./merchant/MerchantStory.vue"));
+const merchant = ref<{ cardName?: string }>();
+let viewerToken = getAccessToken();
 const groups = categories.slice(1).map((title, i) => ({
   title, id: i + 1, plays: plays.filter(play => play.group === i + 1),
 }));
@@ -44,8 +48,10 @@ let revision = 0;
 // 账号变化即销毁工作区，过期的本机读请求不能回填下一个账号。
 watch([owner, apiSessionRevision], () => {
   revision++;
+  viewerToken = getAccessToken();
   items.value = [];
   studio.value = undefined;
+  merchant.value = undefined;
   notice.value = "";
   loading.value = false;
   more.value = false;
@@ -72,6 +78,12 @@ async function load(append = false) {
 
 /** 打开同款只预选模板和公开参数，不自动上传或扣费。 */
 function openRecipe() {
+  // 故事仅恢复本人本机进度；不把这个入口当成生图模式，也不读链接中的角色或资产。
+  if (location.hash === "#story=mist-harbor") {
+    if (!studio.value && !merchant.value) openMerchant();
+    return;
+  }
+  if (merchant.value) return;
   if (location.hash.startsWith("#resume=")) {
     // 恢复到片段，避免同一次登录在会话切换和挂载时重复消费。
     try {
@@ -95,6 +107,20 @@ onMounted(() => {
   window.addEventListener("hashchange", openRecipe);
 });
 onUnmounted(() => window.removeEventListener("hashchange", openRecipe));
+
+/** 旧会话没有统一登录代次，磁盘凭据改变后不使用本页缓存的旧账号开局。 */
+function openMerchant(cardName?: string) {
+  if (!UNIFIED_AUTH_ENABLED && viewerToken !== getAccessToken()) {
+    notice.value = "登录状态已变化，请刷新后再打开故事。";
+    return;
+  }
+  merchant.value = { cardName };
+}
+
+function closeMerchant() {
+  merchant.value = undefined;
+  if (location.hash === "#story=mist-harbor") history.replaceState(history.state, "", location.pathname + location.search);
+}
 
 /** 关闭时清理同款片段，避免刷新/换号后再次载入旧输入。 */
 function close() {
@@ -173,6 +199,14 @@ async function choose(play: Play) {
               </button>
             </div>
           </section>
+          <section class="life-group life-merchant-entry">
+            <h2>可以继续的故事</h2>
+            <button type="button" @click="openMerchant()">
+              <span aria-hidden="true">🏮</span>
+              <span>雾港灯商<small>六天，三座灯桩。做买卖、结交船工，赶上最后一班船。</small></span>
+              <span>开始 / 读档 ›</span>
+            </button>
+          </section>
         </template>
         <template v-else>
           <div class="life-toolbar">
@@ -234,6 +268,23 @@ async function choose(play: Play) {
         </template>
       </template>
     </div>
-    <LifeStudio v-if="studio" :key="owner" v-bind="studio" :owner="owner" @close="close" />
+    <LifeStudio v-if="studio" :key="owner" v-bind="studio" :owner="owner" @close="close"
+      @merchant="openMerchant" />
+    <MerchantStory v-if="merchant" :key="'merchant:' + owner" :owner="owner"
+      :card-name="merchant.cardName" @close="closeMerchant" />
   </main>
 </template>
+
+<style scoped>
+.life .life-merchant-entry button {
+  width:100%; justify-content:start; text-align:left; gap:14px; padding:16px 20px;
+  background:#edf5f8; border-radius:16px; font-size:17px; font-weight:650;
+}
+.life-merchant-entry button > span:first-child { font-size:30px; }
+.life-merchant-entry small { display:block; font-weight:400; margin-top:4px; color:#43596a; }
+.life-merchant-entry button > span:last-child { margin-left:auto; flex:none; font-size:14px; }
+@media(max-width:540px) {
+  .life .life-merchant-entry button { padding:14px; gap:10px; }
+  .life-merchant-entry button > span:last-child { max-width:56px; }
+}
+</style>
