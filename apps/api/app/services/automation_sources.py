@@ -1,7 +1,6 @@
 """管理中心只读采样。仅访问已登记的服务或手选的公开目录项目，不回访候选提交的网址。"""
 
 import asyncio
-import json
 import re
 import time
 from typing import get_args
@@ -23,6 +22,7 @@ from app.schemas.automation_workflows import (
 from app.services import automation_runs, workspace_hot_lists
 from app.services.automation_origins import Origin, check_origins
 from app.services.community_schedule import CONTENT_QUEUE, CONTENT_TASK
+from app.services.public_json import read_public_json
 
 MAX_ROWS = 2000
 MAX_BYTES = 2 * 1024 * 1024
@@ -208,27 +208,14 @@ async def cached_rows(settings: Settings) -> list[Row]:
     return rows
 
 
-async def _json(client: httpx.AsyncClient, url: str) -> dict:
-    """只读固定来源的 JSON；流式限制解压后的实际体积，不能把部分响应伪装成空清单。"""
-    data = bytearray()
-    async with client.stream("GET", url) as response:
-        response.raise_for_status()
-        async for chunk in response.aiter_bytes():
-            if len(data) + len(chunk) > MAX_BYTES:
-                raise ValueError("source_too_large")
-            data.extend(chunk)
-    value = json.loads(data)
-    if not isinstance(value, dict):
-        raise ValueError("invalid_document")
-    return value
-
-
 async def project_license(client: httpx.AsyncClient, name: str, repository: str) -> Row:
     """核对登记仓库默认分支的许可文件。只保留可比对的元数据，不存正文或信任上游跳转。"""
     page = "https://github.com/" + repository
     row = {"key": repository, "title": name, "url": page}
     try:
-        document = await _json(client, "https://api.github.com/repos/" + repository + "/license")
+        document = await read_public_json(
+            client, "https://api.github.com/repos/" + repository + "/license", max_bytes=MAX_BYTES
+        )
     except httpx.HTTPStatusError as exc:
         # 404 仅说明本次未取得许可文件；拒绝、限流或服务异常不应覆盖上次复核基线。
         if exc.response.status_code == 404:
@@ -276,7 +263,9 @@ async def external_rows(source: Source) -> list[Row]:
         headers={"User-Agent": "ParallelLines-Admin/1.0"},
     ) as client:
         if source == "toolbox":
-            payload = await _json(client, TOOL_ORIGIN + "/search-index.json")
+            payload = await read_public_json(
+                client, TOOL_ORIGIN + "/search-index.json", max_bytes=MAX_BYTES
+            )
             entries = payload.get("tools")
             if payload.get("version") != 1 or not isinstance(entries, list) or not entries:
                 raise ValueError("invalid_toolbox")
@@ -318,8 +307,10 @@ async def external_rows(source: Source) -> list[Row]:
                 rows.append(await project_license(client, name, repository))
         elif source == "project_versions":
             for name, repository in UPSTREAM.items():
-                payload = await _json(
-                    client, "https://api.github.com/repos/" + repository + "/releases/latest"
+                payload = await read_public_json(
+                    client,
+                    "https://api.github.com/repos/" + repository + "/releases/latest",
+                    max_bytes=MAX_BYTES,
                 )
                 tag = payload.get("tag_name")
                 if not isinstance(tag, str) or not tag.strip() or len(tag) > 128:

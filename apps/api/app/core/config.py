@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     workspace_ai_todo_enabled: bool = False
     # 待办云清单与 AI、布局分别启用。未配置推送凭证时仍可同步和使用本机提醒。
     workspace_todo_cloud_enabled: bool = False
+    # 私人信息订阅独立开关；迁移完成前 API 和 worker 均不访问订阅表。
+    workspace_research_enabled: bool = False
     workspace_todo_vapid_private_key: SecretStr | None = None
     workspace_todo_vapid_subject: str | None = None
     # 阿废模型预览默认关闭；模拟网关只接回环地址，不复用工作台令牌。

@@ -222,6 +222,12 @@
   &:hover { background: #e2e8f0; }
 }
 
+.catalog-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .catalog-body {
   display: flex;
   flex: 1;

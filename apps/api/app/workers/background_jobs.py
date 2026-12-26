@@ -5,6 +5,7 @@ import os
 import socket
 from collections.abc import Sequence
 from datetime import date, timedelta
+from functools import partial
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -17,7 +18,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.forum import Topic
 from app.models.interaction import Notification
 from app.models.user import UserSession
-from app.services import automation_jobs, todo_delivery
+from app.services import automation_jobs, research_jobs, todo_delivery
 from app.services.afei import handle_life_tick
 from app.services.background_jobs import BackgroundJobHandler, BackgroundJobService
 from app.services.backups import BackupService
@@ -280,6 +281,11 @@ async def run_once(
 ) -> int:
     runtime_settings = settings or get_settings()
     factory = session_factory or AsyncSessionLocal
+    handlers = {
+        **JOB_HANDLERS,
+        research_jobs.CHECK_TASK: partial(research_jobs.handle_check, settings=runtime_settings),
+        research_jobs.MAIL_TASK: partial(research_jobs.handle_mail, settings=runtime_settings),
+    }
     processed_count = 0
     async with factory() as session:
         service = BackgroundJobService(session)
@@ -294,7 +300,7 @@ async def run_once(
             )
         for _ in range(runtime_settings.background_job_batch_size):
             job = await service.run_next(
-                JOB_HANDLERS,
+                handlers,
                 worker_id=worker_id or _default_worker_id(),
                 queues=queues,
                 retry_delay_seconds=runtime_settings.background_job_retry_delay_seconds,
@@ -317,6 +323,14 @@ async def run_once(
         ):
             await session.commit()
             await todo_delivery.enqueue_due(session, runtime_settings, utcnow())
+        # 仅有调度权的维护 worker 扫到期计划；邮件仍由既有 mail 队列处理。
+        if (
+            enqueue_scheduled
+            and runtime_settings.workspace_research_enabled
+            and "maintenance" in queues
+        ):
+            await session.commit()
+            await research_jobs.enqueue_due(session, runtime_settings, utcnow())
     return processed_count
 
 
