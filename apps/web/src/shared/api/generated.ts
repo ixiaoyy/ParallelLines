@@ -484,6 +484,12 @@ export interface components {
     ApiResponse_FlagResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_ForumAnswer_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_ForumEvidence_: {
+      [key: string]: unknown;
+    };
     ApiResponse_FrontierNewsCollectResponse_: {
       [key: string]: unknown;
     };
@@ -1929,6 +1935,51 @@ export interface components {
     FlagStatusUpdateRequest: {
       resolution_note?: string | null;
       status: "pending" | "resolved" | "rejected";
+    };
+    ForumAnswer: {
+      claims: Array<components["schemas"]["ForumClaim"]>;
+      revision: string;
+    };
+    ForumAsk: {
+      confirmed: boolean;
+      model: string;
+      request_id: string;
+      revision: string;
+      selection: components["schemas"]["ForumSelection"];
+    };
+    ForumCitation: {
+      post_id: string;
+      quote: string;
+    };
+    ForumClaim: {
+      citations: Array<components["schemas"]["ForumCitation"]>;
+      kind: "accepted" | "opinion" | "disputed";
+      text: string;
+    };
+    ForumEvidence: {
+      model?: string | null;
+      reader_id: string;
+      revision: string;
+      sources: Array<components["schemas"]["ForumSource"]>;
+    };
+    ForumQuestion: {
+      author?: string | null;
+      board?: string | null;
+      question: string;
+      tag?: string | null;
+    };
+    ForumSelection: {
+      post_ids: Array<string>;
+      query: components["schemas"]["ForumQuestion"];
+    };
+    ForumSource: {
+      accepted: boolean;
+      excerpt: string;
+      floor: number;
+      post_id: string;
+      slug: string;
+      title: string;
+      topic_id: string;
     };
     FrontierNewsCollectResponse: {
       created_count: number;
@@ -4271,6 +4322,15 @@ export interface paths {
     };
     "/api/v1/search": {
       get: { response: components["schemas"]["ApiResponse_list_TopicResponse__"]; operationId: "search_topics_api_v1_search_get" };
+    };
+    "/api/v1/search/ai-answer": {
+      post: { response: components["schemas"]["ApiResponse_ForumAnswer_"]; operationId: "answer_question_api_v1_search_ai_answer_post" };
+    };
+    "/api/v1/search/ai-check": {
+      post: { response: components["schemas"]["ApiResponse_str_"]; operationId: "check_sources_api_v1_search_ai_check_post" };
+    };
+    "/api/v1/search/ai-sources": {
+      post: { response: components["schemas"]["ApiResponse_ForumEvidence_"]; operationId: "find_sources_api_v1_search_ai_sources_post" };
     };
     "/api/v1/seo/meta": {
       get: { response: components["schemas"]["ApiResponse_SeoMetaResponse_"]; operationId: "seo_meta_api_v1_seo_meta_get" };

@@ -3,10 +3,20 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.ai import AiTopicSummary
 from app.schemas.common import ORMModel
+
+
+class ForumConfirmation(BaseModel):
+    """本人确认的来源版本、模型和单次请求号。两种归纳入口共用同一防重范围。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    model: str = Field(min_length=1, max_length=80)
+    request_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    confirmed: bool
 
 
 class TopicAiSummaryResponse(ORMModel):

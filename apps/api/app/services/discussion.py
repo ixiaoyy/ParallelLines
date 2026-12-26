@@ -16,6 +16,7 @@ from app.core.exceptions import AppError, NotFoundError
 from app.models.forum import Board, Post, Topic
 from app.models.user import User
 from app.repositories.forum.topic_feed import TopicFeedRepository
+from app.schemas.ai import ForumConfirmation
 from app.services.board_access import board_visible_condition
 from app.services.workspace_ai import ai_content_policy
 
@@ -49,13 +50,8 @@ class DiscussionPlan(BaseModel):
     model: str | None = None
 
 
-class DiscussionRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+class DiscussionRequest(ForumConfirmation):
     part: int = Field(ge=0)
-    model: str = Field(min_length=1, max_length=80)
-    request_id: str = Field(pattern=r"^[a-f0-9]{32}$")
-    confirmed: bool
 
 
 class _Point(BaseModel):
@@ -108,7 +104,8 @@ class _VisibleText(HTMLParser):
             self.words.append(data)
 
 
-def _plain(html: str) -> str:
+def visible_text(html: str) -> str:
+    """从展示正文取可引用的连续文本；单帖与跨帖都不读取属性和引用块。"""
     parser = _VisibleText()
     parser.feed(html)
     parser.close()
@@ -181,35 +178,38 @@ def sections(prefix: str, floors: list[Floor]) -> tuple[list[DiscussionPart], li
     return parts, groups
 
 
-async def snapshot(session: AsyncSession, topic_id: str, reader: User) -> Snapshot:
-    """一次投影取公开普通帖及可见楼层；不读私信、管理版、已删内容或被屏蔽作者。"""
+def public_floors(reader: User):
+    """公开普通主题及本人可见的楼层投影。调用方另核首楼与具体选取范围。"""
     visible = TopicFeedRepository.visible_author_condition
-    rows = (
-        await session.execute(
-            select(Topic.title, Post.id, Post.post_number, Post.cooked_html)
-            .select_from(Topic)
-            .join(Board, Board.id == Topic.board_id)
-            .join(Post, Post.topic_id == Topic.id)
-            .where(
-                Topic.id == topic_id,
-                Topic.visibility == "public",
-                Topic.topic_type == "regular",
-                Topic.deleted_at.is_(None),
-                Topic.status != "hidden",
-                Topic.merged_into_topic_id.is_(None),
-                board_visible_condition(None),
-                visible(reader),
-                visible(reader, Post.user_id),
-                Post.deleted_at.is_(None),
-            )
-            .order_by(Post.post_number)
+    return (
+        select(Topic.title, Post.id, Post.post_number, Post.cooked_html)
+        .select_from(Topic)
+        .join(Board, Board.id == Topic.board_id)
+        .join(Post, Post.topic_id == Topic.id)
+        .where(
+            Topic.visibility == "public",
+            Topic.topic_type == "regular",
+            Topic.deleted_at.is_(None),
+            Topic.status != "hidden",
+            Topic.merged_into_topic_id.is_(None),
+            board_visible_condition(None),
+            visible(reader),
+            visible(reader, Post.user_id),
+            Post.deleted_at.is_(None),
         )
-    ).all()
+    )
+
+
+async def snapshot(session: AsyncSession, topic_id: str, reader: User) -> Snapshot:
+    """一次投影取单个主题，不读私信、管理版、已删内容或被屏蔽作者。"""
+    statement = public_floors(reader).where(Topic.id == topic_id).order_by(Post.post_number)
+    rows = (await session.execute(statement)).all()
     if not rows or rows[0].post_number != 1:
         raise NotFoundError("topic_not_found", "Topic not found")
     title = rows[0].title
     floors = [
-        Floor(row.post_number, row.id, body) for row in rows if (body := _plain(row.cooked_html))
+        Floor(row.post_number, row.id, body)
+        for row in rows if (body := visible_text(row.cooked_html))
     ]
     prefix = INSTRUCTIONS + '{"title":' + json.dumps(title, ensure_ascii=False) + ',"posts":['
     parts, groups = sections(prefix, floors)

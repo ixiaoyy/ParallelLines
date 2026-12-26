@@ -2080,6 +2080,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_ForumAnswer_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_ForumEvidence_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_FrontierNewsCollectResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -6684,10 +6692,10 @@
         },
         "required": [
           "revision",
-          "part",
           "model",
           "request_id",
-          "confirmed"
+          "confirmed",
+          "part"
         ],
         "title": "DiscussionRequest",
         "type": "object"
@@ -9494,6 +9502,272 @@
           "status"
         ],
         "title": "FlagStatusUpdateRequest",
+        "type": "object"
+      },
+      "ForumAnswer": {
+        "properties": {
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/ForumClaim"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "claims"
+        ],
+        "title": "ForumAnswer",
+        "type": "object"
+      },
+      "ForumAsk": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "model": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "request_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/ForumSelection"
+          }
+        },
+        "required": [
+          "revision",
+          "model",
+          "request_id",
+          "confirmed",
+          "selection"
+        ],
+        "title": "ForumAsk",
+        "type": "object"
+      },
+      "ForumCitation": {
+        "properties": {
+          "post_id": {
+            "title": "Post Id",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "post_id",
+          "quote"
+        ],
+        "title": "ForumCitation",
+        "type": "object"
+      },
+      "ForumClaim": {
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/ForumCitation"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "accepted",
+              "opinion",
+              "disputed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "citations"
+        ],
+        "title": "ForumClaim",
+        "type": "object"
+      },
+      "ForumEvidence": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "reader_id": {
+            "title": "Reader Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ForumSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reader_id",
+          "revision",
+          "sources"
+        ],
+        "title": "ForumEvidence",
+        "type": "object"
+      },
+      "ForumQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "board": {
+            "anyOf": [
+              {
+                "maxLength": 96,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Board"
+          },
+          "question": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "ForumQuestion",
+        "type": "object"
+      },
+      "ForumSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "post_ids": {
+            "items": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Post Ids",
+            "type": "array"
+          },
+          "query": {
+            "$ref": "#/components/schemas/ForumQuestion"
+          }
+        },
+        "required": [
+          "query",
+          "post_ids"
+        ],
+        "title": "ForumSelection",
+        "type": "object"
+      },
+      "ForumSource": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "floor": {
+            "title": "Floor",
+            "type": "integer"
+          },
+          "post_id": {
+            "title": "Post Id",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "topic_id": {
+            "title": "Topic Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic_id",
+          "slug",
+          "title",
+          "post_id",
+          "floor",
+          "accepted",
+          "excerpt"
+        ],
+        "title": "ForumSource",
         "type": "object"
       },
       "FrontierNewsCollectResponse": {
@@ -32525,6 +32799,147 @@
         "summary": "Search Topics",
         "tags": [
           "search"
+        ]
+      }
+    },
+    "/api/v1/search/ai-answer": {
+      "post": {
+        "description": "单次确认仅用当前获准的引用回答；撤权、来源编辑或变更采纳状态均需重新选取。",
+        "operationId": "answer_question_api_v1_search_ai_answer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForumAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ForumAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Answer Question",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/search/ai-check": {
+      "post": {
+        "description": "复核候选或回答中的全部来源，仅返回版本，不请求模型或返回旧正文。",
+        "operationId": "check_sources_api_v1_search_ai_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForumSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_str_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Check Sources",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/search/ai-sources": {
+      "post": {
+        "description": "问题不进入搜索 URL 或搜索日志。先返回可见原文；至少两个主题才查询模型策略。",
+        "operationId": "find_sources_api_v1_search_ai_sources_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForumQuestion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ForumEvidence_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Find Sources",
+        "tags": [
+          "ai"
         ]
       }
     },

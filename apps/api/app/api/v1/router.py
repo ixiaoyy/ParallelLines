@@ -20,6 +20,7 @@ from app.api.v1 import (
     email,
     events,
     feedback,
+    forum_answers,
     health,
     integrations,
     interactions,
@@ -79,6 +80,7 @@ api_router.include_router(admin_analytics.router)
 api_router.include_router(admin_automation.router)
 api_router.include_router(ai.router)
 api_router.include_router(discussion.router)
+api_router.include_router(forum_answers.router)
 api_router.include_router(daily_reports.router)
 api_router.include_router(site.router)
 api_router.include_router(space.router)
