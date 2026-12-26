@@ -10,9 +10,17 @@ const merge = /^(?:按表头合并|合并(?:到一起|在一起|[成为]一张�
 const trimCells = /^(?:(?:去掉|删除|清除|清理|去除|去)(?:文本)?首尾空格|的?首尾空格(?:去掉|清除|清理掉|去除))/
 const deduplicate = /^(?:按照?\s*([\p{Script=Han}a-z_][\p{Script=Han}a-z_0-9]{0,31}?)\s*)?(?:去重(?:复(?:项|行|数据|记录)?)?|(?:删除|去除|去掉|移除)重复(?:项|行|数据|记录)?)/u
 
-/** 将操作在文件前面的「清理 Excel 的首尾空格」等改为同一语序，不删除任何列名。 */
+/** 统一文件前置、列名前置的语序；保留完整列名和动作，避免把关联匹配当成去重。 */
 function commandBody(original: string) {
   const body = original.replace(/^(?:请\s*)?(?:(?:帮我|帮忙|给我)\s*)?(?:(?:把|将|给)\s*)?/, '')
+  // 「按订单号合并两个 Excel 去重」明确包含去重动作；只有「按订单号合并」不能代选去重。
+  const leadingKey = /^(按照?\s*[\p{Script=Han}a-z_0-9]{1,32}?)\s*合并\s*/u.exec(body)
+  if (leadingKey) {
+    const files = source.exec(body.slice(leadingKey[0].length))?.[0]
+    if (files && /^\s*[,、]?\s*(?:再|并)?去重[。!]*$/.test(body.slice(leadingKey[0].length + files.length))) {
+      return '合并' + files + ',' + leadingKey[1] + '去重'
+    }
+  }
   const verb = /^(?:只)?(清理|清除|删除|去掉|去除)\s*/.exec(body)
   if (!verb) return body
   const subject = source.exec(body.slice(verb[0].length))?.[0]
