@@ -11,22 +11,25 @@ import { parseResumeFitTask } from './resumeFitTask'
 import { parseImageResizeTask } from './imageResizeTask'
 import { parseProductPhotosTask } from './productPhotosTask'
 
-const merge = /合并|合成|拼接/
-const extract = /提取|抽取|拆分|拆出|取出|导出|截取/
-const pdf = /(?:这|那)?(?:[一二两三多几]个|[一二两三多几]份|些|份|个)?pdf(?:文件|文档)?/
+const merge = /合并|合成|拼接|合在一起/
+const extract = /提取|抽取|拆分|拆出|拆成|取出|导出|截取/
+const mergeSource = /(?:这|那)?(?:[一二两三多几]个|[一二两三多几]份|些|份|个)?pdf(?:文件|文档)?/
+const singleSource = /(?:这|那)?(?:[一1]?[份个])?pdf(?:文件|文档)?/
 
 /** 仅识别明确的 PDF 任务；问题、工具名称仍按旧入口处理。链接只包含固定地址和数字页码。 */
 function parsePdfTask(input: string) {
   const text = input.normalize('NFKC').toLowerCase().trim()
-  if (!text.includes('pdf') || (!merge.test(text) && !extract.test(text)) ||
+  // 保留书签、画质等普通问法不属于页码提取。
+  const selecting = extract.test(text) || (/保留|只留|只要|单独保存/.test(text) && /\d/.test(text) && /第|页/.test(text))
+  const merging = merge.test(text)
+  if (!text.includes('pdf') || (!merging && !selecting) ||
       /[?？]|如何|怎么|教程|工具|软件|推荐|能否|为什么/.test(text) ||
       /^(?:合并\s*pdf|拆分\s*pdf|pdf\s*(?:合并|拆分))$/.test(text) ||
-      !/^(?:请|帮|从|把|将|提取|抽取|拆|合|取出|导出|截取|按顺序|这|pdf|拼接)/.test(text)) return null
+      !/^(?:请|帮|从|把|将|提取|抽取|拆|合|取出|导出|截取|按顺序|这|pdf|拼接|保留|只|仅|单独保存|不要|别|不用|无需)/.test(text)) return null
 
-  const merging = merge.test(text)
   const title = merging ? '合并 PDF' : '拆分 PDF'
   const clarify = (message: string) => ({ tool: 'pdf', kind: 'clarify', title, message } as const)
-  if (input.length > 200 || (merging && extract.test(text))) {
+  if (input.length > 200 || (merging && selecting)) {
     return clarify('请一次只做一件事，例如「提取 PDF 第 3 到 8 页」或「合并这几份 PDF」。')
   }
 
@@ -35,16 +38,18 @@ function parsePdfTask(input: string) {
   const command = text.replace(/\s/g, '').replace(/[。！!]+$/, '')
   const target = command.replace(/^(?:请)?(?:帮我|帮忙)?(?:从|把|将)?/, '')
   if (merging) {
-    if (!/^(?:按顺序|按文件顺序)?(?:合并|合成|拼接)(?:成|为|到)?(?:一份|一个|一起)?$/.test(target.replace(pdf, '').replace(pdf, ''))) {
+    if (!/^(?:按顺序|按文件顺序)?(?:合在一起|(?:合并|合成|拼接)(?:成|为|到)?(?:一份|一个|一起)?)$/.test(target.replace(mergeSource, '').replace(mergeSource, ''))) {
       return clarify('请在工具箱选择文件并调整顺序，例如「帮我合并这几份 PDF」。')
     }
     return { tool: 'pdf', kind: 'ready', title, pages: '', href: new URL('pdf/merge-pdf', toolboxUrl).href } as const
   }
 
-  // 这里只规范语法；实际总页数在工具箱选中文件后才能确定。
-  const body = target.replace(pdf, '#').replace(/^#(?:中|里)?的?/, '')
-  const spec = body.replace(/^(?:提取|抽取|拆分|拆出|取出|导出|截取)(?:从)?(?:#(?:中|里)?的?)?/, '')
-    .replace(/(?:提取|抽取|拆分|拆出|取出|导出|截取)(?:出来)?$/, '')
+  // 拆分一次只选一份文件。多份文件的量词不能像合并时一样被消掉。
+  const body = target.replace(singleSource, '#').replace(/^#(?:中|里)?的?/, '')
+  const spec = body.replace(/^(?:只|仅)?(?:提取|抽取|拆分|拆出|取出|导出|截取|保留|单独保存|只留|只要)(?:从)?(?:#(?:中|里)?的?)?/, '')
+    .replace(/(?:提取|抽取|拆分|拆出|取出|导出|截取)(?:出来)?$|(?:保留(?:下来)?|单独保存)$/, '')
+    // 前 N 页可直接换成固定范围，末尾页数未知，不能猜测倒数页码。
+    .replace(/^前(\d+)页$/, '1-$1')
   // 只在完整的页码边界去掉「第、页」，不能把「第 1 页第 2 页」误拼成第 12 页。
   const pages = spec.replace(/[至到–—]/g, '-').replace(/、|和|及/g, ',')
     .replace(/(^|[,-])第/g, '$1').replace(/页(?=[,-]|$)/g, '')
