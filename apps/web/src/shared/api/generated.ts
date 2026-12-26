@@ -388,6 +388,9 @@ export interface components {
     ApiResponse_CatalogResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_CatalogReviewEvidence_: {
+      [key: string]: unknown;
+    };
     ApiResponse_CatalogSubmissionCreateResponse_: {
       [key: string]: unknown;
     };
@@ -1320,6 +1323,18 @@ export interface components {
     };
     CatalogResponse: {
       categories: Array<components["schemas"]["CatalogCategoryResponse"]>;
+    };
+    CatalogReviewEvidence: {
+      matches: Array<components["schemas"]["CatalogReviewMatch"]>;
+      submission_id: string;
+    };
+    CatalogReviewMatch: {
+      address: "same" | "variant" | "route" | "different";
+      category: string;
+      id: string;
+      name: string;
+      same_name: boolean;
+      source: "catalog" | "hidden" | "pending" | "rejected";
     };
     CatalogSubmissionCreateResponse: {
       id: string;
@@ -3827,6 +3842,9 @@ export interface paths {
     };
     "/api/v1/admin/catalog/submissions/{submission_id}/cover": {
       get: { response: unknown; operationId: "get_catalog_submission_cover_api_v1_admin_catalog_submissions__submission_id__cover_get" };
+    };
+    "/api/v1/admin/catalog/submissions/{submission_id}/evidence": {
+      get: { response: components["schemas"]["ApiResponse_CatalogReviewEvidence_"]; operationId: "get_catalog_review_evidence_api_v1_admin_catalog_submissions__submission_id__evidence_get" };
     };
     "/api/v1/admin/catalog/submissions/{submission_id}/review": {
       post: { response: components["schemas"]["ApiResponse_AdminCatalogSubmissionResponse_"]; operationId: "review_catalog_submission_api_v1_admin_catalog_submissions__submission_id__review_post" };

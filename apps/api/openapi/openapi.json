@@ -1964,6 +1964,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_CatalogReviewEvidence_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_CatalogSubmissionCreateResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -5511,6 +5515,78 @@
           "categories"
         ],
         "title": "CatalogResponse",
+        "type": "object"
+      },
+      "CatalogReviewEvidence": {
+        "properties": {
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogReviewMatch"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "submission_id": {
+            "title": "Submission Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "submission_id",
+          "matches"
+        ],
+        "title": "CatalogReviewEvidence",
+        "type": "object"
+      },
+      "CatalogReviewMatch": {
+        "description": "只返回目录或投稿编号及比对依据，不返回其他投稿人的资料、完整链接或图片。",
+        "properties": {
+          "address": {
+            "enum": [
+              "same",
+              "variant",
+              "route",
+              "different"
+            ],
+            "title": "Address",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "same_name": {
+            "title": "Same Name",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "catalog",
+              "hidden",
+              "pending",
+              "rejected"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "name",
+          "category",
+          "same_name",
+          "address"
+        ],
+        "title": "CatalogReviewMatch",
         "type": "object"
       },
       "CatalogSubmissionCreateResponse": {
@@ -22996,6 +23072,54 @@
           }
         ],
         "summary": "Get Catalog Submission Cover",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/catalog/submissions/{submission_id}/evidence": {
+      "get": {
+        "description": "管理员按需查看单条待审投稿的比对依据，不触发审核、计费或外站请求。",
+        "operationId": "get_catalog_review_evidence_api_v1_admin_catalog_submissions__submission_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CatalogReviewEvidence_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Catalog Review Evidence",
         "tags": [
           "admin"
         ]
