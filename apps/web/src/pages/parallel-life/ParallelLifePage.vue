@@ -35,7 +35,9 @@ const MerchantStory = defineAsyncComponent(() => import("./merchant/MerchantStor
 const merchant = ref<{ cardName?: string }>();
 const MysteryDialog = defineAsyncComponent(() => import("./mystery/MysteryDialog.vue"));
 const CavernDialog = defineAsyncComponent(() => import("./cavern/CavernDialog.vue"));
-type SideStory = "tide-files" | "tide-cavern";
+const DebateDialog = defineAsyncComponent(() => import("./debate/DebateDialog.vue"));
+const storyIds = ["tide-files", "tide-cavern", "debate"] as const;
+type SideStory = typeof storyIds[number];
 const sideStory = ref<SideStory>();
 let viewerToken = getAccessToken();
 const groups = categories.slice(1).map((title, i) => ({
@@ -88,10 +90,9 @@ function openRecipe() {
     if (!studio.value && !merchant.value) openMerchant();
     return;
   }
-  if (location.hash === "#story=tide-files" || location.hash === "#story=tide-cavern") {
-    if (!studio.value && !merchant.value && !sideStory.value) {
-      openSideStory(location.hash === "#story=tide-files" ? "tide-files" : "tide-cavern");
-    }
+  const story = storyIds.find(id => location.hash === "#story=" + id);
+  if (story) {
+    if (!studio.value && !merchant.value && !sideStory.value) openSideStory(story);
     return;
   }
   if (merchant.value || sideStory.value) return;
@@ -240,6 +241,11 @@ async function choose(play: Play) {
               <span>潮下灯塔<small>深入水下洞窟，赶在氧气耗尽前带回失联的守灯人。</small></span>
               <span>探索洞窟 ›</span>
             </button>
+            <button type="button" @click="openSideStory('debate')">
+              <span aria-hidden="true">🎙️</span>
+              <span>雾港辩论场<small>选边、回应、换位思考。与不同风格的辩手交锋三轮。</small></span>
+              <span>开始辩论 ›</span>
+            </button>
           </section>
         </template>
         <template v-else>
@@ -308,6 +314,7 @@ async function choose(play: Play) {
       :card-name="merchant.cardName" @close="closeMerchant" />
     <MysteryDialog v-if="sideStory === 'tide-files'" :key="'mystery:' + owner" :owner="owner" @close="closeSideStory" />
     <CavernDialog v-if="sideStory === 'tide-cavern'" :key="'cavern:' + owner" :owner="owner" @close="closeSideStory" />
+    <DebateDialog v-if="sideStory === 'debate'" :key="'debate:' + owner" :owner="owner" @close="closeSideStory" />
   </main>
 </template>
 
@@ -319,6 +326,7 @@ async function choose(play: Play) {
 .life-merchant-entry button > span:first-child { font-size:30px; }
 .life .life-merchant-entry button + button { margin-top:10px; background:#faf3e9; }
 .life .life-merchant-entry button:nth-of-type(3) { background:#e6f5f2; }
+.life .life-merchant-entry button:nth-of-type(4) { background:#f0effb; }
 .life-merchant-entry small { display:block; font-weight:400; margin-top:4px; color:#43596a; }
 .life-merchant-entry button > span:last-child { margin-left:auto; flex:none; font-size:14px; }
 @media(max-width:540px) {
