@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from sqlalchemy import desc, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, raiseload, selectinload
 
@@ -11,7 +11,7 @@ from app.core.exceptions import NotFoundError, PermissionDeniedError
 from app.core.permissions import is_global_moderator
 from app.db.base import utcnow
 from app.models.ai import AiTopicSummary
-from app.models.forum import Board, Post, Topic
+from app.models.forum import Post, Topic
 from app.models.moderation import AuditLog
 from app.models.user import User
 from app.repositories.forum.topic_feed import TopicFeedRepository
@@ -23,6 +23,7 @@ from app.schemas.ai import (
     TopicAiSummaryResponse,
 )
 from app.services.forum_boards import ForumBoards
+from app.services.similar_topics import find_similar
 
 TOKEN_PATTERN = re.compile(r"[\w\u4e00-\u9fff]{2,}", re.UNICODE)
 HIGH_RISK_TERMS = {"自杀", "暴力", "仇恨", "泄露", "密码", "token", "攻击", "诈骗"}
@@ -84,60 +85,10 @@ class AiAssistantService:
         return await self.get_topic_summary(topic_id, current_user)
 
     async def suggest_similar_topics(
-        self,
-        payload: SimilarTopicsRequest,
+        self, payload: SimilarTopicsRequest, reader: User | None = None,
     ) -> list[SimilarTopicResponse]:
-        query_terms = set(tokenize(" ".join([payload.title, payload.raw_md, *payload.tags])))
-        if not query_terms:
-            return []
-        topics = list(
-            await self.session.scalars(
-                select(Topic)
-                .options(
-                    selectinload(Topic.board), selectinload(Topic.posts), selectinload(Topic.tags)
-                )
-                .join(Board, Topic.board_id == Board.id)
-                .where(
-                    Topic.deleted_at.is_(None),
-                    Topic.visibility == "public",
-                    Board.visibility == "public",
-                )
-                .order_by(desc(Topic.last_posted_at))
-                .limit(200)
-            )
-        )
-        scored: list[SimilarTopicResponse] = []
-        for topic in topics:
-            candidate_terms = set(
-                tokenize(
-                    " ".join(
-                        [
-                            topic.title,
-                            " ".join(tag.name for tag in topic.tags),
-                            first_post_text(topic),
-                        ]
-                    )
-                )
-            )
-            matched = sorted(query_terms & candidate_terms)
-            if not matched:
-                continue
-            score = round(
-                len(matched) / max(1, len(query_terms)) + min(topic.reply_count, 20) / 100, 3
-            )
-            scored.append(
-                SimilarTopicResponse(
-                    id=topic.id,
-                    title=topic.title,
-                    slug=topic.slug,
-                    board_slug=topic.board.slug,
-                    board_name=topic.board.name,
-                    score=score,
-                    matched_terms=matched[:8],
-                    excerpt=excerpt(first_post_text(topic), 160),
-                )
-            )
-        return sorted(scored, key=lambda item: item.score, reverse=True)[: payload.limit]
+        """保留既有推荐入口，按当前读者的可见范围从历史主题检索。"""
+        return await find_similar(self.session, payload, reader)
 
     async def moderation_advice(
         self,
@@ -232,11 +183,6 @@ def build_key_points(topic: Topic, posts: list[Post]) -> list[str]:
 
 def tokenize(value: str) -> list[str]:
     return [token.lower() for token in TOKEN_PATTERN.findall(value) if len(token.strip()) >= 2]
-
-
-def first_post_text(topic: Topic) -> str:
-    posts = sorted(topic.posts, key=lambda post: post.post_number)
-    return posts[0].raw_md if posts else ""
 
 
 def excerpt(value: str, limit: int) -> str:

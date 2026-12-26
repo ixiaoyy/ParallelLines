@@ -1,3 +1,5 @@
+import type { ApiSchema } from "@/shared/api/generated";
+
 export interface TopicAiSummary {
   topic_id: string;
   summary: string;
@@ -10,23 +12,8 @@ export interface TopicAiSummary {
   updated_at: string;
 }
 
-export interface SimilarTopicsRequest {
-  title: string;
-  raw_md: string;
-  tags: string[];
-  limit?: number;
-}
-
-export interface SimilarTopic {
-  id: string;
-  title: string;
-  slug: string;
-  board_slug: string;
-  board_name: string;
-  score: number;
-  matched_terms: string[];
-  excerpt: string;
-}
+export type SimilarTopicsRequest = ApiSchema<"SimilarTopicsRequest">;
+export type SimilarTopic = ApiSchema<"SimilarTopicResponse">;
 
 export interface ModerationAdviceRequest {
   target_type?: string;

@@ -1,41 +1,45 @@
 .similar-topic-hints {
-  display: grid;
-  gap: 0.65rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 0.85rem;
+  padding: .55rem .8rem;
+  border-radius: .65rem;
   background: var(--bg-subtle);
-}
-
-.similar-topic-hints > div {
-  display: grid;
-  gap: 0.2rem;
-}
-
-.similar-topic-hints strong {
-  color: var(--title);
-}
-
-.similar-topic-hints span,
-.hint-status,
-.similar-list small {
-  color: var(--muted);
-}
-
-.similar-list {
-  display: grid;
-  gap: 0.45rem;
-  margin: 0;
-  padding-left: 1.2rem;
-}
-
-.similar-list li {
-  display: grid;
-  gap: 0.15rem;
-}
-
-.similar-list a {
-  color: var(--primary);
-  font-weight: 800;
-  text-decoration: none;
+  font-size: .9rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  .similar-head,.similar-row,.similar-head [role=status] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .25rem .8rem;
+  }
+  .similar-head [role=status] { justify-content: flex-start; }
+  small { font-size: .8125rem; color: var(--text-secondary,var(--text)); }
+  button,a {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--theme-soft-fg,var(--primary));
+    font: inherit;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    &:hover { text-decoration: underline; }
+    &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+  }
+  button { min-height: 2.35rem; }
+  .similar-toggle { color: var(--title); font-weight: 700; }
+  .similar-answer { color: #15765a; font-size: .85rem; }
+  .similar-list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    li { border-top: 1px solid var(--border); padding: .85rem 0 .45rem; }
+    p { margin: .4rem 0 .1rem; line-height: 1.55; }
+  }
+  @media (max-width:560px) {
+    .similar-head [role=status] { display: grid; gap: 0; }
+    .similar-head,.similar-row { gap: .25rem .5rem; }
+    .similar-row a { line-height: 1.8; }
+  }
 }

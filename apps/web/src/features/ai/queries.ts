@@ -5,12 +5,10 @@ import type { MaybeRefOrGetter } from "vue";
 import { hasAccessToken } from "@/shared/api/client";
 import { queryKeys } from "@/shared/api/queryKeys";
 
-import { fetchModerationAdvice, fetchSimilarTopics, fetchTopicAiSummary, refreshTopicAiSummary } from "./api";
+import { fetchModerationAdvice, fetchTopicAiSummary, refreshTopicAiSummary } from "./api";
 import type {
   ModerationAdvice,
   ModerationAdviceRequest,
-  SimilarTopic,
-  SimilarTopicsRequest,
   TopicAiSummary,
 } from "./model";
 
@@ -35,12 +33,6 @@ export function useRefreshTopicAiSummary(topicId: MaybeRefOrGetter<string>) {
       queryClient.setQueryData(queryKeys.topicAiSummary(summary.topic_id), summary);
       await queryClient.invalidateQueries({ queryKey: queryKeys.topicAiSummary(summary.topic_id) });
     },
-  });
-}
-
-export function useSimilarTopics() {
-  return useMutation<SimilarTopic[], Error, SimilarTopicsRequest>({
-    mutationFn: fetchSimilarTopics,
   });
 }
 

@@ -47,7 +47,7 @@ class TopicAiSummaryResponse(ORMModel):
 
 class SimilarTopicsRequest(BaseModel):
     title: str = Field(min_length=2, max_length=180)
-    raw_md: str = Field(default="", max_length=8000)
+    raw_md: str = Field(default="", max_length=20_000)
     tags: list[str] = Field(default_factory=list, max_length=20)
     limit: int = Field(default=5, ge=1, le=10)
 
@@ -61,6 +61,36 @@ class SimilarTopicResponse(BaseModel):
     score: float
     matched_terms: list[str]
     excerpt: str
+    accepted_floor: int | None = None
+    revision: str
+
+
+class SimilarSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    title: str = Field(min_length=2, max_length=180)
+    topic_id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class SimilarPlan(BaseModel):
+    reader_id: str
+    revision: str
+    model: str
+
+
+class SimilarComparison(ForumConfirmation):
+    selection: SimilarSelection
+
+
+class SimilarVerdict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    relation: Literal["same", "related", "different", "uncertain"]
+    reason: str = Field(min_length=1, max_length=180)
+    quote: str = Field(min_length=1, max_length=80)
+
+
+class SimilarResult(SimilarVerdict):
+    revision: str
 
 
 class ModerationAdviceRequest(BaseModel):

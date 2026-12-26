@@ -178,10 +178,10 @@ def sections(prefix: str, floors: list[Floor]) -> tuple[list[DiscussionPart], li
     return parts, groups
 
 
-def public_floors(reader: User):
+def public_floors(reader: User | None):
     """公开普通主题及本人可见的楼层投影。调用方另核首楼与具体选取范围。"""
     visible = TopicFeedRepository.visible_author_condition
-    return (
+    statement = (
         select(Topic.title, Post.id, Post.post_number, Post.cooked_html)
         .select_from(Topic)
         .join(Board, Board.id == Topic.board_id)
@@ -193,11 +193,13 @@ def public_floors(reader: User):
             Topic.status != "hidden",
             Topic.merged_into_topic_id.is_(None),
             board_visible_condition(None),
-            visible(reader),
-            visible(reader, Post.user_id),
             Post.deleted_at.is_(None),
         )
     )
+    # 匿名只保留原公开范围；登录后主题作者与楼层作者必须同时对本人可见。
+    if reader is not None:
+        statement = statement.where(visible(reader), visible(reader, Post.user_id))
+    return statement
 
 
 async def snapshot(session: AsyncSession, topic_id: str, reader: User) -> Snapshot:

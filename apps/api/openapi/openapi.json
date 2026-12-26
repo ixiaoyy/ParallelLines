@@ -2248,6 +2248,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_SimilarPlan_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_SimilarResult_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_SiteSettingResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -14624,8 +14632,146 @@
         "title": "SignupTokenPair",
         "type": "object"
       },
+      "SimilarComparison": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "model": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "request_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/SimilarSelection"
+          }
+        },
+        "required": [
+          "revision",
+          "model",
+          "request_id",
+          "confirmed",
+          "selection"
+        ],
+        "title": "SimilarComparison",
+        "type": "object"
+      },
+      "SimilarPlan": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "reader_id": {
+            "title": "Reader Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reader_id",
+          "revision",
+          "model"
+        ],
+        "title": "SimilarPlan",
+        "type": "object"
+      },
+      "SimilarResult": {
+        "additionalProperties": false,
+        "properties": {
+          "quote": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "relation": {
+            "enum": [
+              "same",
+              "related",
+              "different",
+              "uncertain"
+            ],
+            "title": "Relation",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation",
+          "reason",
+          "quote",
+          "revision"
+        ],
+        "title": "SimilarResult",
+        "type": "object"
+      },
+      "SimilarSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 180,
+            "minLength": 2,
+            "title": "Title",
+            "type": "string"
+          },
+          "topic_id": {
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "title": "Topic Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "topic_id",
+          "source_revision"
+        ],
+        "title": "SimilarSelection",
+        "type": "object"
+      },
       "SimilarTopicResponse": {
         "properties": {
+          "accepted_floor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Floor"
+          },
           "board_name": {
             "title": "Board Name",
             "type": "string"
@@ -14649,6 +14795,10 @@
             "title": "Matched Terms",
             "type": "array"
           },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
           "score": {
             "title": "Score",
             "type": "number"
@@ -14670,7 +14820,8 @@
           "board_name",
           "score",
           "matched_terms",
-          "excerpt"
+          "excerpt",
+          "revision"
         ],
         "title": "SimilarTopicResponse",
         "type": "object"
@@ -14686,7 +14837,7 @@
           },
           "raw_md": {
             "default": "",
-            "maxLength": 8000,
+            "maxLength": 20000,
             "title": "Raw Md",
             "type": "string"
           },
@@ -25428,6 +25579,7 @@
     },
     "/api/v1/ai/similar-topics": {
       "post": {
+        "description": "可匿名读取当前公开主题，已登录时同时执行个人屏蔽与忽略过滤。",
         "operationId": "suggest_similar_topics_api_v1_ai_similar_topics_post",
         "requestBody": {
           "content": {
@@ -25461,7 +25613,161 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {}
+        ],
         "summary": "Suggest Similar Topics",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/similar-topics/check": {
+      "post": {
+        "description": "仅核对已有推荐的版本，既不上传草稿也不调用模型。",
+        "operationId": "check_similar_topics_api_v1_ai_similar_topics_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "pattern": "^[1-9][0-9]{0,18}$",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "title": "Ids",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__str__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Check Similar Topics",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/similar-topics/compare": {
+      "post": {
+        "description": "只处理读者确认的一篇，不代发、不修改草稿。",
+        "operationId": "compare_questions_api_v1_ai_similar_topics_compare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimilarComparison"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SimilarResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Compare Questions",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/similar-topics/preview": {
+      "post": {
+        "description": "先锁定两个标题、可见节选和模型，预览不申请计费票据。",
+        "operationId": "preview_comparison_api_v1_ai_similar_topics_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimilarSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SimilarPlan_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Preview Comparison",
         "tags": [
           "ai"
         ]

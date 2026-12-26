@@ -742,6 +742,12 @@ export interface components {
     ApiResponse_SignupTokenPair_: {
       [key: string]: unknown;
     };
+    ApiResponse_SimilarPlan_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_SimilarResult_: {
+      [key: string]: unknown;
+    };
     ApiResponse_SiteSettingResponse_: {
       [key: string]: unknown;
     };
@@ -2775,12 +2781,37 @@ export interface components {
       token_type?: string;
       user: components["schemas"]["UserPublic"];
     };
+    SimilarComparison: {
+      confirmed: boolean;
+      model: string;
+      request_id: string;
+      revision: string;
+      selection: components["schemas"]["SimilarSelection"];
+    };
+    SimilarPlan: {
+      model: string;
+      reader_id: string;
+      revision: string;
+    };
+    SimilarResult: {
+      quote: string;
+      reason: string;
+      relation: "same" | "related" | "different" | "uncertain";
+      revision: string;
+    };
+    SimilarSelection: {
+      source_revision: string;
+      title: string;
+      topic_id: string;
+    };
     SimilarTopicResponse: {
+      accepted_floor?: number | null;
       board_name: string;
       board_slug: string;
       excerpt: string;
       id: string;
       matched_terms: Array<string>;
+      revision: string;
       score: number;
       slug: string;
       title: string;
@@ -3913,6 +3944,15 @@ export interface paths {
     };
     "/api/v1/ai/similar-topics": {
       post: { response: components["schemas"]["ApiResponse_list_SimilarTopicResponse__"]; operationId: "suggest_similar_topics_api_v1_ai_similar_topics_post" };
+    };
+    "/api/v1/ai/similar-topics/check": {
+      post: { response: components["schemas"]["ApiResponse_dict_str__str__"]; operationId: "check_similar_topics_api_v1_ai_similar_topics_check_post" };
+    };
+    "/api/v1/ai/similar-topics/compare": {
+      post: { response: components["schemas"]["ApiResponse_SimilarResult_"]; operationId: "compare_questions_api_v1_ai_similar_topics_compare_post" };
+    };
+    "/api/v1/ai/similar-topics/preview": {
+      post: { response: components["schemas"]["ApiResponse_SimilarPlan_"]; operationId: "preview_comparison_api_v1_ai_similar_topics_preview_post" };
     };
     "/api/v1/auth/2fa/disable": {
       post: { response: components["schemas"]["ApiResponse_dict_str__bool__"]; operationId: "disable_two_factor_api_v1_auth_2fa_disable_post" };
