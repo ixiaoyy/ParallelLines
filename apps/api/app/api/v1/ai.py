@@ -28,6 +28,13 @@ from app.schemas.ai import (
 from app.schemas.common import ApiResponse
 from app.services.ai import AiAssistantService
 from app.services.forum_answers import changed
+from app.services.forum_writing import (
+    WritingExcerpt,
+    WritingRequest,
+    WritingResult,
+    verify_advice,
+    writing_revision,
+)
 from app.services.similar_topics import (
     Comparison,
     check_versions,
@@ -148,6 +155,46 @@ async def compare_questions(
         payload, request, settings, session, token, read, Comparison.prompt
     )
     return ApiResponse(data=verify_comparison(raw, fresh))
+
+
+@router.post("/ai/writing/preview")
+async def preview_writing(
+    payload: WritingExcerpt,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+    token: TokenDep,
+) -> ApiResponse[SimilarPlan]:
+    """只向网关读取模型策略，不发送原段。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    login = await resolve_main_bearer_session(session, settings, token)
+    revision = await writing_revision(session, login.user, payload)
+    await session.close()
+    model = await default_forum_model(WorkspaceAi(settings))
+    return ApiResponse(data=SimilarPlan(reader_id=login.user.id, revision=revision, model=model))
+
+
+@router.post("/ai/writing/advice")
+async def review_writing(
+    payload: WritingRequest,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+    token: TokenDep,
+) -> ApiResponse[WritingResult]:
+    """本人确认后单次检查，不调用保存或发布接口。"""
+    response.headers["Cache-Control"] = "private, no-store"
+
+    async def read(reader: User) -> WritingExcerpt:
+        if await writing_revision(session, reader, payload.selection) != payload.revision:
+            raise changed()
+        return payload.selection
+
+    raw, _ = await complete_forum_answer(
+        payload, request, settings, session, token, read, WritingExcerpt.prompt
+    )
+    return ApiResponse(data=verify_advice(raw, payload))
 
 
 @router.post("/ai/moderation-advice", response_model=ApiResponse[ModerationAdviceResponse])

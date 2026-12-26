@@ -892,6 +892,9 @@ export interface components {
     ApiResponse_WorkspaceConfigSnapshot_: {
       [key: string]: unknown;
     };
+    ApiResponse_WritingResult_: {
+      [key: string]: unknown;
+    };
     AuditLogResponse: {
       action: string;
       actor_id?: string | null;
@@ -3688,6 +3691,22 @@ export interface components {
       schema_version: number;
       updated_at: string | null;
     };
+    WritingExcerpt: {
+      board: string;
+      paragraph: string;
+    };
+    WritingRequest: {
+      confirmed: boolean;
+      model: string;
+      request_id: string;
+      revision: string;
+      selection: components["schemas"]["WritingExcerpt"];
+    };
+    WritingResult: {
+      advice: string;
+      quote: string;
+      revision: string;
+    };
   };
 }
 
@@ -3967,6 +3986,12 @@ export interface paths {
     };
     "/api/v1/ai/similar-topics/preview": {
       post: { response: components["schemas"]["ApiResponse_SimilarPlan_"]; operationId: "preview_comparison_api_v1_ai_similar_topics_preview_post" };
+    };
+    "/api/v1/ai/writing/advice": {
+      post: { response: components["schemas"]["ApiResponse_WritingResult_"]; operationId: "review_writing_api_v1_ai_writing_advice_post" };
+    };
+    "/api/v1/ai/writing/preview": {
+      post: { response: components["schemas"]["ApiResponse_SimilarPlan_"]; operationId: "preview_writing_api_v1_ai_writing_preview_post" };
     };
     "/api/v1/auth/2fa/disable": {
       post: { response: components["schemas"]["ApiResponse_dict_str__bool__"]; operationId: "disable_two_factor_api_v1_auth_2fa_disable_post" };

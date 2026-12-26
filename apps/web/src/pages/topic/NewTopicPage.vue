@@ -6,6 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import type { BoardSummary } from "@/entities/board/model";
 import SimilarTopicHints from "@/features/ai/components/SimilarTopicHints.vue";
+import WritingReview from "@/features/ai/components/WritingReview.vue";
 import { useCurrentUser } from "@/features/auth/queries";
 import { useBoards } from "@/features/boards/queries";
 import { useWritingDraft } from "@/features/drafts/writingDraft";
@@ -626,6 +627,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
           <span class="body-count" :class="{ 'is-over-limit': isBodyTooLong }">{{ body.length }} / 20000</span>
         </div>
 
+        <WritingReview
+          v-if="!loadingDraft && currentUser.data.value && selectedBoardCanCreateTopic
+            && selectedBoard?.visibility==='public' && selectedBoard.slug!=='private-space' && !createTopic.isPending.value"
+          :key="currentUser.data.value.id+':writing:'+selectedBoard.id"
+          :owner="currentUser.data.value.id" :current="owner.current" :board="selectedBoard.slug"
+          :title="title" :body="body" @spacing="topicEditorRef?.applySpacing(body, $event)"
+        />
         <p v-if="publishError" class="form-error" role="alert">{{ uiText(publishError) }}</p>
 
         <footer class="composer-footer">

@@ -518,6 +518,7 @@ function toApiError(response: Response, payload: unknown): ApiError {
 function shouldRefreshAfterFailure(path: string, response: Response, init?: RequestInit): boolean {
   // 圈子付费归纳只在发送前续期；401 时不得重放 POST。只读范围核验仍走原续期逻辑。
   if (init?.method === "POST" && (path === "/search/ai-answer" || /^\/topics\/\d+\/ai-discussion$/.test(path)
+    || /^\/ai\/writing\/(?:advice|preview)$/.test(path)
     || /^\/ai\/similar-topics(?:\/compare|\/preview)?$/.test(path))) return false;
   // 后台写操作可能已生效，未确认结果前不自动重发审批、上传或积分调整。
   if (adminClient && (init?.method ?? "GET").toUpperCase() !== "GET") return false;

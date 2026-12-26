@@ -2444,6 +2444,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_WritingResult_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_bool_": {
         "additionalProperties": true,
         "type": "object"
@@ -20488,6 +20492,94 @@
         ],
         "title": "WorkspaceConfigSnapshot",
         "type": "object"
+      },
+      "WritingExcerpt": {
+        "additionalProperties": false,
+        "properties": {
+          "board": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Board",
+            "type": "string"
+          },
+          "paragraph": {
+            "maxLength": 1200,
+            "minLength": 4,
+            "title": "Paragraph",
+            "type": "string"
+          }
+        },
+        "required": [
+          "board",
+          "paragraph"
+        ],
+        "title": "WritingExcerpt",
+        "type": "object"
+      },
+      "WritingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "model": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "request_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/WritingExcerpt"
+          }
+        },
+        "required": [
+          "revision",
+          "model",
+          "request_id",
+          "confirmed",
+          "selection"
+        ],
+        "title": "WritingRequest",
+        "type": "object"
+      },
+      "WritingResult": {
+        "additionalProperties": false,
+        "properties": {
+          "advice": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Advice",
+            "type": "string"
+          },
+          "quote": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quote",
+          "advice",
+          "revision"
+        ],
+        "title": "WritingResult",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -25865,6 +25957,100 @@
           }
         ],
         "summary": "Preview Comparison",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/writing/advice": {
+      "post": {
+        "description": "本人确认后单次检查，不调用保存或发布接口。",
+        "operationId": "review_writing_api_v1_ai_writing_advice_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WritingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WritingResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Review Writing",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/writing/preview": {
+      "post": {
+        "description": "只向网关读取模型策略，不发送原段。",
+        "operationId": "preview_writing_api_v1_ai_writing_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WritingExcerpt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SimilarPlan_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Preview Writing",
         "tags": [
           "ai"
         ]
