@@ -1,10 +1,11 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
-import { apiGet, apiSessionRevision, getAccessToken } from "@/shared/api/client";
-import { currentUnifiedState, preparePrimarySubmission } from "@/features/auth/unified/session";
+import { apiSessionRevision, getAccessToken } from "@/shared/api/client";
+import { currentUnifiedState } from "@/features/auth/unified/session";
 import { UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { fresh, replay, type Reading, type Trade, type Voyage } from "./journey";
 import { decodeVoyage, finishReading, localName, SaveConflict, storeVoyage, voyageKey } from "./save";
-import { narratorPrompt, requestNarration } from "./narration";
+import { narratorPrompt } from "./narration";
+import { requestNarration, verifyStoryOwner } from "../storyText";
 
 export function useVoyage(owner: string, cardName: string | undefined, dismiss: () => void) {
   const run = shallowRef<Voyage | null>(null);
@@ -139,18 +140,9 @@ export function useVoyage(owner: string, cardName: string | undefined, dismiss: 
     try {
       await navigator.locks.request(key + ":narration", { ifAvailable: true }, async lock => {
         if (!lock) { issue.value = "另一窗口正在补写旁白，本次未发送。"; return; }
-        await preparePrimarySubmission(owner, epoch);
+        const verified = await verifyStoryOwner(owner, epoch, signal);
         if (!active()) return;
-        // 非统一登录没有可复核的会话代次。只在本人同意付费之后、发送之前核实账号。
-        if (!UNIFIED_AUTH_ENABLED) {
-          const me = await apiGet<{ id: string }>("/auth/me", {
-            signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]), redirect: "error",
-          });
-          if (me.id !== owner || !active()) {
-            close();
-            return;
-          }
-        }
+        if (!verified) { close(); return; }
         const marked = withReading(original, index, { state: "pending" });
         await commit(marked, expected);
         if (!active()) return;

@@ -33,6 +33,8 @@ const notice = ref("");
 const studio = ref<{ play: Play; work?: Work; params?: URLSearchParams }>();
 const MerchantStory = defineAsyncComponent(() => import("./merchant/MerchantStory.vue"));
 const merchant = ref<{ cardName?: string }>();
+const MysteryDialog = defineAsyncComponent(() => import("./mystery/MysteryDialog.vue"));
+const mystery = ref(false);
 let viewerToken = getAccessToken();
 const groups = categories.slice(1).map((title, i) => ({
   title, id: i + 1, plays: plays.filter(play => play.group === i + 1),
@@ -52,6 +54,7 @@ watch([owner, apiSessionRevision], () => {
   items.value = [];
   studio.value = undefined;
   merchant.value = undefined;
+  mystery.value = false;
   notice.value = "";
   loading.value = false;
   more.value = false;
@@ -83,7 +86,11 @@ function openRecipe() {
     if (!studio.value && !merchant.value) openMerchant();
     return;
   }
-  if (merchant.value) return;
+  if (location.hash === "#story=tide-files") {
+    if (!studio.value && !merchant.value && !mystery.value) openMystery();
+    return;
+  }
+  if (merchant.value || mystery.value) return;
   if (location.hash.startsWith("#resume=")) {
     // 恢复到片段，避免同一次登录在会话切换和挂载时重复消费。
     try {
@@ -109,12 +116,25 @@ onMounted(() => {
 onUnmounted(() => window.removeEventListener("hashchange", openRecipe));
 
 /** 旧会话没有统一登录代次，磁盘凭据改变后不使用本页缓存的旧账号开局。 */
-function openMerchant(cardName?: string) {
+function storyReady() {
   if (!UNIFIED_AUTH_ENABLED && viewerToken !== getAccessToken()) {
     notice.value = "登录状态已变化，请刷新后再打开故事。";
-    return;
+    return false;
   }
-  merchant.value = { cardName };
+  return true;
+}
+
+function openMerchant(cardName?: string) {
+  if (!mystery.value && storyReady()) merchant.value = { cardName };
+}
+
+function openMystery() {
+  if (!merchant.value && storyReady()) mystery.value = true;
+}
+
+function closeMystery() {
+  mystery.value = false;
+  if (location.hash === "#story=tide-files") history.replaceState(history.state, "", location.pathname + location.search);
 }
 
 function closeMerchant() {
@@ -206,6 +226,11 @@ async function choose(play: Play) {
               <span>雾港灯商<small>六天，三座灯桩。做买卖、结交船工，赶上最后一班船。</small></span>
               <span>开始 / 读档 ›</span>
             </button>
+            <button type="button" @click="openMystery">
+              <span aria-hidden="true">✉️</span>
+              <span>潮汐档案<small>三封没有回执的信。询问证人，用邮袋和去向拼出答案。</small></span>
+              <span>调查案卷 ›</span>
+            </button>
           </section>
         </template>
         <template v-else>
@@ -272,6 +297,7 @@ async function choose(play: Play) {
       @merchant="openMerchant" />
     <MerchantStory v-if="merchant" :key="'merchant:' + owner" :owner="owner"
       :card-name="merchant.cardName" @close="closeMerchant" />
+    <MysteryDialog v-if="mystery" :key="'mystery:' + owner" :owner="owner" @close="closeMystery" />
   </main>
 </template>
 
@@ -281,6 +307,7 @@ async function choose(play: Play) {
   background:#edf5f8; border-radius:16px; font-size:17px; font-weight:650;
 }
 .life-merchant-entry button > span:first-child { font-size:30px; }
+.life .life-merchant-entry button + button { margin-top:10px; background:#faf3e9; }
 .life-merchant-entry small { display:block; font-weight:400; margin-top:4px; color:#43596a; }
 .life-merchant-entry button > span:last-child { margin-left:auto; flex:none; font-size:14px; }
 @media(max-width:540px) {

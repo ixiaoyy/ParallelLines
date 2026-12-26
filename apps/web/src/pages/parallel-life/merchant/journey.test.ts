@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fresh, replay, type Voyage } from "./journey";
 import { decodeVoyage } from "./save";
-import { narratorPrompt, parseNarration } from "./narration";
+import { narratorPrompt } from "./narration";
+import { parseNarration } from "../storyText";
 
 describe("雾港灯商", () => {
   it("可穷举全部合法分支；库存非负、每局六步结束、缺货分支无法伪造", () => {

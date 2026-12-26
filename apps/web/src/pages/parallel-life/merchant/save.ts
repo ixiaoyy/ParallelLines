@@ -1,4 +1,5 @@
 import { replay, type Reading, type Voyage } from "./journey";
+import { passage } from "../storyText";
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -8,11 +9,6 @@ export const voyageKey = (owner: string) => "parallel-life:mist-harbor:v1:" + en
 export function localName(value: unknown): value is string {
   return typeof value === "string" && value.length <= 48 && !!value.trim() &&
     !/[\x00-\x1f\x7f]/.test(value);
-}
-
-export function passage(value: unknown): value is string {
-  return typeof value === "string" && !!value.trim() && value.length <= 360 &&
-    !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f<>]/.test(value);
 }
 
 function validReading(value: unknown): value is Reading {
