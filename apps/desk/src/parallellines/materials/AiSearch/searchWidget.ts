@@ -326,9 +326,12 @@ export default defineComponent({
         ? parseFileTask(queryText.value) : null)
     const filePlanVisible = ref(false)
     const fileTask = computed(() => filePlanVisible.value ? fileIntent.value : null)
+    // 「找出两份 PDF 的差异」要看文件方案；「找个比对 PDF 的工具」仍查公开目录。
+    const wantsFileResult = computed(() => fileIntent.value && /找出|找一下|看看/.test(queryText.value) &&
+      !/工具|网站|软件|入口|应用|游戏|平台|推荐/.test(queryText.value))
     const { recommendationRequest, catalogRecommendation, openRecommendations, closeRecommendations } =
       useCatalogRecommendations(() => queryText.value, () =>
-        activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value &&
+        activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value && !wantsFileResult.value &&
         !aiPending.value && voiceDraft.value === null && !hasSpeechDraft && !ocrBusy.value &&
         !documentPrompt.value && !tablePrompt.value && !directInput.value)
     const suggestionsDismissed = ref(false)
