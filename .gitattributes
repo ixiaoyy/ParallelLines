@@ -4,3 +4,6 @@ apps/web/public/games/illusion-prototype/assets/spire-a-models.js text eol=lf
 
 # Keep the generated native operator identical on Windows and Linux.
 .github/scripts/entertainment_native/*.py.inc text eol=lf
+
+# 生成器按 LF 输出并逐字比对，Windows 新检出也应直接通过接口类型检查。
+apps/web/src/shared/api/generated.ts text eol=lf
