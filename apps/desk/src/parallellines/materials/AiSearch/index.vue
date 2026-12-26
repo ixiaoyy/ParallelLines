@@ -42,6 +42,8 @@
               @click="extractScreenshotText">{{ hasOcrText ? '重新取字' : '图转文字' }}</button>
             <button type="button" class="media-btn" :disabled="aiPending || listening"
               @click="convertScreenshot">{{ screenshotTable ? '查看表格' : '转表格' }}</button>
+            <button type="button" class="media-btn" :disabled="aiPending || listening || preparingImage"
+              @click="convertScreenshotDocument">{{ screenshotDocument ? '查看文档' : '转文档' }}</button>
             <TodoDraftDialog :source="screenshotForTodo"
               :disabled="aiPending || listening || preparingImage" />
           </div>
@@ -108,10 +110,10 @@
           type="button"
           class="submit-btn"
           :class="{ 'is-ai': activeMode === 'ai' }"
-          :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt) && (aiPending || ocrBusy))"
+          :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt || documentPrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
-          {{ screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : compressionIntent ? '查看压缩方案' : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
+          {{ documentPrompt ? '转文档' : screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : recommendationRequest ? '找入口' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
         </button>
 
         <button
@@ -142,24 +144,79 @@
       </div>
 
       <div v-if="floatingPanelOpen" class="search-floating-layer">
-        <section v-if="compressionTask" class="direct-search-result compression-result" aria-label="图片压缩方案">
+        <CatalogRecommendations v-if="catalogRecommendation" :result="catalogRecommendation"
+          @edit="closeFilePlan" @retry="retryCatalog" @follow="handleResultClick" />
+        <section v-else-if="fileTask" class="direct-search-result file-result" :aria-label="fileTask.labels.label">
           <div role="status">
-            <strong>批量压缩图片</strong>
-            <template v-if="compressionTask.kind === 'ready'">
-              <span>每张 ≤ {{ compressionTask.bytes.toLocaleString('zh-CN') }} 字节 · {{ compressionTask.format === 'keep' ? '保留原格式' : compressionTask.format === 'webp' ? 'WebP' : compressionTask.format.toUpperCase() }}</span>
-              <span class="direct-detail">长边最多 {{ compressionTask.edge }} 像素，压缩时可能继续缩小。</span>
+            <strong>{{ fileTask.title }}</strong>
+            <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+            <template v-else-if="fileTask.tool === 'productPhotos'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">先排主图和详情图，再核对画布和文件名。原图不上网。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'cutout'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">原图不上网。自动模型未就绪时可用纯色清除或画笔。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'resize'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">核对目标后手动开始。保留原图，逐张查看实际像素与大小。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'resumeFit'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">只在本机使用简历和岗位要求。原件不变，不评分，不调用模型。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'study'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">原件在本机读取。每批明确确认发送范围与本人额度，只导出已对照原文的要点。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'translation'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">原件在本机读取。调用模型前需另行确认所选原文和本人额度，排版导出不收费。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'docFields'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">文件在浏览器内读取。核对原文位置、缺失项和不同候选后再导出 Excel。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'documents'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">原件只在本机读取。图片、印章和版式差异需另行核对。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'monthly'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">在工具箱选 Excel 或 CSV，下载含图表和公式的报告。AI 解读需另行确认并使用本人额度。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'fields'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">到工具箱查看提取规则和示例，再粘贴原文。缺失和解析失败会分别标明。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'list'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">在工具箱粘贴两列名单，查看交集、各自独有项及重复项。只传匹配选项，不传名单。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'sheet'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">在工具箱选择 Excel 或 CSV，核对列映射和冲突后导出。文件只在本机处理。</span>
+            </template>
+            <template v-else-if="fileTask.tool === 'pdf'">
+              <span>{{ fileTask.pages ? '提取页码：' + fileTask.pages : '按文件列表从上到下合并，可调整顺序。' }}</span>
+              <span class="direct-detail" v-if="fileTask.pages">按原文档顺序去重。若未预填，请在工具箱手动输入上述页码。</span>
+              <span class="direct-detail">选好文件并核对后再导出，原件留在本机。</span>
+            </template>
+            <template v-else>
+              <span>每张 ≤ {{ fileTask.bytes.toLocaleString('zh-CN') }} 字节 · {{ fileTask.format === 'keep' ? '保留原格式' : fileTask.format === 'webp' ? 'WebP' : fileTask.format.toUpperCase() }}</span>
+              <span class="direct-detail">长边最多 {{ fileTask.edge }} 像素，压缩时可能继续缩小。</span>
               <span class="direct-detail">在工具箱选图后再开始，文件只在浏览器内处理。</span>
               <details class="direct-detail">
                 <summary>旧版工具箱未带入设置？</summary>
-                请手动填写单张目标 {{ compressionTask.bytes / 1048576 }} MB，并核对格式和长边。
+                请手动填写单张目标 {{ fileTask.bytes / 1048576 }} MB，并核对格式和长边。
               </details>
             </template>
-            <span v-else>{{ compressionTask.message }}</span>
           </div>
           <div class="attachment-actions">
-            <button type="button" class="mini-btn" @click="closeCompression">{{ compressionTask.kind === 'ready' ? '修改指令' : '返回修改' }}</button>
-            <a v-if="compressionTask.kind === 'ready'" class="mini-btn primary" :href="compressionTask.href"
-              target="_blank" rel="noopener noreferrer">打开工具箱选图 ↗</a>
+            <button type="button" class="mini-btn" @click="closeFilePlan">{{ fileTask.kind === 'ready' ? '修改指令' : '返回修改' }}</button>
+            <a v-if="fileTask.kind === 'ready'" class="mini-btn primary" :href="fileTask.href"
+              target="_blank" rel="noopener noreferrer">{{ fileTask.labels.link }} ↗</a>
           </div>
         </section>
         <section v-else-if="quickVisible && quickAnswer" class="direct-search-result" aria-label="本机计算结果">
@@ -219,6 +276,8 @@
 
       <ScreenshotTableDialog v-if="screenshotTable && screenshotFile" :file="screenshotFile"
         :result="screenshotTable" :open="tableOpen" @close="tableOpen = false" />
+      <ScreenshotDocumentDialog v-if="screenshotDocument && screenshotFile" :file="screenshotFile"
+        :result="screenshotDocument" :open="documentOpen" :is-current="isCurrentScreenshot" @close="documentOpen = false" />
 
       <!-- 下方可拖拽、可删除、可设置的快捷图标栏（弹层打开时保持占位隐藏，避免整页布局跳动） -->
       <div ref="shortcutBar" v-show="!screenshotFile && voiceDraft === null && !showVoiceHelp && !preparingImage" class="shortcut-bar" :class="{ 'is-floating-covered': floatingPanelOpen }">

@@ -2,8 +2,9 @@ import { ref } from 'vue'
 import { aiOwner } from '../../deskAccess'
 import type { ScreenshotTodoSource } from '@/parallellines/todoHandoff'
 import type { ScreenshotTable } from './screenshotTable'
+import type { ScreenshotDocument } from './screenshotDocument'
 
-/** 保存单张截图、识别文字和表格草稿；每次交接仍须属于截图的登录状态。 */
+/** 保存单张截图、识别文字和校订草稿；每次交接仍须属于截图的登录状态。 */
 export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolean, onRecognize: () => void) {
   const imagePicker = ref<HTMLInputElement>()
   const ocrText = ref('')
@@ -12,6 +13,8 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
   const imagePreview = ref('')
   const screenshotTable = ref<ScreenshotTable>()
   const tableOpen = ref(false)
+  const screenshotDocument = ref<ScreenshotDocument>()
+  const documentOpen = ref(false)
   const ocrBusy = ref(false)
   const mediaStatus = ref('')
   let ocrRequest: AbortController | null = null
@@ -29,10 +32,12 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
     screenshotFile.value = undefined
     screenshotTable.value = undefined
     tableOpen.value = false
+    screenshotDocument.value = undefined
+    documentOpen.value = false
     mediaStatus.value = ''
   }
 
-  const recognizeImage = async (file: File, asTable: boolean) => {
+  const recognizeImage = async (file: File, mode: 'text' | 'table' | 'document') => {
     const request = new AbortController()
     ocrRequest = request
     ocrBusy.value = true
@@ -42,13 +47,19 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
     const timer = window.setTimeout(() => request.abort(), 45_000)
     try {
       const ocr = await import('./localOcr')
-      const result = asTable
+      const result = mode === 'table'
         ? await ocr.recognizeScreenshotTable(file, request.signal)
+        : mode === 'document' ? await ocr.recognizeScreenshotDocument(file, request.signal)
         : await ocr.recognizeScreenshot(file, request.signal)
       if (ocrRequest !== request || storageToken !== aiOwner() || request.signal.aborted) return
       if (typeof result !== 'string') {
-        screenshotTable.value = result
-        tableOpen.value = true
+        if ('paragraphs' in result) {
+          screenshotDocument.value = result
+          documentOpen.value = true
+        } else {
+          screenshotTable.value = result
+          tableOpen.value = true
+        }
         return
       }
       if (!result) {
@@ -61,6 +72,8 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
       if (ocrRequest !== request) return
       mediaStatus.value = error instanceof Error && error.message === 'ocr_image_too_large'
         ? '图片尺寸太大，请裁剪后再试'
+        : error instanceof Error && error.message === 'ocr_document_too_long'
+          ? '识别内容超过 120 段或 3 万字符，请裁剪截图后重试'
         : '图片文字识别失败，请换张清晰的截图重试'
     } finally {
       window.clearTimeout(timer)
@@ -86,7 +99,7 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
   const extractScreenshotText = () => {
     if (busy() || ocrBusy.value) return
     clearOcrForToken(aiOwner())
-    if (screenshotFile.value) void recognizeImage(screenshotFile.value, false)
+    if (screenshotFile.value) void recognizeImage(screenshotFile.value, 'text')
   }
 
   const convertScreenshot = () => {
@@ -97,8 +110,25 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
       return
     }
     if (screenshotTable.value) tableOpen.value = true
-    else void recognizeImage(screenshotFile.value, true)
+    else void recognizeImage(screenshotFile.value, 'table')
   }
+
+  /** 文档草稿独立于表格与发送用文字；重复打开不会再次识别。 */
+  const convertScreenshotDocument = () => {
+    if (busy() || ocrBusy.value || isPreview()) return
+    if (clearOcrForToken(aiOwner())) {
+      mediaStatus.value = '登录状态已变化，请重新添加截图'
+      return
+    }
+    if (!screenshotFile.value) {
+      mediaStatus.value = '请先在搜索框粘贴截图，或点击「添加图片」选图'
+      return
+    }
+    if (screenshotDocument.value) documentOpen.value = true
+    else void recognizeImage(screenshotFile.value, 'document')
+  }
+
+  const isCurrentScreenshot = (file: File) => screenshotFile.value === file && ocrOwner === aiOwner()
 
   const onImageFile = (event: Event) => {
     const picker = event.target as HTMLInputElement
@@ -131,6 +161,7 @@ export function useSearchScreenshot(busy: () => boolean, isPreview: () => boolea
 
   return {
     imagePicker, ocrText, hasOcrText, screenshotFile, imagePreview, screenshotTable, tableOpen, ocrBusy, mediaStatus,
+    screenshotDocument, documentOpen, convertScreenshotDocument, isCurrentScreenshot,
     clearOcr, clearOcrForToken, extractScreenshotText, convertScreenshot, onImageFile, onPasteImage, screenshotForTodo,
   }
 }

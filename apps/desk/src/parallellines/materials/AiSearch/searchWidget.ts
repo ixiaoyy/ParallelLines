@@ -1,4 +1,4 @@
-import { computed, defineComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import draggable from 'vuedraggable'
 import { ElColorPicker, ElNotification } from 'element-plus'
@@ -14,16 +14,21 @@ import { prepareVisionImage, visionIsAvailable } from './vision'
 import { getSpeechRecognition } from './speechInput'
 import ScreenshotTableDialog from './ScreenshotTableDialog.vue'
 import { isScreenshotTablePrompt } from './screenshotTable'
+import { screenshotDocumentIntent } from './screenshotDocument'
 import { useSearchScreenshot } from './useSearchScreenshot'
 import TodoDraftDialog from '@/materials/TodoList/TodoDraftDialog.vue'
 import { getQuickAnswer } from './quickAnswers'
 import { parseSearchWeather } from './searchWeather'
 import SearchWeatherResult from './SearchWeatherResult.vue'
-import { parseImageCompressionTask } from './imageCompressionTask'
+import { parseFileTask } from './fileTask'
+import { useCatalogRecommendations } from './useCatalogRecommendations'
 
 import { DEFAULT_SHORTCUTS, useShortcutEditor, type AiShortcutItem } from './useShortcutEditor'
 
 export type { AiShortcutItem } from './useShortcutEditor'
+
+const ScreenshotDocumentDialog = defineAsyncComponent(() => import('./ScreenshotDocumentDialog.vue'))
+const CatalogRecommendations = defineAsyncComponent(() => import('./CatalogRecommendations.vue'))
 
 const ENGINES = [
   { id: 'ai', label: '问 AI', short: '✦', color: '#6366f1', url: '' },
@@ -35,7 +40,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ElColorPicker, ScreenshotTableDialog, SearchWeatherResult, TodoDraftDialog },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations },
   props: {
     element: {
       type: Object,
@@ -109,6 +114,7 @@ export default defineComponent({
     const listening = ref(false)
     const {
       imagePicker, ocrText, hasOcrText, screenshotFile, imagePreview, screenshotTable, tableOpen, ocrBusy, mediaStatus,
+      screenshotDocument, documentOpen, convertScreenshotDocument, isCurrentScreenshot,
       clearOcr, clearOcrForToken, extractScreenshotText, convertScreenshot, onImageFile, onPasteImage, screenshotForTodo,
     } = useSearchScreenshot(
       () => aiPending.value || listening.value,
@@ -118,6 +124,8 @@ export default defineComponent({
     // 当已有附件时，取字/转表格必须点明确的动作，不因搜索问题猜测要改图。
     const tablePrompt = computed(() => !screenshotFile.value && isScreenshotTablePrompt(queryText.value)
       && /截图|图片|screenshot|image/i.test(queryText.value))
+    const documentPrompt = computed(() => props.element?.i !== 'preview-only'
+      ? screenshotDocumentIntent(queryText.value, !!screenshotFile.value) : null)
     // 只上报默认静态快捷区的基线高度；输入下拉、AI 回答、附件草稿等临时状态绝不触发布局重算。
     if (props.element?.i === 'pl-ai-search') {
       useResizeObserver(searchContent, () => {
@@ -312,12 +320,17 @@ export default defineComponent({
     const activeResultIndex = ref(-1)
     const explicitAi = ref(false)
     // 只接默认操作栏里的本机文本指令，保留显式引擎、附件、追问和已有快捷指令的提交行为。
-    const compressionIntent = computed(() =>
+    const fileIntent = computed(() =>
       activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value &&
       !aiPending.value && !voiceDraft.value && !ocrBusy.value
-        ? parseImageCompressionTask(queryText.value) : null)
-    const compressionVisible = ref(false)
-    const compressionTask = computed(() => compressionVisible.value ? compressionIntent.value : null)
+        ? parseFileTask(queryText.value) : null)
+    const filePlanVisible = ref(false)
+    const fileTask = computed(() => filePlanVisible.value ? fileIntent.value : null)
+    const { recommendationRequest, catalogRecommendation, openRecommendations, closeRecommendations } =
+      useCatalogRecommendations(() => queryText.value, () =>
+        activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value &&
+        !aiPending.value && voiceDraft.value === null && !hasSpeechDraft && !ocrBusy.value &&
+        !documentPrompt.value && !tablePrompt.value && !directInput.value)
     const suggestionsDismissed = ref(false)
     const showingRecentLinks = computed(() => isInputFocused.value && !hasQuery.value && !aiResponseVisible.value && canUseDirectResult.value)
     const displayedResults = computed<OmniResultEntry[]>(() => {
@@ -336,12 +349,13 @@ export default defineComponent({
       !aiResponseVisible.value &&
       !quickVisible.value &&
       !weatherRequest.value &&
-      !compressionTask.value &&
+      !fileTask.value &&
+      !catalogRecommendation.value &&
       !suggestionsDismissed.value &&
       displayedResults.value.length > 0
     )
     const floatingPanelOpen = computed(() =>
-      Boolean((quickVisible.value && quickAnswer.value) || weatherRequest.value || compressionTask.value ||
+      Boolean((quickVisible.value && quickAnswer.value) || weatherRequest.value || fileTask.value || catalogRecommendation.value ||
         showEntryDropdown.value || aiResponseVisible.value)
     )
     const handleInputFocus = () => {
@@ -390,9 +404,10 @@ export default defineComponent({
       quickVisible.value = false
       weatherRequest.value = null
       quickCopyLabel.value = '复制结果'
-      compressionVisible.value = false
+      filePlanVisible.value = false
+      closeRecommendations()
     }
-    const closeCompression = () => {
+    const closeFilePlan = () => {
       dismissFloatingPanels()
       inputRef.value?.focus()
     }
@@ -438,7 +453,7 @@ export default defineComponent({
 
     const handleSubmit = (overridePrompt?: string, explicitEngine = false) => {
       const text = (overridePrompt ?? queryText.value).trim()
-      if (props.element?.i !== 'preview-only' && overridePrompt === undefined && tablePrompt.value) {
+      if (props.element?.i !== 'preview-only' && overridePrompt === undefined && tablePrompt.value && !documentPrompt.value) {
         convertScreenshot()
         return
       }
@@ -452,6 +467,17 @@ export default defineComponent({
         mediaStatus.value = '登录状态已变化，请重新添加截图'
         return
       }
+      // 转文档是本机文件操作，放在带附件的计费看图分支之前。
+      if (overridePrompt === undefined && documentPrompt.value) {
+        clearDirectResult()
+        aiResponseVisible.value = false
+        if (documentPrompt.value === 'clarify') {
+          mediaStatus.value = '转文档只提取截图文字，不翻译、改写、还原排版或上传；表格请单独使用「转表格」。'
+        } else {
+          convertScreenshotDocument()
+        }
+        return
+      }
       if (overridePrompt === undefined && !explicitEngine && screenshotFile.value && !hasOcrText.value) {
         if (!canAskImage.value || !aiOwner()) {
           mediaStatus.value = '首页原图搜索暂未开放。不会改搜文字，也不会上传图片。'
@@ -463,9 +489,15 @@ export default defineComponent({
       }
       clearDirectResult()
       if (overridePrompt === undefined && !explicitEngine) {
-        if (compressionIntent.value) {
+        // 找目录是明确的本机操作，不因目录失败或零结果而回退到收费对话。
+        if (recommendationRequest.value) {
           aiResponseVisible.value = false
-          compressionVisible.value = true
+          openRecommendations()
+          return
+        }
+        if (fileIntent.value) {
+          aiResponseVisible.value = false
+          filePlanVisible.value = true
           return
         }
         if (quickAnswer.value) {
@@ -527,8 +559,8 @@ export default defineComponent({
       if (event.isComposing) return
       // 打开登录弹窗时焦点会移到按钮，拦截同一次回车的默认点击。
       event.preventDefault()
-      if (canUseDirectResult.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value &&
-          (!compressionIntent.value || activeResultIndex.value >= 0)) {
+      if (canUseDirectResult.value && !documentPrompt.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value &&
+          ((!fileIntent.value && !recommendationRequest.value) || activeResultIndex.value >= 0)) {
         const entry = displayedResults.value[activeResultIndex.value] ??
           (directInput.value ? displayedResults.value[0] : undefined)
         if (entry) {
@@ -570,7 +602,7 @@ export default defineComponent({
       showEngineMenu.value = false
     }
     const handleOutsidePointerDown = (event: PointerEvent) => {
-      if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || aiLoginVisible.value) return
+      if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || documentOpen.value || aiLoginVisible.value) return
       const root = searchContent.value
       if (!root || !(event.target instanceof Node) || root.contains(event.target)) return
       dismissFloatingPanels()
@@ -583,7 +615,7 @@ export default defineComponent({
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented) return
       if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || aiLoginVisible.value) return
+        if (shortcutDialogVisible.value || showSettingsDialog.value || tableOpen.value || documentOpen.value || aiLoginVisible.value) return
         if (document.querySelector('dialog[open], .easy-dialog-wrapper, .widget-studio-backdrop')) return
         if (floatingPanelOpen.value && (!aiPending.value || !aiResponseVisible.value)) {
           event.preventDefault()
@@ -651,6 +683,11 @@ export default defineComponent({
       tableOpen,
       tablePrompt,
       convertScreenshot,
+      documentPrompt,
+      screenshotDocument,
+      documentOpen,
+      convertScreenshotDocument,
+      isCurrentScreenshot,
       mediaStatus,
       showVoiceHelp,
       listening,
@@ -670,9 +707,11 @@ export default defineComponent({
       copyQuickAnswer,
       weatherIntent,
       weatherRequest,
-      compressionIntent,
-      compressionTask,
-      closeCompression,
+      fileIntent,
+      fileTask,
+      recommendationRequest,
+      catalogRecommendation,
+      closeFilePlan,
       catalogFailed,
       catalogLoading,
       retryCatalog,
