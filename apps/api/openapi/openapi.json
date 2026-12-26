@@ -9597,6 +9597,17 @@
             "title": "Citations",
             "type": "array"
           },
+          "game_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id"
+          },
           "kind": {
             "enum": [
               "accepted",
@@ -9621,6 +9632,13 @@
       },
       "ForumEvidence": {
         "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/ForumGame"
+            },
+            "title": "Games",
+            "type": "array"
+          },
           "model": {
             "anyOf": [
               {
@@ -9656,6 +9674,72 @@
         "title": "ForumEvidence",
         "type": "object"
       },
+      "ForumGame": {
+        "description": "只读目录投影，不包含读者个人评分、作者资料、封面或 AI 评测。",
+        "properties": {
+          "average_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Score"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "internal",
+              "external"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rating_count": {
+            "default": 0,
+            "title": "Rating Count",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "category",
+          "description",
+          "url",
+          "kind"
+        ],
+        "title": "ForumGame",
+        "type": "object"
+      },
       "ForumQuestion": {
         "additionalProperties": false,
         "properties": {
@@ -9684,6 +9768,11 @@
               }
             ],
             "title": "Board"
+          },
+          "games": {
+            "default": false,
+            "title": "Games",
+            "type": "boolean"
           },
           "question": {
             "maxLength": 120,
@@ -9714,13 +9803,21 @@
       "ForumSelection": {
         "additionalProperties": false,
         "properties": {
+          "game_ids": {
+            "items": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Game Ids",
+            "type": "array"
+          },
           "post_ids": {
             "items": {
               "pattern": "^[1-9][0-9]{0,18}$",
               "type": "string"
             },
             "maxItems": 6,
-            "minItems": 1,
             "title": "Post Ids",
             "type": "array"
           },

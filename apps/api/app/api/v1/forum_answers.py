@@ -38,16 +38,23 @@ async def find_sources(
         raise AppError("search_timeout", "搜索暂时不可用", status_code=503) from None
     await session.close()
     if enough(evidence):
-        make_prompt(data.question, evidence)
         try:
+            make_prompt(data.question, evidence)
             evidence.model = await default_forum_model(WorkspaceAi(settings))
         except AppError as exc:
+            # 游戏目录和引用都不截断；超预算时仍可免费查阅。
+            if data.games and exc.code == "workspace_ai_request_too_large":
+                return ApiResponse(data=evidence)
             # 仅模型策略不可用时仍可免费阅读来源，前端明确标注无法生成。
             if exc.code != "workspace_ai_unavailable":
                 raise
         # 策略请求期间可能已撤权，在展示任何片段前再核验这组楼层。
         current = await resolve_main_bearer_session(session, settings, token)
-        selection = ForumSelection(query=data, post_ids=[s.post_id for s in evidence.sources])
+        selection = ForumSelection(
+            query=data,
+            post_ids=[s.post_id for s in evidence.sources],
+            game_ids=[g.id for g in evidence.games],
+        )
         if (await recheck(session, current.user, selection)).revision != evidence.revision:
             raise changed()
     return ApiResponse(data=evidence)

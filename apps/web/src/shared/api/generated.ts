@@ -1959,22 +1959,36 @@ export interface components {
     };
     ForumClaim: {
       citations: Array<components["schemas"]["ForumCitation"]>;
+      game_id?: string | null;
       kind: "accepted" | "opinion" | "disputed";
       text: string;
     };
     ForumEvidence: {
+      games?: Array<components["schemas"]["ForumGame"]>;
       model?: string | null;
       reader_id: string;
       revision: string;
       sources: Array<components["schemas"]["ForumSource"]>;
     };
+    ForumGame: {
+      average_score?: number | null;
+      category: string;
+      description: string | null;
+      id: string;
+      kind: "internal" | "external";
+      name: string;
+      rating_count?: number;
+      url: string;
+    };
     ForumQuestion: {
       author?: string | null;
       board?: string | null;
+      games?: boolean;
       question: string;
       tag?: string | null;
     };
     ForumSelection: {
+      game_ids?: Array<string>;
       post_ids: Array<string>;
       query: components["schemas"]["ForumQuestion"];
     };

@@ -11,7 +11,8 @@
   .answers-heading,.answers-actions,.answers-check {
     display: flex; align-items: center; gap: .8rem;
   }
-  .answers-heading > div { flex: 1; min-width: 0; }
+  .answers-heading > div:first-of-type { flex: 1; min-width: 0; }
+  .entry-actions { display: flex; gap: .5rem; }
   .answers-icon { color: var(--theme-soft-fg,var(--primary)); font-size: 1.6rem; }
   .answers-body,form { display: grid; justify-items: start; min-width: 0; gap: .9rem; }
   .answers-body { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
@@ -45,7 +46,8 @@
     &.point-disputed { border-left-color: #e4a255; h4 { color: #945318; } }
   }
   @media(max-width:560px) {
-    .answers-heading { gap: .55rem; align-items: flex-start; }
+    .answers-heading { gap: .55rem; align-items: flex-start; flex-wrap: wrap; }
+    .entry-actions { width: 100%; }
     .answers-icon { margin-top: .15rem; }
     .answers-actions { flex-wrap: wrap; }
     .answers-point a { gap: .2rem; flex-direction: column; }
