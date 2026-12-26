@@ -1,4 +1,6 @@
 import { passage } from "../storyText";
+import { validText, type PracticeTurn } from "../practiceText";
+export { validText } from "../practiceText";
 
 export const opponents = {
   skeptic: {
@@ -58,16 +60,12 @@ export const rounds = [
 ] as const;
 
 export type Settings = { motion:string; side:Side; persona:Persona };
-export type Turn = { speech:string } & (
-  { source:"pending" } | { source:"script" | "model" | "resolved"; reply:string }
-);
+export type Turn = PracticeTurn;
 export type Debate = Settings & { version:1; id:string; turns:Turn[]; reflection:string };
 
 export function opposite(side: Side): Side { return side === "for" ? "against" : "for"; }
 export const pending = (debate: Debate) => debate.turns.at(-1)?.source === "pending";
 export const completed = (debate: Debate) => !pending(debate) && debate.turns.length === rounds.length;
-export const validText = (value: unknown, max: number): value is string =>
-  typeof value === "string" && !!value.trim() && value.length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value);
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 

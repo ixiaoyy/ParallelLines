@@ -136,7 +136,12 @@ test("AI 回应按己方和对手取上下文，在途和未知结算不重发",
   const second=JSON.parse(calls[1].split("\n").at(-1)!);
   expect(second.previous).toEqual([{player:"延长夜航能让更多人回家。",opponent:"假如天气忽然转坏，还能保证人人准点回来吗？"}]);
   await page.reload();
+  // 等主页面完成首轮路由初始化，再测试同页锚点重进。
+  await page.getByRole("button",{name:/^雾港辩论场/}).waitFor();
   await page.goto("/parallel-life#story=debate");
+  await expect(page).toHaveURL(/#story=debate$/);
+  await expect(panel(page)).toContainText("没有确认本轮模型结果");
+  await page.reload();
   await expect(panel(page)).toContainText("没有确认本轮模型结果");
   expect(calls).toHaveLength(2);
   page.once("dialog",popup=>popup.accept());
