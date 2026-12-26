@@ -6,7 +6,7 @@ import { requestNarration, verifyStoryOwner } from "./storyText";
 import { validText } from "./practiceText";
 
 type Practice<T> = {
-  kind: "debate" | "interview";
+  kind: "debate" | "interview" | "night-shop";
   filename: string;
   maxLength: number;
   decode(raw: string | null): T | null;
@@ -18,7 +18,7 @@ type Practice<T> = {
   transcript(run: T): string;
 };
 
-/** 两种文字练习共用按账号和玩法隔离的单局事务。内容、提问及完成条件由对应规则确定。 */
+/** 文字玩法共用按账号和玩法隔离的单局事务。内容、提问及完成条件由对应规则确定。 */
 export function usePractice<T extends { reflection: string }>(
   owner: string, dismiss: () => void, rules: Practice<T>,
 ) {
