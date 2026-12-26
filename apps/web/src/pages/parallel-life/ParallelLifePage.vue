@@ -38,7 +38,8 @@ const CavernDialog = defineAsyncComponent(() => import("./cavern/CavernDialog.vu
 const DebateDialog = defineAsyncComponent(() => import("./debate/DebateDialog.vue"));
 const InterviewDialog = defineAsyncComponent(() => import("./interview/InterviewDialog.vue"));
 const QuizDialog = defineAsyncComponent(() => import("./quiz/QuizDialog.vue"));
-const storyIds = ["tide-files", "tide-cavern", "debate", "interview", "night-shop"] as const;
+const WorkshopDialog = defineAsyncComponent(() => import("./workshop/WorkshopDialog.vue"));
+const storyIds = ["tide-files", "tide-cavern", "debate", "interview", "night-shop", "workshop"] as const;
 type SideStory = typeof storyIds[number];
 const sideStory = ref<SideStory>();
 let viewerToken = getAccessToken();
@@ -258,6 +259,11 @@ async function choose(play: Play) {
               <span>雾港小店签<small>末班船靠岸了。凭直觉选四次，看看你会在港口开什么店。</small></span>
               <span>趣味测试 ›</span>
             </button>
+            <button type="button" @click="openSideStory('workshop')">
+              <span aria-hidden="true">🛠️</span>
+              <span>雾港游戏工坊<small>写下玩法，做一关自己的寻星、点灯或翻牌游戏。</small></span>
+              <span>生成小游戏 ›</span>
+            </button>
           </section>
         </template>
         <template v-else>
@@ -329,6 +335,7 @@ async function choose(play: Play) {
     <DebateDialog v-if="sideStory === 'debate'" :key="'debate:' + owner" :owner="owner" @close="closeSideStory" />
     <InterviewDialog v-if="sideStory === 'interview'" :key="'interview:' + owner" :owner="owner" @close="closeSideStory" />
     <QuizDialog v-if="sideStory === 'night-shop'" :key="'night-shop:' + owner" :owner="owner" @close="closeSideStory" />
+    <WorkshopDialog v-if="sideStory === 'workshop'" :key="'workshop:' + owner" :owner="owner" @close="closeSideStory" />
   </main>
 </template>
 
@@ -343,6 +350,7 @@ async function choose(play: Play) {
 .life .life-merchant-entry button:nth-of-type(4) { background:#f0effb; }
 .life .life-merchant-entry button:nth-of-type(5) { background:#eaf4f8; }
 .life .life-merchant-entry button:nth-of-type(6) { background:#fff2df; }
+.life .life-merchant-entry button:nth-of-type(7) { background:#e8f3ed; }
 .life-merchant-entry small { display:block; font-weight:400; margin-top:4px; color:#43596a; }
 .life-merchant-entry button > span:last-child { margin-left:auto; flex:none; font-size:14px; }
 @media(max-width:540px) {

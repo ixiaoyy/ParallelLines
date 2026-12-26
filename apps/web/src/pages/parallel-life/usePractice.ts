@@ -6,7 +6,7 @@ import { requestNarration, verifyStoryOwner } from "./storyText";
 import { validText } from "./practiceText";
 
 type Practice<T> = {
-  kind: "debate" | "interview" | "night-shop";
+  kind: "debate" | "interview" | "night-shop" | "workshop";
   filename: string;
   maxLength: number;
   decode(raw: string | null): T | null;
@@ -67,7 +67,8 @@ export function usePractice<T extends { reflection: string }>(
       if (run.value) {
         note.value = run.value.reflection;
         choosing.value = false;
-        message.value = "已恢复本局，未发送新请求。";
+        // 工坊在没有存档时也能显示编辑器，尚无需要恢复的进度。
+        if (raw !== null) message.value = "已恢复本局，未发送新请求。";
       }
     } catch {
       invalid.value = true;
@@ -165,7 +166,10 @@ export function usePractice<T extends { reflection: string }>(
   async function reconcile() {
     const old = run.value, before = raw;
     if (!current() || busy.value || !old || !waiting.value || !locks) return;
-    if (!window.confirm("已核对本人钱包？本轮将用本机练习完成，不会重发或撤销原请求。")) return;
+    const notice = rules.kind === "workshop"
+      ? "已核对本人钱包？将返回编辑器，保留原关卡，不会重发或撤销原请求。"
+      : "已核对本人钱包？本轮将用本机练习完成，不会重发或撤销原请求。";
+    if (!window.confirm(notice)) return;
     busy.value = true;
     try {
       await navigator.locks.request(key + ":reply", { ifAvailable:true }, async lock => {
