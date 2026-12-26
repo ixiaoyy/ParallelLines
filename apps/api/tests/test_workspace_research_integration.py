@@ -173,9 +173,12 @@ def test_migration_adds_only_two_matching_tables_and_is_single_head(research):
     assert unique == {"uq_research_slot", "uq_research_release"}
     indexes = loaded.get_indexes(Subscription.__tablename__)
     assert {i["name"] for i in indexes} == {"ix_research_due"}
-    assert ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic")).get_heads() == [
-        "0133_workspace_research"
-    ]
+    chain = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic"))
+    heads = chain.get_heads()
+    assert len(heads) == 1
+    assert "0133_workspace_research" in {
+        item.revision for item in chain.iterate_revisions(heads[0], "base")
+    }
     sql = StringIO()
     with Operations.context(MigrationContext.configure(
         dialect_name="mysql", opts={"as_sql": True, "output_buffer": sql}

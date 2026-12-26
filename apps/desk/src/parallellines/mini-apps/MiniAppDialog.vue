@@ -10,12 +10,15 @@
         <button v-if="project" type="button" class="primary" :disabled="!canSave" @click="save">
           {{ base ? '保存修改' : '保存到工作台' }}
         </button>
-        <button type="button" :disabled="writing" @click="close">关闭</button>
+        <button type="button" :disabled="writing || shareBusy" @click="close">关闭</button>
       </div>
     </header>
     <div class="body" v-if="owner">
       <p v-if="message" role="status" class="note">{{ message }}</p>
       <p v-if="conflict" class="hint" role="alert">本机版本已变化，请返回应用库重新打开。当前草稿未覆盖原记录。</p>
+      <SharePanel v-if="sharing" :owner="owner" :seed="sharing.seed" :code="sharing.code" :start="sharing.start"
+        @dismiss="sharing = null" @remix="remix" @busy="shareBusy = $event" />
+      <template v-else>
       <section class="composer" v-show="!playing">
         <form class="stack" @submit.prevent="local">
           <label>{{ project ? '继续修改' : '想做一个什么应用？' }}
@@ -62,7 +65,14 @@
         </div>
       </section>
       <section v-if="!project" class="stack">
-        <div class="between"><h3>已保存的应用</h3><span class="muted">{{ items.length }} 个</span></div>
+        <div class="between">
+          <h3>已保存的应用 · {{ items.length }}</h3>
+          <div class="row">
+            <button type="button" :disabled="frozen" @click="openShare({ start: 'gallery' })">模板目录</button>
+            <button v-if="owner.startsWith('account:')" type="button" :disabled="frozen" @click="openShare({ start: 'mine' })">我的分享</button>
+          </div>
+        </div>
+        <p class="muted" v-if="items.length && !owner.startsWith('account:')">分享需要登录。访客应用保留在本机访客空间。</p>
         <p v-if="!items.length" class="muted">输入需求或选一个例子，实际试用后再保存。</p>
         <p v-if="invalid" class="hint">{{ invalid }} 条记录无法核对，未打开或移除。</p>
         <ul>
@@ -70,6 +80,8 @@
             <div><strong>{{ item.project.title }}</strong><p class="muted">{{ summary(item.project) }} · {{ new Date(item.updated).toLocaleDateString() }}</p></div>
             <div class="row">
               <button type="button" class="primary" :disabled="frozen" :aria-label="'打开 ' + item.project.title" @click="openApp(item)">打开</button>
+              <button v-if="owner.startsWith('account:')" type="button" :disabled="frozen" :aria-label="'分享空模板 ' + item.project.title"
+                @click="shareSaved(item)">分享空模板</button>
               <button type="button" :disabled="frozen" :aria-label="'移除 ' + item.project.title" @click="remove(item)">移除</button>
             </div>
           </li>
@@ -102,23 +114,29 @@
             @change="project.data = $event" @draft="unfinished = $event" @playing="playing = $event" />
         </fieldset>
       </template>
+      </template>
     </div>
     <p v-else class="body" role="status">当前身份尚未确认，未显示私人应用。</p>
   </dialog>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { deskAccess } from '../deskAccess'
 import { cloudSyncState } from '../cloudSync'
 import { currentToolOwner } from '../my-tools/workflowStorage'
-import { description, isTrip, limits, planLocal, seedProject, type Project, type Template } from './model'
+import { description, isTrip, limits, planLocal, readTemplate, seedProject, type Project, type Template } from './model'
 import { library, validProject, writeApp, type SavedApp } from './library'
 import { useTemplateProposal } from './useTemplateProposal'
 import TripApp from './TripApp.vue'
 import WordsApp from './WordsApp.vue'
 
-const props = defineProps<{ initial?: string; initialOwner?: string | null }>()
+const props = defineProps<{ initial?: string; initialOwner?: string | null; shareCode?: string }>()
+const SharePanel = defineAsyncComponent(() => import('./SharePanel.vue'))
+type Sharing = { seed?: Template; code?: string; start?: 'mine' | 'gallery' }
+const sharing = shallowRef<Sharing | null>(null)
+const shareBusy = ref(false)
+let incomingCode = props.shareCode
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const owner = ref(currentToolOwner())
@@ -147,6 +165,8 @@ function summary(app: Project) {
 function reset() {
   epoch++
   cancel()
+  sharing.value = null
+  shareBusy.value = false
   project.value = candidate.value = base.value = null
   input.value = message.value = ''
   writing.value = playing.value = unfinished.value = conflict.value = false
@@ -162,6 +182,10 @@ function refresh() {
     invalid.value = 0
   }
   if (!active) return
+  if (incomingCode) {
+    sharing.value = { code: incomingCode }
+    incomingCode = undefined
+  }
   sync()
   try {
     const value = library(active)
@@ -213,6 +237,30 @@ function apply() {
   input.value = ''
 }
 
+function openShare(value: Sharing) {
+  if (currentToolOwner() !== owner.value || working.value || project.value) return
+  message.value = ''
+  sharing.value = value
+}
+
+/** 只从当前账号保存的同一修订中投影 v1 模板，不使用编辑中的草稿。 */
+function shareSaved(item: SavedApp) {
+  refresh()
+  if (!owner.value?.startsWith('account:')) return
+  const latest = items.value.find(row => row.id === item.id && row.revision === item.revision)
+  const seed = readTemplate(latest?.project.template)
+  if (!seed) { message.value = '该应用已变化，请重新选择。'; return }
+  openShare({ seed })
+}
+
+/** 独立实例使用内置默认名和空数据，不从作者或本机旧输入推测任何成员与金额。 */
+function remix(template: Template) {
+  if (!owner.value || owner.value !== currentToolOwner() || !sharing.value) return
+  reset()
+  create(template)
+  message.value = '已复制为空白草稿。修改后保存到本机，不影响原作者。'
+}
+
 function openApp(item: SavedApp) {
   refresh()
   const latest = items.value.find(row => row.id === item.id)
@@ -248,14 +296,15 @@ function remove(item: SavedApp) {
 }
 
 function leave() {
-  return !writing.value && (!(dirty.value || unfinished.value || playing.value || running.value || candidate.value) ||
+  return !writing.value && !shareBusy.value && (!(dirty.value || unfinished.value || playing.value || running.value || candidate.value) ||
     window.confirm('退出会丢弃未保存的修改。若已发起模型请求，停止等待不会撤销请求。确定退出？'))
 }
 function back() { if (leave()) { reset(); refresh() } }
 function close() { if (leave()) { reset(); dialog.value?.close() } }
 
 watch([deskAccess, () => cloudSyncState.userId, () => cloudSyncState.status], refresh, { flush: 'sync' })
-watch(dirty, value => { if (value) message.value = '' })
+// 在进入编辑态的当下清理上次保存提示，不能覆盖稍后才给出的复制结果。
+watch(dirty, value => { if (value) message.value = '' }, { flush: 'sync' })
 onMounted(() => {
   refresh()
   dialog.value?.showModal()
