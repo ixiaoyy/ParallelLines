@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
-from app.api.v1.dependencies import CurrentUserDep, SessionDep
+from app.api.v1.dependencies import CurrentUserDep, OptionalCurrentUserDep, SessionDep
 from app.schemas.ai import (
     ModerationAdviceRequest,
     ModerationAdviceResponse,
@@ -16,12 +16,22 @@ from app.services.ai import AiAssistantService
 router = APIRouter(tags=["ai"])
 
 
-@router.get("/topics/{topic_id}/ai-summary", response_model=ApiResponse[TopicAiSummaryResponse])
+@router.get(
+    "/topics/{topic_id}/ai-summary",
+    response_model=ApiResponse[TopicAiSummaryResponse],
+    # 已登录时按本人过滤；仍允许匿名读取与当前公开正文一致的规则摘要。
+    openapi_extra={"security": [{}]},
+)
 async def get_topic_ai_summary(
     topic_id: str,
     session: SessionDep,
+    current_user: OptionalCurrentUserDep,
+    response: Response,
 ) -> ApiResponse[TopicAiSummaryResponse]:
-    return ApiResponse(data=await AiAssistantService(session).get_topic_summary(topic_id))
+    response.headers["Cache-Control"] = "private, no-store"
+    return ApiResponse(
+        data=await AiAssistantService(session).get_topic_summary(topic_id, current_user)
+    )
 
 
 @router.post(
@@ -32,7 +42,9 @@ async def refresh_topic_ai_summary(
     topic_id: str,
     session: SessionDep,
     current_user: CurrentUserDep,
+    response: Response,
 ) -> ApiResponse[TopicAiSummaryResponse]:
+    response.headers["Cache-Control"] = "private, no-store"
     return ApiResponse(
         data=await AiAssistantService(session).refresh_topic_summary(topic_id, current_user)
     )

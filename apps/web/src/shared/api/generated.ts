@@ -421,6 +421,12 @@ export interface components {
     ApiResponse_dict_str__str__: {
       [key: string]: unknown;
     };
+    ApiResponse_DiscussionAnswer_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_DiscussionPlan_: {
+      [key: string]: unknown;
+    };
     ApiResponse_DjFeed_: {
       [key: string]: unknown;
     };
@@ -1459,6 +1465,40 @@ export interface components {
     };
     Decision: {
       decision: "approve" | "cancel";
+    };
+    DiscussionAnswer: {
+      part: number;
+      revision: string;
+      summary: components["schemas"]["DiscussionPoint"];
+      topic_id: string;
+      views: Array<components["schemas"]["DiscussionPoint"]>;
+    };
+    DiscussionPart: {
+      count: number;
+      end: number;
+      fragment: boolean;
+      start: number;
+    };
+    DiscussionPlan: {
+      model?: string | null;
+      parts: Array<components["schemas"]["DiscussionPart"]>;
+      post_count: number;
+      reader_id: string;
+      revision: string;
+      topic_id: string;
+    };
+    DiscussionPoint: {
+      floor: number;
+      post_id: string;
+      quote: string;
+      text: string;
+    };
+    DiscussionRequest: {
+      confirmed: boolean;
+      model: string;
+      part: number;
+      request_id: string;
+      revision: string;
     };
     DjAdminItem: {
       answer: string;
@@ -4287,6 +4327,10 @@ export interface paths {
     };
     "/api/v1/topics/{topic_id}": {
       get: { response: components["schemas"]["ApiResponse_TopicResponse_"]; operationId: "get_topic_api_v1_topics__topic_id__get" };
+    };
+    "/api/v1/topics/{topic_id}/ai-discussion": {
+      get: { response: components["schemas"]["ApiResponse_DiscussionPlan_"]; operationId: "discussion_plan_api_v1_topics__topic_id__ai_discussion_get" };
+      post: { response: components["schemas"]["ApiResponse_DiscussionAnswer_"]; operationId: "summarize_discussion_api_v1_topics__topic_id__ai_discussion_post" };
     };
     "/api/v1/topics/{topic_id}/ai-summary": {
       get: { response: components["schemas"]["ApiResponse_TopicAiSummaryResponse_"]; operationId: "get_topic_ai_summary_api_v1_topics__topic_id__ai_summary_get" };

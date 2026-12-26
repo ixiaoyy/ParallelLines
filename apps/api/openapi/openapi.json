@@ -1996,6 +1996,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_DiscussionAnswer_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_DiscussionPlan_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_DjFeed_": {
         "additionalProperties": true,
         "type": "object"
@@ -6499,6 +6507,189 @@
           "decision"
         ],
         "title": "Decision",
+        "type": "object"
+      },
+      "DiscussionAnswer": {
+        "properties": {
+          "part": {
+            "title": "Part",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/DiscussionPoint"
+          },
+          "topic_id": {
+            "title": "Topic Id",
+            "type": "string"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/DiscussionPoint"
+            },
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "topic_id",
+          "revision",
+          "part",
+          "summary",
+          "views"
+        ],
+        "title": "DiscussionAnswer",
+        "type": "object"
+      },
+      "DiscussionPart": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "fragment": {
+            "title": "Fragment",
+            "type": "boolean"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "count",
+          "fragment"
+        ],
+        "title": "DiscussionPart",
+        "type": "object"
+      },
+      "DiscussionPlan": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/DiscussionPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "post_count": {
+            "title": "Post Count",
+            "type": "integer"
+          },
+          "reader_id": {
+            "title": "Reader Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "topic_id": {
+            "title": "Topic Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic_id",
+          "reader_id",
+          "revision",
+          "post_count",
+          "parts"
+        ],
+        "title": "DiscussionPlan",
+        "type": "object"
+      },
+      "DiscussionPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "floor": {
+            "exclusiveMinimum": 0.0,
+            "title": "Floor",
+            "type": "integer"
+          },
+          "post_id": {
+            "title": "Post Id",
+            "type": "string"
+          },
+          "quote": {
+            "maxLength": 90,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "floor",
+          "quote",
+          "post_id"
+        ],
+        "title": "DiscussionPoint",
+        "type": "object"
+      },
+      "DiscussionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "model": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "part": {
+            "minimum": 0.0,
+            "title": "Part",
+            "type": "integer"
+          },
+          "request_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "part",
+          "model",
+          "request_id",
+          "confirmed"
+        ],
+        "title": "DiscussionRequest",
         "type": "object"
       },
       "DjAdminItem": {
@@ -33591,6 +33782,122 @@
         ]
       }
     },
+    "/api/v1/topics/{topic_id}/ai-discussion": {
+      "get": {
+        "description": "预览显示可总结范围和默认模型；展示期复核不访问模型网关。",
+        "operationId": "discussion_plan_api_v1_topics__topic_id__ai_discussion_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topic_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9]\\d{0,18}$",
+              "title": "Topic Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "preview",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Preview",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DiscussionPlan_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Discussion Plan",
+        "tags": [
+          "ai"
+        ]
+      },
+      "post": {
+        "description": "一次确认只生成一个片段，返回前重新核对本人会话及楼层版本。",
+        "operationId": "summarize_discussion_api_v1_topics__topic_id__ai_discussion_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topic_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9]\\d{0,18}$",
+              "title": "Topic Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscussionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DiscussionAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Summarize Discussion",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/topics/{topic_id}/ai-summary": {
       "get": {
         "operationId": "get_topic_ai_summary_api_v1_topics__topic_id__ai_summary_get",
@@ -33627,6 +33934,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {}
+        ],
         "summary": "Get Topic Ai Summary",
         "tags": [
           "ai"

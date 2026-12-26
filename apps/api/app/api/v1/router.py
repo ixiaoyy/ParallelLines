@@ -14,6 +14,7 @@ from app.api.v1 import (
     boards,
     catalog,
     daily_reports,
+    discussion,
     dongjing,
     drafts,
     email,
@@ -77,6 +78,7 @@ api_router.include_router(admin.router)
 api_router.include_router(admin_analytics.router)
 api_router.include_router(admin_automation.router)
 api_router.include_router(ai.router)
+api_router.include_router(discussion.router)
 api_router.include_router(daily_reports.router)
 api_router.include_router(site.router)
 api_router.include_router(space.router)

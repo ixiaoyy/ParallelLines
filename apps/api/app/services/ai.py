@@ -5,7 +5,7 @@ from collections import Counter
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, raiseload, selectinload
 
 from app.core.exceptions import NotFoundError, PermissionDeniedError
 from app.core.permissions import is_global_moderator
@@ -14,6 +14,7 @@ from app.models.ai import AiTopicSummary
 from app.models.forum import Board, Post, Topic
 from app.models.moderation import AuditLog
 from app.models.user import User
+from app.repositories.forum.topic_feed import TopicFeedRepository
 from app.schemas.ai import (
     ModerationAdviceRequest,
     ModerationAdviceResponse,
@@ -21,6 +22,7 @@ from app.schemas.ai import (
     SimilarTopicsRequest,
     TopicAiSummaryResponse,
 )
+from app.services.forum_boards import ForumBoards
 
 TOKEN_PATTERN = re.compile(r"[\w\u4e00-\u9fff]{2,}", re.UNICODE)
 HIGH_RISK_TERMS = {"自杀", "暴力", "仇恨", "泄露", "密码", "token", "攻击", "诈骗"}
@@ -31,11 +33,18 @@ class AiAssistantService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_topic_summary(self, topic_id: str) -> TopicAiSummaryResponse:
+    async def get_topic_summary(
+        self, topic_id: str, reader: User | None = None,
+    ) -> TopicAiSummaryResponse:
+        """旧缓存只在当前可读楼层能逐项复现时返回，不信任旧正文和旧引用。"""
+        topic, generated = await self._visible_summary(topic_id, reader)
         summary = await self.session.scalar(
-            select(AiTopicSummary).where(AiTopicSummary.topic_id == topic_id)
+            select(AiTopicSummary).options(raiseload("*"))
+            .where(AiTopicSummary.topic_id == topic.id)
         )
-        if summary is None:
+        if summary is None or any(
+            getattr(summary, field) != value for field, value in generated.items()
+        ):
             raise NotFoundError("ai_topic_summary_not_found", "AI topic summary not found")
         return TopicAiSummaryResponse.from_model(summary)
 
@@ -44,10 +53,10 @@ class AiAssistantService:
         topic_id: str,
         current_user: User,
     ) -> TopicAiSummaryResponse:
-        topic = await self._topic_with_posts(topic_id)
-        generated = build_topic_summary(topic)
+        topic, generated = await self._visible_summary(topic_id, current_user)
         summary = await self.session.scalar(
-            select(AiTopicSummary).where(AiTopicSummary.topic_id == topic.id)
+            select(AiTopicSummary).options(raiseload("*"))
+            .where(AiTopicSummary.topic_id == topic.id)
         )
         now = utcnow()
         if summary is None:
@@ -72,8 +81,7 @@ class AiAssistantService:
             )
         )
         await self.session.commit()
-        await self.session.refresh(summary)
-        return TopicAiSummaryResponse.from_model(summary)
+        return await self.get_topic_summary(topic_id, current_user)
 
     async def suggest_similar_topics(
         self,
@@ -164,22 +172,36 @@ class AiAssistantService:
             cost_units=estimate_cost_units(payload.raw_text),
         )
 
-    async def _topic_with_posts(self, topic_id: str) -> Topic:
+    async def _visible_summary(
+        self, topic_id: str, reader: User | None,
+    ) -> tuple[Topic, dict[str, object]]:
+        """先复核版块与发帖人，再加载本人可读楼层。私信不进入按主题共用的缓存。"""
         topic = await self.session.scalar(
             select(Topic)
-            .options(selectinload(Topic.posts), selectinload(Topic.board), selectinload(Topic.tags))
-            .where(Topic.id == topic_id, Topic.deleted_at.is_(None))
+            .options(raiseload("*"), joinedload(Topic.board), selectinload(Topic.tags))
+            .execution_options(populate_existing=True)
+            .where(
+                Topic.id == topic_id, Topic.deleted_at.is_(None), Topic.status != "hidden",
+                Topic.visibility == "public", Topic.topic_type == "regular",
+                Topic.merged_into_topic_id.is_(None),
+            )
         )
-        if topic is None:
+        if topic is None or not await ForumBoards(self.session)._can_access_topic(topic, reader):
             raise NotFoundError("topic_not_found", "Topic not found")
-        return topic
+        query = (
+            select(Post).options(raiseload("*")).execution_options(populate_existing=True)
+            .where(Post.topic_id == topic.id, Post.deleted_at.is_(None)).order_by(Post.post_number)
+        )
+        if reader:
+            query = query.where(TopicFeedRepository.visible_author_condition(reader, Post.user_id))
+        posts = list(await self.session.scalars(query))
+        if not posts or posts[0].post_number != 1:
+            raise NotFoundError("topic_not_found", "Topic not found")
+        return topic, build_topic_summary(topic, posts)
 
 
-def build_topic_summary(topic: Topic) -> dict[str, object]:
-    visible_posts = sorted(
-        [post for post in topic.posts if post.deleted_at is None],
-        key=lambda post: post.post_number,
-    )
+def build_topic_summary(topic: Topic, visible_posts: list[Post]) -> dict[str, object]:
+    """对已按楼层排序、经过阅读权限过滤的帖子生成本地规则摘要。"""
     text = " ".join(post.raw_md for post in visible_posts)
     key_posts = visible_posts[:1] + [post for post in visible_posts[1:] if post.like_count > 0][:2]
     key_points = build_key_points(topic, visible_posts)
@@ -199,7 +221,7 @@ def build_key_points(topic: Topic, posts: list[Post]) -> list[str]:
     points = [
         f"主题位于 {topic.board.name}，标签：{', '.join(tag.name for tag in topic.tags) or '无'}"
     ]
-    if topic.accepted_answer_post_id:
+    if any(post.id == topic.accepted_answer_post_id for post in posts):
         points.append("该主题已有采纳答案，可优先阅读解决方案。")
     if terms:
         points.append("高频关键词：" + "、".join(term for term, _count in terms.most_common(6)))
