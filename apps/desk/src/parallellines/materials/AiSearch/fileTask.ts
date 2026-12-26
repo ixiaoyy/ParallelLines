@@ -79,7 +79,9 @@ function parseCutoutTask(input: string) {
   if (!/抠图|扣图|去背|(?:删除|去掉|去除|清除|移除|擦掉).{0,8}背景|背景.{0,4}变透明/.test(text) ||
       /教程|如何|怎么|推荐|工具|为什么|技巧/.test(text)) return null
   const title='抠图与清除背景'
-  if (text.length>200 || /[\r\n\t]|批量|同时|替换|换背景|加背景|保留文字|去水印|压缩|裁剪|缩放/.test(text)) {
+  // 抠图入口先于压缩和尺寸识别；带大小或尺寸限制的请求不能只执行去背景。
+  if (text.length>200 || /[\r\n\t]|批量|同时|替换|换背景|加背景|保留文字|去水印|压缩|裁剪|缩放/.test(text) ||
+      /缩小|压小|压到|压至|压成|缩到|长边|宽度|高度|\d\s*(?:[km]i?b|字节|px|像素|%)/i.test(text)) {
     return {tool:'cutout',title,kind:'clarify',message:'本轮只支持单张图片清除背景并导出透明 PNG。换背景、批量和尺寸请分开处理。'} as const
   }
   return {tool:'cutout',title,kind:'ready',href:new URL('image-generic/remove-background',toolboxUrl).href,
