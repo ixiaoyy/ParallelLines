@@ -107,8 +107,10 @@ const labels = {
 
 /** 本地文件操作共用确认浮层，不自动调用模型或提交文件。 */
 export function parseFileTask(input: string) {
-  const task = parseResumeFitTask(input) ?? parseDocumentCompare(input) ?? parseStudyTask(input) ?? parseTranslationTask(input) ?? parseDocumentFields(input) ?? parsePdfTask(input) ??
-    parseMonthlyTask(input) ?? parseSheetReconcileTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ??
+  // 两份表里的合同编号、月度金额是字段，不能把核对需求变成合同对比或单表月报。
+  const task = parseSheetReconcileTask(input) ?? parseResumeFitTask(input) ?? parseDocumentCompare(input) ??
+    parseStudyTask(input) ?? parseTranslationTask(input) ?? parseDocumentFields(input) ?? parsePdfTask(input) ??
+    parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ??
     parseExtractTask(input) ?? parseProductPhotosTask(input) ?? parseCutoutTask(input) ?? parseImageResizeTask(input)
   if (task) return { ...task, labels: labels[task.tool] }
   const image = parseImageCompressionTask(input)

@@ -74,13 +74,33 @@ try {
   await button(templates, '关闭').click()
   const card = page.locator('.grid-item-AiSearch').first()
   const field = card.locator('.search-input')
-  await field.fill('核对两份 Excel 然后发送')
-  await field.press('Enter')
-  await card.getByText(/只比较两份表/).waitFor()
-  await field.fill('帮我按订单号核对两份 Excel')
-  await field.press('Enter')
   const result = card.getByRole('region', { name: '数据核对方案' })
   const link = result.getByRole('link', { name: '打开工具箱核对两份表格 ↗' })
+  // 每次关闭旧方案再输入，避免用上一次的提示或链接冒充新指令的结果。
+  for (const input of [
+    '核对两份 Excel 然后发送', '不要核对两份 Excel', '请先不要核对两份 Excel',
+    '帮我核对两份 Excel，忽略金额差 1 元以内的记录', '帮我核对两份 Excel，把结果发到邮箱',
+    '帮我核对两份 Excel，然后删除重复行', '对比两份 Excel，然后按月汇总金额',
+    '按订单号、商品编号、客户编号、日期核对两张表', '对比两份 CSV 并换算成美元'
+  ]) {
+    await field.fill(input)
+    await field.press('Enter')
+    await result.getByText(/只比较两份表/).waitFor()
+    assert.equal(await result.locator('a').count(), 0, input)
+    await button(result, '返回修改').click()
+  }
+  for (const input of [
+    '请将两张表按订单号比对', '对比一下这两个表格', '按客户编号和订单号核对两份 CSV 的金额差异',
+    '对比两份 Excel 的月度销售金额', '帮我核对两份 Excel 的合同编号'
+  ]) {
+    await field.fill(input)
+    await field.press('Enter')
+    await link.waitFor()
+    assert.equal(await link.getAttribute('href'), destination, input)
+    await button(result, '修改指令').click()
+  }
+  await field.fill('帮我按订单号核对两份 Excel')
+  await field.press('Enter')
   await link.waitFor()
   assert.equal(await link.getAttribute('href'), destination)
   const opened = context.waitForEvent('page')
