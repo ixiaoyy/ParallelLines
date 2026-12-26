@@ -19,6 +19,7 @@ from app.schemas.catalog import (
     CatalogRatingCreateRequest,
     CatalogRatingStateResponse,
     CatalogResponse,
+    CatalogReviewEvidence,
     CatalogSubmissionCreateRequest,
     CatalogSubmissionCreateResponse,
     CatalogSubmissionReviewRequest,
@@ -272,6 +273,25 @@ async def get_pending_catalog_submissions(
     response.headers["Cache-Control"] = "private, no-store"
     try:
         data = await CatalogSubmissionService(session, settings).list_pending(current_user)
+    except CatalogSubmissionError as exc:
+        raise _submission_api_error(exc) from exc
+    return ApiResponse(data=data)
+
+
+@admin_router.get("/submissions/{submission_id}/evidence")
+async def get_catalog_review_evidence(
+    submission_id: str,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+    current_user: CurrentUserDep,
+) -> ApiResponse[CatalogReviewEvidence]:
+    """管理员按需查看单条待审投稿的比对依据，不触发审核、计费或外站请求。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        data = await CatalogSubmissionService(session, settings).review_evidence(
+            submission_id, current_user
+        )
     except CatalogSubmissionError as exc:
         raise _submission_api_error(exc) from exc
     return ApiResponse(data=data)

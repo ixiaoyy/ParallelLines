@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import FeedbackEntry from "@/features/feedback/FeedbackEntry.vue";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   AppstoreOutlined, CalendarOutlined, CameraOutlined, HeartFilled, PictureOutlined, PlusOutlined,
   SwapOutlined, ThunderboltOutlined,
@@ -8,7 +8,8 @@ import {
 import { useCurrentUser } from "@/features/auth/queries";
 import { fantasyById, fantasyPlays } from "@/features/parallel-life/fantasy";
 import { SITE_LINKS } from "@/shared/site/links";
-import { apiSessionRevision } from "@/shared/api/client";
+import { apiSessionRevision, getAccessToken } from "@/shared/api/client";
+import { UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { dailyEntry, entries, readWork } from "./album";
 import { byId, categories, custom, daily, plays, resumeRecipe, surprise, today, type Entry, type Play, type Work } from "./plays";
 import LifeStudio from "./LifeStudio.vue";
@@ -30,6 +31,18 @@ const more = ref(false);
 const loading = ref(false);
 const notice = ref("");
 const studio = ref<{ play: Play; work?: Work; params?: URLSearchParams }>();
+const MerchantStory = defineAsyncComponent(() => import("./merchant/MerchantStory.vue"));
+const merchant = ref<{ cardName?: string }>();
+const MysteryDialog = defineAsyncComponent(() => import("./mystery/MysteryDialog.vue"));
+const CavernDialog = defineAsyncComponent(() => import("./cavern/CavernDialog.vue"));
+const DebateDialog = defineAsyncComponent(() => import("./debate/DebateDialog.vue"));
+const InterviewDialog = defineAsyncComponent(() => import("./interview/InterviewDialog.vue"));
+const QuizDialog = defineAsyncComponent(() => import("./quiz/QuizDialog.vue"));
+const WorkshopDialog = defineAsyncComponent(() => import("./workshop/WorkshopDialog.vue"));
+const storyIds = ["tide-files", "tide-cavern", "debate", "interview", "night-shop", "workshop"] as const;
+type SideStory = typeof storyIds[number];
+const sideStory = ref<SideStory>();
+let viewerToken = getAccessToken();
 const groups = categories.slice(1).map((title, i) => ({
   title, id: i + 1, plays: plays.filter(play => play.group === i + 1),
 }));
@@ -44,8 +57,11 @@ let revision = 0;
 // 账号变化即销毁工作区，过期的本机读请求不能回填下一个账号。
 watch([owner, apiSessionRevision], () => {
   revision++;
+  viewerToken = getAccessToken();
   items.value = [];
   studio.value = undefined;
+  merchant.value = undefined;
+  sideStory.value = undefined;
   notice.value = "";
   loading.value = false;
   more.value = false;
@@ -72,6 +88,17 @@ async function load(append = false) {
 
 /** 打开同款只预选模板和公开参数，不自动上传或扣费。 */
 function openRecipe() {
+  // 故事仅恢复本人本机进度；不把这个入口当成生图模式，也不读链接中的角色或资产。
+  if (location.hash === "#story=mist-harbor") {
+    if (!studio.value && !merchant.value) openMerchant();
+    return;
+  }
+  const story = storyIds.find(id => location.hash === "#story=" + id);
+  if (story) {
+    if (!studio.value && !merchant.value && !sideStory.value) openSideStory(story);
+    return;
+  }
+  if (merchant.value || sideStory.value) return;
   if (location.hash.startsWith("#resume=")) {
     // 恢复到片段，避免同一次登录在会话切换和挂载时重复消费。
     try {
@@ -95,6 +122,33 @@ onMounted(() => {
   window.addEventListener("hashchange", openRecipe);
 });
 onUnmounted(() => window.removeEventListener("hashchange", openRecipe));
+
+/** 旧会话没有统一登录代次，磁盘凭据改变后不使用本页缓存的旧账号开局。 */
+function storyReady() {
+  if (!UNIFIED_AUTH_ENABLED && viewerToken !== getAccessToken()) {
+    notice.value = "登录状态已变化，请刷新后再打开故事。";
+    return false;
+  }
+  return true;
+}
+
+function openMerchant(cardName?: string) {
+  if (!sideStory.value && storyReady()) merchant.value = { cardName };
+}
+
+function openSideStory(id: SideStory) {
+  if (!merchant.value && storyReady()) sideStory.value = id;
+}
+
+function closeSideStory() {
+  if (location.hash === "#story=" + sideStory.value) history.replaceState(history.state, "", location.pathname + location.search);
+  sideStory.value = undefined;
+}
+
+function closeMerchant() {
+  merchant.value = undefined;
+  if (location.hash === "#story=mist-harbor") history.replaceState(history.state, "", location.pathname + location.search);
+}
 
 /** 关闭时清理同款片段，避免刷新/换号后再次载入旧输入。 */
 function close() {
@@ -173,6 +227,44 @@ async function choose(play: Play) {
               </button>
             </div>
           </section>
+          <section class="life-group life-merchant-entry">
+            <h2>可以继续的故事</h2>
+            <button type="button" @click="openMerchant()">
+              <span aria-hidden="true">🏮</span>
+              <span>雾港灯商<small>六天，三座灯桩。做买卖、结交船工，赶上最后一班船。</small></span>
+              <span>开始 / 读档 ›</span>
+            </button>
+            <button type="button" @click="openSideStory('tide-files')">
+              <span aria-hidden="true">✉️</span>
+              <span>潮汐档案<small>三封没有回执的信。询问证人，用邮袋和去向拼出答案。</small></span>
+              <span>调查案卷 ›</span>
+            </button>
+            <button type="button" @click="openSideStory('tide-cavern')">
+              <span aria-hidden="true">🧭</span>
+              <span>潮下灯塔<small>深入水下洞窟，赶在氧气耗尽前带回失联的守灯人。</small></span>
+              <span>探索洞窟 ›</span>
+            </button>
+            <button type="button" @click="openSideStory('debate')">
+              <span aria-hidden="true">🎙️</span>
+              <span>雾港辩论场<small>选边、回应、换位思考。与不同风格的辩手交锋三轮。</small></span>
+              <span>开始辩论 ›</span>
+            </button>
+            <button type="button" @click="openSideStory('interview')">
+              <span aria-hidden="true">💼</span>
+              <span>雾港模拟面试<small>挑一个岗位，回答四道问题，练习如何说清自己的判断。</small></span>
+              <span>选择岗位 ›</span>
+            </button>
+            <button type="button" @click="openSideStory('night-shop')">
+              <span aria-hidden="true">🏮</span>
+              <span>雾港小店签<small>末班船靠岸了。凭直觉选四次，看看你会在港口开什么店。</small></span>
+              <span>趣味测试 ›</span>
+            </button>
+            <button type="button" @click="openSideStory('workshop')">
+              <span aria-hidden="true">🛠️</span>
+              <span>雾港游戏工坊<small>写下玩法，做一关自己的寻星、点灯或翻牌游戏。</small></span>
+              <span>生成小游戏 ›</span>
+            </button>
+          </section>
         </template>
         <template v-else>
           <div class="life-toolbar">
@@ -234,6 +326,35 @@ async function choose(play: Play) {
         </template>
       </template>
     </div>
-    <LifeStudio v-if="studio" :key="owner" v-bind="studio" :owner="owner" @close="close" />
+    <LifeStudio v-if="studio" :key="owner" v-bind="studio" :owner="owner" @close="close"
+      @merchant="openMerchant" />
+    <MerchantStory v-if="merchant" :key="'merchant:' + owner" :owner="owner"
+      :card-name="merchant.cardName" @close="closeMerchant" />
+    <MysteryDialog v-if="sideStory === 'tide-files'" :key="'mystery:' + owner" :owner="owner" @close="closeSideStory" />
+    <CavernDialog v-if="sideStory === 'tide-cavern'" :key="'cavern:' + owner" :owner="owner" @close="closeSideStory" />
+    <DebateDialog v-if="sideStory === 'debate'" :key="'debate:' + owner" :owner="owner" @close="closeSideStory" />
+    <InterviewDialog v-if="sideStory === 'interview'" :key="'interview:' + owner" :owner="owner" @close="closeSideStory" />
+    <QuizDialog v-if="sideStory === 'night-shop'" :key="'night-shop:' + owner" :owner="owner" @close="closeSideStory" />
+    <WorkshopDialog v-if="sideStory === 'workshop'" :key="'workshop:' + owner" :owner="owner" @close="closeSideStory" />
   </main>
 </template>
+
+<style scoped>
+.life .life-merchant-entry button {
+  width:100%; justify-content:start; text-align:left; gap:14px; padding:16px 20px;
+  background:#edf5f8; border-radius:16px; font-size:17px; font-weight:650;
+}
+.life-merchant-entry button > span:first-child { font-size:30px; }
+.life .life-merchant-entry button + button { margin-top:10px; background:#faf3e9; }
+.life .life-merchant-entry button:nth-of-type(3) { background:#e6f5f2; }
+.life .life-merchant-entry button:nth-of-type(4) { background:#f0effb; }
+.life .life-merchant-entry button:nth-of-type(5) { background:#eaf4f8; }
+.life .life-merchant-entry button:nth-of-type(6) { background:#fff2df; }
+.life .life-merchant-entry button:nth-of-type(7) { background:#e8f3ed; }
+.life-merchant-entry small { display:block; font-weight:400; margin-top:4px; color:#43596a; }
+.life-merchant-entry button > span:last-child { margin-left:auto; flex:none; font-size:14px; }
+@media(max-width:540px) {
+  .life .life-merchant-entry button { padding:14px; gap:10px; }
+  .life-merchant-entry button > span:last-child { max-width:56px; }
+}
+</style>

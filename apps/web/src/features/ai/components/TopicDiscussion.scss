@@ -1,0 +1,59 @@
+.discussion-open {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  border: 0;
+  background: transparent;
+  color: var(--theme-soft-fg, var(--primary));
+  padding: .3rem .2rem;
+  cursor: pointer;
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 650;
+  &:hover { text-decoration: underline; }
+}
+.discussion-open:focus-visible,.discussion a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.discussion {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  gap: .75rem;
+  border: 1px solid var(--border);
+  border-radius: .7rem;
+  background: var(--bg-subtle);
+  color: var(--text);
+  padding: 1.1rem 1.25rem;
+  overflow-wrap: anywhere;
+  font-size: .9375rem;
+  line-height: 1.65;
+  h2,p { margin: 0; }
+  h2 { font-size: 1.0625rem; font-weight: 700; color: var(--title); }
+  .discussion-point + h2 { margin-top: .35rem; }
+  .discussion-hint,.discussion-meta { color: var(--text-secondary, var(--text)); font-size: .875rem; }
+  .discussion-actions,.discussion-consent,.discussion-meta {
+    display: flex; align-items: center; gap: .55rem;
+  }
+  .discussion-actions,.discussion-meta { flex-wrap: wrap; }
+  .discussion-meta { width: 100%; justify-content: space-between; }
+  .discussion-consent {
+    cursor: pointer;
+    input { width: 1.1rem; height: 1.1rem; margin: 0; flex: none; accent-color: var(--primary); }
+  }
+  .discussion-range { display: grid; gap: .45rem; max-width: 100%; }
+  select {
+    min-width: 0; max-width: 100%; color: inherit; font: inherit; padding: .4rem;
+    border: 1px solid var(--border); border-radius: .35rem; background: var(--bg-surface);
+  }
+  .discussion-point { min-width: 0; }
+  .discussion-point a {
+    display: flex; align-items: baseline; gap: .65rem; padding-block: .3rem;
+    color: var(--text-secondary, var(--text)); font-size: .875rem; text-decoration: none;
+    b { color: var(--theme-soft-fg, var(--primary)); font-weight: 700; flex: none; }
+    &:hover span { text-decoration: underline; }
+  }
+  @media(max-width:600px) { padding: .85rem; }
+}

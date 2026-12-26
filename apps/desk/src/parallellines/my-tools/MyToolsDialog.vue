@@ -2,6 +2,7 @@
   <dialog ref="dialog" class="recipe-dialog" aria-label="我的工具" @close="emit('close')">
     <header><h2>我的工具</h2><button type="button" @click="dialog?.close()">关闭</button></header>
     <div class="actions" aria-label="内置模板">
+      <button type="button" class="primary" @click="studio = true">我的小应用</button>
       <button type="button" @click="emit('meeting')">会议整理</button>
       <button type="button" @click="emit('weekly')">生成周报</button>
       <button type="button" @click="emit('practice')">学习练习</button>
@@ -14,7 +15,7 @@
     <p v-if="!owner" role="status">当前账号未确认，暂不打开私人工具。</p>
     <template v-else>
       <p>{{ owner === 'guest' ? '访客' : '当前账号' }} · 本机保存。每次重跑都重新选文件，先预览，再手动导出。</p>
-      <p v-if="!items.length && !invalid">还没有工具。到工具箱完成一次表格合并或清洗并导出后，再点「保存为我的工具」。</p>
+      <p v-if="!items.length && !invalid">还没有保存的表格规则。到工具箱完成一次表格合并或清洗并导出后，再点「保存为我的工具」。</p>
       <p v-if="invalid" role="status">有 {{ invalid }} 条规则当前版本无法读取，未打开或删除它们。</p>
       <ol v-if="items.length" class="recipes">
         <li v-for="tool in items" :key="tool.id">
@@ -38,10 +39,11 @@
     </template>
     <p v-if="message" role="status">{{ message }}</p>
   </dialog>
+  <MiniAppDialog v-if="studio" @close="studio = false" />
 </template>
 
 <script setup lang="ts">
-import { onMounted,onUnmounted,ref,shallowRef,watch } from 'vue'
+import { defineAsyncComponent,onMounted,onUnmounted,ref,shallowRef,watch } from 'vue'
 import { deskAccess } from '../deskAccess'
 import { cloudSyncState } from '../cloudSync'
 import { sheetReconcileUrl } from '../shortcutCatalog'
@@ -50,6 +52,8 @@ import { launchSheetRecipe } from './myToolsLaunch'
 
 const emit=defineEmits<{close:[];meeting:[];weekly:[];practice:[];productMaterial:[];contentDraft:[];research:[];researchSubscriptions:[]}>()
 const dialog=ref<HTMLDialogElement>()
+const studio=ref(false)
+const MiniAppDialog=defineAsyncComponent(() => import('../mini-apps/MiniAppDialog.vue'))
 const owner=ref(currentToolOwner())
 const items=shallowRef<SavedTool[]>([])
 const invalid=ref(0)

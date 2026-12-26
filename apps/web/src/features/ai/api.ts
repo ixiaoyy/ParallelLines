@@ -19,8 +19,15 @@ export function refreshTopicAiSummary(topicId: string): Promise<TopicAiSummary> 
   );
 }
 
-export function fetchSimilarTopics(payload: SimilarTopicsRequest): Promise<SimilarTopic[]> {
-  return apiPost<SimilarTopic[], SimilarTopicsRequest>("/ai/similar-topics", payload);
+export function fetchSimilarTopics(payload: SimilarTopicsRequest, signal: AbortSignal): Promise<SimilarTopic[]> {
+  return apiPost<SimilarTopic[], SimilarTopicsRequest>("/ai/similar-topics", payload, {
+    signal, cache: "no-store", redirect: "error",
+  });
+}
+
+/** 只复核已展示的主题编号，不再次发送未发布的标题和正文。 */
+export function checkSimilarTopics(ids:string[], init:RequestInit):Promise<Record<string,string>> {
+  return apiPost("/ai/similar-topics/check", ids, init);
 }
 
 export function fetchModerationAdvice(

@@ -1,0 +1,74 @@
+body:has(dialog.debate[open]) { overflow: hidden; }
+.life .debate {
+  width: min(930px, 94vw); max-height: 92dvh; margin: auto; padding: 0; border: 0;
+  background: #fff; color: #193447; font: inherit; border-radius: 19px; overflow: auto;
+  overscroll-behavior: contain; overflow-wrap: anywhere; scroll-padding-top: 80px;
+  &::backdrop { background: rgb(8 24 40 / 55%); }
+  h2,h3,h4,p,ol { margin: 0; }
+  h2 { font-size: 21px; font-weight: 700; }
+  h3 { font-size: 18px; font-weight: 650; }
+  h4 { font-size: 15px; font-weight: 650; }
+  p { line-height: 1.7; white-space: pre-wrap; }
+  small,.debate-hint { font-size: 13px; color: #516678; }
+  .debate-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  header.debate-row {
+    position: sticky; top: 0; z-index: 1; background: white; padding: 12px 22px;
+    justify-content: space-between; border-bottom: 1px solid #dae5ed;
+  }
+  .debate-body,.debate-stack,.debate-picks { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; align-content: start; }
+  .debate-body { padding: 20px 23px 23px; gap: 16px; > a { justify-self: start; } }
+  .debate-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: 25px; row-gap: 17px; }
+  .debate-banner {
+    display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 17px 20px;
+    background: #193952; color: #fff5df; border-radius: 14px;
+    .debate-podium { display: flex; gap: 17px; align-items: center; min-width: 0; }
+    svg { flex: none; width: 74px; }
+    h3 { margin-top: 4px; color: inherit; font-size: 21px; line-height: 1.45; }
+    small { color: #d0e2ed; }
+    ol { display: flex; list-style: none; gap: 6px; padding: 0; flex: none; }
+    li { color: #d0e2ed; font-size: 13px; padding: 4px 9px; border-radius: 16px; border: 1px solid #66829a; }
+    [aria-current=step] { color: #193952; background: #ffe0ab; border-color: #ffe0ab; font-weight: 650; }
+    li.passed { color: #a6eee0; }
+  }
+  .debate-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .debate-picks,.debate-sides {
+    gap: 8px;
+    button { text-align: left; padding: 10px 14px; border: 1px solid #c8d6df; border-radius: 11px; justify-content: start; }
+    button:hover:not(:disabled) { border-color: #6cadde; }
+    [aria-pressed=true] { border-color: var(--primary); box-shadow: inset 3px 0 var(--primary); background: #eef7ff; }
+  }
+  .debate-person {
+    gap: 12px; align-items: start;
+    > span { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: #dbeaf5; color: #234e72; font: 600 18px/1 serif; }
+    &:nth-child(2)>span { background: #ffeed4; color: #844c2e; }
+    &:nth-child(3)>span { background: #dff3ec; color: #18695e; }
+    strong { display: block; margin: 2px 0 4px; }
+    small { display: block; line-height: 1.6; }
+  }
+  .debate-opponent,.debate-quote { background: #f1f6f9; padding: 12px 14px; border-radius: 11px; }
+  .debate-opponent { border-left: 3px solid #66a0c7; p { margin-top: 6px; } }
+  label { display: grid; gap: 6px; }
+  textarea,input:not([type=checkbox]) {
+    font: inherit; color: inherit; background: white; border: 1px solid #b5c8d7; border-radius: 9px;
+    box-sizing: border-box; width: 100%; padding: 9px 12px; resize: vertical;
+  }
+  .debate-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--primary); }
+  .debate-log {
+    padding: 0; list-style: none;
+    li { border-top: 1px solid #dce6ee; padding: 11px 0; }
+    strong { display: block; font-size: 13px; color: #266c74; margin: 7px 0 1px; }
+    strong:last-of-type { color: #945022; }
+  }
+  @media (max-width: 710px) {
+    header.debate-row { padding: 10px 13px; }
+    .debate-body { padding: 13px; gap: 13px; }
+    .debate-layout { grid-template-columns: minmax(0,1fr); }
+    .debate-banner { align-items: start; flex-direction: column; padding: 15px; gap: 12px; }
+    .debate-banner h3 { font-size: 18px; }
+    .debate-banner svg { width: 52px; }
+    .debate-banner .debate-podium { gap: 11px; }
+    .debate-log { max-height: none; overflow: visible; }
+    .debate-picks button { padding: 9px 11px; }
+  }
+}

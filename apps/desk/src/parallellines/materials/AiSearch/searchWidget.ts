@@ -21,6 +21,8 @@ import { getQuickAnswer } from './quickAnswers'
 import { parseSearchWeather } from './searchWeather'
 import SearchWeatherResult from './SearchWeatherResult.vue'
 import { parseFileTask } from './fileTask'
+import { miniAppIntent } from '../../mini-apps/intent'
+import { currentToolOwner } from '../../my-tools/workflowStorage'
 import { useCatalogRecommendations } from './useCatalogRecommendations'
 
 import { DEFAULT_SHORTCUTS, useShortcutEditor, type AiShortcutItem } from './useShortcutEditor'
@@ -29,6 +31,7 @@ export type { AiShortcutItem } from './useShortcutEditor'
 
 const ScreenshotDocumentDialog = defineAsyncComponent(() => import('./ScreenshotDocumentDialog.vue'))
 const CatalogRecommendations = defineAsyncComponent(() => import('./CatalogRecommendations.vue'))
+const MiniAppDialog = defineAsyncComponent(() => import('../../mini-apps/MiniAppDialog.vue'))
 
 const ENGINES = [
   { id: 'ai', label: '问 AI', short: '✦', color: '#6366f1', url: '' },
@@ -40,7 +43,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations, MiniAppDialog },
   props: {
     element: {
       type: Object,
@@ -325,6 +328,9 @@ export default defineComponent({
       !aiPending.value && !voiceDraft.value && !ocrBusy.value
         ? parseFileTask(queryText.value) : null)
     const filePlanVisible = ref(false)
+    const miniAppRequest = ref<{ text: string; owner: string | null } | null>(null)
+    const miniIntent = computed(() => activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value &&
+      !voiceDraft.value && !ocrBusy.value && !aiPending.value && miniAppIntent(queryText.value))
     const fileTask = computed(() => filePlanVisible.value ? fileIntent.value : null)
     const { recommendationRequest, catalogRecommendation, openRecommendations, closeRecommendations } =
       useCatalogRecommendations(() => queryText.value, () =>
@@ -489,6 +495,13 @@ export default defineComponent({
       }
       clearDirectResult()
       if (overridePrompt === undefined && !explicitEngine) {
+        // 只在本机打开受控应用预览；不识别的配置也不自动退回付费问答。
+        if (miniIntent.value) {
+          aiResponseVisible.value = false
+          miniAppRequest.value = { text, owner: currentToolOwner() }
+          queryText.value = ''
+          return
+        }
         // 找目录是明确的本机操作，不因目录失败或零结果而回退到收费对话。
         if (recommendationRequest.value) {
           aiResponseVisible.value = false
@@ -560,7 +573,7 @@ export default defineComponent({
       // 打开登录弹窗时焦点会移到按钮，拦截同一次回车的默认点击。
       event.preventDefault()
       if (canUseDirectResult.value && !documentPrompt.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value &&
-          ((!fileIntent.value && !recommendationRequest.value) || activeResultIndex.value >= 0)) {
+          ((!fileIntent.value && !recommendationRequest.value && !miniIntent.value) || activeResultIndex.value >= 0)) {
         const entry = displayedResults.value[activeResultIndex.value] ??
           (directInput.value ? displayedResults.value[0] : undefined)
         if (entry) {
@@ -708,6 +721,8 @@ export default defineComponent({
       weatherIntent,
       weatherRequest,
       fileIntent,
+      miniIntent,
+      miniAppRequest,
       fileTask,
       recommendationRequest,
       catalogRecommendation,

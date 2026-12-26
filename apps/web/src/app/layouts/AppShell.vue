@@ -19,6 +19,8 @@ import { publicSettingString, siteText } from "@/features/admin/model";
 import { usePublicSiteSettings } from "@/features/admin/queries";
 import { canAccessModeration, isAdmin } from "@/features/auth/permissions";
 import { useCurrentUser, useLogout } from "@/features/auth/queries";
+import { UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
+import { currentUnifiedState, unifiedAvailability } from "@/features/auth/unified/session";
 import { useBoards } from "@/features/boards/queries";
 import { useTags } from "@/features/tags/queries";
 import { provideMomentDrafts } from "@/features/space/momentDrafts";
@@ -115,6 +117,13 @@ const writingPage = computed(() => route.name === "new-topic" || route.name === 
 const hasCircleInputs = computed(() => writingPage.value || route.name === "personal-space" || route.name === "user-profile");
 // 会话切换和账号缓存更新并非同一步；两者之间不让旧编辑器读写新会话的草稿。
 const writingRevision = ref(apiSessionRevision.value);
+// 直达主题时身份桥可能晚于页面挂载。只接续首次未认领身份的加载，不能解除后续换号保护。
+const openingRevision = writingRevision.value;
+let initialTopicLogin = IS_FORUM_SITE && UNIFIED_AUTH_ENABLED && route.name === "topic-detail"
+  && !currentUser.value && unifiedAvailability.value === "pending" && !currentUnifiedState().authenticated;
+watch(unifiedAvailability, state => {
+  if (state === "anonymous" || state === "unavailable") initialTopicLogin = false;
+});
 watch(() => route.name, () => { writingRevision.value = apiSessionRevision.value; });
 const writingSessionChanged = computed(() => writingPage.value && writingRevision.value !== apiSessionRevision.value);
 // Normalizes deferred taxonomy results into stable arrays consumed by the reusable rail.
@@ -247,6 +256,15 @@ watch(siteStructuredData, (graph) => {
 watch(
   currentUser,
   (user, previous) => {
+    // 账号缓存已由统一登录清理并更新后，重新挂载主题；已有身份、其它标签变更仍走原守卫。
+    if (initialTopicLogin && user) {
+      initialTopicLogin = false;
+      if (!previous && route.name === "topic-detail" && apiSessionRevision.value === openingRevision + 1
+        && currentUnifiedState().subject === user.id && unifiedAvailability.value === "authenticated") {
+        spaceSession.value += 1;
+        writingRevision.value = apiSessionRevision.value;
+      }
+    }
     // 同页登出或换人时卸载前一账号的输入和编辑状态；首次取回身份与空间内切页不影响草稿。
     if (previous && previous.id !== user?.id && hasCircleInputs.value) {
       spaceSession.value += 1;

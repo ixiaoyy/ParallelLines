@@ -165,6 +165,22 @@ class CatalogSubmissionReviewRequest(BaseModel):
     decision: Literal["approve", "reject"]
 
 
+class CatalogReviewMatch(BaseModel):
+    """只返回目录或投稿编号及比对依据，不返回其他投稿人的资料、完整链接或图片。"""
+
+    source: Literal["catalog", "hidden", "pending", "rejected"]
+    id: str
+    name: str
+    category: str
+    same_name: bool
+    address: Literal["same", "variant", "route", "different"]
+
+
+class CatalogReviewEvidence(BaseModel):
+    submission_id: str
+    matches: list[CatalogReviewMatch]
+
+
 # 联系方式只出现在管理员审核响应，不进入公开项目响应。
 class AdminCatalogSubmissionResponse(BaseModel):
     id: str

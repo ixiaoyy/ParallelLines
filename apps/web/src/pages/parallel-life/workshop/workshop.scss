@@ -1,0 +1,107 @@
+body:has(dialog.game-maker[open]) { overflow: hidden; }
+.life .game-maker {
+  width: min(960px,94vw); max-width: none; max-height: 92dvh; padding: 0; margin: auto;
+  border: 0; border-radius: 20px; background: white; color: #1f3549; font: inherit;
+  overflow-wrap: anywhere; overscroll-behavior: contain; scroll-padding-top: 76px;
+  &::backdrop { background: rgb(8 24 40 / 55%); }
+  h2,h3,p { margin: 0; }
+  h2 { display: flex; gap: 9px; align-items: center; font-size: 21px; font-weight: 700; }
+  h2 svg { width: 36px; padding: 3px; background: #226680; border-radius: 12px; }
+  h3 { font-size: 23px; font-weight: 700; line-height: 1.4; }
+  small,.maker-tip { font-size: 13px; color: #54697d; line-height: 1.65; }
+  header,.maker-actions,.maker-consent,.sea-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  header {
+    position: sticky; top: 0; z-index: 2; justify-content: space-between;
+    padding: 12px 23px; background: white; border-bottom: 1px solid #e2eaf0;
+  }
+  .maker-layout {
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: auto auto;
+    column-gap: 28px; row-gap: 18px; padding: 24px 26px 28px;
+  }
+  .maker-copy { display: flex; flex-direction: column; gap: 14px; align-items: stretch; justify-content: end; }
+  .maker-copy > a { align-self: flex-start; }
+  .maker-examples { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+  .maker-examples button {
+    border: 1px solid #cddbe6; border-radius: 12px; padding: 9px 5px; font-size: 14px; font-weight: 600;
+    svg { width: 29px; flex: none; }
+    &:hover { border-color: #95c4f1; }
+    &[aria-pressed=true] { border-color: var(--primary); color: #115a99; background: #eef7ff; }
+  }
+  .maker-input { display: block; font-weight: 600; }
+  .maker-input small { float: right; font-weight: 400; }
+  textarea {
+    display: block; width: 100%; box-sizing: border-box; margin-top: 7px; padding: 10px 13px;
+    font: inherit; font-weight: 400; line-height: 1.65;
+    border: 1px solid #adc7d6; border-radius: 12px; resize: vertical;
+    &:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  }
+  .maker-quote,.maker-rules,.maker-limits {
+    padding: 14px 15px; border-radius: 12px; background: #eff6f7;
+    font-size: 14px; line-height: 1.65; color: #234c5a;
+    p { margin-top: 4px; }
+  }
+  .maker-quote { white-space: pre-wrap; }
+  .maker-limits { background: #fff3df; color: #784821; }
+  .maker-consent input { accent-color: var(--primary); width: 17px; height: 17px; margin: 0; }
+  .maker-tools { display: grid; gap: 9px; align-self: start; }
+  .maker-link { font-size: 14px; font-weight: 600; color: #196bb0; min-height: 40px; padding: 0 4px; }
+  .maker-sea,.maker-poster {
+    grid-column: 2; grid-row: 1 / 3; align-self: stretch;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: linear-gradient(158deg,#16374f,#115968);
+    border-radius: 18px; padding: 17px 22px; color: white; gap: 13px;
+  }
+  .maker-poster {
+    min-height: 280px; color: #d9eff3;
+    svg { width: 106px; }
+    strong { font-size: 21px; color: #ffe1a3; }
+  }
+  .sea-status { width: 100%; justify-content: space-between; font-size: 16px; b { color: #ffe1a3; } }
+  .maker-sea p { font-size: 14px; color: #e2f2f3; }
+  .maker-sea .sea-won { color: #ffdd82; font-size: 17px; font-weight: 700; }
+  .maker-board { display: grid; gap: 5px; width: 100%; max-width: 390px; }
+  .maker-board:focus-visible { outline: 2px solid #fff2ac; outline-offset: 3px; }
+  .maker-board button {
+    min-width: 0; aspect-ratio: 1; width: 100%; border: 1px solid rgb(191 249 255 / 20%);
+    border-radius: 16%; background: #296783; overflow: hidden; touch-action: manipulation;
+    svg { width: 88%; height: 88%; pointer-events: none; }
+    &:disabled { opacity: 1; }
+    &.ready:hover { filter: brightness(1.16); }
+    &:focus-visible { outline: 3px solid #fff2ac; outline-offset: 0; }
+  }
+  .sea-sail button {
+    background: linear-gradient(150deg,#347f99,#296d8c);
+    &[data-face="#"] { background: #255672; }
+    &[data-face="S"] { background: #62b4be; }
+    &.ready { border: 2px solid #f9df92; background: #388ca0; }
+  }
+  .sea-lamp button {
+    background: #193751;
+    &[data-face="1"] { background: radial-gradient(#f1ab4b,#894c32); border-color: #ffcf77; }
+  }
+  .sea-pairs button {
+    background: #397f90;
+    &[data-face="?"] { background: #285577; box-shadow: inset 0 0 0 4px #234c6a; }
+    &.matched { background: #287265; border-color: #82d5b3; }
+  }
+  @media(max-width:840px) {
+    .maker-examples button { flex-direction: column; gap: 3px; padding: 5px; }
+    .maker-layout { gap: 14px; padding: 16px; }
+  }
+  @media(max-width:700px) {
+    header { padding: 9px 13px; }
+    h2,h3 { font-size: 18px; }
+    h2 svg { width: 28px; }
+    .maker-layout { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+    .maker-copy { gap: 10px; }
+    .maker-quote,.maker-rules,.maker-limits { padding: 10px; }
+    .maker-input textarea { padding: 7px 10px; line-height: 1.45; }
+    .maker-tools { width: 100%; }
+    .maker-layout:has(.maker-examples) :is(.maker-sea,.maker-poster) { order: 1; }
+    .maker-actions { gap: 6px; button { padding-inline: 11px; } .maker-link { padding-inline: 3px; } }
+    .maker-sea { padding: 11px 16px; gap: 9px; }
+    .maker-board { max-width: 325px; gap: 4px; }
+    .maker-sea[aria-label="棋盘预览"] .maker-board { max-width: 220px; }
+    .maker-poster { min-height: 100px; gap: 3px; svg { width: 60px; } strong { font-size: 17px; } }
+  }
+}
