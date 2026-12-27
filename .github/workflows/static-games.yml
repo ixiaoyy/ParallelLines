@@ -15,7 +15,7 @@ on:
       game:
         description: Only the selected game will be switched
         type: choice
-        options: [minesweeper, snake-escape, flappy-dunk]
+        options: [minesweeper, snake-escape, flappy-dunk, generals-soldiers]
         default: minesweeper
         required: true
       operation:

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { chooseAiMove, type Difficulty } from "../../src/features/play/generals-soldiers/ai";
+import { chooseAiMove, type Difficulty } from "../../../games/generals-soldiers/ai";
 import {
   createInitialState,
   legalMoves,
@@ -8,7 +8,7 @@ import {
   positionKey,
   type Cell,
   type GameState,
-} from "../../src/features/play/generals-soldiers/rules";
+} from "../../../games/generals-soldiers/rules";
 
 /** 用固定棋盘构造回归局面，G 为将军、S 为小兵、点号为空格。 */
 function position(rows: readonly string[], turn: GameState["turn"], ply: number): GameState {

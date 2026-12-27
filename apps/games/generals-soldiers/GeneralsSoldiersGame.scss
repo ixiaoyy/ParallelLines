@@ -1,0 +1,5 @@
+// 顺序保持原有主题、棋盘、结算和响应式覆盖关系。
+@use "./setup";
+@use "./match";
+@use "./result";
+@use "./responsive";

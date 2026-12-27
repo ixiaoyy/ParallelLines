@@ -13,7 +13,7 @@ const TITLE = "平行线 ParallelLines（pingxingxian）· 发现游戏、工具
 const DESCRIPTION = "平行线 ParallelLines（pingxingxian）是发现游戏、实用工具与创意内容的空间。浏览游戏目录，使用办公与创作工具，参与圈子讨论，或进入聊天。";
 const SITE_NAME = "平行线 ParallelLines";
 const TOOLS_URL = "https://tools.pingxingxian.space/";
-const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:5193";
+const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:5173";
 const LOCAL_ORIGIN = new URL(BASE_URL).origin;
 
 test.use({ serviceWorkers: "block" });
@@ -23,7 +23,10 @@ test.use({ serviceWorkers: "block" });
  * @param page - 本地页面；即便 API 配置指向独立 origin，也只能返回浏览器内替身。
  * @returns 页面错误与未登记接口记录，供调用方确认没有隐藏失败。
  */
-async function isolateBrandPage(page: Page, serverGraph?: JsonLdObject, faviconUrl = "/favicon.svg") {
+async function isolateBrandPage(
+  page: Page, serverGraph?: JsonLdObject, faviconUrl = "/favicon.svg",
+  serverGame?: { title: string; canonical: string },
+) {
   expect(["127.0.0.1", "localhost", "[::1]"].includes(new URL(BASE_URL).hostname)).toBe(true);
   const errors: string[] = [];
   const unexpectedApi: string[] = [];
@@ -61,10 +64,16 @@ async function isolateBrandPage(page: Page, serverGraph?: JsonLdObject, faviconU
     if (url.origin !== LOCAL_ORIGIN || !["GET", "HEAD"].includes(request.method())) {
       return route.abort();
     }
-    // 用本地首屏替身模拟后端注入；只加入公开图谱，不调用真实 API 或改变 Vue 入口。
+    // 仅本地文档替身可注入公开图谱和游戏首屏，保留 Vite 入口，不加载真实服务。
     if (serverGraph && request.resourceType() === "document") {
       const response = await route.fetch();
-      const shell = await response.text();
+      let shell = await response.text();
+      if (serverGame && url.pathname.startsWith("/play/")) {
+        shell = shell
+          .replace(/<title>.*?<\/title>/, `<title>${serverGame.title}</title>`)
+          .replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${serverGame.canonical}" />`)
+          .replace("<!-- parallellines-seo-body -->", '<main class="seo-fallback" data-seo-page-kind="game"></main>');
+      }
       const json = JSON.stringify(serverGraph).replaceAll("<", "\\u003c");
       return route.fulfill({ response, body: shell.replace("<!-- parallellines-seo-head-end -->", `<script id="seo-site-structured-data" type="application/ld+json">${json}</script><!-- parallellines-seo-head-end -->`) });
     }
@@ -249,31 +258,72 @@ test("首屏自定义图谱由根应用接续，后台登录移除后返回首�
   expect(state.unexpectedApi).toEqual([]);
 });
 
-test("论坛切回目录及三款游戏保留唯一站点图谱，论坛描述不残留", async ({ page }) => {
-  const state = await isolateBrandPage(page);
+test("论坛切回目录及四款独立游戏保留唯一站点图谱，论坛描述不残留", async ({ page }) => {
+  const brand = { title: "云游馆 & 创意", siteUrl: LOCAL_ORIGIN, logoUrl: "/custom-logo.svg" };
+  const graph = buildSiteStructuredData({ ...brand, description: buildSeoSiteDescription("云游馆 & 创意 ParallelLines") });
+  // 交接后的游戏和返回目录都是新文档，每次都由首屏提供真实站点图谱。
+  const state = await isolateBrandPage(page, graph);
   await page.goto("/forum");
   await expect(page.locator(".forum-home")).toBeVisible();
-  const brand = { title: "云游馆 & 创意", siteUrl: LOCAL_ORIGIN, logoUrl: "/custom-logo.svg" };
   await expectSiteGraph(page, buildSiteStructuredData({ ...brand, description: "云游馆 & 创意 ParallelLines：论坛验证。浏览公开版块与可追溯讨论。" }));
   await navigateWithinApp(page, "/");
   await expectBrandMeta(page);
-  const graph = buildSiteStructuredData({ ...brand, description: buildSeoSiteDescription("云游馆 & 创意 ParallelLines") });
   await expectSiteGraph(page, graph);
   const games = [
     ["generals-soldiers", "将军战小兵"], ["snake-escape", "蛇蛇出洞"], ["flappy-dunk", "飞翼灌篮"],
+    ["minesweeper", "经典扫雷"],
   ];
   for (const [slug, title] of games) {
-    await navigateWithinApp(page, `/play/${slug}`);
+    await page.goto(`/play/${slug}`);
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await expect(page).toHaveTitle(`${title} · 平行线`);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `${LOCAL_ORIGIN}/play/${slug}`);
     await expectSiteGraph(page, graph);
     await expect(page.locator("#seo-page-structured-data")).toHaveCount(0);
-    // 棋局原页面没有返回链接，沿浏览器历史离页；其他两款继续验证已有目录链接。
-    if (slug === "generals-soldiers") await navigateWithinApp(page, "/");
-    else await page.getByRole("link", { name: /返回目录/ }).first().click();
+    // 棋局没有返回按钮；其余游戏验证同域链接及真正的跨文档导航。
+    if (slug === "generals-soldiers") {
+      await page.goBack();
+    } else {
+      const back = page.getByRole("link", { name: slug === "minesweeper" ? "返回游戏目录" : /返回目录/ }).first();
+      await expect(back).toHaveAttribute("href", "/games");
+      await back.click();
+    }
     await expectBrandMeta(page);
     await expectSiteGraph(page, graph);
   }
+  expect(state.errors).toEqual([]);
+  expect(state.unexpectedApi).toEqual([]);
+});
+
+test("直接打开游戏保留服务端标题、规范域和站点图谱", async ({ page }) => {
+  const graph = buildSiteStructuredData({
+    title: "云游馆 & 创意", siteUrl: "https://canonical.example/",
+    description: buildSeoSiteDescription("云游馆 & 创意 ParallelLines"), logoUrl: "/custom-logo.svg",
+  });
+  const game = { title: "经典扫雷 · 云游馆 & 创意", canonical: "https://canonical.example/play/minesweeper" };
+  const state = await isolateBrandPage(page, graph, undefined, game);
+  await page.goto("/play/minesweeper?source=seo#board");
+  await expect(page.locator(".ms-studio")).toBeVisible();
+  await expect(page).toHaveTitle(game.title);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", game.canonical);
+  await expectSiteGraph(page, graph);
+  expect(state.requested.some(request => request.includes("/site/settings"))).toBe(false);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpectedApi).toEqual([]);
+});
+
+test("独立游戏缺少服务端首屏时补齐本站元信息", async ({ page }) => {
+  const state = await isolateBrandPage(page);
+  await page.goto("/play/minesweeper?source=seo#board");
+  await expect(page.locator(".ms-studio")).toBeVisible();
+  await expect(page).toHaveTitle("经典扫雷 · 平行线");
+  const canonical = `${LOCAL_ORIGIN}/play/minesweeper`;
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", canonical);
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute("content", canonical);
+  await expectSiteGraph(page, buildSiteStructuredData({
+    title: "平行线", siteUrl: LOCAL_ORIGIN, description: DESCRIPTION, logoUrl: "/logo-lines-mark.png",
+  }));
+  expect(state.requested.some(request => request.includes("/site/settings"))).toBe(false);
   expect(state.errors).toEqual([]);
   expect(state.unexpectedApi).toEqual([]);
 });

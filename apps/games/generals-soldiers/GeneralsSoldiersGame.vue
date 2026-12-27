@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 
-import UiButton from "@/shared/ui/Button.vue";
+import GameButton from "../GameButton.vue";
 
+// 版本内打包五张原始 WebP；在途对局继续使用启动时的资源。
+import mascotArt from "./art/miaomiao-chibi.webp";
+import generalArt from "./art/general-chibi.webp";
+import soldierArt from "./art/soldier-chibi.webp";
+import winArt from "./art/miaomiao-win.webp";
+import retryArt from "./art/miaomiao-try-again.webp";
 import type { AiRequest, AiResponse, Difficulty } from "./ai";
 import {
   BOARD_SIZE,
@@ -37,10 +43,6 @@ const themes: { value: Theme; label: string }[] = [
   { value: "nature", label: "自然" },
   { value: "tech", label: "科技" },
 ];
-// 无损 WebP 随前端同源发布，保留旧 PNG 地址兼容既有访问，不依赖尚未上传的 CDN 素材。
-const mascotArt = "/games/generals-soldiers/miaomiao-chibi.webp";
-const generalArt = "/games/generals-soldiers/general-chibi.webp";
-const soldierArt = "/games/generals-soldiers/soldier-chibi.webp";
 const previewBoard = createInitialState().board;
 const OPENING_AI_DELAY_MS = 900;
 const REPLY_AI_DELAY_MS = 500;
@@ -52,6 +54,8 @@ const theme = ref<Theme>("china");
 const state = ref<GameState>(createInitialState());
 const selected = ref<number | null>(null);
 const aiThinking = ref(false);
+// 仅标注当前棋盘上已落下的电脑棋，未落子及取消、重开、悔棋时不保留旧来源。
+const aiMoveSource = ref<"worker" | "fallback">();
 const snapshots = ref<Snapshot[]>([]);
 const recentPositions = ref<string[]>([positionKey(state.value)]);
 const rulesDialog = ref<HTMLDialogElement | null>(null);
@@ -88,6 +92,7 @@ const miaomiaoLine = computed(() => {
 
 function stopAi(): void {
   aiRequestId += 1;
+  aiMoveSource.value = undefined;
   aiWorker?.terminate();
   aiWorker = null;
   if (aiTimer !== null) window.clearTimeout(aiTimer);
@@ -102,10 +107,10 @@ function rememberPosition(next: GameState): void {
 }
 
 function finishAiMove(move: Move | null): void {
-  const fallback = legalMoves(state.value)[0] ?? null;
-  const chosen = move && legalMoves(state.value).some((candidate) => candidate.from === move.from && candidate.to === move.to)
-    ? move
-    : fallback;
+  // 和 playMove 一样只认合法的起止格；失效响应仍使用原来的第一步合法棋。
+  const moves = legalMoves(state.value);
+  const workerMove = move && moves.find(candidate => candidate.from === move.from && candidate.to === move.to);
+  const chosen = workerMove ?? moves[0];
   if (!chosen) {
     aiThinking.value = false;
     return;
@@ -113,6 +118,7 @@ function finishAiMove(move: Move | null): void {
   const next = playMove(state.value, chosen.from, chosen.to);
   if (next) {
     state.value = next;
+    aiMoveSource.value = workerMove ? "worker" : "fallback";
     rememberPosition(next);
   }
   aiThinking.value = false;
@@ -127,7 +133,7 @@ function requestAiMove(): void {
   const id = aiRequestId;
   let worker: Worker;
   try {
-    worker = new Worker(new URL("./ai.worker.ts", import.meta.url), { type: "module" });
+    worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   } catch (error) {
     console.error("游戏电脑初始化失败", error);
     finishAiMove(null);
@@ -231,6 +237,7 @@ function handleCellClick(index: number): void {
   snapshots.value.push({ state: state.value, recentPositions: [...recentPositions.value] });
   selected.value = null;
   state.value = next;
+  aiMoveSource.value = undefined;
   rememberPosition(next);
   scheduleAiMove();
 }
@@ -271,7 +278,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="gs-page" :data-theme="theme" :data-phase="phase">
+  <div class="gs-page" :data-theme="theme" :data-phase="phase" :data-ai-move-source="aiMoveSource">
     <div v-if="phase === 'setup'" class="gs-setup">
       <section class="gs-hero" aria-labelledby="gs-title">
         <div class="gs-hero__copy">
@@ -331,7 +338,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="gs-settings__foot">
-          <UiButton tone="primary" class="gs-start" @click="startGame">开始对弈 <span aria-hidden="true">→</span></UiButton>
+          <GameButton tone="primary" class="gs-start" @click="startGame">开始对弈 <span aria-hidden="true">→</span></GameButton>
           <button class="gs-settings__rules" type="button" @click="openRules">游戏规则</button>
           <p>将军先行；选小兵方时由电脑先走。</p>
         </div>
@@ -388,7 +395,7 @@ onBeforeUnmount(() => {
             </div>
             <div v-if="state.winner" class="gs-result" :class="playerWon ? 'gs-result--win' : 'gs-result--lose'" role="status">
               <img
-                :src="playerWon ? '/games/generals-soldiers/miaomiao-win.webp' : '/games/generals-soldiers/miaomiao-try-again.webp'"
+                :src="playerWon ? winArt : retryArt"
                 alt=""
                 width="560"
                 height="610"
@@ -398,7 +405,7 @@ onBeforeUnmount(() => {
                 <strong>{{ state.winner === 'general' ? '将军方获胜' : '小兵方获胜' }}</strong>
                 <p>{{ state.winner === 'general' ? '小兵已剩 3 枚或更少。' : '三位将军都被围住了。' }}</p>
                 <div class="gs-result__actions">
-                  <UiButton tone="primary" @click="startGame">再来一局</UiButton>
+                  <GameButton tone="primary" @click="startGame">再来一局</GameButton>
                   <button type="button" @click="returnToSetup">换阵营</button>
                 </div>
               </div>
@@ -431,7 +438,7 @@ onBeforeUnmount(() => {
         <li>将军可跳过相邻的一个空格，落到第二格的小兵位置并吃掉它；小兵不能吃将军。</li>
         <li>小兵剩 3 枚或更少时，将军胜；三位将军都无法移动和跳吃时，小兵胜。</li>
       </ul>
-      <form method="dialog"><UiButton tone="primary" type="submit">明白了</UiButton></form>
+      <form method="dialog"><GameButton tone="primary" type="submit">明白了</GameButton></form>
     </dialog>
   </div>
 </template>

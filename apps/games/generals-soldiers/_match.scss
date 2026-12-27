@@ -1,0 +1,353 @@
+.gs-match__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.45rem;
+}
+
+.gs-match__header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+}
+
+.gs-match__kicker {
+  color: var(--gs-muted);
+  font-size: 0.84rem;
+  font-weight: 750;
+}
+
+.gs-match__header h1 {
+  margin: 0;
+  color: var(--gs-ink);
+  font-size: clamp(1.35rem, 2.2vw, 1.8rem);
+  font-weight: 900;
+  letter-spacing: -0.025em;
+}
+
+.gs-turn {
+  border: 1px solid var(--gs-border);
+  border-radius: 100px;
+  padding: 0.55rem 0.85rem;
+  color: var(--gs-ink);
+  background: var(--gs-surface);
+  font-size: 0.88rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.gs-match__body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr) minmax(10rem, 14rem);
+  justify-content: center;
+  align-content: center;
+  align-items: center;
+  gap: clamp(0.8rem, 2vw, 1.6rem);
+  min-height: 0;
+}
+
+.gs-arena {
+  width: min(100%, max(15rem, calc(100dvh - 18.5rem)), 54rem);
+  min-width: 0;
+  margin: 0 auto;
+}
+
+.gs-match__aside {
+  border: 1px solid var(--gs-border);
+  border-radius: 1rem;
+  padding: 1rem;
+  color: var(--gs-ink);
+  background: var(--gs-surface);
+}
+
+.gs-miaomiao-portrait {
+  height: 12rem;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--gs-highlight) 12%, var(--gs-surface));
+}
+
+.gs-miaomiao-portrait img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+}
+
+.gs-match__speech {
+  margin: 0.8rem 0 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.gs-match__side {
+  margin: 0.4rem 0 0;
+  color: var(--gs-muted);
+  font-size: 0.78rem;
+}
+
+.gs-match__aside--info strong {
+  display: block;
+  font-size: 1rem;
+}
+
+.gs-match__aside--info p {
+  margin: 0.5rem 0 1rem;
+  color: var(--gs-muted);
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+
+.gs-match__hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.85rem;
+  color: var(--gs-muted);
+  font-size: 0.78rem;
+}
+
+.gs-match__hint i,
+.gs-match__hint b {
+  display: block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--gs-highlight);
+}
+
+.gs-match__hint b {
+  margin-left: 0.4rem;
+  border: 2px solid var(--gs-highlight);
+  background: transparent;
+}
+
+.gs-score {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-bottom: 0.6rem;
+  border: 2px solid var(--gs-border);
+  border-radius: 1rem;
+  padding: 0.7rem 1rem;
+  background: var(--gs-surface);
+}
+
+.gs-score > span:not(.gs-score__versus) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.gs-score__piece {
+  width: 2.1rem;
+  height: 2.1rem;
+  border-width: 1px;
+  border-radius: 0.55rem;
+}
+
+.gs-score strong {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.gs-score small,
+.gs-score__versus {
+  color: var(--gs-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.gs-board-frame {
+  position: relative;
+  overflow: hidden;
+  border: 0.6rem solid var(--gs-frame);
+  border-radius: 1.25rem;
+  padding: 0.25rem;
+  background: var(--gs-frame);
+  box-shadow: 0.42rem 0.55rem 0 var(--gs-panel-shadow), inset 0 0 0 2px color-mix(in srgb, var(--gs-general) 45%, transparent);
+  box-sizing: border-box;
+}
+
+.gs-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  // 棋子落点变化不能改变任意一行的高度，五行始终与五列等分棋盘。
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+  gap: clamp(2px, 0.6vw, 4px);
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: 0.5rem;
+  padding: clamp(2px, 0.6vw, 4px);
+  background: var(--gs-line);
+  box-sizing: border-box;
+}
+
+.gs-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid color-mix(in srgb, var(--gs-frame) 20%, transparent);
+  border-radius: 0.4rem;
+  padding: 0;
+  color: var(--gs-ink);
+  background: var(--gs-cell-a);
+  box-shadow: inset 0 2px 0 color-mix(in srgb, #ffffff 52%, transparent), inset 0 -3px 0 color-mix(in srgb, var(--gs-frame) 10%, transparent);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.gs-cell:nth-child(even) {
+  background: var(--gs-cell-b);
+}
+
+.gs-cell:hover {
+  box-shadow: inset 0 0 0 2px var(--gs-highlight);
+}
+
+.gs-cell--last::after {
+  position: absolute;
+  inset: 0.25rem;
+  border: 2px solid color-mix(in srgb, var(--gs-highlight) 55%, transparent);
+  border-radius: 0.25rem;
+  content: "";
+  pointer-events: none;
+}
+
+.gs-cell--last-from::after {
+  position: absolute;
+  inset: 0.3rem;
+  border: 2px dashed color-mix(in srgb, var(--gs-highlight) 70%, transparent);
+  border-radius: 0.25rem;
+  content: "";
+  pointer-events: none;
+}
+
+.gs-cell--selected {
+  box-shadow: inset 0 0 0 3px var(--gs-highlight);
+}
+
+.gs-cell--move {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--gs-highlight) 48%, transparent);
+}
+
+.gs-cell--capture {
+  box-shadow: inset 0 0 0 3px var(--gs-highlight);
+}
+
+.gs-cell__dot {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 18%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--gs-highlight);
+}
+
+.gs-cell__path {
+  position: absolute;
+  z-index: 0;
+  display: block;
+  width: 78%;
+  height: 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--gs-highlight) 75%, transparent);
+  pointer-events: none;
+}
+
+.gs-cell__path--vertical {
+  width: 3px;
+  height: 78%;
+}
+
+.gs-piece {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 80%;
+  height: 80%;
+  border: clamp(2px, 0.4vw, 4px) solid color-mix(in srgb, #ffffff 78%, transparent);
+  border-radius: 44% 44% 48% 48%;
+  box-shadow: 0 0.25rem 0 rgba(18, 32, 59, 0.2), 0 0.45rem 0.65rem rgba(18, 32, 59, 0.13);
+  transition: transform 180ms cubic-bezier(0.18, 0.8, 0.25, 1), box-shadow 180ms ease;
+  user-select: none;
+}
+
+.gs-piece__portrait {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.gs-piece__portrait img {
+  position: absolute;
+  top: -7%;
+  left: -15%;
+  display: block;
+  width: 130%;
+  height: 130%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 0 rgba(24, 28, 49, 0.2));
+}
+
+.gs-piece__glyph {
+  position: absolute;
+  right: -10%;
+  bottom: -8%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  min-width: clamp(0.95rem, 2vw, 1.45rem);
+  height: clamp(0.95rem, 2vw, 1.45rem);
+  border: 1px solid #ffffff;
+  border-radius: 0.35rem;
+  padding: 0 0.1rem;
+  color: #ffffff;
+  background: var(--gs-frame);
+  box-shadow: 0 2px 0 rgba(24, 28, 49, 0.2);
+  font-size: clamp(0.65rem, 1.5vw, 0.9rem);
+  font-weight: 900;
+  line-height: 1;
+}
+
+.gs-piece--general {
+  color: var(--gs-general-ink);
+  background: var(--gs-general);
+}
+
+.gs-piece--soldier {
+  color: var(--gs-soldier-ink);
+  background: var(--gs-soldier);
+}
+
+.gs-cell--selected .gs-piece {
+  transform: translateY(-0.25rem) scale(1.06);
+  box-shadow: 0 0.45rem 0 rgba(18, 32, 59, 0.2), 0 0.75rem 0.8rem rgba(18, 32, 59, 0.17);
+}
+
+.gs-cell--last .gs-piece {
+  animation: gs-piece-land 340ms cubic-bezier(0.18, 0.8, 0.25, 1) both;
+}
+
+@keyframes gs-piece-land {
+  from {
+    transform: translateY(-0.4rem) scale(0.9);
+    opacity: 0.65;
+  }
+
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}

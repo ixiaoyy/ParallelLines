@@ -94,6 +94,7 @@ function standaloneGameDevelopment(): Plugin {
     minesweeper: "MinesweeperGame.vue",
     "snake-escape": "SnakeEscapeGame.vue",
     "flappy-dunk": "FlappyDunkGame.vue",
+    "generals-soldiers": "GeneralsSoldiersGame.vue",
   };
   const games = Object.entries(components).map(([slug, component]) => ({
     path: "/__games/" + slug + ".ts",

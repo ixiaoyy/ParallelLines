@@ -140,7 +140,7 @@ const feedbackPage = computed(() => {
 });
 // 游戏页独占视口，论坛导航仅在游乐场等普通页面显示。
 const isPlayGameRoute = computed(() =>
-  route.name === "play-generals-soldiers" || route.name === "play-match3" || route.name === "play-melon" || route.name === "play-clockout",
+  route.name === "play-match3" || route.name === "play-melon" || route.name === "play-clockout",
 );
 // isProfileScreenRoute 用途：标记用户资料/个人中心路由，供移动端切换为设计稿式页面外壳；无参数，返回布尔值且无副作用。
 const isProfileScreenRoute = computed(() =>

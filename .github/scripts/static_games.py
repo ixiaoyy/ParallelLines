@@ -13,7 +13,7 @@ ROOT = Path("/opt/parallellines/var/standalone-games")
 MAIN = "pingxingxian.space"
 # 有上游许可的玩法必须交付与组件链接匹配的许可原文。
 LICENSED_GAMES = {"snake-escape", "flappy-dunk"}
-GAMES = {"minesweeper", *LICENSED_GAMES}
+GAMES = {"minesweeper", "generals-soldiers", *LICENSED_GAMES}
 ASSET = re.compile(r"assets/[A-Za-z0-9_-]+\.(?:js|css|woff2?|webp|png|svg|txt)")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_FILES = 64
@@ -32,6 +32,19 @@ def linked_license(files):
     if len(names) != 1 or names[0].encode() not in files["assets/entry.js"]:
         raise ValueError("missing linked game license")
     return files[names[0]]
+
+
+def check_board_assets(files, prefix):
+    """棋局不能靠备用走法掩盖漏发 Worker，也不能到结算时才发现缺图。"""
+    entry = files["assets/entry.js"]
+    for name, ext in (
+        ("worker", "js"), ("general-chibi", "webp"), ("soldier-chibi", "webp"),
+        ("miaomiao-chibi", "webp"), ("miaomiao-win", "webp"), ("miaomiao-try-again", "webp"),
+    ):
+        pattern = re.compile(rf"assets/{name}-[\w-]+\.{ext}")
+        matches = [path for path in files if pattern.fullmatch(path)]
+        if len(matches) != 1 or (prefix + matches[0]).encode() not in entry:
+            raise ValueError("missing versioned game dependency: " + name)
 
 
 def check_package(files, slug, revision):
@@ -56,6 +69,8 @@ def check_package(files, slug, revision):
         raise ValueError("invalid game identity")
     html = files["index.html"].decode()
     prefix = f"/game-assets/{slug}/{revision}/"
+    if slug == "generals-soldiers":
+        check_board_assets(files, prefix)
     refs = re.findall(r'(?:src|href)="(/game-assets/[^"]+)"', html)
     if (not {prefix + "assets/entry.js", prefix + "assets/game.css"} <= set(refs)
             or any(not ref.startswith(prefix) or ref[len(prefix):] not in files for ref in refs)
@@ -166,6 +181,9 @@ def affected_games(before, after):
         if not path or path.endswith((".md", ".test.ts", ".spec.ts", ".gitignore", ".d.ts")):
             continue
         file = Path(path).relative_to("apps/games")
+        # 校验器本身不进入任何游戏包；后续提交改了它仍会阻止旧候选上线。
+        if file.as_posix() == "verify-cover.mjs":
+            continue
         if len(file.parts) > 1:
             games.add(check_slug(file.parts[0]))
         elif file.name == "GameButton.vue":
@@ -194,7 +212,8 @@ def is_game_current(slug, target, head):
         "git", "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames",
         target, head, "--", ".github/workflows/static-games.yml", ".github/scripts/static_games.py",
         ".github/scripts/main_release_current.py", ".github/scripts/static_slots.py",
-        "apps/web/src/features/catalog/coverManifest.ts",
+        "apps/games/verify-cover.mjs", "apps/web/src/shared/assets/staticAssets.ts",
+        "apps/web/src/features/catalog/covers.ts", "apps/web/src/features/catalog/coverManifest.ts",
         "apps/web/src/features/catalog/coverAspectManifest.ts", "static/web" + cover,
     ], check=True, timeout=30)
     return True
@@ -223,37 +242,22 @@ def handoff(slug, *, check_origin):
 
 def cover_check(slug):
     """游戏独立更新只接受已登记的原封面；换图、改比例或新收录须先走目录发布。"""
+    import subprocess
+
     directory = Path("apps/games") / check_slug(slug)
     key = json.loads((directory / "game.json").read_bytes())["cover"]
     if not re.fullmatch(r"/catalog/\d{4}-\d{2}-\d{2}-v[1-9]\d*/covers/" + slug + r"\.webp", key):
         raise ValueError("invalid cover key")
-    catalog = Path("apps/web/src/features/catalog")
-    path = (catalog / "coverManifest.ts").read_text(encoding="utf-8")
-    ratios = (catalog / "coverAspectManifest.ts").read_text(encoding="utf-8")
     cover = directory / "cover.webp"
     registered = Path("static/web") / key[1:]
     for file in (cover, registered):
         if file.is_symlink() or not 0 < file.stat().st_size <= 2 * 1024 * 1024:
             raise ValueError("invalid cover size or path")
-    # 目录仅接受原登记路径和文件；构建时已从 WebP 原件取得比例。
-    # 旧表的属性名可带引号；比例既有十进制，也有宽 / 高。严格匹配一条，不执行表达式。
-    slug_key = re.escape(slug)
-    registered_paths = re.findall(
-        rf'^\s*(?:{slug_key}|"{slug_key}"):\s*"([^"]+)",\s*$', path, re.MULTILINE,
-    )
-    if registered_paths != [key] or cover.read_bytes() != registered.read_bytes():
-        raise ValueError("publish catalog cover before game update")
-    dimensions = re.findall(
-        rf'^\s*"{re.escape(key)}":\s*(\d+(?:\.\d+)?)(?:\s*/\s*(\d+))?,\s*$',
-        ratios, re.MULTILINE,
-    )
-    if len(dimensions) != 1:
-        raise ValueError("missing or ambiguous cover ratio")
-    width, height = dimensions[0]
     info = json.loads((directory.parent / "dist" / slug / "game.json").read_bytes())
-    if (int(height or 1) == 0 or info["cover"] != key
-            or abs(info["cover_aspect"] - float(width) / int(height or 1)) > 1e-6):
-        raise ValueError("game cover does not match catalog dimensions")
+    if info["cover"] != key or cover.read_bytes() != registered.read_bytes():
+        raise ValueError("publish catalog cover before game update")
+    # 沿用真实的主站封面寻址与比例计算，避免在运维脚本维护第二套旧清单。
+    subprocess.run(["node", "apps/games/verify-cover.mjs", slug], timeout=15, check=True)
 
 
 if __name__ == "__main__":

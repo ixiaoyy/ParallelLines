@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import type { RouteLocationGeneric, RouteLocationNormalized } from "vue-router";
 
-import { standaloneGameSlug } from "@/app/standaloneGame";
+import { standaloneGameRoutes, standaloneGameSlug } from "@/app/standaloneGame";
 import { fetchCurrentUser } from "@/features/auth/api";
 import { CURRENT_USER_STALE_TIME_MS, type UserPublic } from "@/features/auth/model";
 import { canAccessModeration, isAdmin } from "@/features/auth/permissions";
@@ -130,18 +130,6 @@ export const router = createRouter({
       meta: { seo: { title: "许愿星 · {siteTitle}", description: "在同一棵树上挂下心意。", robots: NOINDEX_ROBOTS } },
     },
     {
-      path: "/play/generals-soldiers",
-      name: "play-generals-soldiers",
-      component: () => import("@/pages/play/GeneralsSoldiersPage.vue"),
-      meta: {
-        seo: {
-          title: "将军战小兵 · {siteTitle}",
-          description: "在平行线与电脑进行将军战小兵对弈。",
-          canonicalPath: "/play/generals-soldiers",
-        },
-      },
-    },
-    {
       path: "/play/afei",
       name: "play-afei",
       component: () => import("@/pages/play/AfeiPage.vue"),
@@ -161,43 +149,7 @@ export const router = createRouter({
       component: () => import("@/features/play/afei/AfeiRoom.vue"),
       meta: { seo: { title: "阿废 · 单机试玩", description: "浏览器本地存档，不影响公共房间。", robots: NOINDEX_ROBOTS } },
     }] : []),
-    // 新小游戏独立按需加载，目录入口仍复用首页和既有统计。
-    {
-      path: "/play/snake-escape",
-      name: "play-snake-escape",
-      component: { render: () => null },
-      meta: {
-        seo: {
-          title: "蛇蛇出洞 · {siteTitle}",
-          description: "按顺序放走彩色小蛇，避开阻挡，在倒计时结束前清空棋盘。",
-          canonicalPath: "/play/snake-escape",
-        },
-      },
-    },
-    {
-      path: "/play/flappy-dunk",
-      name: "play-flappy-dunk",
-      component: { render: () => null },
-      meta: {
-        seo: {
-          title: "飞翼灌篮 · {siteTitle}",
-          description: "点按让带翅膀的篮球跳跃，从上方穿过篮圈，挑战连续进球和最高分。",
-          canonicalPath: "/play/flappy-dunk",
-        },
-      },
-    },
-    {
-      path: "/play/minesweeper",
-      name: "play-minesweeper",
-      component: { render: () => null },
-      meta: {
-        seo: {
-          title: "经典扫雷 · {siteTitle}",
-          description: "首翻安全，按数字推断雷位。可选三档难度，支持长按插旗、数字快开和分档计时。",
-          canonicalPath: "/play/minesweeper",
-        },
-      },
-    },
+    ...standaloneGameRoutes,
     {
       path: "/tools",
       name: "tools",

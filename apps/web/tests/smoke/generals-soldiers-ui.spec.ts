@@ -5,10 +5,7 @@ import { expect, test } from "@playwright/test";
 const screenshotDir = process.env.GAME_QA_SCREENSHOT_DIR;
 
 test("玩家执将军可跳吃、悔棋并切换皮肤", async ({ page }) => {
-  await page.goto("/play");
-  await expect(page.locator(".play-gallery > a")).toHaveCount(5);
-  if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "play-hub-desktop.png"), fullPage: true });
-  await page.getByRole("link", { name: /将军战小兵/ }).click();
+  await page.goto("/play/generals-soldiers");
   await expect(page.getByRole("heading", { name: "将军战小兵" })).toBeVisible();
   if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "game-setup-default-desktop.png"), fullPage: true });
   await page.getByRole("button", { name: "游戏规则" }).click();
@@ -32,13 +29,14 @@ test("玩家执将军可跳吃、悔棋并切换皮肤", async ({ page }) => {
   if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "game-board-desktop.png"), fullPage: true });
 });
 
-test("游乐场卡片在窄屏保持完整且没有横向溢出", async ({ page }) => {
+test("棋局设置在窄屏保持完整且没有横向溢出", async ({ page }) => {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/play");
-    await expect(page.locator(".play-gallery > a")).toHaveCount(5);
+    await page.goto("/play/generals-soldiers");
+    await expect(page.locator(".gs-setup")).toBeVisible();
+    await expect(page.locator(".gs-theme-option")).toHaveCount(5);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-    if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `play-hub-${width}.png`), fullPage: true });
+    if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `game-setup-${width}.png`), fullPage: true });
   }
 });
 
@@ -60,6 +58,30 @@ test("手机上能完成设置并保持棋盘不横向溢出", async ({ page }) 
 
 test("玩家执小兵时电脑先走且棋局返回玩家回合", async ({ page }) => {
   const gameErrors: string[] = [];
+  const workers: URL[] = [];
+  page.on("worker", worker => workers.push(new URL(worker.url())));
+
+  /** 每次回应均需新对弈线程和成功落子；初始化、超时或无效响应后的备用棋不能算成功。 */
+  async function expectComputerMove(turn: number) {
+    await expect(page.locator(".gs-page")).toHaveAttribute("data-ai-move-source", "worker");
+    await expect(page.locator(".gs-cell--last-from")).toHaveCount(1);
+    await expect(page.locator(".gs-cell--last")).toHaveCount(1);
+    const origin = new URL(page.url()).origin;
+    expect(workers.every(url => url.origin === origin)).toBe(true);
+    // 开发服务器直读源码；发布包的线程与棋局入口固定在同一版资源目录。
+    const ai = workers.filter(({ pathname }) =>
+      pathname.endsWith("/generals-soldiers/worker.ts") ||
+      /^\/game-assets\/generals-soldiers\/[a-f0-9]{40}\/assets\/worker-[\w-]+\.js$/.test(pathname),
+    );
+    expect(ai).toHaveLength(turn);
+    expect(new Set(ai.map(url => url.pathname)).size).toBe(1);
+    if (ai[0].pathname.startsWith("/game-assets/")) {
+      const style = new URL("./game.css", ai[0]).pathname;
+      await expect(page.locator(`link[rel="stylesheet"][href="${style}"]`)).toHaveCount(1);
+    }
+    expect(gameErrors).toEqual([]);
+  }
+
   page.on("pageerror", (error) => gameErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error" && message.text().includes("游戏电脑")) gameErrors.push(message.text());
@@ -74,9 +96,7 @@ test("玩家执小兵时电脑先走且棋局返回玩家回合", async ({ page 
   await page.waitForTimeout(350);
   await expect(page.locator(".gs-cell--last")).toHaveCount(0);
   await expect(page.locator(".gs-turn")).toHaveText("轮到你走", { timeout: 3_000 });
-  await expect(page.locator(".gs-cell--last-from")).toHaveCount(1);
-  await expect(page.locator(".gs-cell--last")).toHaveCount(1);
-  expect(gameErrors).toEqual([]);
+  await expectComputerMove(1);
   await expect(page.locator(".gs-board .gs-cell")).toHaveCount(25);
   const cells = page.locator(".gs-board .gs-cell");
   let playerMoved = false;
@@ -94,7 +114,7 @@ test("玩家执小兵时电脑先走且棋局返回玩家回合", async ({ page 
   expect(playerMoved).toBe(true);
   await expect(page.locator(".gs-turn")).toHaveText("电脑思考中");
   await expect(page.locator(".gs-turn")).toHaveText("轮到你走", { timeout: 3_000 });
-  expect(gameErrors).toEqual([]);
+  await expectComputerMove(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "game-board-default-390.png"), fullPage: true });
 });
@@ -138,8 +158,11 @@ test("对局占满视口，棋盘和操作在手机横竖屏及桌面都可见",
   expect(resized.boardBottom).toBeLessThanOrEqual(569);
   expect(resized.actionsBottom).toBeLessThanOrEqual(569);
 
-  await page.goto("/play");
-  await expect(page.locator(".topbar")).toBeVisible();
+  // 独立入口刷新后应回到设置页，不继续前一局，也不加载主站导航。
+  await page.reload();
+  await expect(page.locator(".gs-setup")).toBeVisible();
+  await expect(page.locator(".gs-board")).toHaveCount(0);
+  await expect(page.locator(".topbar")).toHaveCount(0);
 });
 
 test("走棋、电脑回应与悔棋都不改变棋盘和棋格尺寸", async ({ page }) => {

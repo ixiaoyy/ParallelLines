@@ -1,0 +1,9 @@
+{
+  "slug": "generals-soldiers",
+  "name": "将军战小兵",
+  "description": "在平行线与电脑进行将军战小兵对弈。",
+  "category": "rts",
+  "entry": "GeneralsSoldiersGame.vue",
+  "cover": "/catalog/2026-09-24-v1/covers/generals-soldiers.webp",
+  "replacesWeb": true
+}

@@ -1,0 +1,394 @@
+@media (max-width: 920px) {
+  .gs-match__body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 34rem);
+  }
+
+  .gs-match__aside--info {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .gs-page {
+    --gs-page-gutter: 0.75rem;
+  }
+
+  .gs-hero {
+    display: block;
+    min-height: 25rem;
+    padding: 1.2rem 1rem;
+    box-shadow: 0.3rem 0.4rem 0 var(--gs-panel-shadow);
+  }
+
+  .gs-hero__copy {
+    position: static;
+  }
+
+  .gs-hero h1 {
+    margin-top: 0.8rem;
+    font-size: clamp(2rem, 7.8vw, 3.3rem);
+    white-space: nowrap;
+  }
+
+  .gs-hero__copy > p {
+    font-size: 0.86rem;
+  }
+
+  .gs-hero__character img {
+    max-height: 13rem;
+  }
+
+  .gs-hero__character {
+    position: absolute;
+    right: 0.4rem;
+    bottom: 0;
+    width: 10.5rem;
+    height: 13rem;
+  }
+
+  .gs-character-line {
+    display: none;
+  }
+
+  .gs-preview {
+    position: absolute;
+    bottom: 1.1rem;
+    left: 1rem;
+    width: 8.5rem;
+    height: 8.5rem;
+    margin: 0;
+  }
+
+  .gs-settings {
+    margin-top: 1.7rem;
+  }
+
+  .gs-difficulties {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gs-themes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .gs-match__body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .gs-match__aside--character {
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    gap: 0 0.7rem;
+    align-items: center;
+    padding: 0.55rem;
+  }
+
+  .gs-miaomiao-portrait {
+    grid-row: span 2;
+    height: 3.5rem;
+  }
+
+  .gs-miaomiao-portrait img {
+    object-fit: cover;
+    object-position: center 12%;
+  }
+
+  .gs-match__speech,
+  .gs-match__side {
+    margin: 0;
+  }
+
+  .gs-match__speech {
+    font-size: 0.84rem;
+  }
+
+  .gs-match__side {
+    font-size: 0.72rem;
+  }
+
+  .gs-arena {
+    width: min(100%, max(15rem, calc(100dvh - 18.5rem)));
+    margin: 0 auto;
+  }
+
+  .gs-result {
+    grid-template-columns: 44% minmax(0, 1fr);
+    gap: 0.2rem;
+    padding: 0.45rem;
+  }
+
+  .gs-result__copy {
+    gap: 0.25rem;
+  }
+
+  .gs-result__actions {
+    display: grid;
+    width: 100%;
+    margin-top: 0.2rem;
+  }
+
+  .gs-result__actions :deep(.ui-button),
+  .gs-result__actions > button {
+    justify-content: center;
+    min-height: 2rem;
+    padding: 0.25rem 0.4rem;
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 390px) {
+  .gs-page {
+    --gs-page-gutter: 0.65rem;
+  }
+
+  .gs-hero {
+    min-height: 23rem;
+    padding: 0.9rem 0.7rem;
+  }
+
+  .gs-hero__eyebrow {
+    font-size: 0.7rem;
+  }
+
+  .gs-hero h1 {
+    font-size: 1.9rem;
+  }
+
+  .gs-hero__character img {
+    max-height: 12rem;
+  }
+
+  .gs-hero__character {
+    width: 9.4rem;
+    height: 12rem;
+  }
+
+  .gs-preview {
+    bottom: 0.9rem;
+    left: 0.7rem;
+    width: 7.6rem;
+    height: 7.6rem;
+  }
+
+  .gs-role {
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
+    min-height: 7.3rem;
+    padding: 0.7rem 0.3rem;
+    text-align: center;
+  }
+
+  .gs-role__symbol {
+    width: 3.2rem;
+    height: 3.2rem;
+  }
+
+  .gs-role small {
+    font-size: 0.69rem;
+  }
+
+  .gs-setting-group__head span {
+    display: none;
+  }
+
+  .gs-match__header {
+    align-items: center;
+    margin-bottom: 0.85rem;
+  }
+
+  .gs-match__header h1 {
+    font-size: 1.28rem;
+  }
+
+  .gs-turn {
+    padding: 0.4rem 0.55rem;
+    font-size: 0.75rem;
+  }
+
+  .gs-score {
+    padding: 0.55rem 0.65rem;
+  }
+
+  .gs-score small {
+    display: none;
+  }
+
+  .gs-board-frame {
+    border-width: 0.35rem;
+  }
+
+  .gs-piece__glyph {
+    right: -14%;
+    bottom: -12%;
+    min-width: 0.85rem;
+    height: 0.85rem;
+    font-size: 0.6rem;
+  }
+
+  .gs-result__copy > span {
+    font-size: 0.7rem;
+  }
+
+  .gs-result__copy > strong {
+    font-size: 1.18rem;
+  }
+
+  .gs-result__copy > p {
+    font-size: 0.68rem;
+  }
+
+  .gs-match-actions button {
+    min-width: calc(25% - 0.45rem);
+    padding-inline: 0.2rem;
+  }
+}
+
+@media (max-width: 350px) {
+  .gs-match__header > div,
+  .gs-match__kicker {
+    display: block;
+  }
+
+  .gs-match__header h1 {
+    font-size: 1.2rem;
+    white-space: nowrap;
+  }
+}
+
+/* 矮屏竖向对局优先保留可点的棋格和底部操作；阵营仍在标题中可见。 */
+@media (orientation: portrait) and (max-height: 680px) and (max-width: 560px) {
+  .gs-match__aside--character {
+    display: none;
+  }
+}
+
+/* 矮屏横向对局将棋盘和操作并排，棋格按可用高度保持正方形。 */
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 560px) {
+  .gs-page[data-phase="playing"] {
+    --gs-page-gutter: 0.4rem;
+  }
+
+  .gs-match__header {
+    margin-bottom: 0.1rem;
+  }
+
+  .gs-match__header h1 {
+    font-size: 1.18rem;
+  }
+
+  .gs-match__kicker,
+  .gs-turn {
+    font-size: 0.72rem;
+  }
+
+  .gs-turn {
+    padding: 0.25rem 0.45rem;
+  }
+
+  .gs-match__body {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 0;
+  }
+
+  .gs-match__aside {
+    display: none;
+  }
+
+  .gs-arena {
+    display: grid;
+    grid-template-columns: minmax(0, clamp(16rem, calc(100dvh - 4rem), 22rem)) minmax(8rem, 9.5rem);
+    grid-template-rows: auto 1fr auto;
+    align-items: start;
+    justify-content: center;
+    gap: 0.35rem 0.7rem;
+    width: 100%;
+    max-width: none;
+  }
+
+  .gs-board-frame {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    width: 100%;
+    border-width: 0.35rem;
+    padding: 0.15rem;
+  }
+
+  .gs-score {
+    grid-column: 2;
+    grid-row: 1;
+    display: grid;
+    gap: 0.2rem;
+    margin: 0;
+    padding: 0.3rem 0.45rem;
+  }
+
+  .gs-score > span:not(.gs-score__versus) {
+    gap: 0.3rem;
+  }
+
+  .gs-score__piece {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .gs-score strong {
+    font-size: 1rem;
+  }
+
+  .gs-score small {
+    display: inline;
+  }
+
+  .gs-score__versus {
+    display: none;
+  }
+
+  .gs-match-actions {
+    grid-column: 2;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 0.3rem;
+    margin: 0;
+  }
+
+  .gs-match-actions button {
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.2rem;
+    font-size: 0.76rem;
+  }
+
+  .gs-match__hint {
+    grid-column: 2;
+    grid-row: 3;
+    justify-content: flex-start;
+    margin: 0;
+    font-size: 0.68rem;
+  }
+
+  .gs-match__hint span:last-child {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gs-role,
+  .gs-difficulty,
+  .gs-theme-option,
+  .gs-piece {
+    transition: none;
+  }
+
+  .gs-cell--last .gs-piece {
+    animation: none;
+  }
+
+  .gs-result {
+    animation: none;
+  }
+}
