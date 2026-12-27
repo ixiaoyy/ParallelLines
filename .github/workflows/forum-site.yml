@@ -1,0 +1,86 @@
+name: Forum site
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - 'apps/forum/**'
+      - 'apps/browser-site/mount.ts'
+      - 'apps/web/src/shared/**'
+      - 'apps/web/src/entities/**'
+      - 'apps/web/src/app/App.vue'
+      - 'apps/web/src/app/router.ts'
+      - 'apps/web/src/app/layouts/**'
+      - 'apps/web/src/app/standaloneGame.ts'
+      - 'apps/web/src/app/standaloneGameSeo.ts'
+      - 'apps/web/src/app/standalonePage.ts'
+      - 'apps/web/src/app/standaloneRelease.ts'
+      - 'apps/web/src/pages/space/SpacePage.vue'
+      - 'apps/web/src/pages/space/SpacePage.scss'
+      - 'apps/web/src/pages/topic/TopicDetailPage.vue'
+      - 'apps/web/src/pages/topic/TopicDetailPage.scss'
+      - 'apps/web/src/pages/user/**'
+      - 'apps/web/src/features/admin/api.ts'
+      - 'apps/web/src/features/admin/model.ts'
+      - 'apps/web/src/features/admin/publicSettingsCache.ts'
+      - 'apps/web/src/features/admin/queries.ts'
+      - 'apps/web/src/features/ai/**'
+      - 'apps/web/src/features/analytics/umami.ts'
+      - 'apps/web/src/features/auth/**'
+      - 'apps/web/src/features/badges/model.ts'
+      - 'apps/web/src/features/boards/**'
+      - 'apps/web/src/features/drafts/**'
+      - 'apps/web/src/features/feedback/**'
+      - 'apps/web/src/features/interactions/**'
+      - 'apps/web/src/features/moderation/**'
+      - 'apps/web/src/features/navigation/**'
+      - 'apps/web/src/features/notifications/**'
+      - 'apps/web/src/features/parallel-life/fantasy.ts'
+      - 'apps/web/src/features/posts/**'
+      - 'apps/web/src/features/social/**'
+      - 'apps/web/src/features/space/**'
+      - 'apps/web/src/features/tags/**'
+      - 'apps/web/src/features/topics/**'
+      - 'apps/web/src/features/uploads/**'
+      - 'apps/web/src/features/users/**'
+      - '.github/workflows/browser-site.yml'
+      - '.github/scripts/browser_sites.py'
+      - '.github/scripts/main_release_current.py'
+      - '.github/scripts/static_slots.py'
+      - '.github/workflows/forum-site.yml'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: First mount, independent publish or explicit recovery
+        type: choice
+        options: [prepare, publish, rollback]
+        required: true
+      current:
+        description: Current application revision (rollback only)
+        type: string
+      restore:
+        description: Installed application revision (rollback only)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forum-site-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  site:
+    uses: ./.github/workflows/browser-site.yml
+    with:
+      app: forum
+      operation: ${{ inputs.operation || 'auto' }}
+      current: ${{ inputs.current || '' }}
+      restore: ${{ inputs.restore || '' }}
+    secrets:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

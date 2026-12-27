@@ -1,6 +1,7 @@
 import type { StandaloneGame } from "./standaloneGame";
 
 export type PageRelease =
+  | { page: "forum"; site: "main" | "games" | "forum" }
   | { page: "catalog" | "local-tools" | "wish-star" | "afei"; site: "main" | "games" }
   | { page: "dongjing" | "parallel-life" };
 
@@ -56,7 +57,7 @@ export async function loadStandaloneRelease(target: Release): Promise<void> {
     await import(/* @vite-ignore */ entry);
     return;
   }
-  // 双域应用共用一次发布，但必须使用各自编译的登录客户端。
+  // 多域应用共用一次发布，但必须使用各自编译的登录客户端。
   const root = "slug" in target ? "/game-assets/" + target.slug + "/" : "/" + target.page + "-assets/";
   const revision = await activeRevision(root, target);
   const folder = "site" in target ? target.site + "/" : "";

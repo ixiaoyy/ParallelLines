@@ -9,7 +9,7 @@ import type { TopicCardVM } from "@/entities/topic/model";
 import OperatorIdentityBadge from "@/features/users/components/OperatorIdentityBadge.vue";
 import type { TagItemVM } from "@/features/tags/model";
 import TopicCard from "@/features/topics/components/TopicCard.vue";
-import type { DiscoveryTab } from "@/pages/home/discovery";
+import type { DiscoveryTab } from "../discovery";
 import { relativeTime } from "@/shared/lib/format";
 import { topicDetailRoute } from "@/shared/router/topicRoutes";
 

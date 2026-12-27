@@ -79,21 +79,6 @@ async function start(): Promise<void> {
     }
     return;
   }
-  // 只预热圈子首页和手账，不在搜索、管理或登录回跳时读取额外业务数据。
-  const path = location.pathname;
-  if (window.top === window && ((IS_FORUM_SITE && path === "/") || path === "/forum")) {
-    if (UNIFIED_AUTH_ENABLED && IS_SUBDOMAIN_SITE) {
-      // 先开始主站状态同步；原启动入口幂等接手，下载失败仍由原入口报错。
-      void import("@/features/auth/unified/session").then(m => m.startUnifiedBrowserSession())
-        .catch(() => console.warn("unified_session_start_failed"));
-    }
-    // 路由随后使用同一模块，保留原本的加载失败处理。
-    if (IS_FORUM_SITE && path === "/") {
-      void import("@/pages/space/SpacePage.vue").catch(() => {});
-    } else {
-      void import("@/pages/home/HomePage.vue").catch(() => {});
-    }
-  }
   await import("@/app/bootstrap");
 }
 

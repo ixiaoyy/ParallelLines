@@ -27,3 +27,8 @@ services:
         target: /srv/afei
         read_only: true
         bind: {create_host_path: false}
+      - type: bind
+        source: /opt/parallellines/var/forum
+        target: /srv/forum
+        read_only: true
+        bind: {create_host_path: false}

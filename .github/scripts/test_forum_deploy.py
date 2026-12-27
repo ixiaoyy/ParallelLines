@@ -425,6 +425,15 @@ class ForumWorkflowContractTests(unittest.TestCase):
         self.assertEqual(workflow.count("gateway is not running. Use the authorized manual full-stack Deploy"), 1)
         self.assertNotIn("$COMPOSE $COMPOSE_FILES up -d --build\n", workflow)
         self.assertNotIn("--build forum-web", workflow)
+        # 不能因主站发布覆盖已回退的圈子版本，预置也不能让老运维程序失去恢复权。
+        self.assertEqual(apply.count('if [ "$FORUM_ENABLED" = true ] && [ "${{ steps.plan.outputs.forum_shell }}"'), 2)
+        self.assertLess(apply.index('--app forum --handoff --revision'), apply.index('record_release "$@"'))
+        self.assertLess(apply.index('--app forum --verify'), apply.index('ln "$registration" "$marker"'))
+        self.assertNotIn('--app forum --publish', workflow)
+        for file in ("unified_login_ops.py", "community_native/release.py.inc"):
+            guard = (ROOT / ".github/scripts" / file).read_text(encoding="utf-8")
+            self.assertIn("forum-assets-enabled", guard)
+            self.assertIn("forum_assets_already_handed_off", guard)
 
 
 if __name__ == "__main__":

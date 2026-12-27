@@ -42,15 +42,29 @@ ADMIN_REDIRECT_RECIPES = ("docker-compose.admin-redirects.yml", "deploy/nginx/ad
 ADMIN_ARCHIVE_LIMIT = 128 * 1024 * 1024
 ADMIN_STATE = Path(".deployment/admin-enabled")
 ADMIN_REDIRECTS = Path(".deployment/admin-redirects-enabled")
+# 圈子业务由独立包编译。保留文件位置的手账与主题详情也不能触发主站补发。
+FORUM_PAGES = (
+    "apps/web/src/features/posts", "apps/web/src/features/drafts", "apps/web/src/features/interactions",
+    "apps/web/src/pages/space/SpacePage.vue", "apps/web/src/pages/space/SpacePage.scss",
+    "apps/web/src/pages/topic/TopicDetailPage.vue", "apps/web/src/pages/topic/TopicDetailPage.scss",
+)
+FORUM_ASSETS = Path(".deployment/forum-assets-enabled")
 RELEASE_PATHS = {
     # API 与 worker 的镜像不复制 tests；增量构建和按在用版本补发共用此范围。
     "backend": ("apps/api", ":(exclude)apps/api/tests/", "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
+                 *(":(exclude)" + page for page in FORUM_PAGES),
                  "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore"),
     "nginx": ("deploy/nginx", ":(exclude)deploy/nginx/admin.conf",
               ":(exclude)deploy/nginx/admin-frame.map", ":(exclude)deploy/nginx/admin-redirects.conf"),
     "compose": ("docker-compose.yml", "deploy/docker-compose.migration.yml"),
 }
+# forum-web 此后只交付 HTTP 外壳、授权及公共资料。网关已将 /games、/play、/tools 交还主域。
+FORUM_SHELL_PATHS = RELEASE_PATHS["frontend"] + (
+    ":(exclude)apps/web/public/games", ":(exclude)apps/web/public/tools",
+    ":(exclude)apps/web/src/features/play", ":(exclude)apps/web/src/pages/play",
+    ":(exclude)apps/web/src/pages/tools", ":(exclude)apps/web/tests",
+)
 RELEASE_SERVICES = {
     "backend": ("api", "worker"),
     "frontend": ("web",),
@@ -176,9 +190,10 @@ def changed_since_release(component: str, before: str, target: str) -> bool:
                                  capture_output=True, timeout=30)
         if fetched.returncode != 0:
             raise ValueError(f"deploy_baseline_commit_unavailable:{component}")
+    paths = {**RELEASE_PATHS, "admin": ADMIN_PATHS, "forum_shell": FORUM_SHELL_PATHS}
     result = subprocess.run(
-        ["git", "diff", "--quiet", "--no-ext-diff", "--no-textconv", before, target,
-         "--", *(ADMIN_PATHS if component == "admin" else RELEASE_PATHS[component])], timeout=30,
+        ["git", "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames",
+         before, target, "--", *paths[component]], timeout=30,
     )
     if result.returncode not in (0, 1):
         raise ValueError(f"deploy_baseline_diff_failed:{component}")
@@ -381,6 +396,16 @@ def services_for(component: str, forum_enabled: bool) -> tuple:
     return services + ("forum-web",) if component == "frontend" and forum_enabled else services
 
 
+def forum_registered(repo: Path) -> bool:
+    """只有经三域实测的交接记录才算接管；已有静态预置指针不代表旧入口已退出。"""
+    marker = repo / FORUM_ASSETS
+    if marker.is_symlink() or (marker.exists() and (
+        not marker.is_file() or marker.stat().st_size > 3 or marker.read_bytes() not in (b"v1", b"v1\n")
+    )):
+        raise ValueError("forum_assets_registration_invalid")
+    return marker.is_file()
+
+
 def release_snapshot(repo: Path, *, platform_only: bool = False) -> dict:
     """核实主站四组件在用版本；旧联合入口还要比对管理端实例和健康。"""
     entries = read_release_state(repo)
@@ -407,6 +432,7 @@ def release_snapshot(repo: Path, *, platform_only: bool = False) -> dict:
     else:
         admin = admin_snapshot(repo, live)
     return {"schema": 1, "revisions": revisions, "forum_enabled": forum, **admin,
+            "forum_assets": forum_registered(repo),
             "host_runner": installed_host_runner(HOST_RUNNER_TARGET)}
 
 
@@ -592,6 +618,8 @@ def main() -> None:
         command.add_argument("--directory", type=Path, required=True)
         command.add_argument("--sha", required=True)
         command.add_argument("--run-id", required=True)
+        if name == "export-web":
+            command.add_argument("--skip-forum-shell", action="store_true")
     args = parser.parse_args()
     # release-state / sync-host-runner 仍可单文件通过标准输入执行，不依赖服务器检出的新模块。
     if args.command in {"archive-identity", "verify-loaded", "export-web", "verify-web",
@@ -599,6 +627,7 @@ def main() -> None:
         import frontend_images as images
     if args.command == "plan":
         value = make_plan(os.environ, platform_only=args.platform_only)
+        forum_shell = True
         # 主分支只按有效 Git 差异构建。PR 不需要生产基线，按 CI 的路径筛选运行检查。
         if args.detect_inputs and value["event"] == "push" and not value["full_scope"]:
             scopes = value["scopes"]
@@ -612,10 +641,12 @@ def main() -> None:
             # 后台适配器位于 Web 内。修复工具允许准备补发制品，但切换仍须按在用版本核对净差。
             if scopes["frontend"] and not flag(os.environ.get("REPAIR_ARTIFACTS", "false")):
                 scopes["frontend"] = changed_since_release("frontend", value["before"], value["revision"])
+                if args.platform_only and scopes["frontend"] and not scopes["compose"]:
+                    forum_shell = changed_since_release("forum_shell", value["before"], value["revision"])
         if value["admin_redirects"] and not flag(os.environ.get("VITE_UNIFIED_AUTH_ENABLED", "false")):
             raise ValueError("admin_redirect_requires_unified_login")
         write_json(args.output, value)
-        outputs(args.github_output, {**value["scopes"], **{
+        outputs(args.github_output, {**value["scopes"], "forum_shell": forum_shell, **{
             f"check_{key}": enabled for key, enabled in value["checks"].items()
         }})
     elif args.command == "resolve-deploy":
@@ -652,10 +683,19 @@ def main() -> None:
         if (scopes["frontend"] or scopes["compose"]) and (
                 value.get("admin_redirects", False) is not state.get("admin_redirects", False)):
             raise ValueError("deploy_admin_redirect_build_state_mismatch")
+        # 主站仍核实旧联合回执中的容器身份。静态应用日常切换不重建容器、不接管联合回执。
+        needs_web = scopes["frontend"] or scopes["compose"]
+        first_mount = needs_web and event == "workflow_run" and not state.get("forum_assets", False)
+        previous = state.get("revisions", {}).get("frontend")
+        shell = event == "workflow_dispatch" or (needs_web and forum_enabled and (
+            first_mount or not previous or scopes["compose"] or
+            changed_since_release("forum_shell", previous, value["revision"])
+        ))
         outputs(args.github_output, {**scopes, "admin_redirects": state.get("admin_redirects", False),
                                      "admin_before": state.get("admin_revision") or "",
                                      "sha": value["revision"], "source_run_id": value["run_id"],
-                                     "web_required": scopes["frontend"] or scopes["compose"],
+                                     "web_required": needs_web, "forum_shell": shell,
+                                     "forum_handoff": first_mount,
                                      "forum_enabled": forum_enabled, "host_runner": host_runner})
     elif args.command == "admin-tag":
         current, _ = read_admin_state(Path.cwd())
@@ -688,7 +728,8 @@ def main() -> None:
     elif args.command == "context":
         prepare_context(args.dist, args.nginx, args.output)
     elif args.command in ("export-web", "export-admin"):
-        images.export_web_images(args.directory, args.sha, args.run_id, admin=args.command == "export-admin")
+        images.export_web_images(args.directory, args.sha, args.run_id, admin=args.command == "export-admin",
+                                 include_forum=args.command == "export-web" and not args.skip_forum_shell)
     elif args.command == "verify-admin":
         if (args.directory / images.archive_name(args.sha, images.ADMIN)).stat().st_size > ADMIN_ARCHIVE_LIMIT:
             parser.error("admin_archive_too_large")

@@ -129,10 +129,13 @@ def write_receipt(directory: Path, sha: str, image_id: str, image_revision: str,
         identity["image_config_digest"] + "\n", encoding="ascii")
 
 
-def export_web_images(root: Path, sha: str, run_id: str, *, admin: bool = False) -> None:
-    """导出主站、圈子与游戏站镜像，或独立导出后台镜像及其校验材料；任一导出失败即停止。"""
+def export_web_images(root: Path, sha: str, run_id: str, *, admin: bool = False, include_forum: bool = True) -> None:
+    """导出本次实际构建的外壳；后台独立交付。圈子业务包和版本选择不在此处。"""
     revision(sha)
-    for image in ((ADMIN,) if admin else (WEB, "parallellines-forum-web", "parallellines-games-web")):
+    shells = [WEB, "parallellines-games-web"]
+    if include_forum:
+        shells.insert(1, "parallellines-forum-web")
+    for image in ([ADMIN] if admin else shells):
         directory = root / f"{image}-image"
         directory.mkdir(parents=True, exist_ok=True)
         archive = directory / f"{image}-{sha}.tar.gz"

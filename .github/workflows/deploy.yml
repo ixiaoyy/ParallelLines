@@ -132,7 +132,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ env.SOURCE_RUN_ID }}
       - name: Download the CI Forum Web image
-        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && github.event_name == 'workflow_run'
+        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.forum_shell == 'true' && github.event_name == 'workflow_run'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -153,7 +153,7 @@ jobs:
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && github.event_name == 'workflow_run'
         env:
           WEB_DOWNLOAD: ${{ steps.download_web.outcome }}
-          FORUM_ENABLED_IN_BASELINE: ${{ steps.plan.outputs.forum_enabled }}
+          FORUM_SHELL_REQUIRED: ${{ steps.plan.outputs.forum_shell }}
         run: |
           set -euo pipefail
           # 累计范围可能首次需要此目标的归档；不能借用前次归档或在服务器重建。
@@ -161,7 +161,7 @@ jobs:
             echo "::error::Release pending: exact CI Web artifact for $DEPLOY_SHA is unavailable. Authorize the existing manual Deploy to build this revision explicitly."
             exit 1
           fi
-          if [ "$FORUM_ENABLED_IN_BASELINE" = true ]; then
+          if [ "$FORUM_SHELL_REQUIRED" = true ]; then
             FORUM_ARCHIVE="parallellines-forum-web-$DEPLOY_SHA.tar.gz"
             if ! (cd "$RUNNER_TEMP/parallellines-forum-web-image" &&
                   test -s "$FORUM_ARCHIVE" && sha256sum --strict -c "$FORUM_ARCHIVE.sha256"); then
@@ -238,6 +238,28 @@ jobs:
             echo "::error::Release pending: exact Web artifact failed verification for $DEPLOY_SHA."
             exit 1
           fi
+
+      - name: Wait for initial forum assets before replacing any shell
+        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.forum_handoff == 'true'
+        timeout-minutes: 16
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 同次推送并行构建。只在首次交接等独立流程；最终还要复核生产磁盘而非仅看状态。
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          for attempt in {1..45}; do
+            result="$(timeout 20 gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/forum-site.yml/runs" \
+              -f event=push -f branch=main -f head_sha="$DEPLOY_SHA" \
+              --jq '.workflow_runs[0] | .conclusion // .status // "absent"')"
+            case "$result" in
+              success) exit 0 ;;
+              queued|waiting|pending|in_progress|requested) sleep 15 ;;
+              *) break ;;
+            esac
+          done
+          echo "::error::Initial forum release is not prepared. Complete its matching workflow before retrying Deploy."
+          exit 1
 
       - name: Build the shared API and worker image once on the runner
         if: steps.target.outputs.ready == 'true' && (steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
@@ -422,6 +444,12 @@ jobs:
               for site in catalog local-tools dongjing parallel-life wish-star afei; do
                 sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --handoff
               done
+              # 共享外壳绝不自行选择圈子业务版本。首版必须指向本次预置，常规发布保留独立回退。
+              if [ "${{ steps.plan.outputs.forum_handoff }}" = true ]; then
+                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff --revision "$DEPLOY_REVISION"
+              else
+                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff
+              fi
               record_release "$@"
               WEB_IMAGE_BASE="/tmp/parallellines-web-$DEPLOY_REVISION"
               WEB_IMAGE_ARCHIVE="$WEB_IMAGE_BASE.tar.gz"
@@ -470,7 +498,7 @@ jobs:
                 record_release "$@"
                 ;;
               deploy-full-stack|deploy-frontend)
-                if [ "$FORUM_ENABLED" = true ]; then
+                if [ "$FORUM_ENABLED" = true ] && [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
                   FORUM_IMAGE_ARCHIVE="/tmp/parallellines-forum-web-$DEPLOY_REVISION.tar.gz"
                   if [ ! -f "$FORUM_IMAGE_ARCHIVE" ] || [ ! -f "${FORUM_IMAGE_ARCHIVE}.sha256" ]; then
                     echo "::error::Release pending: enabled Forum has no exact artifact for $DEPLOY_REVISION."
@@ -538,7 +566,7 @@ jobs:
                 ;;
               deploy-frontend)
                 $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate web
-                if [ "$FORUM_ENABLED" = true ]; then
+                if [ "$FORUM_ENABLED" = true ] && [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
                   $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate forum-web
                 fi
                 if [ "$GAMES_ENABLED" = true ]; then
@@ -585,6 +613,19 @@ jobs:
               for site in catalog local-tools dongjing parallel-life wish-star afei; do
                 sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --verify
               done
+              # 三个域经实际入口与版本资源核实后才允许独立切换，预置不交接运维权限。
+              sudo -n python3 -B .github/scripts/browser_sites.py --app forum --verify
+              marker=.deployment/forum-assets-enabled
+              test ! -L "$marker"
+              if test -e "$marker"; then
+                test -f "$marker" && test "$(cat "$marker")" = v1
+              else
+                registration=$(mktemp .deployment/.forum-assets.XXXXXX)
+                trap 'rm -f "$registration"' EXIT
+                printf 'v1\n' > "$registration"
+                chmod 644 "$registration"
+                ln "$registration" "$marker"
+              fi
             fi
             record_release --revision "$DEPLOY_REVISION" "$@"
             if [ "$DEPLOY_JOB" = deploy-full-stack ]; then
@@ -619,7 +660,7 @@ jobs:
           # 本次服务器链路实际约 0.1 MB/s；保留总时限并容纳完整镜像，不额外等待快链路。
           timeout 900 scp -P "${PORT}" -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 "${ARTIFACT}.tar.gz" "${ARTIFACT}.tar.gz.sha256" "${ARTIFACT}.image-id" "${ARTIFACT}.image-config-digest" "${ARTIFACT}.image.json" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/"
           FORUM_ARTIFACT="$RUNNER_TEMP/parallellines-forum-web-image/parallellines-forum-web-$DEPLOY_SHA"
-          if [ -f "${FORUM_ARTIFACT}.tar.gz" ] && [ -f "${FORUM_ARTIFACT}.tar.gz.sha256" ]; then
+          if [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
             timeout 900 scp -P "${PORT}" -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 "${FORUM_ARTIFACT}.tar.gz" "${FORUM_ARTIFACT}.tar.gz.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/"
           fi
           GAMES_ARTIFACT="$RUNNER_TEMP/parallellines-games-web-image/parallellines-games-web-$DEPLOY_SHA"

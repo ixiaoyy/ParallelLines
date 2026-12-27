@@ -2,7 +2,9 @@
 
 import argparse
 import base64
+import gzip
 from html.parser import HTMLParser
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -12,13 +14,16 @@ import time
 from static_slots import MEDIA_TYPES, SHA, current, origin, read_tree, switch_version
 
 ROOT = Path("/opt/parallellines/var")
-APPS = ("catalog", "dongjing", "local-tools", "parallel-life", "wish-star", "afei")
+APPS = ("catalog", "dongjing", "local-tools", "parallel-life", "wish-star", "afei", "forum")
 MAIN_ONLY = {"dongjing", "parallel-life"}
 MARKERS = Path("/opt/parallellines/.deployment")
 MAIN = "pingxingxian.space"
 MAX_FILES = 192
 MAX_BYTES = 24 * 1024 * 1024
 MAX_FILE_BYTES = 8 * 1024 * 1024
+# 圈子同时交付三套入口和编辑器分块。限额按展开后的完整清单计算，不放宽其他站点。
+FORUM_MAX_FILES = 512
+FORUM_MAX_BYTES = 48 * 1024 * 1024
 DOWNLOADS = {
     "licenses/excel-formula-engine.txt", "licenses/sheetjs-ce.txt",
     "tools/excel-formulas/excel-formula-practice.xlsx",
@@ -36,7 +41,13 @@ SUBDIRS = ("main", "games", "assets", "licenses", "tools", "bead-pattern", "exce
 ASSET = re.compile(r"assets/[A-Za-z0-9_-]+\.(?:js|css|webp|png|svg|woff2?)")
 TOOL_WORKER = re.compile(r"assets/worker-[A-Za-z0-9_.-]+\.js")
 RELATIVE = re.compile(r"""["'](?:\./|assets/)([A-Za-z0-9_.-]+\.(?:js|css|webp|png|svg|woff2?))["']""")
-ABSOLUTE = re.compile(r"""/(?:catalog|dongjing|local-tools|parallel-life|wish-star|afei)-assets/[^"'()\s]+""")
+ABSOLUTE = re.compile(r"""/(?:catalog|dongjing|local-tools|parallel-life|wish-star|afei|forum)-assets/[^"'()\s]+""")
+
+
+# 共用路由会构造其他站点的 URL；脚本中的异站常量只有作为模块导入时才算错误依赖。
+MODULE_IMPORT = re.compile(
+    r"""\b(?:import|from)\s*\(?\s*["'](/[^"']+-assets/[^"']+)["']"""
+)
 
 
 class SiteShell(HTMLParser):
@@ -81,13 +92,18 @@ class BrowserSite:
         self.root = ROOT / ("catalog-site" if app == "catalog" else app)
         self.prefix = "/" + app + "-assets/"
         self.folders = {"main": ""} if app in MAIN_ONLY else {"main": "main/", "games": "games/"}
+        if app == "forum":
+            self.folders["forum"] = "forum/"
         self.style = "catalog.css" if app == "catalog" else "app.css"
+        self.max_files = FORUM_MAX_FILES if app == "forum" else MAX_FILES
+        self.max_bytes = FORUM_MAX_BYTES if app == "forum" else MAX_BYTES
+        self.subdirs = (*SUBDIRS, "forum") if app == "forum" else SUBDIRS
 
     def check(self, files, revision):
         """核对真实域标识、入口、异步块、样式与版本边界，拒绝未知文件及目录穿越。"""
-        if not SHA.fullmatch(revision) or not 1 <= len(files) <= MAX_FILES:
+        if not SHA.fullmatch(revision) or not 1 <= len(files) <= self.max_files:
             raise ValueError("invalid browser revision or file count")
-        if sum(map(len, files.values())) > MAX_BYTES or not all(
+        if sum(map(len, files.values())) > self.max_bytes or not all(
             0 < len(content) <= MAX_FILE_BYTES for content in files.values()
         ):
             raise ValueError("invalid browser payload size")
@@ -105,7 +121,9 @@ class BrowserSite:
                 raise ValueError("invalid browser file: " + path)
         for site, folder in self.folders.items():
             self.check_site(files, revision, site, folder)
-        if len(self.folders) == 2 and files["main/assets/entry.js"] == files["games/assets/entry.js"]:
+        # 跨域客户端身份由编译期固定，不能把同一份入口复制给不同域名。
+        entries = {files[folder + "assets/entry.js"] for folder in self.folders.values()}
+        if len(entries) != len(self.folders):
             raise ValueError("missing site identity")
         if any(files.get("main/" + f) != files.get("games/" + f) for f in resources):
             raise ValueError("inconsistent downloads")
@@ -130,7 +148,11 @@ class BrowserSite:
             if not name.startswith(folder) or not name.endswith((".html", ".js", ".css")):
                 continue
             text = content.decode("utf-8")
-            for ref in ABSOLUTE.findall(text):
+            refs = ABSOLUTE.findall(text)
+            if self.app == "forum" and name.endswith(".js"):
+                refs = [ref for ref in refs if ref.startswith(self.prefix)]
+                refs.extend(MODULE_IMPORT.findall(text))
+            for ref in refs:
                 if ref != prefix and (
                     not ref.startswith(prefix + "assets/") or folder + ref[len(prefix):] not in files
                 ):
@@ -150,7 +172,7 @@ class BrowserSite:
 
     def load(self, path, revision):
         """已有版本、首次预置及回退均使用同样的清单规则。"""
-        files = read_tree(path, MAX_BYTES, MAX_FILES, subdirs=SUBDIRS)
+        files = read_tree(path, self.max_bytes, self.max_files, subdirs=self.subdirs)
         self.check(files, revision)
         return files
 
@@ -164,6 +186,14 @@ class BrowserSite:
             yield MAIN, "main", ["/parallel-life", "/parallel-life/"]
             return
         games = enabled("games-enabled")
+        if self.app == "forum":
+            # 旧域和游戏域的 /forum 会跳转，/space 才是原域手账入口。子域 /forum/ 也会跳转。
+            yield MAIN, "main", ["/space", "/space/"]
+            if games:
+                yield "games." + MAIN, "games", ["/space", "/space/"]
+            if enabled("forum-enabled"):
+                yield "forum." + MAIN, "forum", ["/", "/forum", "/space", "/space/"]
+            return
         if self.app == "wish-star":
             # 不发送任何邀请片段；参与权限只在浏览器内处理。
             paths = ["/wish-tree", "/wish-tree/share"]
@@ -230,11 +260,50 @@ class BrowserSite:
                     raise RuntimeError("browser asset mismatch: " + host + url)
 
 
+def forum_active():
+    """域名登记不代表资源挂载成功。只有平台核实交接后写入的普通标记才允许日常切换。"""
+    name = "forum-assets-enabled"
+    if not enabled(name):
+        return False
+    if (MARKERS / name).read_bytes() not in (b"v1", b"v1\n"):
+        raise ValueError("invalid forum asset registration")
+    return True
+
+
+def unpack_forum(payload):
+    """恢复三域共享分块；先限制文件数与展开大小，再交给常规清单检查。"""
+    files = {}
+    remaining = FORUM_MAX_BYTES
+    for paths, encoded in payload.items():
+        names = paths.split("|")
+        if len(files) + len(names) > FORUM_MAX_FILES or any(name in files for name in names):
+            raise ValueError("invalid forum payload inventory")
+        if len(set(names)) != len(names):
+            raise ValueError("duplicate forum asset")
+        bound = min(MAX_FILE_BYTES, remaining // len(names))
+        with gzip.GzipFile(fileobj=BytesIO(base64.b64decode(encoded, validate=True))) as block:
+            data = block.read(bound + 1)
+        if not 0 < len(data) <= bound:
+            raise ValueError("invalid forum asset size")
+        remaining -= len(data) * len(names)
+        files.update(dict.fromkeys(names, data))
+    return files
+
+
 def receive(payload, app):
     """首次自动操作仅预置；已安装的版本可发布，回退只接收精确的在用和目标提交号。"""
     site = BrowserSite(app)
     action, revision, expected = sys.argv[1:]
-    if action == "auto":
+    if app == "forum":
+        # 首次预置不等于已经切流。同版重试仍按预置处理，异版由槽位锁拒绝覆盖。
+        active = forum_active()
+        if action == "auto":
+            action = "publish" if active else "prepare"
+        if active and action == "prepare":
+            raise ValueError("forum handoff already complete")
+        if not active and action != "prepare":
+            raise ValueError("forum assets not yet mounted")
+    elif action == "auto":
         action = "publish" if current(site.root) else "prepare"
     if action == "rollback":
         if payload or not SHA.fullmatch(expected):
@@ -245,7 +314,10 @@ def receive(payload, app):
             raise ValueError("invalid browser operation")
         if action == "publish" and not current(site.root):
             raise ValueError("prepare application before activation")
-        files = {key: base64.b64decode(data, validate=True) for key, data in payload.items()}
+        if app == "forum":
+            files = unpack_forum(payload)
+        else:
+            files = {key: base64.b64decode(data, validate=True) for key, data in payload.items()}
         site.check(files, revision)
     switch_version(site.root, action, revision, expected, files, load=site.load, verify=site.verify)
 
@@ -257,19 +329,29 @@ def pack(site, directory, revision, output):
 
     files = {}
     if directory is not None:
-        files = read_tree(directory.absolute(), MAX_BYTES, MAX_FILES - 1, subdirs=SUBDIRS)
+        files = read_tree(
+            directory.absolute(), site.max_bytes, site.max_files - 1, subdirs=site.subdirs,
+        )
         if "current.json" in files:
             raise ValueError("browser manifest must be supplied by release operator")
         files["current.json"] = manifest(revision)
         site.check(files, revision)
+        if site.app == "forum":
+            # 仅传一份字节相同的文件；分隔符不在本应用合法路径字符集内。
+            groups = {}
+            for name, data in files.items():
+                groups.setdefault(data, []).append(name)
+            files = {"|".join(names): gzip.compress(data, mtime=0) for data, names in groups.items()}
     write_operator(__file__, files, output, app=site.app)
 
 
-def handoff(site, check_origin):
+def handoff(site, check_origin, expected=None):
     """Web 交接前只检查已装版本，交接后再核实线上；并发切换时不混用验收结果。"""
     revision = current(site.root)
     if not revision:
         raise ValueError("prepare application site before replacing Web")
+    if expected is not None and revision != expected:
+        raise ValueError("application handoff revision mismatch")
     files = site.load(site.root / "versions" / revision, revision)
     if check_origin:
         site.verify(revision, files)
@@ -290,7 +372,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     site = BrowserSite(args.app)
     if args.handoff or args.verify:
-        handoff(site, args.verify)
+        handoff(site, args.verify, args.revision)
     elif not args.output or not SHA.fullmatch(args.revision or ""):
         parser.error("expected --output and --revision")
     else:

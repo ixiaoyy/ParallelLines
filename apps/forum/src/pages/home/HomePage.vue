@@ -11,8 +11,8 @@ import { useTags } from "@/features/tags/queries";
 import type { TopicSort } from "@/features/topics/model";
 import { useTopicFeed } from "@/features/topics/queries";
 import { useAdminTopicDelete } from "@/features/topics/useAdminTopicDelete";
-import HomeTopicFeed from "@/pages/home/components/HomeTopicFeed.vue";
-import { discoveryTabs, type DiscoveryTab } from "@/pages/home/discovery";
+import HomeTopicFeed from "./components/HomeTopicFeed.vue";
+import { discoveryTabs, type DiscoveryTab } from "./discovery";
 import {
   cacheHomeRailBoards,
   cacheHomeRailTags,
@@ -20,7 +20,7 @@ import {
   readCachedHomeRailBoards,
   readCachedHomeRailTags,
   readCachedHomeFeedTopics,
-} from "@/pages/home/homeRailCache";
+} from "./homeRailCache";
 import { readRouteParam } from "@/shared/router/params";
 import { useMediaQuery } from "@/shared/lib/useMediaQuery";
 

@@ -387,6 +387,10 @@ def main(arguments):
         return 2
     runner = Runner(2600 if operation == "prepare" else 420 if operation in ("deploy", "rollback", "prepare-tls") else 150)
     try:
+        # 历史首装可继续盘点和续期核验，但旧后台镜像及恢复事务不能取代独立版本。
+        marker = MAIN / ".deployment/forum-assets-enabled"
+        if operation in ("prepare", "deploy", "rollback") and (marker.exists() or marker.is_symlink()):
+            raise OperationError("forum_assets_already_handed_off")
         if operation == "inventory":
             report["read_only"] = True
             report.update(complete=True, inventory=inventory(runner, read_report=report))

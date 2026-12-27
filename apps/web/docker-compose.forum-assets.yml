@@ -1,0 +1,9 @@
+# 仅在已启用圈子域时加入；保留既有 forum-web 网络、标签、认证与 SEO 回源。
+services:
+  forum-web:
+    volumes:
+      - type: bind
+        source: /opt/parallellines/var/forum
+        target: /srv/forum
+        read_only: true
+        bind: {create_host_path: false}

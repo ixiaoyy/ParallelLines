@@ -1,10 +1,17 @@
-import { IS_GAMES_SITE, IS_SUBDOMAIN_SITE } from "@/shared/site/links";
+import { IS_ADMIN_SITE, IS_FORUM_SITE, IS_GAMES_SITE } from "@/shared/site/links";
 import { loadStandaloneRelease, type PageRelease } from "./standaloneRelease";
 
-/** 网关先决定首页是否交给工作台；此处只选择原 Web 的整页入口，排除圈子和后台。 */
+/** 网关先决定首页和旧链接的归属；只在返回当前应用壳的来源内选择文档。 */
 export function standalonePageFor(path: string): PageRelease | undefined {
-  if (IS_SUBDOMAIN_SITE && !IS_GAMES_SITE) return;
+  if (IS_ADMIN_SITE) return;
   const site = IS_GAMES_SITE ? "games" : "main";
+  // 仅圈子域的根路径是个人手账；主域和游戏域的 /space 不改变来源。
+  if ((IS_FORUM_SITE && path === "/") ||
+      /^\/(?:forum|boards|space|users|new-topic|invites|messages|events|search|moderation\/reviewables)\/?$/i.test(path) ||
+      /^\/(?:(?:b|members)\/[^/]+|topics\/[^/]+(?:\/[^/]+)?|t\/[^/]+\/[^/]+)\/?$/i.test(path)) {
+    return { page: "forum", site: IS_FORUM_SITE ? "forum" : site };
+  }
+  if (IS_FORUM_SITE) return;
   if (path === "/" || /^\/games\/?$/.test(path) ||
       (site === "main" && /^\/game-library-transfer\/?$/.test(path))) {
     return { page: "catalog", site };

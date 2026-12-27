@@ -391,17 +391,9 @@ function finishRouteNavigation() {
   isRouteNavigating.value = false;
 }
 
-// Warms the common public route chunks after first paint so topbar and mobile menu clicks feel immediate.
-// Key parameters: none. Side effect: schedules lazy component imports during idle time.
+/** 空闲时只预取当前文档所属的页面，不让账号和登录页加载圈子实现。 */
 function schedulePublicRoutePrefetch() {
-  scheduleIdleTask(() => {
-    void import("@/pages/home/HomePage.vue");
-    void import("@/pages/board/BoardDirectoryPage.vue");
-    void import("@/pages/user/UserDirectoryPage.vue");
-    void import("@/pages/events/EventsPage.vue");
-    void import("@/pages/search/SearchPage.vue");
-    void import("@/pages/auth/AuthPage.vue");
-  }, PUBLIC_ROUTE_PREFETCH_DELAY_MS);
+  scheduleIdleTask(() => route.meta.prefetchPublic?.(), PUBLIC_ROUTE_PREFETCH_DELAY_MS);
 }
 
 /** 桌面端只预取当前用户的个人资料页，管理页面由独立站加载。 */

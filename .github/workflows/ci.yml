@@ -8,6 +8,14 @@ on:
     paths-ignore:
       - 'apps/games/**'
       - 'apps/catalog/**'
+      - 'apps/forum/**'
+      - 'apps/web/src/features/posts/**'
+      - 'apps/web/src/features/drafts/**'
+      - 'apps/web/src/features/interactions/**'
+      - 'apps/web/src/pages/space/SpacePage.vue'
+      - 'apps/web/src/pages/space/SpacePage.scss'
+      - 'apps/web/src/pages/topic/TopicDetailPage.vue'
+      - 'apps/web/src/pages/topic/TopicDetailPage.scss'
       - 'apps/local-tools/**'
       - 'apps/dongjing/**'
       - 'apps/parallel-life/**'
@@ -44,6 +52,7 @@ jobs:
       backend: ${{ steps.plan.outputs.check_backend }}
       frontend: ${{ steps.plan.outputs.check_frontend }}
       workflow: ${{ steps.plan.outputs.check_workflow }}
+      forum_shell: ${{ steps.plan.outputs.forum_shell }}
       web: ${{ steps.plan.outputs.frontend }}
       compose: ${{ steps.plan.outputs.compose }}
       pipeline: ${{ steps.filter.outputs.pipeline == 'true' || steps.base.outputs.full == 'true' }}
@@ -251,7 +260,9 @@ jobs:
           VITE_ADMIN_SITE_ENABLED: ${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}
           VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
         run: pnpm --dir apps/web build
-      - name: Build forum
+      # 这里只构建共用登录与 SEO 外壳，圈子页面来自独立的 forum-site。
+      - name: Build forum HTTP shell
+        if: needs.changes.outputs.forum_shell == 'true'
         env:
           VITE_API_BASE_URL: /api/v1
           VITE_STATIC_ASSET_BASE_URL: https://img.pingxingxian.space/static/web
@@ -273,7 +284,9 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
         run: |
           python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-web-context"
-          python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist-forum --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-forum-web-context"
+          if [ "${{ needs.changes.outputs.forum_shell }}" = true ]; then
+            python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist-forum --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-forum-web-context"
+          fi
           python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist-games --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-games-web-context"
       - uses: docker/setup-buildx-action@v3
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
@@ -291,7 +304,7 @@ jobs:
           cache-from: type=gha,scope=web-runtime
           cache-to: type=gha,mode=max,scope=web-runtime
       - name: Package the Forum Web dist without another Vite build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: needs.changes.outputs.forum_shell == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
         uses: docker/build-push-action@v6
         with:
           context: ${{ runner.temp }}/parallellines-forum-web-context
@@ -318,7 +331,10 @@ jobs:
           cache-to: type=gha,mode=max,scope=games-web-runtime
       - name: Export commit-bound Web image and receipt
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
-        run: python3 .github/scripts/deploy_artifacts.py export-web --directory "$RUNNER_TEMP" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
+        run: |
+          args=()
+          if [ "${{ needs.changes.outputs.forum_shell }}" = false ]; then args+=(--skip-forum-shell); fi
+          python3 .github/scripts/deploy_artifacts.py export-web --directory "$RUNNER_TEMP" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" "${args[@]}"
       - name: Publish the Web image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
         uses: actions/upload-artifact@v4
@@ -330,7 +346,7 @@ jobs:
           compression-level: 0
           overwrite: true
       - name: Publish the Forum Web image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: needs.changes.outputs.forum_shell == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
         uses: actions/upload-artifact@v4
         with:
           name: parallellines-forum-web-${{ github.sha }}

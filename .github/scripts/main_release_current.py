@@ -19,6 +19,7 @@ def browser_paths(target: str, app: str) -> list[str]:
     workflows = {
         "catalog": "catalog-site", "local-tools": "local-tools", "dongjing": "dongjing",
         "parallel-life": "parallel-life", "wish-star": "wish-star", "afei": "afei",
+        "forum": "forum-site",
     }
     workflow = workflows[app]
     text = subprocess.check_output(

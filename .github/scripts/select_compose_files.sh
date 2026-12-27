@@ -276,7 +276,7 @@ select_parallellines_compose_files() {
     # 目录和单款游戏由 Deploy 在加载镜像前分别核实版本，重建 Web 时核对只读挂载。
     case "${DEPLOY_JOB:-}" in
         deploy-frontend|deploy-full-stack)
-            for site_name in standalone-games catalog-site local-tools dongjing parallel-life wish-star afei; do
+            for site_name in standalone-games catalog-site local-tools dongjing parallel-life wish-star afei forum; do
                 static_root="/opt/parallellines/var/$site_name"
                 if ! sudo -n test -d "$static_root" || sudo -n test -L "$static_root"; then
                     echo "[deploy] missing or invalid static site directory: $static_root" >&2
@@ -288,6 +288,9 @@ select_parallellines_compose_files() {
             web_mounts=apps/web/docker-compose.minesweeper.yml
             if test "$GAMES_ENABLED" = true; then
                 web_mounts="$web_mounts apps/web/docker-compose.games-minesweeper.yml"
+            fi
+            if test "$FORUM_ENABLED" = true; then
+                web_mounts="$web_mounts apps/web/docker-compose.forum-assets.yml"
             fi
             for recipe in $web_mounts; do
                 if test -L "$recipe" || ! test -f "$recipe" || ! test -s "$recipe"; then

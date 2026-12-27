@@ -250,8 +250,16 @@ def make_chat_scope(chat_root, targets, runner):
     return scope
 
 
+def require_initial_frontends():
+    """首装流程只能操作它自己的旧镜像，不能覆盖已交接的主域与圈子入口。"""
+    marker = Path("/opt/parallellines/.deployment/forum-assets-enabled")
+    if marker.exists() or marker.is_symlink():
+        raise OperationError("forum_assets_already_handed_off")
+
+
 def prepare():
     """下载固定提交产物并构建五个候选镜像；不切换服务、不读取真实环境文件或数据库。"""
+    require_initial_frontends()
     os.umask(0o077)
     if ROOT.is_symlink() or any(path.is_symlink() for path in ROOT.parents):
         raise OperationError("deployment_root_symlink")
@@ -406,6 +414,7 @@ def wait_main(runner, prepared, expected_roles):
 
 def rollback_main(runner):
     """只恢复本轮写意图中的三个应用服务和Nginx/源码；不回灌数据或重建网关。"""
+    require_initial_frontends()
     prepared = transaction()
     intent_path = ROOT / "main-intent.json"
     if not intent_path.is_file():
@@ -451,6 +460,7 @@ def rollback_main(runner):
 
 def activate_main():
     """接续Nginx/源后仅切换三个主站服务；保留手动恢复，不因就绪等待自动回退。"""
+    require_initial_frontends()
     os.umask(0o077)
     runner = Runner(1000)
     prepared = transaction()

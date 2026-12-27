@@ -3,7 +3,8 @@ import "ant-design-vue/dist/reset.css";
 import { createApp } from "vue";
 
 import App from "@/app/App.vue";
-import { router } from "@/app/router";
+import { createSiteRouter } from "@/app/router";
+import { webPages } from "@/app/webPages";
 import { installUmami } from "@/features/analytics/umami";
 import { queryClient } from "@/shared/api/queryClient";
 import { injectBoardPalette } from "@/shared/theme/boardPalette";
@@ -23,7 +24,7 @@ injectBoardPalette();
 
 createApp(App)
   .use(VueQueryPlugin, { queryClient })
-  .use(router)
+  .use(createSiteRouter({ web: webPages }))
   .mount("#app");
 
 // 新站不再启用旧论坛离线页与推送；清理当前站点已注册的 Service Worker。

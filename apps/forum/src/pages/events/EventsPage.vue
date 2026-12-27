@@ -5,16 +5,16 @@ import { Modal } from "ant-design-vue";
 import { computed, reactive, ref } from "vue";
 
 import { canAccessModeration } from "@/features/auth/permissions";
-import type { EventItem } from "@/features/events/model";
+import type { EventItem } from "../../features/events/model";
 import { useCurrentUser } from "@/features/auth/queries";
-import { localEventTime } from "@/features/events/model";
+import { localEventTime } from "../../features/events/model";
 import {
   useCreateEvent,
   useDeleteEvent,
   useEvents,
   useRsvpEvent,
   useUpdateEventLifecycle,
-} from "@/features/events/queries";
+} from "../../features/events/queries";
 import UiButton from "@/shared/ui/Button.vue";
 import UiCard from "@/shared/ui/Card.vue";
 

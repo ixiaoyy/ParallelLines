@@ -106,7 +106,7 @@ function standaloneDevelopment(): Plugin {
     apply: "serve",
     // 目录和共享页面代码可能从不同包解析依赖，应用上下文与查询缓存只能有一份。
     config: () => ({
-      resolve: { dedupe: ["vue", "vue-router", "ant-design-vue", "@ant-design/icons-vue", "@tanstack/vue-query"] },
+      resolve: { dedupe: ["vue", "vue-router", "ant-design-vue", "@ant-design/icons-vue", "@tanstack/vue-query", "md-editor-v3", "dompurify"] },
     }),
     configureServer(server) {
       const downloads = fileURLToPath(new URL("../local-tools/public/", import.meta.url)).replaceAll("\\", "/");
@@ -114,9 +114,13 @@ function standaloneDevelopment(): Plugin {
         const url = request.url ?? "";
         const path = url.split("?")[0];
         const game = games.find(item => item.path === path);
-        const page = /^\/__(catalog|dongjing|local-tools|parallel-life|wish-star|afei)\/entry\.ts$/.exec(path);
+        const page = /^\/__(catalog|dongjing|local-tools|parallel-life|wish-star|afei|forum)\/entry\.ts$/.exec(path);
         if (page) {
           const file = fileURLToPath(new URL("../" + page[1] + "/src/main.ts", import.meta.url));
+          request.url = "/@fs/" + file.replaceAll("\\", "/");
+        } else if (path === "/src/pages/home/homeRailCache.ts") {
+          // 旧的开发调试入口和圈子页面须引用同一份首页缓存，不能复制两份模块状态。
+          const file = fileURLToPath(new URL("../forum/src/pages/home/homeRailCache.ts", import.meta.url));
           request.url = "/@fs/" + file.replaceAll("\\", "/");
         } else if (game) {
           request.url = "/@fs/" + game.source;
@@ -146,6 +150,21 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     vue(),
     standaloneDevelopment(),
+    {
+      name: "web-forum-boundary",
+      apply: "build",
+      generateBundle(_options, bundle) {
+        // 三个域的 Web 壳都只承担分流，共享登录和用户资料，不能再装入圈子私有页面。
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== "chunk") continue;
+          for (const id of Object.keys(chunk.modules)) {
+            if (id.replaceAll("\\", "/").includes("/apps/forum/src/")) {
+              this.error("Unexpected forum application dependency: " + id);
+            }
+          }
+        }
+      },
+    },
     staticAssetPreconnect(),
     standaloneAnalytics(),
     ...(mode === "forum" ? [forumEntryHtml()] : mode === "games" ? [gamesEntryHtml()] : []),

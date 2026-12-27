@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { useCreateBoard } from "@/features/boards/queries";
-import { useCreateBoardInvite, useInviteAction, useMyBoardInvites } from "@/features/invites/queries";
+import { useCreateBoardInvite, useInviteAction, useMyBoardInvites } from "../../features/invites/queries";
 import { hasAccessToken } from "@/shared/api/client";
 import { relativeTime } from "@/shared/lib/format";
 import { boardToneClass } from "@/shared/theme/boardPalette";

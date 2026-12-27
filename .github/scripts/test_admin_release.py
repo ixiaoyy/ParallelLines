@@ -174,7 +174,10 @@ class PlatformPlanTests(unittest.TestCase):
         self.assertNotIn("admin", emit.call_args.args[1])
         self.assertTrue(emit.call_args.args[1]["check_frontend"])
         if event == "push" and not repair:
-            diff.assert_called_once_with("frontend", BEFORE, SHA)
+            expected = [mock.call("frontend", BEFORE, SHA)]
+            if web:
+                expected.append(mock.call("forum_shell", BEFORE, SHA))
+            self.assertEqual(diff.call_args_list, expected)
         else:
             diff.assert_not_called()
         return plan
@@ -216,6 +219,20 @@ class PlatformPlanTests(unittest.TestCase):
         self.assertTrue(self.plan(event="pull_request")["scopes"]["frontend"])
         self.assertTrue(self.plan(web=True)["scopes"]["frontend"])
         self.assertTrue(self.resolve(self.plan(repair=True), changes={"frontend"})["web_required"])
+
+    def test_platform_only_hands_off_forum_once_and_preserves_unaffected_shell(self):
+        plan = self.plan(web=True)
+        first = self.resolve(plan, changes={"frontend"})
+        self.assertTrue(first["forum_shell"] and first["forum_handoff"])
+        main = self.resolve(plan, changes={"frontend"}, forum_assets=True)
+        self.assertTrue(main["web_required"])
+        self.assertFalse(main["forum_shell"] or main["forum_handoff"])
+        shared = self.resolve(plan, changes={"frontend", "forum_shell"}, forum_assets=True)
+        self.assertTrue(shared["forum_shell"])
+        self.assertFalse(shared["forum_handoff"])
+        disabled = self.resolve(plan, changes={"frontend", "forum_shell"}, forum_enabled=False)
+        self.assertTrue(disabled["forum_handoff"])
+        self.assertFalse(disabled["forum_shell"])
 
     def test_platform_scope_and_admin_registration_are_not_interchangeable(self):
         plan = self.plan()
@@ -261,7 +278,7 @@ class PlatformPlanTests(unittest.TestCase):
             mock.patch.object(artifacts, "read_admin_state", return_value=(version(), None)) as pin,
             mock.patch.object(artifacts, "running_release_containers", return_value=live),
             mock.patch.object(artifacts, "installed_host_runner", return_value=None),
-            mock.patch.object(Path, "exists", return_value=True),
+            mock.patch.object(Path, "exists", autospec=True, side_effect=lambda path: path.name == "forum-enabled"),
             mock.patch.object(Path, "is_file", return_value=False),
             mock.patch.object(artifacts, "verify_admin_runtime", side_effect=ValueError("drift:admin")) as verify,
         ):

@@ -1,5 +1,6 @@
+import type { Component } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
-import type { RouteLocationGeneric, RouteLocationNormalized } from "vue-router";
+import type { RouteLocationGeneric, RouteLocationNormalized, RouteRecordRaw, Router } from "vue-router";
 
 import { standalonePageFor } from "@/app/standalonePage";
 import { standaloneGameRoutes, standaloneGameSlug } from "@/app/standaloneGame";
@@ -28,51 +29,49 @@ declare module "vue-router" {
     requiredAccess?: RequiredAccess;
     forumShell?: boolean;
     unifiedFlow?: boolean;
+    prefetchPublic?: () => void;
     seo?: RouteSeoMeta;
   }
 }
 
-export const router = createRouter({
-  history: createWebHistory(),
-  scrollBehavior(to, from, savedPosition) {
-    // 圈子原图只加一层同页历史。旧链接的空格可能从 %20 规范化为 +，按路径判断，避免滚动底图。
-    if ((to.name === "personal-space" || to.name === "user-profile") &&
-        to.path === from.path && window.history.state?.circlePhoto) {
-      return false;
-    }
-    if (savedPosition) {
-      return savedPosition;
-    }
-    // 版块目录只切换筛选时保持位置，通知楼层链接等待异步内容出现后定位。
-    if (to.name === "board-directory" && from.name === "board-directory") {
-      return false;
-    }
-    if (to.meta.forumShell && to.hash) {
-      return waitForHashTarget(to.hash).then((found) =>
-        found ? { el: to.hash, top: 0, left: 0, behavior: "smooth" } : { top: 0, left: 0 },
-      );
-    }
-    return { top: 0, left: 0 };
-  },
-  routes: [
+type PageLoader = () => Promise<{ default: Component }>;
+export type WebPages = Record<
+  | "UnifiedAuthorizePage" | "UnifiedStatePage" | "UnifiedCallbackPage" | "UnifiedLogoutPage"
+  | "AccessDeniedPage" | "UserProfilePage" | "EmailPreferencesPage" | "TavernInvitePage"
+  | "ChatSsoPage" | "UnifiedCircleLoginPage" | "AuthPage",
+  PageLoader
+>;
+export type ForumPages = Record<
+  | "HomePage" | "BoardDirectoryPage" | "SpacePage" | "BoardPage"
+  | "UserDirectoryPage" | "NewTopicPage" | "MyInvitesPage" | "MessagesPage"
+  | "EventsPage" | "MyReviewablesPage" | "SearchPage" | "TopicDetailPage"
+  | "UserProfilePage",
+  PageLoader
+>;
+type SitePages = { web: WebPages; forum?: never } | { forum: ForumPages; web?: never };
+const externalPage = { render: () => null };
+
+/** 两个入口复用名称、旧链接与权限合同；未注入的组件只用于解析路由。 */
+function siteRoutes({ web, forum }: SitePages): RouteRecordRaw[] {
+  return [
     {
       path: "/auth/unified", name: "unified-authorize",
-      component: () => import("@/pages/auth/UnifiedAuthorizePage.vue"),
+      component: web?.UnifiedAuthorizePage ?? externalPage,
       meta: { unifiedFlow: true, seo: { title: "登录", description: "登录平行线。", robots: NOINDEX_ROBOTS } },
     },
     {
       path: "/auth/unified/state", name: "unified-state",
-      component: () => import("@/pages/auth/UnifiedStatePage.vue"),
+      component: web?.UnifiedStatePage ?? externalPage,
       meta: { unifiedFlow: true, seo: { title: "登录状态", description: "平行线登录状态。", robots: NOINDEX_ROBOTS } },
     },
     {
       path: "/auth/unified/callback", name: "unified-callback",
-      component: () => import("@/pages/auth/UnifiedCallbackPage.vue"),
+      component: web?.UnifiedCallbackPage ?? externalPage,
       meta: { unifiedFlow: true, seo: { title: "登录", description: "登录圈子。", robots: NOINDEX_ROBOTS } },
     },
     {
       path: "/auth/unified/logout", name: "unified-logout",
-      component: () => import("@/pages/auth/UnifiedLogoutPage.vue"),
+      component: web?.UnifiedLogoutPage ?? externalPage,
       meta: { unifiedFlow: true, seo: { title: "退出登录", description: "退出平行线账号。", robots: NOINDEX_ROBOTS } },
     },
     {
@@ -168,7 +167,7 @@ export const router = createRouter({
     {
       path: "/forum",
       name: "forum-home",
-      component: () => import("@/pages/home/HomePage.vue"),
+      component: forum?.HomePage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -181,7 +180,7 @@ export const router = createRouter({
     {
       path: "/boards",
       name: "board-directory",
-      component: () => import("@/pages/board/BoardDirectoryPage.vue"),
+      component: forum?.BoardDirectoryPage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -194,7 +193,7 @@ export const router = createRouter({
     {
       path: "/forbidden",
       name: "access-denied",
-      component: () => import("@/pages/auth/AccessDeniedPage.vue"),
+      component: web?.AccessDeniedPage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -208,7 +207,7 @@ export const router = createRouter({
     {
       path: "/account",
       name: "account-home",
-      component: () => import("@/pages/user/UserProfilePage.vue"),
+      component: web?.UserProfilePage ?? externalPage,
       meta: {
         forumShell: true,
         requiredAccess: "authenticated",
@@ -223,7 +222,7 @@ export const router = createRouter({
     {
       path: "/account/profile",
       name: "account-profile",
-      component: () => import("@/pages/user/UserProfilePage.vue"),
+      component: web?.UserProfilePage ?? externalPage,
       meta: {
         forumShell: true,
         requiredAccess: "authenticated",
@@ -238,7 +237,7 @@ export const router = createRouter({
     {
       path: "/account/settings",
       name: "account-settings",
-      component: () => import("@/pages/user/UserProfilePage.vue"),
+      component: web?.UserProfilePage ?? externalPage,
       meta: {
         forumShell: true,
         requiredAccess: "authenticated",
@@ -253,7 +252,7 @@ export const router = createRouter({
     {
       path: "/account/preferences",
       name: "account-preferences",
-      component: () => import("@/pages/email/EmailPreferencesPage.vue"),
+      component: web?.EmailPreferencesPage ?? externalPage,
       meta: {
         forumShell: true,
         requiredAccess: "authenticated",
@@ -273,7 +272,7 @@ export const router = createRouter({
     {
       path: IS_FORUM_SITE ? "/" : "/space",
       name: "personal-space",
-      component: () => import("@/pages/space/SpacePage.vue"),
+      component: forum?.SpacePage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -291,7 +290,7 @@ export const router = createRouter({
     {
       path: "/members/:id",
       name: "user-profile",
-      component: () => import("@/pages/user/UserProfilePage.vue"),
+      component: forum?.UserProfilePage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -303,7 +302,7 @@ export const router = createRouter({
     {
       path: "/users",
       name: "user-directory",
-      component: () => import("@/pages/user/UserDirectoryPage.vue"),
+      component: forum?.UserDirectoryPage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -316,7 +315,7 @@ export const router = createRouter({
     {
       path: "/b/:slug",
       name: "board-detail",
-      component: () => import("@/pages/board/BoardPage.vue"),
+      component: forum?.BoardPage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -328,7 +327,7 @@ export const router = createRouter({
     {
       path: "/new-topic",
       name: "new-topic",
-      component: () => import("@/pages/topic/NewTopicPage.vue"),
+      component: forum?.NewTopicPage ?? externalPage,
       meta: {
         forumShell: true,
         requiredAccess: "authenticated",
@@ -343,7 +342,7 @@ export const router = createRouter({
     {
       path: "/invites",
       name: "my-invites",
-      component: () => import("@/pages/invites/MyInvitesPage.vue"),
+      component: forum?.MyInvitesPage ?? externalPage,
       meta: {
         forumShell: true,
         requiredAccess: "authenticated",
@@ -362,7 +361,7 @@ export const router = createRouter({
     {
       path: "/messages",
       name: "messages",
-      component: () => import("@/pages/messages/MessagesPage.vue"),
+      component: forum?.MessagesPage ?? externalPage,
       meta: {
         forumShell: true,
         requiredAccess: "authenticated",
@@ -377,7 +376,7 @@ export const router = createRouter({
     {
       path: "/events",
       name: "events",
-      component: () => import("@/pages/events/EventsPage.vue"),
+      component: forum?.EventsPage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -390,7 +389,7 @@ export const router = createRouter({
     {
       path: "/moderation/reviewables",
       name: "my-reviewables",
-      component: () => import("@/pages/moderation/MyReviewablesPage.vue"),
+      component: forum?.MyReviewablesPage ?? externalPage,
       meta: {
         forumShell: true,
         requiredAccess: "authenticated",
@@ -405,7 +404,7 @@ export const router = createRouter({
     {
       path: "/search",
       name: "search",
-      component: () => import("@/pages/search/SearchPage.vue"),
+      component: forum?.SearchPage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -431,7 +430,7 @@ export const router = createRouter({
     {
       path: "/topics/:id/:slug?",
       name: "topic-detail",
-      component: () => import("@/pages/topic/TopicDetailPage.vue"),
+      component: forum?.TopicDetailPage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -449,7 +448,7 @@ export const router = createRouter({
     {
       path: TAVERN_INVITE_PATH,
       name: "tavern-invite",
-      component: () => import("@/pages/auth/TavernInvitePage.vue"),
+      component: web?.TavernInvitePage ?? externalPage,
       meta: {
         forumShell: false,
         seo: {
@@ -462,7 +461,7 @@ export const router = createRouter({
     {
       path: "/auth/chat",
       name: "chat-sso",
-      component: () => import("@/pages/auth/ChatSsoPage.vue"),
+      component: web?.ChatSsoPage ?? externalPage,
       meta: {
         forumShell: false,
         seo: {
@@ -476,7 +475,7 @@ export const router = createRouter({
       path: "/auth",
       name: "auth",
       component: IS_SUBDOMAIN_SITE && UNIFIED_AUTH_ENABLED
-        ? () => import("@/pages/auth/UnifiedCircleLoginPage.vue") : () => import("@/pages/auth/AuthPage.vue"),
+        ? web?.UnifiedCircleLoginPage ?? externalPage : web?.AuthPage ?? externalPage,
       meta: {
         forumShell: true,
         seo: {
@@ -493,95 +492,129 @@ export const router = createRouter({
       path: "/:pathMatch(.*)*",
       redirect: { name: IS_FORUM_SITE ? "personal-space" : "home" },
     },
-  ],
-});
+  ];
+}
 
-router.beforeEach(async (to, from) => {
-  // 先于论坛分流和登录执行，避免旧登录链接在论坛、目录与后台之间来回跳。
-  if (ADMIN_SITE_ENABLED) {
-    const target = adminDestination(to.name === "auth" ? to.query.redirect : to.fullPath);
-    if (target) {
-      window.location.replace(target);
+/** 每份文档只装配当前入口的加载表；会话复核仍由统一守卫在受保护页面执行。 */
+export function createSiteRouter(pages: SitePages): Router {
+  const { web, forum } = pages;
+  const router = createRouter({
+    history: createWebHistory(),
+    scrollBehavior(to, from, savedPosition) {
+      // 圈子原图只加一层同页历史。旧链接的空格可能从 %20 规范化为 +，按路径判断，避免滚动底图。
+      if ((to.name === "personal-space" || to.name === "user-profile") &&
+          to.path === from.path && window.history.state?.circlePhoto) {
+        return false;
+      }
+      if (savedPosition) {
+        return savedPosition;
+      }
+      // 版块目录只切换筛选时保持位置，通知楼层链接等待异步内容出现后定位。
+      if (to.name === "board-directory" && from.name === "board-directory") {
+        return false;
+      }
+      if (to.meta.forumShell && to.hash) {
+        return waitForHashTarget(to.hash).then((found) =>
+          found ? { el: to.hash, top: 0, left: 0, behavior: "smooth" } : { top: 0, left: 0 },
+        );
+      }
+      return { top: 0, left: 0 };
+    },
+    routes: siteRoutes(pages),
+  });
+
+  // 只预热本应用的公共组件，下载失败由实际进入页面时的路由错误处理接管。
+  const prefetchPublic = () => {
+    const loads = forum
+      ? [forum.HomePage, forum.BoardDirectoryPage, forum.UserDirectoryPage, forum.EventsPage, forum.SearchPage]
+      : [web.AuthPage];
+    for (const load of loads) void load().catch(() => {});
+  };
+
+  router.beforeEach(async (to, from) => {
+    to.meta.prefetchPublic = prefetchPublic;
+    // 先于论坛分流和登录执行，避免旧登录链接在论坛、目录与后台之间来回跳。
+    if (ADMIN_SITE_ENABLED) {
+      const target = adminDestination(to.name === "auth" ? to.query.redirect : to.fullPath);
+      if (target) {
+        window.location.replace(target);
+        return false;
+      }
+    }
+    // 圈子只承接原有圈子业务，主域继续处理账号与登录。
+    if (IS_FORUM_SITE) {
+      if (UNIFIED_AUTH_ENABLED && (to.name === "account-settings" || to.name === "unified-state"
+        || to.name === "unified-authorize" || to.name === "unified-logout")) {
+        window.location.assign(new URL(to.fullPath, mainAuthOrigin()).href);
+        return false;
+      }
+      if (to.meta.forumShell !== true && !(UNIFIED_AUTH_ENABLED && to.meta.unifiedFlow)) {
+        const destination = new URL(to.fullPath, SITE_LINKS.games);
+        window.location.replace(destination.href);
+        return false;
+      }
+    }
+    // 同一圈子应用内部跳转继续复用当前文档，避免丢失草稿及楼层滚动位置。
+    const path = to.path.toLowerCase();
+    const page = standalonePageFor(path);
+    const game = standaloneGameSlug(path);
+    const handoff = page?.page === "forum" ? !forum : Boolean(page || game || forum);
+    if (handoff && to.name !== "tools") {
+      const target = new URL(to.fullPath, window.location.origin);
+      // 主题别名可包含汉字。比较浏览器规范化后的路径，防止未编码的旧链接被误判。
+      if (target.origin !== window.location.origin || target.username || target.password ||
+          target.pathname !== new URL(to.path, window.location.origin).pathname) return false;
+      // 仅规范固定地址，不改写圈子参数里的用户名、板块标识、主题别名和原始片段。
+      if (game) target.pathname = "/play/" + game;
+      else if (page && page.page !== "forum") target.pathname = path;
+      if (target.href === window.location.href) {
+        // 历史事件已经改写地址栏；初次进入不自刷新，也不让路由撤销已发生的回退。
+        if (!from.matched.length) return false;
+        window.location.reload();
+        return true;
+      }
+      if (from.name === "unified-callback" || to.redirectedFrom) window.location.replace(target.href);
+      else window.location.assign(target.href);
       return false;
     }
-  }
-  // 圈子只承接原有圈子业务，主域继续处理账号与登录。
-  if (IS_FORUM_SITE) {
-    if (UNIFIED_AUTH_ENABLED && (to.name === "account-settings" || to.name === "unified-state"
-      || to.name === "unified-authorize" || to.name === "unified-logout")) {
-      window.location.assign(new URL(to.fullPath, mainAuthOrigin()).href);
-      return false;
+    // 挂载前清除片段；主站只接收多人聊天室的流程标记，标记不授予入场权。
+    if (to.name === "tavern-invite" && (to.hash || Object.keys(to.query).length)) {
+      if (to.hash) captureTavernInvite(to.hash);
+      if (window.location.pathname === to.path) {
+        // 浏览器直接打开或仅切换片段时，立即改写当前历史条目而不是再插入一条。
+        window.history.replaceState(window.history.state, "", TAVERN_INVITE_PATH);
+      }
+      return { name: "tavern-invite", replace: true };
     }
-    if (to.meta.forumShell !== true && !(UNIFIED_AUTH_ENABLED && to.meta.unifiedFlow)) {
-      const destination = new URL(to.fullPath, SITE_LINKS.games);
-      window.location.replace(destination.href);
-      return false;
-    }
-  }
-  // 独立页面保留旧路由名，跳转时交还网关判断首页归属；只允许同源，原查询和片段随文档保留。
-  if (standalonePageFor(to.path.toLowerCase())) {
-    const target = new URL(to.fullPath, window.location.origin);
-    target.pathname = target.pathname.toLowerCase();
-    if (target.origin !== window.location.origin || target.pathname !== to.path.toLowerCase()) return false;
-    if (target.href === window.location.href) {
-      // 历史事件已改写地址栏。允许此次回退完成，避免 Vue Router 在刷新前撤销历史跳转。
-      if (!from.matched.length) return false;
-      window.location.reload();
+    const requiredAccess = to.meta.requiredAccess;
+    if (!requiredAccess) {
       return true;
     }
-    if (from.name === "unified-callback" || to.redirectedFrom) {
-      window.location.replace(target.href);
-    } else {
-      window.location.assign(target.href);
+
+    if (UNIFIED_AUTH_ENABLED) {
+      try {
+        if (!await ensureUnifiedForProtectedRoute()) return { name: "auth", query: { redirect: to.fullPath } };
+      } catch {
+        // 无法确认权威状态时不使用旧账号缓存；公开页面仍可进入，登录页提供可恢复的接续。
+        return { name: "auth", query: { redirect: to.fullPath, unified_error: "unavailable" } };
+      }
     }
-    return false;
-  }
-  // 站内跳转交接整份文档，让游戏使用自己的 Vue 和样式，同时保留当前域的存档。
-  const game = standaloneGameSlug(to.path.toLowerCase());
-  if (game) {
-    const target = new URL(to.fullPath, window.location.origin);
-    target.pathname = "/play/" + game;
-    if (target.origin === window.location.origin && target.href !== window.location.href) {
-      window.location.assign(target.href);
+
+    // 所有受保护论坛入口复用当前账号缓存；未登录时保留完整回跳地址。
+    const currentUser = await loadCurrentUserForRoute();
+    if (!currentUser) {
+      return { name: "auth", query: { redirect: to.fullPath } };
     }
-    return false;
-  }
-  // 挂载前清除片段；主站只接收多人聊天室的流程标记，标记不授予入场权。
-  if (to.name === "tavern-invite" && (to.hash || Object.keys(to.query).length)) {
-    if (to.hash) captureTavernInvite(to.hash);
-    if (window.location.pathname === to.path) {
-      // 浏览器直接打开或仅切换片段时，立即改写当前历史条目而不是再插入一条。
-      window.history.replaceState(window.history.state, "", TAVERN_INVITE_PATH);
+    if (requiredAccess === "admin" && !isAdmin(currentUser)) {
+      return accessDeniedRedirect(to, "admin");
     }
-    return { name: "tavern-invite", replace: true };
-  }
-  const requiredAccess = to.meta.requiredAccess;
-  if (!requiredAccess) {
+    if (requiredAccess === "moderation" && !canAccessModeration(currentUser)) {
+      return accessDeniedRedirect(to, "moderation");
+    }
     return true;
-  }
-
-  if (UNIFIED_AUTH_ENABLED) {
-    try {
-      if (!await ensureUnifiedForProtectedRoute()) return { name: "auth", query: { redirect: to.fullPath } };
-    } catch {
-      // 无法确认权威状态时不使用旧账号缓存；公开页面仍可进入，登录页提供可恢复的接续。
-      return { name: "auth", query: { redirect: to.fullPath, unified_error: "unavailable" } };
-    }
-  }
-
-  // 所有受保护论坛入口复用当前账号缓存；未登录时保留完整回跳地址。
-  const currentUser = await loadCurrentUserForRoute();
-  if (!currentUser) {
-    return { name: "auth", query: { redirect: to.fullPath } };
-  }
-  if (requiredAccess === "admin" && !isAdmin(currentUser)) {
-    return accessDeniedRedirect(to, "admin");
-  }
-  if (requiredAccess === "moderation" && !canAccessModeration(currentUser)) {
-    return accessDeniedRedirect(to, "moderation");
-  }
-  return true;
-});
+  });
+  return router;
+}
 
 async function loadCurrentUserForRoute(): Promise<UserPublic | null> {
   if (!hasAccessToken()) {
