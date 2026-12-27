@@ -12,11 +12,12 @@ const { outputFiles } = buildSync({
     "export { executePlan, planningPrompt } from './parallellines/actions/actionPlan'",
     "export { reapply, previousSteps } from './parallellines/actions/taskRevision'",
     "export { compareProducts } from './parallellines/actions/compareProducts'",
+    "export { localFileIntent, simplePdf } from './parallellines/actions/fileIntent'",
     "export { toolShortcuts } from './parallellines/shortcutCatalog'",
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts } = await import(
+const { executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, localFileIntent, simplePdf } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -85,8 +86,7 @@ test('即使含逐行步骤，旧摘要或已撤权书签也不能重放；收�
     ['lines'], ['filter', 1, 'title', 'include', ['内部编号甲']], ['extract', [['旧摘要', [1]]]],
   ], { sections: [['原行', 2], ['摘要', 3]] }), access, inputs)
   assert.equal(reapply(first.plan, { ...access, material: ['内部编号乙'] }, inputs), undefined)
-  const material = access.material[0]
-  const prior = previousSteps({ ...first, material, shareText: true })
+  const prior = previousSteps(first)
   const prompt = planningPrompt('保留筛选', { ...access, localOnly: true }, today, prior)
   assert.doesNotMatch(prompt, /内部编号甲|旧摘要/)
   assert.deepEqual(JSON.parse(prompt.split('\n').at(-1)).priorSteps, [['lines'], ['filter'], ['extract']])
@@ -123,4 +123,35 @@ test('未授权来源、非法步骤、引用或字段使整份计划失效', ()
   ]) {
     assert.throws(() => executePlan(raw, { ...available, material: ['唯一原行'] }, inputs), /invalid_action_plan/, raw)
   }
+})
+
+test('从当前与上轮文件要求提取关联字段和核对内容，不把附加限制或不同列名误作同名相等规则', () => {
+  assert.ok(simplePdf('把文件转pdf'))
+  for (const value of ['如何把文件转pdf', '不要转 PDF', '把文件转 PDF 并翻译', '转成两个 PDF']) {
+    assert.equal(simplePdf(value), false)
+  }
+  const pair = [{ name: 'a.csv' }, { name: 'b.xlsx' }]
+  const a = localFileIntent('按照项目编号核对总价是否一致', pair)
+  assert.equal(a.op, 'check')
+  assert.deepEqual(a.rules.keys, [['项目编号', '项目编号']])
+  const b = localFileIntent('改为核对数量和备注', pair, a)
+  assert.deepEqual(b.rules.keys, a.rules.keys)
+  assert.deepEqual(b.rules.values, [['数量', '数量'], ['备注', '备注']])
+  assert.equal(localFileIntent('按合同号核对金额，允许误差3元', pair), undefined)
+  assert.equal(localFileIntent('用第一份的编号对应第二份的单号，看看金额和实付对不对', pair), undefined)
+})
+
+test('追问可在前次成品中取一项，旧的私人结果不回传模型，也不能当新材料重算', () => {
+  const access = { ...available, bookmarks: true }
+  const last = executePlan(plan([['bookmarks']]), access, {
+    ...inputs, bookmarks: () => ['alpha', 'beta'].map(title => ({ title, url: 'https://private.test/' + title })),
+  })
+  const next = { ...available, previous: last.product.sections }
+  const query = planningPrompt('只留第二条', next, today, previousSteps(last))
+  assert.doesNotMatch(query, /private.test|alpha|beta/)
+  const user = executePlan(plan([['previous', 1, 2]]), next, inputs)
+  assert.deepEqual(user.product.sections[0].items.map(row => row.title), ['beta'])
+  assert.throws(() => executePlan(plan([['previous', 2]]), next, inputs))
+  assert.throws(() => executePlan(plan([['previous', 1, 3]]), next, inputs))
+  assert.equal(reapply(user.plan, next, inputs), undefined)
 })

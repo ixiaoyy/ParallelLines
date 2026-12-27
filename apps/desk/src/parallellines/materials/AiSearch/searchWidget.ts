@@ -24,6 +24,7 @@ import { parseFileTask } from './fileTask'
 import { miniAppIntent } from '../../mini-apps/intent'
 import { currentToolOwner } from '../../my-tools/workflowStorage'
 import { useCatalogRecommendations } from './useCatalogRecommendations'
+import { useConversationEntry } from '../../actions/useConversationEntry'
 
 import { DEFAULT_SHORTCUTS, useShortcutEditor, type AiShortcutItem } from './useShortcutEditor'
 
@@ -421,18 +422,11 @@ export default defineComponent({
       dismissFloatingPanels()
       inputRef.value?.focus()
     }
-    const task = ref<{ goal: string; owner: string }>()
-    // 用户明确选择执行时才切到任务；不把搜索、旧快捷项或附件静默升级成收费规划。
-    const openTask = () => {
-      if (!canUseDirectResult.value || aiPending.value || voiceDraft.value !== null || task.value) return
-      dismissFloatingPanels()
-      const owner = currentToolOwner()
-      if (!owner?.startsWith('account:') || !aiOwner()) {
-        aiLoginVisible.value = true
-        return
-      }
-      task.value = { goal: queryText.value.trim(), owner }
-    }
+    const { conversation, attach, drop, directFile, ask } = useConversationEntry(() => ({
+      text: queryText.value, image: screenshotFile.value,
+      enabled: props.element?.i !== 'preview-only' && activeMode.value === 'ai' && !followUp.value &&
+        !aiPending.value && !ocrBusy.value && !preparingImage.value && !listening.value && voiceDraft.value === null,
+    }), dismissFloatingPanels)
     watch(queryText, text => {
       clearDirectResult()
       activeResultIndex.value = -1
@@ -489,6 +483,7 @@ export default defineComponent({
         mediaStatus.value = '登录状态已变化，请重新添加截图'
         return
       }
+      if (overridePrompt === undefined && !explicitEngine && directFile()) return
       // 转文档是本机文件操作，放在带附件的计费看图分支之前。
       if (overridePrompt === undefined && documentPrompt.value) {
         clearDirectResult()
@@ -574,6 +569,8 @@ export default defineComponent({
       }
 
       if (activeMode.value === 'ai') {
+        // 普通对话和工具判断共用一次模型请求，不先调分类模型，也不重放既有付费或附件请求。
+        if (overridePrompt === undefined && !explicitEngine && !screenshotFile.value && !hasSpeechDraft && ask()) return
         void runAi(text, screenshotText)
         return
       }
@@ -692,7 +689,7 @@ export default defineComponent({
 
     return {
       engines: ENGINES,
-      task, openTask, canUseDirectResult,
+      conversation, attach, drop, canUseDirectResult,
       searchContent,
       shortcutBar,
       inputRef,
