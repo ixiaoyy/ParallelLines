@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    # 单款游戏和独立浏览器应用分别交付，不能取消同一主干正在构建的主站或 Desk。
+    # 独立应用的专属输入不能取消主站构建；图标、共享依赖和编排文件仍参与主站判定。
     paths-ignore:
       - 'apps/games/**'
       - 'apps/catalog/**'
@@ -16,6 +16,17 @@ on:
       - 'apps/wish-tree/utils/inviteIdentity.ts'
       - 'apps/wish-tree/utils/music.ts'
       - 'apps/browser-site/**'
+      - 'apps/desk/**'
+      - 'apps/admin/**'
+      - 'apps/web/management/**'
+      - 'apps/web/vite.admin.config.ts'
+      - '.github/actions/build-admin/**'
+      - '.github/workflows/admin-web.yml'
+      - '.github/scripts/plan_admin_release.py'
+      - '.github/workflows/desk-ops.yml'
+      - '.github/scripts/desk_switch.sh'
+      - '.github/scripts/plan_desk_release.py'
+      - '.github/scripts/read_desk_release.sh'
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -34,7 +45,6 @@ jobs:
       frontend: ${{ steps.plan.outputs.check_frontend }}
       workflow: ${{ steps.plan.outputs.check_workflow }}
       web: ${{ steps.plan.outputs.frontend }}
-      admin: ${{ steps.plan.outputs.admin }}
       compose: ${{ steps.plan.outputs.compose }}
       pipeline: ${{ steps.filter.outputs.pipeline == 'true' || steps.base.outputs.full == 'true' }}
     steps:
@@ -88,19 +98,6 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
               - '.dockerignore'
-            admin:
-              - 'apps/admin/src/**'
-              - 'apps/admin/index.html'
-              - 'apps/admin/package.json'
-              - 'apps/admin/nginx.conf'
-              - 'apps/admin/tsconfig.json'
-              - 'apps/web/**'
-              - 'package.json'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - '.dockerignore'
-              - '.github/actions/build-admin/**'
-              - '.github/workflows/ci.yml'
             repair:
               - '.github/scripts/deploy_artifacts.py'
               - '.github/scripts/release_preflight.py'
@@ -125,7 +122,6 @@ jobs:
         id: plan
         env:
           BEFORE_SHA: ${{ github.event.before }}
-          ADMIN_CHANGED: ${{ steps.filter.outputs.admin || 'false' }}
           REPAIR_ARTIFACTS: ${{ steps.filter.outputs.repair || 'false' }}
           VITE_ADMIN_SITE_ENABLED: ${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}
           VITE_UNIFIED_AUTH_ENABLED: ${{ vars.VITE_UNIFIED_AUTH_ENABLED || 'false' }}
@@ -138,7 +134,7 @@ jobs:
           CHECK_BACKEND: ${{ steps.filter.outputs.backend || 'false' }}
           CHECK_FRONTEND: ${{ steps.filter.outputs.frontend || 'false' }}
           CHECK_WORKFLOW: ${{ steps.filter.outputs.workflow || 'false' }}
-        run: python3 .github/scripts/deploy_artifacts.py plan --detect-inputs --output "$RUNNER_TEMP/parallellines-ci/deploy-plan.json" --github-output "$GITHUB_OUTPUT"
+        run: python3 .github/scripts/deploy_artifacts.py plan --detect-inputs --platform-only --output "$RUNNER_TEMP/parallellines-ci/deploy-plan.json" --github-output "$GITHUB_OUTPUT"
       - name: Publish main-push scope for the matching Deploy run
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
@@ -212,26 +208,6 @@ jobs:
         run: uv run pytest -q
       - name: OpenAPI snapshot
         run: uv run python scripts/export_openapi.py --check
-
-  admin:
-    name: Build standalone admin
-    needs: changes
-    if: needs.changes.outputs.admin == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/build-admin
-      - name: Publish only the matching main-push admin archive
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: parallellines-admin-web-${{ github.sha }}
-          path: ${{ runner.temp }}/parallellines-admin-web-image/
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
-          overwrite: true
 
   frontend:
     name: ${{ github.event_name == 'pull_request' && 'Frontend lint typecheck build' || 'Build frontend images' }}

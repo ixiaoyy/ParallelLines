@@ -1,0 +1,244 @@
+name: Admin Web
+
+on:
+  pull_request:
+    paths: &sources
+      - 'apps/admin/**'
+      - 'apps/web/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.dockerignore'
+      - '.github/actions/build-admin/**'
+      - '.github/workflows/admin-web.yml'
+      - '.github/scripts/plan_admin_release.py'
+      - '.github/scripts/admin_release.py'
+      - '.github/scripts/deploy_artifacts.py'
+      - '.github/scripts/frontend_images.py'
+  push:
+    branches: [main]
+    paths: *sources
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: build 仅准备制品，不开站；其余操作只针对已登记的后台
+        type: choice
+        options: [build, publish, rollback, recover]
+        default: build
+        required: true
+      expected:
+        description: 手动发布、回退或恢复时必填当前登记的 40 位提交号
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  OPERATION: ${{ inputs.operation || 'publish' }}
+  EXPECTED: ${{ inputs.expected }}
+  DEPLOY_SHA: ${{ github.sha }}
+  SOURCE_RUN_ID: ${{ github.run_id }}
+
+jobs:
+  candidate:
+    if: github.event_name == 'pull_request' || (github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Select only management center inputs
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          OPERATION: ${{ inputs.operation }}
+          EXPECTED: ${{ inputs.expected }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            python3 -B .github/scripts/plan_admin_release.py --before "$BEFORE" --target "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$OPERATION" = build ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
+            case "$OPERATION" in
+              publish) echo "build=true" >> "$GITHUB_OUTPUT" ;;
+              rollback|recover) echo "build=false" >> "$GITHUB_OUTPUT" ;;
+              *) exit 1 ;;
+            esac
+          fi
+      - uses: ./.github/actions/build-admin
+        if: steps.plan.outputs.build == 'true'
+      - name: Retain the exact admin image and receipt
+        if: github.event_name != 'pull_request' && steps.plan.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: parallellines-admin-web-${{ github.sha }}
+          path: ${{ runner.temp }}/parallellines-admin-web-image/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+
+  # 等待不占生产写队列；入队后再核对一次实际前像和依赖，防止排队期间版本改变。
+  dependencies:
+    needs: candidate
+    if: >-
+      github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && needs.candidate.outputs.build == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.operation != 'build'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 29
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.OPERATION == 'publish'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - &admin_connection
+        name: Pin the deployment host
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_JOB" = dependencies ] && [ "$OPERATION" != publish ]; then exit 0; fi
+          work="$RUNNER_TEMP/admin-ssh"
+          mkdir -m 700 "$work"
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key"
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$work/hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$work/hosts" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+      - &admin_gate
+        name: Require the matching administration and platform versions
+        id: check
+        if: env.OPERATION == 'publish'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/admin-ssh"
+          remote=(ssh -T -p "${DEPLOY_PORT:-22}" -i "$work/key" -o BatchMode=yes -o IdentitiesOnly=yes
+            -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519
+            -o UserKnownHostsFile="$work/hosts" "$DEPLOY_USER@$DEPLOY_HOST")
+          # 只读取后续提交的目录差异；使用本次候选的脚本和回执规则。
+          timeout 120 git fetch --quiet --no-tags --filter=blob:none origin refs/heads/main
+          timeout 60 "${remote[@]}" 'sudo -n python3 -B - release-state --admin-only --repo /opt/parallellines' \
+            < .github/scripts/deploy_artifacts.py > "$work/admin"
+          planner=(python3 -B .github/scripts/plan_admin_release.py --state "$work/admin" --expected "$EXPECTED"
+            --target "$DEPLOY_SHA" --latest "$(git rev-parse FETCH_HEAD)")
+          plan="$("${planner[@]}")"
+          if [ "$plan" = pending ]; then
+            # 最多等 20 分钟；实际切换任务不在生产队列中等待主站，依赖不符就保留制品停止。
+            deadline=$((SECONDS + 1200))
+            for attempt in {1..61}; do
+              timeout 60 "${remote[@]}" 'sudo -n python3 -B - release-state --platform-only --repo /opt/parallellines' \
+                < .github/scripts/deploy_artifacts.py > "$work/platform"
+              plan="$("${planner[@]}" --platform "$work/platform")"
+              if [ "$plan" != pending ]; then break; fi
+              if [ "$GITHUB_JOB" != dependencies ] || (( SECONDS + 20 >= deadline || attempt == 61 )); then
+                echo "::error::Backend or Compose receipt is not ready; retain this admin artifact and retry after the platform release."
+                exit 1
+              fi
+              sleep 20
+            done
+          fi
+          case "$plan" in
+            disabled|unchanged|superseded) echo "admin=$plan"; exit 0 ;;
+          esac
+          [[ "$plan" =~ ^[0-9a-f]{40}$ ]]
+          echo "before=$plan" >> "$GITHUB_OUTPUT"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - &admin_cleanup
+        name: Clean temporary transport files
+        if: always()
+        run: |
+          work="$RUNNER_TEMP/admin-ssh"
+          if [ -d "$work" ]; then
+            rm -f -- "$work/key" "$work/hosts" "$work/admin" "$work/platform"
+            rmdir "$work"
+          fi
+
+  release:
+    needs: dependencies
+    if: >-
+      github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' &&
+      (needs.dependencies.outputs.ready == 'true' ||
+       (github.event_name == 'workflow_dispatch' && (inputs.operation == 'rollback' || inputs.operation == 'recover')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+        if: env.OPERATION == 'publish'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Download the exact admin image from this run
+        if: env.OPERATION == 'publish'
+        uses: actions/download-artifact@v4
+        with:
+          name: parallellines-admin-web-${{ github.sha }}
+          path: ${{ runner.temp }}/parallellines-admin-web-image
+      - name: Verify admin artifact before production changes
+        id: image
+        if: env.OPERATION == 'publish'
+        run: |
+          set -euo pipefail
+          identity="$(python3 -B .github/scripts/deploy_artifacts.py verify-admin \
+            --directory "$RUNNER_TEMP/parallellines-admin-web-image" --sha "$DEPLOY_SHA" --run-id "$SOURCE_RUN_ID")"
+          read -r archive config <<<"$identity"
+          [[ "$archive" =~ ^[0-9a-f]{64}$ && "$config" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "config=$config" >> "$GITHUB_OUTPUT"
+      - *admin_connection
+      - *admin_gate
+      - name: Release only the enabled management center
+        if: env.OPERATION != 'publish' || steps.check.outputs.ready == 'true'
+        timeout-minutes: 24
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          ADMIN_BEFORE: ${{ steps.check.outputs.before }}
+          ARCHIVE: ${{ steps.image.outputs.archive }}
+          CONFIG: ${{ steps.image.outputs.config }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/admin-ssh"
+          remote=(ssh -T -p "${DEPLOY_PORT:-22}" -i "$work/key" -o BatchMode=yes -o IdentitiesOnly=yes
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519
+            -o UserKnownHostsFile="$work/hosts" "$DEPLOY_USER@$DEPLOY_HOST")
+          case "$OPERATION" in
+            rollback|recover)
+              [[ "$GITHUB_EVENT_NAME" = workflow_dispatch && "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
+              timeout 600 "${remote[@]}" \
+                "cd /opt/parallellines && sudo -n python3 -B .github/scripts/admin_release.py $OPERATION --expected $EXPECTED"
+              exit 0 ;;
+            publish) ;;
+            *) exit 1 ;;
+          esac
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$ADMIN_BEFORE" =~ ^[0-9a-f]{40}$ && "$ARCHIVE" =~ ^[0-9a-f]{64}$ && "$CONFIG" =~ ^sha256:[0-9a-f]{64}$ ]]
+          # 使用现网已有的切换协议；锁内再次核对登记标签，不更新生产工作树。
+          timeout 1350 "${remote[@]}" \
+            "cd /opt/parallellines && sudo -n python3 -B .github/scripts/admin_release.py update --expected $ADMIN_BEFORE --revision $DEPLOY_SHA --run-id $SOURCE_RUN_ID --archive-sha256 $ARCHIVE --config-digest $CONFIG" \
+            < "$RUNNER_TEMP/parallellines-admin-web-image/parallellines-admin-web-$DEPLOY_SHA.tar.gz"
+      - *admin_cleanup

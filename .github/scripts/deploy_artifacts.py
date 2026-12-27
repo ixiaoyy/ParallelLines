@@ -17,7 +17,8 @@ import time
 # CI 和累计补发使用同一份后台输入清单；不把论坛帖子、前台游戏及文档当成后台资源。
 ADMIN_PATHS = (
     "apps/admin/src", "apps/admin/index.html", "apps/admin/nginx.conf", "apps/admin/package.json",
-    "apps/admin/tsconfig.json", "apps/web/management", "apps/web/vite.admin.config.ts",
+    "apps/admin/tsconfig.json", ".github/actions/build-admin",
+    "apps/web/management", "apps/web/vite.admin.config.ts",
     "apps/web/package.json", "apps/web/tsconfig.json", "apps/web/Dockerfile.prebuilt",
     "apps/web/public/logo-lines-mark.png", "apps/web/public/favicon.svg",
     "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore",
@@ -95,19 +96,20 @@ def outputs(path: Path, values: dict) -> None:
             stream.write(f"{key}={text}\n")
 
 
-def make_plan(env: dict) -> dict:
-    """保留原 push 的范围；手动发布和不可用基线明确按全范围处理。"""
+def make_plan(env: dict, *, platform_only: bool = False) -> dict:
+    """按交付责任生成计划；独立后台模式下手动全量也只覆盖主站四组件。"""
     event = env["GITHUB_EVENT_NAME"]
     full = event == "workflow_dispatch" or flag(env.get("FULL_SCOPE", "false"))
     before = env.get("BEFORE_SHA", "")
     if before:
         revision(before)
+    components = tuple(RELEASE_PATHS) if platform_only else (*RELEASE_PATHS, "admin")
     scopes = {name: full or flag(env.get(f"{name.upper()}_CHANGED", "false"))
-              for name in (*RELEASE_PATHS, "admin")}
+              for name in components}
     checks = {name: full or flag(env.get(f"CHECK_{name.upper()}", "false"))
               for name in ("backend", "frontend", "workflow")}
     return {
-        "schema": 2, "revision": revision(env["GITHUB_SHA"]),
+        "schema": 3 if platform_only else 2, "revision": revision(env["GITHUB_SHA"]),
         "admin_redirects": flag(env.get("VITE_ADMIN_SITE_ENABLED", "false")),
         "repository": env["GITHUB_REPOSITORY"], "run_id": str(env["GITHUB_RUN_ID"]),
         "event": event, "ref": env["GITHUB_REF"], "before": before,
@@ -118,15 +120,15 @@ def make_plan(env: dict) -> dict:
 def validate_plan(plan: dict, sha: str, repository: str, run_id: str, event: str) -> dict:
     """自动链只接受对应本仓 main push；手动入口不依赖历史 CI 产物。"""
     schema = plan.get("schema")
-    if (type(schema) is not int or schema not in (1, 2) or plan.get("revision") != revision(sha)
+    if (type(schema) is not int or schema not in (1, 2, 3) or plan.get("revision") != revision(sha)
             or plan.get("repository") != repository or plan.get("run_id") != str(run_id)):
         raise ValueError("deploy_plan_identity_mismatch")
     wanted = "push" if event == "workflow_run" else "workflow_dispatch"
     if plan.get("event") != wanted or (wanted == "push" and plan.get("ref") != "refs/heads/main"):
         raise ValueError("deploy_plan_not_trusted_main_push")
     scopes = plan.get("scopes", {})
-    # 旧四组件交接只允许未开站的历史版本。不能把新版中缺失的范围当作 false。
-    if schema == 2 and type(plan.get("admin_redirects")) is not bool:
+    # 旧版 1 只用于未开站的历史版本。新版 3 保留网关构建开关，不接受后台交付范围。
+    if schema in (2, 3) and type(plan.get("admin_redirects")) is not bool:
         raise ValueError("deploy_plan_admin_redirect_invalid")
     required = {*RELEASE_PATHS, "admin"} if schema == 2 else set(RELEASE_PATHS)
     if not isinstance(scopes, dict) or set(scopes) != required:
@@ -151,9 +153,11 @@ def reconcile_scopes(plan: dict, state: dict, changed: Callable[[str, str, str],
         component: before is None or changed(component, revision(before), target)
         for component, before in revisions.items()
     }
-    # 未开站不消费后台制品；已开站只比较实际版本，不能因同一推送还包含主站改动而跳过补发。
+    # 新主站计划只核对后台登记和配方，不比较后台业务版本。旧联合计划仍须检查缺失制品。
     base = state.get("admin_revision")
-    scopes["admin"] = base is not None and changed("admin", revision(base), target)
+    scopes["admin"] = (
+        plan.get("schema") != 3 and base is not None and changed("admin", revision(base), target)
+    )
     if scopes["admin"] and not plan["scopes"].get("admin", False):
         raise ValueError("deploy_pending_admin_artifact")
     checks = plan.get("checks", {})
@@ -377,8 +381,8 @@ def services_for(component: str, forum_enabled: bool) -> tuple:
     return services + ("forum-web",) if component == "frontend" and forum_enabled else services
 
 
-def release_snapshot(repo: Path) -> dict:
-    """返回可用于净差比较的成功版本；独立发布或回滚导致前像变化时停止自动切换。"""
+def release_snapshot(repo: Path, *, platform_only: bool = False) -> dict:
+    """核实主站四组件在用版本；旧联合入口还要比对管理端实例和健康。"""
     entries = read_release_state(repo)
     forum = (repo / ".deployment/forum-enabled").exists()
     live = running_release_containers() if any(entries.values()) else {}
@@ -393,8 +397,22 @@ def release_snapshot(repo: Path) -> dict:
                     or backend_runtime(expected) != entry["runtime_v1"]):
                 raise ValueError(f"deploy_baseline_drift:{component}")
         revisions[component] = entry["revision"]
-    return {"schema": 1, "revisions": revisions, "forum_enabled": forum, **admin_snapshot(repo, live),
+    if platform_only:
+        # 增量交接允许后台独立换版；全栈重建前在锁内另用 --admin-only 校验实际身份。
+        current, _ = read_admin_state(repo)
+        if not current and live.get("admin-web"):
+            raise ValueError("deploy_baseline_drift:admin")
+        admin = {"admin_revision": current["IMAGE_TAG"] if current else None,
+                 "admin_redirects": (repo / ADMIN_REDIRECTS).is_file()}
+    else:
+        admin = admin_snapshot(repo, live)
+    return {"schema": 1, "revisions": revisions, "forum_enabled": forum, **admin,
             "host_runner": installed_host_runner(HOST_RUNNER_TARGET)}
+
+
+def platform_release_state(repo: Path) -> dict:
+    """供主站预检按已安装脚本的能力读取四组件回执，不要求旧主机预先更新。"""
+    return release_snapshot(repo, platform_only=True)
 
 
 def record_release(repo: Path, components: list[str], target: str | None) -> None:
@@ -544,7 +562,11 @@ def main() -> None:
     resolve.add_argument("--github-output", type=Path, required=True)
     snapshot = commands.add_parser("release-state")
     snapshot.add_argument("--repo", type=Path, required=True)
-    snapshot.add_argument("--admin-only", action="store_true")
+    mode = snapshot.add_mutually_exclusive_group()
+    mode.add_argument("--admin-only", action="store_true")
+    mode.add_argument("--platform-only", action="store_true")
+    for entry in (plan, resolve):
+        entry.add_argument("--platform-only", action="store_true")
     snapshot.add_argument("--expect-redirects", choices=["true", "false"])
     commands.add_parser("admin-tag")
     snapshot.add_argument("--validate-only", action="store_true", help="Validate the receipt without querying Docker.")
@@ -576,18 +598,19 @@ def main() -> None:
                         "export-admin", "verify-admin"}:
         import frontend_images as images
     if args.command == "plan":
-        value = make_plan(os.environ)
+        value = make_plan(os.environ, platform_only=args.platform_only)
         # 主分支只按有效 Git 差异构建。PR 不需要生产基线，按 CI 的路径筛选运行检查。
         if args.detect_inputs and value["event"] == "push" and not value["full_scope"]:
             scopes = value["scopes"]
-            scopes["admin"] = changed_since_release("admin", value["before"], value["revision"])
+            if not args.platform_only:
+                scopes["admin"] = changed_since_release("admin", value["before"], value["revision"])
             # CI 仍对全部 API 路径标记检查；只收窄本次实际需要交付的镜像。
             if scopes["backend"]:
                 scopes["backend"] = changed_since_release("backend", value["before"], value["revision"])
-            # 管理中心共用接口的适配器在 apps/web 下；它本身不要求构建原站及圈子。
             if scopes["nginx"]:
                 scopes["nginx"] = changed_since_release("nginx", value["before"], value["revision"])
-            if scopes["admin"] and scopes["frontend"] and not flag(os.environ.get("REPAIR_ARTIFACTS", "false")):
+            # 后台适配器位于 Web 内。修复工具允许准备补发制品，但切换仍须按在用版本核对净差。
+            if scopes["frontend"] and not flag(os.environ.get("REPAIR_ARTIFACTS", "false")):
                 scopes["frontend"] = changed_since_release("frontend", value["before"], value["revision"])
         if value["admin_redirects"] and not flag(os.environ.get("VITE_UNIFIED_AUTH_ENABLED", "false")):
             raise ValueError("admin_redirect_requires_unified_login")
@@ -600,6 +623,8 @@ def main() -> None:
         event = os.environ["GITHUB_EVENT_NAME"]
         scopes = validate_plan(value, os.environ["DEPLOY_SHA"], os.environ["GITHUB_REPOSITORY"],
                                os.environ["SOURCE_RUN_ID"], event)
+        if args.platform_only and value["schema"] != 3:
+            raise ValueError("independent_admin_requires_platform_plan")
         forum_enabled = False
         state = {}
         host_runner = event == "workflow_dispatch"
@@ -615,7 +640,7 @@ def main() -> None:
             if args.release_state:
                 state = json.loads(args.release_state.read_text(encoding="utf-8"))
             base = state.get("admin_revision")
-            scopes["admin"] = base is not None and revision(base) != value["revision"]
+            scopes["admin"] = value["schema"] != 3 and base is not None and revision(base) != value["revision"]
         if value["schema"] == 1 and (state.get("admin_revision") or value.get("admin_redirects")):
             raise ValueError("admin_requires_current_deploy_plan")
         # 发现已启用站点的挂载或路由变化，要求先由相应运维入口确认，不能顺带重建 API 或网关。
@@ -649,7 +674,9 @@ def main() -> None:
                 parser.exit(1, "deploy_release_state_invalid_or_unreadable: preserve the receipt and see "
                                "docs/PERFORMANCE.md#累计发布与补发 before retrying.\n")
         else:
-            state = admin_snapshot(args.repo) if args.admin_only else release_snapshot(args.repo)
+            state = admin_snapshot(args.repo) if args.admin_only else release_snapshot(
+                args.repo, platform_only=args.platform_only
+            )
             if state["admin_revision"]:
                 state["admin_recipes"] = admin_recipes(args.repo, state["admin_redirects"])
             print(json.dumps(state))

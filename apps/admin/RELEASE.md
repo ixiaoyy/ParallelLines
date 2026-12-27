@@ -4,19 +4,19 @@
 
 ## 1. 哪些改动会发布
 
-| 变更 | CI 交付 | Deploy 在已登记环境的行为 |
-|---|---|---|
-| 仅 `apps/admin/src`、管理站入口、静态配置、专用构建配置或 Web 下的管理适配入口 | 只构建后台 | 仅替换 `admin-web`，不重置共享工作树、不重建原站、API、worker 或网关 |
-| 共享登录、后台复用的业务模块、通用组件、图标、锁文件或运行时镜像基础 | 构建受影响的后台和原 Web 产物 | 分别比对各自生效版本；独立游戏站仍按原渠道交付，不替它切换入口 |
-| 只改前台游戏、帖子等非后台输入 | 不要求后台镜像 | 不影响当前后台版本 |
-| 域名、挂载、后台 API 来源、旧站跳转配方 | 不通过镜像发布代替配置变更 | 已启用的配方与目标不一致时先停，需单独核准并完成配置交接 |
-| 仅后台说明文档 | 不构建镜像 | 仍要检查是否有前次未完成的组件 |
+[Admin Web](../../.github/workflows/admin-web.yml) 单独选择后台输入，复用[原构建动作](../../.github/actions/build-admin/action.yml)、[制品与回执](../../.github/scripts/deploy_artifacts.py)和[主机切换入口](../../.github/scripts/admin_release.py)。主站 CI 和 Deploy 不再拥有后台换版权；首次登记、主站旧地址跳转和后台版本分别管理。
 
-- 入口：[CI](../../.github/workflows/ci.yml) → [构建动作](../../.github/actions/build-admin/action.yml) → [交接与基线](../../.github/scripts/deploy_artifacts.py) → [Deploy](../../.github/workflows/deploy.yml) → [后台切换](../../.github/scripts/admin_release.py)。
-- `ADMIN_PATHS` 同时用于主分支构建和实际版本净差。新增跨目录依赖应同时更新该清单和范围测试。合并请求保留检查，不上传生产产物；直接推送只做所需构建和交付核验。CI 不连生产。比较基线不可用时按原完整范围处理。
-- 发布计划使用 `schema=2`，含 `admin` 和前端编译时的 `admin_redirects`。未开站环境可读旧四组件计划；原 `.deployment/ci-release-state.json` 的格式不变。未启用后台不消费后台镜像、不要求后台证书，不能因推送或手动全栈操作首次开站。
-- 产物 `parallellines-admin-web-<完整提交号>` 保留 14 天。CI 从同一份 `apps/admin/dist` 和 `apps/admin/nginx.conf` 封装 Linux amd64 运行镜像，只带提交标签。交接核对仓库、来源运行号、版本、归档摘要、原始镜像配置、平台及文件层；不借用 Web 或圈子镜像，不打 `latest`。主站和圈子的原交接方式仍保留。
-- 若累计差异需要后台，而本次提交没有对应制品，停止并保留原版本。不得拿历史任务制品替代、把手动全栈发布当作后台重试、或在生产机重新编译前端。手动全栈入口仍是显式的全栈操作，不是只发后台。
+| 变更 | 构建与交接 |
+| --- | --- |
+| 仅 `apps/admin/src`、管理站入口、静态配置、`apps/web/management`、`apps/web/vite.admin.config.ts` 或后台构建动作 | 构建后台，已登记时只替换 `admin-web`。不重置共享工作树，不重建 Web、API、worker 或网关。 |
+| 共享登录、业务适配器使用的 SDK、组件、品牌资源、锁文件或镜像基础 | 各受影响应用按自己输入选版。目录与阅读端的后台合同仍分别使用 `apps/web/src/features/catalog` 和 `apps/web/src/features/dongjing`，不导入它们的页面。 |
+| 后台与 API 或 Compose 同时变化 | 后台可独立构建，待实际平台回执就绪后才可切换。域名、挂载、后台 API 来源、跳转配方不属于镜像发布，已登记配方不一致时停止。 |
+| 仅前台游戏、非后台页面或后台文档 | 主干推送不因这些差异交付后台镜像。未开站环境只有制品，不替代首次登记。 |
+
+- [选择器](../../.github/scripts/plan_admin_release.py)复用 `ADMIN_PATHS`，分别比较本次推送和已登记后台的累计输入差异。新增跨目录依赖须同步更新该清单、工作流路径和范围测试。无法定位推送前像时构建供核对，不放宽实际发布条件。合并请求保留检查，不传生产制品。
+- 产物 `parallellines-admin-web-<完整提交号>` 保留 14 天。只从同一份 `apps/admin/dist` 和 `apps/admin/nginx.conf` 封装 Linux amd64 镜像，不打 `latest`。后台入口增加 `meta[name="admin-revision"]`，值为对应 40 位提交号，便于对照深链与回执；本地开发和恢复旧版不要求这个标记。归档还须核对来源运行号、提交、摘要、镜像配置、平台及文件层。
+- 等待任务不占生产写队列。若从在用后台到目标的后端或 Compose 输入有变，按主站相同范围比对实际登记版本的内容，不要求无关提交号一致。最多 61 次检查，间隔 20 秒，约 20 分钟停止等待。超时、依赖不兼容或无法确认时任务失败并保留制品；不得补发全站。仅切换任务进入 `deploy-production` 队列，入队后再核对前像、配方、最新主干和依赖，不在队列内等主站。
+- 手动 `build` 只保留制品。`publish`、`rollback`、`recover` 均须给出 `expected`，即实际登记的完整在用提交号。自动发布遇到更新的后台输入时跳过旧候选；手动传入过期前像或已被取代的发布目标时停止。依赖就绪后可重试同次运行的失败任务，或经授权对当前主干重新发起 `publish`；不借用其他运行的制品。
 
 ## 2. 首次接入与旧入口切换是两件事
 
@@ -41,7 +41,7 @@
 | 入口 | 条件与结果 |
 |---|---|
 | `deploy_artifacts.py release-state --repo /opt/parallellines --admin-only` | 授权只读核对；输出后台版本及跳转状态，不读取密钥或完整容器环境 |
-| `admin_release.py update` | 仅由受信 Deploy 传入同次 CI 归档和校验参数。锁外接收，锁内重核当前版本、旧镜像与新镜像。仅对 `admin-web` 执行不带依赖、不构建、不拉取的切换 |
+| `admin_release.py update` | 仅由受信 Admin Web 传入同次运行的归档和校验参数。锁外接收，锁内重核当前版本、旧镜像与新镜像。仅对 `admin-web` 执行不带依赖、不构建、不拉取的切换 |
 | `admin_release.py rollback --expected <当前登记提交号>` | 需单独授权。拒绝过时预期或没有上一版。核实上一个本机镜像，再切回并重新验收；可处理当前容器不健康的情况 |
 | `admin_release.py recover --expected <当前登记提交号>` | 需单独授权。发布中断或回退结果不确定时按仍在盘上的成功记录恢复。不把身份未知的实例认定为新成功版本 |
 

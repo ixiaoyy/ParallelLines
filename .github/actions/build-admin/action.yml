@@ -21,6 +21,22 @@ runs:
       env:
         VITE_STATIC_ASSET_BASE_URL: https://img.pingxingxian.space/static/web
       run: pnpm build:admin
+    - name: Mark the verified admin revision
+      if: github.event_name != 'pull_request'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # 只改本次产物；本地开发和旧版回退均不依赖这个新标记。
+        python3 -B - <<'PY'
+        import os, re
+        from pathlib import Path
+        revision = os.environ["GITHUB_SHA"]
+        file = Path("apps/admin/dist/index.html")
+        text = file.read_text(encoding="utf-8")
+        if not re.fullmatch("[0-9a-f]{40}", revision) or text.count("</head>") != 1 or 'name="admin-revision"' in text:
+            raise SystemExit("invalid admin entry or revision")
+        file.write_text(text.replace("</head>", f'<meta name="admin-revision" content="{revision}"></head>'), encoding="utf-8")
+        PY
     - name: Prepare the exact admin dist
       if: github.event_name != 'pull_request'
       shell: bash

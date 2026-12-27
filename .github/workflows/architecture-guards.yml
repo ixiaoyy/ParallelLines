@@ -27,7 +27,7 @@ jobs:
       matrix:
         include:
           - scope: main
-            workflows: deploy desk-ops community-ops unified-login-ops
+            workflows: deploy desk-ops admin-web community-ops unified-login-ops
           - scope: services
             workflows: chat-ops gateway-web tavern-deploy entertainment-ops
           - scope: tools
@@ -48,7 +48,13 @@ jobs:
           for name in $WORKFLOWS; do
             file=".github/workflows/$name.yml"
             echo "Checking $file"
-            yq -o=json '.concurrency' "$file" | jq -e --arg write_group "'deploy-production'" '
+            # 独立构建不占用生产队列；只在真正写入的任务上要求同一把锁。
+            case "$name" in
+              desk-ops) guard=.jobs.switch.concurrency ;;
+              admin-web) guard=.jobs.release.concurrency ;;
+              *) guard=.concurrency ;;
+            esac
+            yq -o=json "$guard" "$file" | jq -e --arg write_group "'deploy-production'" '
               .queue == "max" and .["cancel-in-progress"] == false and
               (.group == "deploy-production" or (.group | contains($write_group)))
             ' >/dev/null

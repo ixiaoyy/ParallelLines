@@ -20,6 +20,7 @@
         "build-ai-rollback.yml",
         "community-ops.yml",
         "desk-ops.yml",
+        "admin-web.yml",
         "gateway-web.yml",
         "component-images.yml"
       ],
@@ -38,6 +39,8 @@
         "deploy_artifacts.py",
         "frontend_images.py",
         "measure_desk_home.sh",
+        "desk_switch.sh",
+        "plan_admin_release.py",
         "plan_desk_release.py",
         "read_desk_release.sh",
         "release_preflight.py",

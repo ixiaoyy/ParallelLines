@@ -46,6 +46,10 @@ health=$(sudo -n docker inspect --format '{{.State.Health.Status}}' "$container"
 is_sha "$actual" || exit 1
 if [ "$health" = healthy ] && [ "$actual" = "$revision" ] &&
    { [ "$candidate" != "$revision" ] || [ "$previous" != "$revision" ]; }; then
+  # 相同版本标签不代表同一镜像；读取时也要确认已登记的不可变版本。
+  image=$(sudo -n docker inspect --format '{{.Image}}' "$container")
+  pinned=$(sudo -n docker image inspect --format '{{.Id}}' "parallellines-desk-web:$actual")
+  [ -n "$image" ] && [ "$image" = "$pinned" ] || exit 1
   printf '%s\n' "$actual"
 elif [ -n "$candidate" ]; then
   # The original, or a previously interrupted candidate, may still be running.

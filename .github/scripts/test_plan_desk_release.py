@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
+import main_release_current
 import plan_desk_release as plan
 
 
@@ -45,6 +46,21 @@ class DeskReleasePlanTests(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", target)
         self.assertTrue(plan.needs_deploy(target, self.live, True))
 
+    def test_independent_push_does_not_discard_in_flight_main_or_desk(self):
+        ci = Path(__file__).resolve().parents[1] / "workflows/ci.yml"
+        target = self.commit(".github/workflows/ci.yml", ci.read_text(encoding="utf-8"))
+        desk = self.commit("apps/desk/index.txt", "new release")
+        self.assertTrue(main_release_current.is_current(target, desk))
+        api = self.commit("apps/api/handler.py", "changed")
+        self.git("update-ref", "refs/remotes/origin/main", api)
+        self.assertFalse(main_release_current.is_current(target, api))
+        self.assertTrue(plan.needs_deploy(desk, self.live, True))
+        brand = self.commit("apps/web/public/favicon.png", "shared input")
+        self.git("update-ref", "refs/remotes/origin/main", brand)
+        self.assertFalse(plan.needs_deploy(desk, self.live, True))
+        self.assertTrue(plan.needs_deploy(brand, desk, True))
+        self.assertFalse(main_release_current.is_current(api, brand))
+
     def test_docker_context_changes_are_released(self):
         target = self.commit(".dockerignore", "tmp/")
         self.git("update-ref", "refs/remotes/origin/main", target)
@@ -68,6 +84,26 @@ class DeskReleasePlanTests(unittest.TestCase):
             plan.needs_deploy(self.backend, other, True)
         with self.assertRaises(subprocess.CalledProcessError):
             plan.needs_deploy(self.backend, f"pending:{self.live}:{other}", True)
+
+    def test_operator_change_cannot_replay_an_old_desk_switch(self):
+        newer = self.commit(".github/scripts/desk_switch.sh", "updated operator")
+        self.git("update-ref", "refs/remotes/origin/main", newer)
+        with self.assertRaisesRegex(ValueError, "release rules changed"):
+            plan.check_operator(self.backend)
+        plan.check_operator(newer)
+
+    def test_each_brand_file_and_cross_boundary_moves_are_desk_inputs(self):
+        for name in ("favicon.png", "apple-touch-icon.png", "app-icon-192.png", "logo-lines-mark.png"):
+            target = self.commit("apps/web/public/" + name, name)
+            self.git("update-ref", "refs/remotes/origin/main", target)
+            self.assertTrue(plan.needs_deploy(target, self.backend, True))
+            self.assertFalse(plan.needs_deploy(self.backend, self.live, True))
+            self.backend = target
+        self.git("mv", "apps/desk/index.txt", "index.txt")
+        self.git("commit", "-m", "move source out of Desk")
+        target = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", target)
+        self.assertTrue(plan.needs_deploy(target, self.backend, True))
 
     def test_never_accept_unverified_marker(self):
         for value in ("", "latest", "123\n456", "--help", "pending:a:none", f"pending:{self.live}:latest"):

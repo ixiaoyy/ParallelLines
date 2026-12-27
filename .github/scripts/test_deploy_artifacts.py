@@ -115,7 +115,7 @@ class DeployPlanTests(unittest.TestCase):
         good = artifacts.make_plan(self.environment())
         for field, value in (("revision", BEFORE), ("repository", "other/repo"),
                              ("run_id", "43"), ("event", "pull_request"),
-                             ("ref", "refs/heads/feature"), ("schema", 3)):
+                             ("ref", "refs/heads/feature"), ("schema", 3), ("schema", 4)):
             plan = {**good, field: value}
             with self.subTest(field=field), self.assertRaises(ValueError):
                 artifacts.validate_plan(plan, SHA, REPOSITORY, "42", "workflow_run")
@@ -713,7 +713,7 @@ class WorkflowWiringTests(unittest.TestCase):
 
     def test_deploy_reconciles_before_requiring_artifacts_and_records_after_service_changes(self):
         deploy = self.deploy
-        self.assertLess(deploy.index("release-state --repo"), deploy.index("resolve-deploy"))
+        self.assertLess(deploy.index("release-state --platform-only"), deploy.index("resolve-deploy --platform-only"))
         self.assertLess(deploy.index("resolve-deploy"), deploy.index("id: download_web"))
         self.assertLess(deploy.index("Release pending: exact CI Web"), deploy.index("        with: &apply_main_release"))
         self.assertNotIn("FULL_BOOTSTRAP=", deploy)
@@ -721,6 +721,10 @@ class WorkflowWiringTests(unittest.TestCase):
         for mode, components in (("full-stack", "backend frontend nginx compose"),
                                  ("backend", "backend"), ("frontend", "frontend"), ("nginx", "nginx")):
             self.assertIn(f"deploy-{mode})\n                set -- {components}\n", script)
+        self.assertIn("--validate-only --expect-redirects", script)
+        guard = script.index("release-state --admin-only")
+        self.assertLess(script.index('if [ "$DEPLOY_JOB" = deploy-full-stack ]; then'), guard)
+        self.assertLess(guard, script.index('git reset --hard "$DEPLOY_REVISION"'))
         pending = 'record_release "$@"'
         self.assertLess(script.index(pending), script.index("sudo docker load -i"))
         self.assertLess(script.index("gateway is not running"), script.rindex(pending))

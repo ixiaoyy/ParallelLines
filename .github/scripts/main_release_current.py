@@ -63,26 +63,34 @@ def publish_needed(before: str, target: str, app: str) -> bool:
 
 
 def is_current(target: str, head: str, app: str | None = None) -> bool:
-    """仅当主干未前进，或差异全部属于独立静态应用时，保留原主站、Desk 和主机任务候选。"""
+    """仅在主干未前进，或差异全部属于独立交付范围时保留主站和主机任务候选。"""
     require_ancestor(target, head)
     if target == head:
         return True
     if app:
         return browser_current(target, head, app)
-    # 与 ci.yml 的 push 排除范围一致。跨目录改名按删除和新增分别比较，不遗漏非游戏侧。
+    # 与候选 CI 使用同一份排除表。仅读取普通路径和目录前缀，不解释后续提交的配置。
+    ci = subprocess.check_output(
+        ["git", "show", f"{target}:.github/workflows/ci.yml"], encoding="utf-8", timeout=30,
+    )
+    ignores = ci.split("\n    paths-ignore:\n", 1)[1].split("\n\nconcurrency:", 1)[0]
+    prefixes, files = [], set()
+    for line in ignores.splitlines():
+        match = re.fullmatch(r"      - '([a-zA-Z0-9_./-]+)(/\*\*)?'", line)
+        if not match:
+            raise ValueError("unsupported main CI path filter")
+        if match[2]:
+            prefixes.append((match[1] + "/").encode())
+        else:
+            files.add(match[1].encode())
+    # 跨目录改名按删除和新增分别比较，不遗漏主站侧。
     paths = subprocess.check_output(
         ["git", "diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv",
          "--ignore-submodules=none", "-z", target, head, "--"],
         timeout=45,
     ).split(b"\0")
     return len(paths) > 1 and paths[-1] == b"" and all(
-        path.startswith((
-            b"apps/games/", b"apps/catalog/", b"apps/local-tools/",
-            b"apps/dongjing/", b"apps/browser-site/", b"apps/parallel-life/",
-            b"apps/wish-star/", b"apps/afei/",
-        )) or path in {
-            b"apps/wish-tree/utils/inviteIdentity.ts", b"apps/wish-tree/utils/music.ts",
-        } for path in paths[:-1]
+        path.startswith(tuple(prefixes)) or path in files for path in paths[:-1]
     )
 
 

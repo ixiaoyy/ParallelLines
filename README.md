@@ -99,6 +99,12 @@ pnpm dev:web
 
 ## 检查与部署
 
+工作台、管理中心前端各自从主干构建和发布。只改专属代码不触发主站 CI；共享图标、依赖或编排变更仍按各自输入核对。构建可以同时进行，只有生产切换进入同一写队列。主站手动全栈恢复沿用登记的前端版本，不补发这两项。
+
+- 工作台：在 **Desk operations** 检查 `health`。已启用站点随输入变更更新，保留 `/` 开关与 `/desk/`。回退版本用 `rollback-version`，填当前登记版本 `expected_revision` 和保留的旧版本 `source_revision`（均为完整提交号）。`rollback-desk` 会撤销入口与首页接管，不能充当版本回退。
+- 管理中心：从 **Admin Web** 单独构建、发布、回退或恢复；同时变更 API 或编排时先核对实际发布回执。具体条件见 [管理中心发布说明](apps/admin/RELEASE.md)。
+- 线上核对：受新流程管理的 HTML 分别携带 `desk-revision` 和 `admin-revision`。核对原域入口、主脚本和预期版本；回退至引入标记之前的旧版时按登记镜像和实际页面核对。
+
 站内游戏的目录、图片 CDN、数据迁移、分阶段发布及验收要求见 [站内游戏开发与部署规范](docs/INTERNAL_GAME_DEVELOPMENT_DEPLOYMENT.md)。开始此类任务前先读项目 `AGENTS.md` 和该文档，不把本地完成当成已经上线。
 
 ```powershell

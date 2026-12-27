@@ -1,6 +1,7 @@
 """管理中心发布合同。仅使用合成镜像、临时版本文件和本地命令替身。"""
 
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,7 @@ from unittest import mock
 import admin_release as release
 import deploy_artifacts as artifacts
 import frontend_images as images
+import plan_admin_release as standalone
 from test_deploy_artifacts import BEFORE, ROOT, SHA, LoadedFixture, make_archive
 from test_forum_deploy import SHELL
 
@@ -35,7 +37,8 @@ class AdminPlanTests(unittest.TestCase):
         for name in ("apps/admin/src/router.ts", "apps/admin/nginx.conf",
                      "apps/admin/src/features/console/AdminConsoleShell.vue",
                      "apps/admin/src/features/moderation/ModerationPage.vue",
-                     "apps/web/management/index.ts", "apps/web/vite.admin.config.ts"):
+                     "apps/web/management/index.ts", "apps/web/vite.admin.config.ts",
+                     ".github/actions/build-admin/action.yml"):
             self.assertIn(name, admin)
             self.assertNotIn(name, public)
         for name in ("apps/web/src/features/admin/queries.ts",
@@ -117,20 +120,209 @@ class AdminPlanTests(unittest.TestCase):
         ci = (ROOT / ".github/workflows/ci.yml").read_text("utf8")
         deploy = (ROOT / ".github/workflows/deploy.yml").read_text("utf8")
         build = (ROOT / ".github/actions/build-admin/action.yml").read_text("utf8")
-        self.assertIn("plan --detect-inputs", ci)
-        self.assertIn("if: needs.changes.outputs.admin == 'true'", ci)
+        workflow = (ROOT / ".github/workflows/admin-web.yml").read_text("utf8")
+        self.assertIn("plan --detect-inputs --platform-only", ci)
+        self.assertIn("plan --platform-only", deploy)
+        self.assertIn("resolve-deploy --platform-only", deploy)
+        self.assertNotIn("uses: ./.github/actions/build-admin", ci + deploy)
+        self.assertNotIn("admin_release.py update", deploy)
+        self.assertNotIn("parallellines-admin-web-", ci + deploy)
+        self.assertIn("uses: ./.github/actions/build-admin", workflow)
+        self.assertIn("steps.plan.outputs.build == 'true'", workflow)
+        self.assertIn("needs.candidate.outputs.build == 'true'", workflow)
         self.assertEqual(build.count("run: pnpm build:admin"), 1)
         self.assertIn("--dist apps/admin/dist", build)
         self.assertIn("apps/web/Dockerfile.prebuilt", build)
         self.assertNotIn(":latest", build)
-        for item in ("Download the exact admin image", "Build enabled admin only",
-                     "Verify admin artifact", "Release only the enabled management center"):
-            part = deploy.split("- name: " + item, 1)[1].split("- name:", 1)[0]
-            self.assertIn("steps.plan.outputs.admin == 'true'", part)
-        self.assertIn("parallellines-admin-web-${{ env.DEPLOY_SHA }}", deploy)
-        self.assertLess(deploy.index("verify-admin"), deploy.index("Transfer the exact backend"))
-        self.assertIn("--run-id $SOURCE_RUN_ID", deploy)
-        self.assertIn("admin_release.py update --expected $ADMIN_BEFORE", deploy)
+        self.assertIn("group: deploy-production", workflow.split("\n  release:", 1)[1])
+        for name in ("Download the exact admin image", "Verify admin artifact"):
+            step = workflow.split("- name: " + name, 1)[1].split("- name:", 1)[0]
+            self.assertIn("if: env.OPERATION == 'publish'", step)
+        publish = workflow.split("- name: Release only the enabled management center", 1)[1]
+        self.assertIn("steps.check.outputs.ready == 'true'", publish)
+        self.assertEqual(workflow.count("name: parallellines-admin-web-${{ github.sha }}"), 2)
+        self.assertIn("SOURCE_RUN_ID: ${{ github.run_id }}", workflow)
+        self.assertIn('--run-id "$SOURCE_RUN_ID"', workflow)
+        self.assertLess(workflow.index("verify-admin"), workflow.index("admin_release.py update"))
+        self.assertIn("--run-id $SOURCE_RUN_ID", publish)
+        self.assertIn("admin_release.py update --expected $ADMIN_BEFORE", publish)
+        self.assertIn("rollback|recover)", workflow)
+        self.assertNotIn("admin_release.py register", workflow)
+
+
+class PlatformPlanTests(unittest.TestCase):
+    """用内存中的计划和回执验证主站无权补发后台，保留权限及故障检查。"""
+
+    def plan(self, *, event="push", repair=False, web=False, **extra):
+        """运行真实 CLI 的计划分支，不读取远端提交或写入文件。"""
+        env = {"GITHUB_EVENT_NAME": event, "GITHUB_SHA": SHA, "BEFORE_SHA": BEFORE,
+               "GITHUB_REPOSITORY": "test/project", "GITHUB_RUN_ID": "42",
+               "GITHUB_REF": "refs/heads/main", "FRONTEND_CHANGED": "true",
+               "CHECK_FRONTEND": "true", "REPAIR_ARTIFACTS": str(repair).lower(), **extra}
+        args = ["cli", "plan", "--platform-only", "--detect-inputs",
+                "--output", "plan", "--github-output", "output"]
+        with (
+            mock.patch.object(sys, "argv", args), mock.patch.object(artifacts.os, "environ", env),
+            mock.patch.object(artifacts, "changed_since_release", return_value=web) as diff,
+            mock.patch.object(artifacts, "write_json") as write,
+            mock.patch.object(artifacts, "outputs") as emit,
+        ):
+            artifacts.main()
+        plan = write.call_args.args[1]
+        self.assertEqual(plan["schema"], 3)
+        self.assertEqual(set(plan["scopes"]), set(artifacts.RELEASE_PATHS))
+        self.assertNotIn("admin", emit.call_args.args[1])
+        self.assertTrue(emit.call_args.args[1]["check_frontend"])
+        if event == "push" and not repair:
+            diff.assert_called_once_with("frontend", BEFORE, SHA)
+        else:
+            diff.assert_not_called()
+        return plan
+
+    def resolve(self, plan, *, changes=(), **overrides):
+        """按各组件在用版本模拟累计补发，禁止读取独立后台的业务差异。"""
+        state = {"schema": 1, "revisions": dict.fromkeys(artifacts.RELEASE_PATHS, BEFORE),
+                 "forum_enabled": True, "admin_revision": BEFORE, "admin_redirects": False,
+                 "admin_recipes": artifacts.admin_recipes(ROOT, False), **overrides}
+        args = ["cli", "resolve-deploy", "--platform-only", "--source", "plan",
+                "--release-state", "baseline", "--github-output", "output"]
+        env = {"GITHUB_EVENT_NAME": "workflow_run" if plan["event"] == "push" else "workflow_dispatch",
+               "DEPLOY_SHA": SHA, "GITHUB_REPOSITORY": "test/project", "SOURCE_RUN_ID": "42"}
+        with (
+            mock.patch.object(sys, "argv", args), mock.patch.object(artifacts.os, "environ", env),
+            mock.patch.object(Path, "cwd", return_value=ROOT),
+            mock.patch.object(Path, "read_text", side_effect=[json.dumps(plan), json.dumps(state)]),
+            mock.patch.object(artifacts, "host_runner_pending", return_value=False),
+            mock.patch.object(artifacts, "changed_since_release",
+                              side_effect=lambda name, *_: name in changes) as diff,
+            mock.patch.object(artifacts, "outputs") as emit,
+        ):
+            artifacts.main()
+        result = emit.call_args.args[1]
+        self.assertFalse(result["admin"])
+        self.assertNotIn("admin", [call.args[0] for call in diff.call_args_list])
+        return result
+
+    def test_admin_only_and_repair_pushes_do_not_redeploy_unmodified_web(self):
+        # 后台适配器变动不构建 Web；修复工具可备份制品，但不替换净差为空的 Web。
+        for repair in (False, True):
+            plan = self.plan(repair=repair)
+            self.assertIs(plan["scopes"]["frontend"], repair)
+            result = self.resolve(plan)
+            self.assertFalse(any(result[key] for key in artifacts.RELEASE_PATHS))
+            self.assertFalse(result["web_required"])
+            self.assertEqual(result["admin_before"], BEFORE)
+            self.assertTrue(result["forum_enabled"])
+        self.assertTrue(self.plan(event="pull_request")["scopes"]["frontend"])
+        self.assertTrue(self.plan(web=True)["scopes"]["frontend"])
+        self.assertTrue(self.resolve(self.plan(repair=True), changes={"frontend"})["web_required"])
+
+    def test_platform_scope_and_admin_registration_are_not_interchangeable(self):
+        plan = self.plan()
+        for schema in (1, 2):
+            scopes = dict(plan["scopes"])
+            if schema == 2:
+                scopes["admin"] = True
+            with self.assertRaisesRegex(ValueError, "requires_platform_plan"):
+                self.resolve({**plan, "schema": schema, "scopes": scopes})
+        with self.assertRaisesRegex(ValueError, "scope_missing"):
+            self.resolve({**plan, "scopes": {**plan["scopes"], "admin": False}})
+        with self.assertRaisesRegex(ValueError, "admin_redirect_invalid"):
+            self.resolve({**plan, "admin_redirects": "false"})
+        with self.assertRaisesRegex(ValueError, "requires_unified_login"):
+            self.plan(VITE_ADMIN_SITE_ENABLED="true")
+        with self.assertRaisesRegex(ValueError, "pending_backend_checks"):
+            self.resolve(plan, changes={"backend"})
+
+    def test_manual_full_scope_never_publishes_admin_and_retains_recipe_guards(self):
+        for event in ("push", "workflow_dispatch"):
+            plan = self.plan(event=event)
+            if event == "workflow_dispatch":
+                result = self.resolve(plan)
+                self.assertTrue(all(result[key] for key in artifacts.RELEASE_PATHS))
+                self.assertTrue(result["web_required"] and result["host_runner"])
+                with self.assertRaisesRegex(ValueError, "manual_full_stack_scope_required"):
+                    self.resolve({**plan, "scopes": {**plan["scopes"], "compose": False}})
+            with self.assertRaisesRegex(ValueError, "recipe_update"):
+                self.resolve(plan, admin_recipes={})
+            with self.assertRaisesRegex(ValueError, "redirect_requires_enabled"):
+                self.resolve(plan, admin_revision=None, admin_redirects=True)
+            with self.assertRaisesRegex(ValueError, "redirect_build_state_mismatch"):
+                self.resolve(plan, changes={"frontend"}, admin_redirects=True,
+                             admin_recipes=artifacts.admin_recipes(ROOT, True))
+
+    def test_platform_state_checks_forum_but_only_full_guard_verifies_admin_runtime(self):
+        entries = dict.fromkeys(artifacts.RELEASE_PATHS)
+        live = {"web": "a" * 64, "forum-web": "f" * 64, "admin-web": "b" * 64}
+        entries["frontend"] = {"revision": BEFORE, "containers": {
+            key: live[key] for key in ("web", "forum-web")}}
+        with (
+            mock.patch.object(artifacts, "read_release_state", return_value=entries),
+            mock.patch.object(artifacts, "read_admin_state", return_value=(version(), None)) as pin,
+            mock.patch.object(artifacts, "running_release_containers", return_value=live),
+            mock.patch.object(artifacts, "installed_host_runner", return_value=None),
+            mock.patch.object(Path, "exists", return_value=True),
+            mock.patch.object(Path, "is_file", return_value=False),
+            mock.patch.object(artifacts, "verify_admin_runtime", side_effect=ValueError("drift:admin")) as verify,
+        ):
+            result = artifacts.platform_release_state(ROOT)
+            self.assertEqual(result["admin_revision"], SHA)
+            self.assertEqual(result["revisions"]["frontend"], BEFORE)
+            verify.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "drift:admin"):
+                artifacts.admin_snapshot(ROOT)
+            with self.assertRaisesRegex(ValueError, "drift:admin"):
+                artifacts.release_snapshot(ROOT)
+            pin.return_value = (None, None)
+            with self.assertRaisesRegex(ValueError, "drift:admin"):
+                artifacts.platform_release_state(ROOT)
+            live.pop("forum-web")
+            with self.assertRaisesRegex(ValueError, "drift:frontend"):
+                artifacts.platform_release_state(ROOT)
+
+
+class IndependentAdminPlanTests(unittest.TestCase):
+    def test_enabled_site_requires_matching_revision_recipe_and_target(self):
+        state = {"admin_revision": None, "admin_redirects": False}
+        self.assertEqual(standalone.release_input(state, SHA, "", SHA), "disabled")
+        state.update(admin_revision=BEFORE, admin_recipes=artifacts.admin_recipes(ROOT, False))
+        with self.assertRaisesRegex(ValueError, "baseline_changed"):
+            standalone.release_input(state, SHA, SHA, SHA)
+        with (
+            mock.patch.object(Path, "cwd", return_value=ROOT),
+            mock.patch.object(standalone.subprocess, "run") as git,
+            mock.patch.object(standalone, "changed_since_release") as diff,
+        ):
+            with self.assertRaisesRegex(ValueError, "recipe_update"):
+                standalone.release_input({**state, "admin_recipes": {}}, SHA, "", SHA)
+            git.assert_not_called()
+            diff.return_value = True
+            latest = "c" * 40
+            self.assertEqual(standalone.release_input(state, SHA, "", latest), "superseded")
+            with self.assertRaisesRegex(ValueError, "target_superseded"):
+                standalone.release_input(state, SHA, BEFORE, latest)
+            diff.return_value = False
+            self.assertEqual(standalone.release_input(state, SHA, "", SHA), "unchanged")
+
+    def test_approval_waits_only_for_changed_backend_or_compose_receipts(self):
+        state = {"admin_revision": BEFORE, "admin_redirects": False,
+                 "admin_recipes": artifacts.admin_recipes(ROOT, False)}
+        for dependency in ("backend", "compose", None):
+            def changed(component, start, target):
+                return component in {"admin", dependency} and start != target
+
+            with (
+                self.subTest(dependency=dependency), mock.patch.object(Path, "cwd", return_value=ROOT),
+                mock.patch.object(standalone.subprocess, "run"),
+                mock.patch.object(standalone, "changed_since_release", side_effect=changed),
+            ):
+                pending = standalone.readiness(state, SHA, "", SHA, None)
+                self.assertEqual(pending, "pending" if dependency else BEFORE)
+                if dependency:
+                    for live in (None, BEFORE, SHA):
+                        platform = {"revisions": {dependency: live}}
+                        self.assertEqual(standalone.readiness(state, SHA, "", SHA, platform),
+                                         BEFORE if live == SHA else "pending")
 
 
 class AdminReleaseTests(unittest.TestCase):

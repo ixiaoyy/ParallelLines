@@ -34,4 +34,13 @@ LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 # 静态容器不持有证书、账号或数据库；通过共享网关挂载至 pingxingxian.space/desk 或根首页。
 COPY apps/desk/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /desk/dist-desk /usr/share/nginx/html
+# 生产版本标记随 HTML 交付，供网关回读；无源码版本的普通构建保持原样。
+RUN if [ -n "$SOURCE_REVISION" ]; then \
+      set -eu; \
+      case "$SOURCE_REVISION" in *[!0-9a-f]*) exit 1 ;; esac; \
+      test "${#SOURCE_REVISION}" -eq 40; \
+      page=/usr/share/nginx/html/index.html; \
+      sed -i "s|<head>|<head><meta name=\"desk-revision\" content=\"$SOURCE_REVISION\">|" "$page"; \
+      grep -Fq "<meta name=\"desk-revision\" content=\"$SOURCE_REVISION\">" "$page"; \
+    fi
 EXPOSE 80

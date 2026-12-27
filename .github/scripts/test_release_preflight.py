@@ -60,6 +60,38 @@ class PreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not_on_target_chain"):
                 guard.inspect_live(target)
 
+    def test_incremental_probe_does_not_require_either_independent_site(self):
+        ops = {
+            "running_release_containers": lambda: {"api": "sample", "admin-web": "separate"},
+            "platform_release_state": lambda _: {"revisions": {}},
+            "release_snapshot": lambda _: self.fail("unexpected joint snapshot"),
+        }
+        with patch.object(guard.os, "chdir"), patch.object(guard.runpy, "run_path", return_value=ops), \
+                patch.object(guard, "compose_args", return_value=[guard.OVERLAY]), \
+                patch.object(guard, "check_backend", return_value=[]), \
+                patch.object(guard, "migration_status", return_value="a"), \
+                patch.object(guard, "run", return_value="running healthy") as probe:
+            state = guard.inspect_live({"chain": ["a"], "policy": "sample", "approved": None})
+            self.assertIsNone(state["desk"])
+            self.assertEqual(probe.call_count, 1)
+            self.assertEqual(probe.call_args.args[-1], "sample")
+
+    def test_main_candidate_survives_only_standalone_changes(self):
+        import main_release_current as current
+
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for changed, keep in [
+            (b"apps/desk/src/a.ts\0apps/web/management/index.ts\0apps/admin/index.html\0", True),
+            (b"apps/web/vite.admin.config.ts\0apps/afei/app.ts\0", True),
+            (b"apps/desk/a.ts\0apps/web/public/favicon.png\0", False),
+            (b"apps/admin/src/a.ts\0apps/web/src/shared/api.ts\0", False),
+            (b"apps/desk-next/index.html\0", False),
+            (b"docker-compose.desk.yml\0", False),
+        ]:
+            with self.subTest(changed=changed), patch.object(current, "require_ancestor"), \
+                    patch.object(current.subprocess, "check_output", side_effect=[ci, changed]):
+                self.assertEqual(current.is_current("a" * 40, "b" * 40), keep)
+
     def test_wiring_guards_before_baseline_write_and_before_success(self):
         deployment = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
         self.assertLess(deployment.index("release_preflight.py pack"), deployment.index("resolve-deploy"))

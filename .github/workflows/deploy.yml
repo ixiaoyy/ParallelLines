@@ -23,8 +23,6 @@ env:
 
 jobs:
   release:
-    outputs:
-      current: ${{ steps.target.outputs.ready }}
     name: Deploy the verified revision
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -75,7 +73,7 @@ jobs:
           VITE_ADMIN_SITE_ENABLED: ${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}
           VITE_UNIFIED_AUTH_ENABLED: ${{ vars.VITE_UNIFIED_AUTH_ENABLED || 'false' }}
         if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
-        run: python3 .github/scripts/deploy_artifacts.py plan --output "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" --github-output "$GITHUB_OUTPUT"
+        run: python3 .github/scripts/deploy_artifacts.py plan --platform-only --output "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" --github-output "$GITHUB_OUTPUT"
       - name: Read the actual component release baseline
         if: steps.target.outputs.ready == 'true'
         env:
@@ -102,14 +100,14 @@ jobs:
               < .github/scripts/deploy_artifacts.py > "$RUNNER_TEMP/parallellines-release-state.json"
             exit 0
           fi
-          # 不将生产权限交给 CI。非本机推送同样先核实当前配置、目标隔离规则、Desk 和迁移链。
+          # 不将生产权限交给 CI。非本机推送同样先核实当前配置、目标隔离规则和迁移链。
           python3 -B .github/scripts/release_preflight.py pack --target "$DEPLOY_SHA" |
             timeout 110 ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
               -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
               "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - probe' >/dev/null
           timeout 90 ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
-            "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - release-state --repo /opt/parallellines' \
+            "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - release-state --platform-only --repo /opt/parallellines' \
             < .github/scripts/deploy_artifacts.py > "$RUNNER_TEMP/parallellines-release-state.json"
       - name: Reconcile the CI target with successfully released components
         id: plan
@@ -117,35 +115,12 @@ jobs:
         run: |
           set -euo pipefail
           # 核对提交身份和路径范围，按各组件实际发布版本计算差异，不把范围标记当作测试结果。
-          if ! python3 .github/scripts/deploy_artifacts.py resolve-deploy \
+          if ! python3 .github/scripts/deploy_artifacts.py resolve-deploy --platform-only \
               --source "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" \
               --release-state "$RUNNER_TEMP/parallellines-release-state.json" --github-output "$GITHUB_OUTPUT"; then
             echo "::error::Release pending. Resolve the reported baseline or missing artifact first. For admin-only recovery see apps/admin/RELEASE.md; a manual full-stack Deploy is a separate operation."
             exit 1
           fi
-      - name: Download the exact admin image from the same push
-        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.admin == 'true' && github.event_name == 'workflow_run'
-        uses: actions/download-artifact@v4
-        with:
-          name: parallellines-admin-web-${{ env.DEPLOY_SHA }}
-          path: ${{ runner.temp }}/parallellines-admin-web-image
-          github-token: ${{ github.token }}
-          run-id: ${{ env.SOURCE_RUN_ID }}
-      - name: Build enabled admin only for an explicit manual release
-        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.admin == 'true' && github.event_name == 'workflow_dispatch'
-        uses: ./.github/actions/build-admin
-      - name: Verify admin artifact before production changes
-        id: admin_image
-        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.admin == 'true'
-        run: |
-          set -euo pipefail
-          identity="$(python3 -B .github/scripts/deploy_artifacts.py verify-admin \
-            --directory "$RUNNER_TEMP/parallellines-admin-web-image" --sha "$DEPLOY_SHA" --run-id "$SOURCE_RUN_ID")"
-          read -r archive config <<<"$identity"
-          [[ "$archive" =~ ^[0-9a-f]{64}$ && "$config" =~ ^sha256:[0-9a-f]{64}$ ]]
-          echo "archive=$archive" >> "$GITHUB_OUTPUT"
-          echo "config=$config" >> "$GITHUB_OUTPUT"
-
       - name: Download the CI Web image
         id: download_web
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && github.event_name == 'workflow_run'
@@ -398,9 +373,23 @@ jobs:
 
             # 排队或传包期间可能发生过独立变更，自动发布在锁内再次核实运行身份。
             if [ "${{ github.event_name }}" = workflow_run ]; then
-              sudo -n python3 -B - release-state --repo "$PWD" >/dev/null <<RECHECK_LIVE
+              sudo -n python3 -B - release-state --platform-only --repo "$PWD" >/dev/null <<RECHECK_LIVE
             $RELEASE_HELPER
             RECHECK_LIVE
+            fi
+
+            # 全栈入口会让 Compose 读取全部覆盖文件，必须保留已核实的两个独立版本。
+            if [ "$DEPLOY_JOB" = deploy-full-stack ]; then
+              sudo -n python3 -B - release-state --admin-only --repo "$PWD" >/dev/null <<ADMIN_GUARD
+            $RELEASE_HELPER
+            ADMIN_GUARD
+              if test -e .deployment/desk-release-pending || test -L .deployment/desk-release-pending; then
+                echo "::error::Resume the interrupted Desk switch before a full-stack release."
+                exit 1
+              fi
+              if test -e .deployment/desk-enabled || test -L .deployment/desk-enabled; then
+                sh .github/scripts/read_desk_release.sh "$PWD" >/dev/null
+              fi
             fi
 
             STEP_STARTED_AT=$(date +%s)
@@ -598,7 +587,12 @@ jobs:
               done
             fi
             record_release --revision "$DEPLOY_REVISION" "$@"
-            sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --repo "$PWD" >/dev/null
+            if [ "$DEPLOY_JOB" = deploy-full-stack ]; then
+              sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --repo "$PWD" >/dev/null
+              sh .github/scripts/read_desk_release.sh "$PWD" >/dev/null
+            else
+              sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --platform-only --repo "$PWD" >/dev/null
+            fi
             DEPLOY_FINISHED_AT=$(date +%s)
             echo "[deploy] total took $((DEPLOY_FINISHED_AT - DEPLOY_STARTED_AT))s"
             DEPLOY_WITH_TLS_LOCK
@@ -654,34 +648,6 @@ jobs:
           MAIN_DEPLOY_MODE: deploy-nginx
         with: *apply_main_release
 
-      - name: Release only the enabled management center
-        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.admin == 'true'
-        timeout-minutes: 24
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          ADMIN_BEFORE: ${{ steps.plan.outputs.admin_before }}
-          ARCHIVE: ${{ steps.admin_image.outputs.archive }}
-          CONFIG: ${{ steps.admin_image.outputs.config }}
-        run: |
-          set -euo pipefail
-          [[ "$ADMIN_BEFORE" =~ ^[0-9a-f]{40}$ && "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$SOURCE_RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$ARCHIVE" =~ ^[0-9a-f]{64}$ && "$CONFIG" =~ ^sha256:[0-9a-f]{64}$ ]]
-          key=$(mktemp); known=$(mktemp)
-          trap 'rm -f "$key" "$known"' EXIT
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
-          port="${DEPLOY_PORT:-22}"
-          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$known" 2>/dev/null
-          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
-          # 不重置共享工作树。已登记主机的固定入口在 TLS 锁内复核前像，切换失败只恢复 admin-web。
-          timeout 1350 ssh -T -p "$port" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes \
-            -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "cd /opt/parallellines && sudo -n python3 -B .github/scripts/admin_release.py update --expected $ADMIN_BEFORE --revision $DEPLOY_SHA --run-id $SOURCE_RUN_ID --archive-sha256 $ARCHIVE --config-digest $CONFIG" \
-            < "$RUNNER_TEMP/parallellines-admin-web-image/parallellines-admin-web-$DEPLOY_SHA.tar.gz"
-
       - name: Measure anonymous homepage after main deployment
         if: >-
           steps.target.outputs.ready == 'true' &&
@@ -697,21 +663,3 @@ jobs:
         env:
           MAIN_DEPLOY_MODE: deploy-host-runner
         with: *apply_main_release
-
-
-  desk:
-    name: Release changed Desk files
-    needs: release
-    if: >-
-      github.event_name == 'workflow_run' &&
-      needs.release.outputs.current == 'true'
-    uses: ./.github/workflows/desk-ops.yml
-    with:
-      automatic: true
-      operation: deploy-desk
-      source_revision: ${{ github.event.workflow_run.head_sha }}
-    secrets:
-      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
