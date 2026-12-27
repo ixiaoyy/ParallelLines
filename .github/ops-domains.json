@@ -22,6 +22,7 @@
         "community-ops.yml",
         "desk-ops.yml",
         "admin-web.yml",
+        "read-capacity.yml",
         "gateway-web.yml",
         "component-images.yml"
       ],
@@ -43,6 +44,7 @@
         "desk_switch.sh",
         "plan_admin_release.py",
         "plan_desk_release.py",
+        "read_capacity.py",
         "read_desk_release.sh",
         "release_preflight.py",
         "run_architecture_guards.mjs",
