@@ -110,7 +110,7 @@
           type="button"
           class="submit-btn"
           :class="{ 'is-ai': activeMode === 'ai' }"
-          :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt || documentPrompt) && (aiPending || ocrBusy))"
+          :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt || !!documentPrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
           {{ documentPrompt ? '转文档' : screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : miniIntent ? '创建小应用' : recommendationRequest ? '找入口' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
@@ -127,6 +127,9 @@
       </div>
 
         <div v-if="element?.i !== 'preview-only'" class="media-input-row">
+          <button v-if="activeMode === 'ai' && canUseDirectResult && voiceDraft === null" type="button"
+            class="media-btn" aria-haspopup="dialog" :disabled="aiPending || ocrBusy || preparingImage"
+            @click="openTask">执行任务</button>
           <input ref="imagePicker" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden @change="onImageFile">
           <button type="button" class="media-btn" :disabled="aiPending || ocrBusy || listening"
             @click="imagePicker?.click()">添加图片</button>
@@ -365,6 +368,7 @@
     </easy-dialog>
 
     <Teleport to="body">
+      <ActionDialog v-if="task" :initial="task.goal" :owner="task.owner" @close="task = undefined" />
       <MiniAppDialog v-if="miniAppRequest" :initial="miniAppRequest.text" :initial-owner="miniAppRequest.owner"
         @close="miniAppRequest = null" />
     </Teleport>

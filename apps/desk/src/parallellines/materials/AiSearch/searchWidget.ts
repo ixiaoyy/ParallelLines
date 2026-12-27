@@ -32,6 +32,7 @@ export type { AiShortcutItem } from './useShortcutEditor'
 const ScreenshotDocumentDialog = defineAsyncComponent(() => import('./ScreenshotDocumentDialog.vue'))
 const CatalogRecommendations = defineAsyncComponent(() => import('./CatalogRecommendations.vue'))
 const MiniAppDialog = defineAsyncComponent(() => import('../../mini-apps/MiniAppDialog.vue'))
+const ActionDialog = defineAsyncComponent(() => import('../../actions/ActionDialog.vue'))
 
 const ENGINES = [
   { id: 'ai', label: '问 AI', short: '✦', color: '#6366f1', url: '' },
@@ -43,7 +44,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations, MiniAppDialog },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations, MiniAppDialog, ActionDialog },
   props: {
     element: {
       type: Object,
@@ -420,6 +421,18 @@ export default defineComponent({
       dismissFloatingPanels()
       inputRef.value?.focus()
     }
+    const task = ref<{ goal: string; owner: string }>()
+    // 用户明确选择执行时才切到任务；不把搜索、旧快捷项或附件静默升级成收费规划。
+    const openTask = () => {
+      if (!canUseDirectResult.value || aiPending.value || voiceDraft.value !== null || task.value) return
+      dismissFloatingPanels()
+      const owner = currentToolOwner()
+      if (!owner?.startsWith('account:') || !aiOwner()) {
+        aiLoginVisible.value = true
+        return
+      }
+      task.value = { goal: queryText.value.trim(), owner }
+    }
     watch(queryText, text => {
       clearDirectResult()
       activeResultIndex.value = -1
@@ -679,6 +692,7 @@ export default defineComponent({
 
     return {
       engines: ENGINES,
+      task, openTask, canUseDirectResult,
       searchContent,
       shortcutBar,
       inputRef,

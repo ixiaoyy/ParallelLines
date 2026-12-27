@@ -28,6 +28,11 @@ const topics: Topic[] = [
   {scope:'games',label:'角色扮演',request:/角色扮演|\brpg\b/gi,evidence:/角色扮演|\brpg\b/i},
   {scope:'games',label:'射击',request:/射击|\bshooter\b/gi,evidence:/射击|\bshooter\b/i},
 ]
+// 计划只引用已登记的主题名，不把检索用的正则表达式交给模型。
+export const actionTopics = {
+  games: topics.filter(topic => topic.scope === 'games').map(topic => topic.label),
+  tools: topics.filter(topic => topic.scope === 'tools').map(topic => topic.label),
+}
 const gameGroups = new Set('action shooting racing stages puzzle rts tower-defense cards rpg simulation casual romance horror exploration farming games funny astra-action-arcade astra-puzzle-brain astra-strategy-simulation astra-rpg-adventure astra-platform-racing astra-experimental-multiplayer'.split(' '))
 const siteOrigins = new Set(['https://pingxingxian.space','https://tools.pingxingxian.space','https://games.pingxingxian.space'])
 const start = /^(?:请|麻烦|帮我|给我|我想|我需要|我看看|能不能|可以)?\s*(?:帮我|给我)?\s*(?:找|推荐|我?想玩|想找|想用|有没有|有什么|看看|search for|recommend|find)/i
@@ -114,7 +119,7 @@ export function recommendationIntent(input: string): RecommendationIntent | null
 }
 
 type Located = { field: string; value: string; weight: number }
-function locate(entry: ShortcutEntry, term: string | RegExp, allowKeywords = true): Located | undefined {
+function locate(entry: ShortcutEntry, term: string | RegExp, allowKeywords = true, action = false): Located | undefined {
   const fact = entry.catalogFacts
   for (const [field, raw, weight] of [
     ['标题',entry.title,5], ['分类',fact?.category,4], ['简介',fact?.description,3],
@@ -126,7 +131,13 @@ function locate(entry: ShortcutEntry, term: string | RegExp, allowKeywords = tru
     const match = typeof term === 'string' ? value.includes(term) ? term : undefined : term.exec(value)?.[0]
     if (!match) continue
     const index = value.indexOf(match)
-    if (field === '简介' && /不支持|无法|不能|不可/.test(value.slice(Math.max(0,index - 8),index))) continue
+    // 「不带恐怖元素的解谜游戏」不能命中恐怖，也不能因为前面的「不」排掉解谜。
+    // 若简介明确否定用途，不再用更低权重的关键词把该用途补成命中。
+    if (action) {
+      const before = value.slice(Math.max(0, index - 24), index)
+      if (/(?:不支持|无法|不能|不可|未提供|不提供)[^,;。!?:、]{0,12}$/.test(before) ||
+          /(?:没有|不带有?|不包?含有?|并非|非|无|不)(?:任何|明显|太)?\s*$|\b(?:no|not|without|cannot)(?:\s+support)?\s+$/.test(before)) return undefined
+    } else if (field === '简介' && /不支持|无法|不能|不可/.test(value.slice(Math.max(0,index - 8),index))) continue
     return { field, value: field === '分类' ? raw : match, weight }
   }
 }
@@ -153,11 +164,12 @@ function qualifies(entry: ShortcutEntry, check: Check, onsite: boolean, browserG
   }
 }
 
-/** 仅从已读取的公开目录构造候选。先查用途；硬条件未核实的条目另列，不混成命中结果。 */
-export function recommendFromCatalog(intent: RecommendationIntent, games: readonly ShortcutEntry[], tools: readonly ShortcutEntry[]) {
+type Criterion = { scope: Scope; label: string; evidence: RegExp | string }
+type Criteria = { topics: Criterion[]; excluded: Criterion[]; checks: Check[]; terms: string[] }
+
+/** 两个入口共用来源、证据、权重和按链接去重规则。完整结果只在展示层分页或限条。 */
+function rankedCatalog(intent: Criteria, sources: readonly ShortcutEntry[], action: boolean) {
   const hits: {item: Recommendation; score: number}[] = []
-  const sources = [...(intent.scope !== 'tools' ? games : []), ...(intent.scope !== 'games' ? tools : [])]
-  if (intent.complex) return { exact: [], related: [] }
   for (const entry of sources) {
     const url = shortcutUrl(entry.url)
     if (!url) continue
@@ -169,11 +181,11 @@ export function recommendFromCatalog(intent: RecommendationIntent, games: readon
           /^\/games\/.+\.html?$/.test(address.pathname)))
     const knownGame = browserGame || gameGroups.has(entry.catalogFacts?.categorySlug ?? '')
     if (entry.category === 'games' && !knownGame) continue
-    if (intent.excluded.some(topic => topic.scope === entry.category && locate(entry,topic.evidence))) continue
+    if (intent.excluded.some(topic => topic.scope === entry.category && locate(entry,topic.evidence,true,action))) continue
     const categoryTopics = intent.topics.filter(topic => topic.scope === entry.category)
     // 通用标签不证明工具会执行某个动作；例如只标了 compression 的格式转换器不当作压缩工具。
     const actions = ['合并','拆分','压缩','缩放','抠图','对比']
-    const matches = categoryTopics.map(topic => locate(entry,topic.evidence,!actions.includes(topic.label)))
+    const matches = categoryTopics.map(topic => locate(entry,topic.evidence,!actions.includes(topic.label),action))
     if (matches.some(hit => !hit)) continue
     const extra = intent.terms.map(term => locate(entry,term))
     // 不认识的用途不能退回热门条目。只有其他用途明确命中时才提供带缺口的相关入口。
@@ -197,11 +209,38 @@ export function recommendFromCatalog(intent: RecommendationIntent, games: readon
   }
   hits.sort((a,b) => a.item.unverified.length - b.item.unverified.length || b.score - a.score)
   const seen = new Set<string>()
-  const unique = hits.flatMap(({ item }) => {
+  return hits.flatMap(({ item }) => {
     if (seen.has(item.entry.url)) return []
     seen.add(item.entry.url)
     return [item]
   })
+}
+
+/** 可组合操作只接收全部条件均有证据的条目；未登记的短语按字面匹配，不能变成用户正则。 */
+export function queryActionCatalog(scope: Scope, include: string[], exclude: string[], checks: string[],
+  entries: readonly ShortcutEntry[]): Recommendation[] {
+  const criterion = (label: string): Criterion => {
+    const literal = normalize(label)
+    return topics.find(topic => topic.scope === scope && normalize(topic.label) === literal) ??
+      { scope, label, evidence: literal }
+  }
+  const required: Check[] = []
+  for (const kind of checks) {
+    if (kind === 'onsite') required.push({ kind, label: '仅站内入口' })
+    else if (kind === 'online') required.push({ kind, label: '网页使用' })
+    else if (kind === 'free' && scope === 'tools') required.push({ kind, label: '免费' })
+    else return []
+  }
+  const criteria = { topics: include.map(criterion), excluded: exclude.map(criterion), checks: required, terms: [] }
+  return rankedCatalog(criteria, entries.filter(entry => entry.category === scope), true)
+    .filter(item => !item.unverified.length)
+}
+
+/** 仅从已读取的公开目录构造候选。先查用途；硬条件未核实的条目另列，不混成命中结果。 */
+export function recommendFromCatalog(intent: RecommendationIntent, games: readonly ShortcutEntry[], tools: readonly ShortcutEntry[]) {
+  if (intent.complex) return { exact: [], related: [] }
+  const sources = [...(intent.scope !== 'tools' ? games : []), ...(intent.scope !== 'games' ? tools : [])]
+  const unique = rankedCatalog(intent, sources, false)
   const limited = (items: Recommendation[], count: number) => intent.scope === 'both'
     ? [...items.filter(item => item.entry.category === 'games').slice(0,2), ...items.filter(item => item.entry.category === 'tools').slice(0,2)]
     : items.slice(0,count)
