@@ -101,6 +101,19 @@ try {
   assert.equal(await panel.getByText('将图像转换为 WebP',{exact:true}).count(),0)
   if(evidence) await page.screenshot({path:join(evidence,'catalog-tool-matches.png')})
 
+  // 「找出差异」与「找入口」走不同的本机路径，即使目录中也有 PDF 工具。
+  const comparison=card.getByRole('region',{name:'文档比对方案'})
+  await input.fill('帮我找出这两份 PDF 的差异')
+  await input.press('Enter')
+  await comparison.waitFor()
+  assert.equal(await comparison.getByRole('link').getAttribute('href'),toolsHost+'/office/document-compare')
+  await input.fill('帮我找出这两份 PDF 的第3到5页有什么不同')
+  await input.press('Enter')
+  await comparison.getByRole('button',{name:'返回修改'}).waitFor()
+  assert.equal(await comparison.getByRole('link').count(),0)
+  await find('找个能比对 PDF 的工具')
+  assert.equal(await comparison.count(),0)
+
   await page.setViewportSize({width:390,height:850})
   const narrowCatalog = page.waitForResponse(response => response.url() === devOrigin + '/api/v1/catalog')
   await page.reload()
@@ -115,8 +128,9 @@ try {
   const bounds=await panel.boundingBox()
   if(evidence) await page.screenshot({path:join(evidence,'catalog-game-mobile.png')})
   assert.ok(bounds.x>=0 && bounds.x+bounds.width<=391, JSON.stringify(bounds))
+  assert.equal(await corridor.getAttribute('href'),main+corridorPath)
   const [target]=await Promise.all([ctx.waitForEvent('page'), corridor.click()])
-  await target.waitForLoadState('domcontentloaded')
+  await target.waitForURL(main+corridorPath,{waitUntil:'domcontentloaded',timeout:10000})
   assert.equal(target.url(),main+corridorPath)
   await target.close()
   const afterNarrowLoad = { games:calls.games, tools:calls.tools }
