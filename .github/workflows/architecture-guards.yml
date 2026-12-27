@@ -27,7 +27,7 @@ jobs:
       matrix:
         include:
           - scope: main
-            workflows: deploy desk-ops admin-web community-ops unified-login-ops
+            workflows: deploy desk-ops admin-web community-ops unified-login-ops content-pool
           - scope: services
             workflows: chat-ops gateway-web tavern-deploy entertainment-ops
           - scope: tools

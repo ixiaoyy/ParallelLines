@@ -13,6 +13,8 @@ import rollout as r
 ROOT = Path(__file__).resolve().parent
 BASE = "sha256:18583c4e39dd8900f80a89dd208c69c5708325de7f2c38df7b74cabca5c9501f"
 LABEL = r.PREFIX + "root"
+POOL_LABEL = r.PREFIX + "pool-revision"
+INITIAL_ID = "bf540a9de23094cff62c9dc6be14621b10c2f9d90fd039979fc55f903bb2872e"
 
 
 def require(value, code):
@@ -39,11 +41,61 @@ def wait(cid):
     raise r.RolloutError("heartbeat_timeout")
 
 
+def pool_receipt(container, revision, *, running=False):
+    """核原配额版本及两份代码；挂载来自独立目录，不纳入内容业务文件清单。"""
+    require(re.fullmatch("[a-f0-9]{40}", revision) and container["Image"] == BASE
+            and container["Config"]["Labels"].get(POOL_LABEL) == revision, "pool_identity_drift")
+    root = r.RELEASE_BASE / ("pool-" + revision)
+    path = root / "pool.json"
+    require(path.is_file() and path.resolve(strict=True) == path, "pool_receipt_missing")
+    record = json.loads(path.read_bytes())
+    files = record["files"]
+    require(record["phase"] == "active" and record["revision"] == revision
+            and set(files) == POOL_FILES, "pool_receipt_drift")
+    mounts = [m for m in container["HostConfig"]["Mounts"] if m["Target"] in files]
+    require(len(mounts) == 2 and {m["Target"] for m in mounts} == POOL_FILES,
+            "pool_mount_missing")
+    for mount in mounts:
+        name = mount["Target"]
+        source = root / name[5:]
+        require(mount["Type"] == "bind" and mount.get("ReadOnly") is True
+                and mount["Source"] == str(source) and source.is_file()
+                and source.resolve(strict=True) == source
+                and hashlib.sha256(source.read_bytes()).hexdigest() == files[name],
+                "pool_source_drift")
+    if running:
+        cid = container["Id"]
+        actual = docker("exec", cid, "sha256sum", *files)
+        require({p: h for h, p in (line.split() for line in actual.splitlines())} == files,
+                "pool_runtime_drift")
+        require(docker("exec", cid, "python", "-B", "-c", POOL_CHECK, timeout=20) == "pool_ok",
+                "content_database_budget_mismatch")
+    return record
+
+
+POOL_FILES = {"/app/app/db/capacity.py", "/app/app/db/session.py"}
+POOL_CHECK = """
+from app.workers import community_content as worker
+from app.db.session import engine, AsyncSessionLocal
+from app.db.capacity import verify_role_engine
+if (worker.engine is not engine or worker.AsyncSessionLocal is not AsyncSessionLocal
+        or AsyncSessionLocal.kw["bind"] is not engine
+        or verify_role_engine(engine, "community-content")["limit"] != 2):
+    raise RuntimeError
+print("pool_ok")
+"""
+
+
 def restore(record):
     """只恢复本轮容器，不覆盖后续发布，不回滚队列数据。"""
     old, new = record["old_id"], record["new_id"]
     current = r.inspect(r.NAME)
     require(not current or current["Id"] in (old, new), "newer_release")
+    # 回退业务版本不能撤下后续目录依赖的连接上限；先验前像再动当前实例。
+    if record.get("pool_revision"):
+        before = current if current and current["Id"] == old else r.inspect(r.BACKUP)
+        require(before and before["Id"] == old, "backup_changed")
+        pool_receipt(before, record["pool_revision"])
     if current and current["Id"] == new:
         docker("update", "--restart=no", new)
         docker("stop", "--time", "30", new)
@@ -55,6 +107,8 @@ def restore(record):
     if not r.inspect(r.NAME)["State"]["Running"]:
         docker("start", old)
     wait(old)
+    if record.get("pool_revision"):
+        pool_receipt(r.inspect(r.NAME), record["pool_revision"], running=True)
     record["phase"] = "restored"
     r.save(record)
 
@@ -113,6 +167,15 @@ def apply(files, *, enable_control=False):
     expected = {"/app/" + f: hashlib.sha256((ROOT / f).read_bytes()).hexdigest() for f in files}
     previous = Path(old["Config"]["Labels"].get(LABEL, ""))
     planned = copy.deepcopy(old)
+    pool_revision = old["Config"]["Labels"].get(POOL_LABEL)
+    business_id = old["Id"]
+    keep = {"/app/var"}
+    if pool_revision is not None:
+        pool = pool_receipt(old, pool_revision, running=True)
+        keep.update(POOL_FILES)
+        # 首次接续时业务标签仍属池切换前的容器；后续按各自 CI 业务回执核实。
+        if pool["new_id"] == old["Id"]:
+            business_id = pool["old_id"]
     # 原部署不自动开启；首次显式接入必须已由运维复核 0131 和原执行器归属。
     if enable_control:
         require_control_schema(old["Id"])
@@ -121,22 +184,28 @@ def apply(files, *, enable_control=False):
     mounts = planned["HostConfig"]["Mounts"]
     for item in list(mounts):
         target = item["Target"]
-        if target == "/app/var":
+        if target in keep:
             continue
         require(target in expected and item["Source"] == str(previous / target[5:])
                 and item.get("ReadOnly"), "unexpected_mount")
         mounts.remove(item)
-    require(len(mounts) == 1, "var_mount_missing")
+    require(len(mounts) == len(keep) and {m["Target"] for m in mounts} == keep, "var_mount_missing")
     if previous.parent == r.RELEASE_BASE and previous.name.startswith("ci-"):
         prior = json.loads((previous / "rollout.json").read_text())
-        require(prior["phase"] == "active" and prior["new_id"] == old["Id"], "receipt_drift")
+        require(prior["phase"] == "active" and prior["new_id"] == business_id
+                and prior.get("pool_revision") == (pool_revision if business_id == old["Id"] else None),
+                "receipt_drift")
         if prior["files"] == expected and planned["Config"]["Env"] == old["Config"]["Env"]:
             print("community unchanged")
             return
     else:
-        require(old["Id"] == "bf540a9de23094cff62c9dc6be14621b10c2f9d90fd039979fc55f903bb2872e", "initial_drift")
+        require(business_id == INITIAL_ID, "initial_drift")
     # 临时检查进程不带线上环境、网络和数据挂载；只导入，不运行消费循环。
     flags = []
+    if pool_revision:
+        for m in mounts:
+            if m["Target"] in POOL_FILES:
+                flags.extend(["--mount", f'type=bind,src={m["Source"]},dst={m["Target"]},readonly'])
     for f in files:
         path = str(ROOT / f)
         flags.extend(["--mount", f"type=bind,src={path},dst=/app/{f},readonly"])
@@ -144,14 +213,19 @@ def apply(files, *, enable_control=False):
     docker("run", "--rm", "--network=none", "--read-only", "--tmpfs", "/tmp", *flags, BASE,
            "python", "-B", "-c", "from app.services.account_commands import build_provisioned_user;"
            "import app.services.living_forum, app.services.scheduled_content, app.workers.community_content"
-           + (";import app.services.community_control" if CONTROL_FILES.issubset(files) else ""),
+           + (";import app.services.community_control" if CONTROL_FILES.issubset(files) else "")
+           + ("\n" + POOL_CHECK if pool_revision else ""),
            timeout=75)
     record = {"transaction": ROOT.name, "old_id": old["Id"], "new_image": BASE,
               "phase": "prepared", "files": expected}
+    if pool_revision:
+        record["pool_revision"] = pool_revision
     record["new_id"] = r.create(planned, BASE, r.CANDIDATE, record)
     r.save(record)
     candidate = r.require_owned(r.inspect(r.CANDIDATE), record, "new")
     r.validate_config(planned, candidate)
+    if pool_revision:
+        pool_receipt(candidate, pool_revision)
     require(r.inspect(r.NAME)["Id"] == old["Id"], "old_changed")
     r.require_idle(old["Id"])
     try:
@@ -161,6 +235,8 @@ def apply(files, *, enable_control=False):
         docker("rename", record["new_id"], r.NAME)
         docker("start", record["new_id"])
         wait(record["new_id"])
+        if pool_revision:
+            pool_receipt(r.inspect(r.NAME), pool_revision, running=True)
         actual = docker("exec", record["new_id"], "sha256sum", *expected)
         require({p: h for h, p in (line.split() for line in actual.splitlines())} == expected, "files_drift")
         record["phase"] = "active"

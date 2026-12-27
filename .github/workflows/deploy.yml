@@ -2,6 +2,11 @@ name: Deploy
 
 on:
   workflow_dispatch:
+    inputs:
+      recover_pool:
+        description: 仅限连接池切换中断恢复，填该次交接的完整提交；留空仍为手动全栈
+        type: string
+        required: false
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -28,7 +33,7 @@ jobs:
     timeout-minutes: 120
     # workflow_run 可能获得 secrets；只接受本仓 main push 的成功 CI，拒绝两类 PR。
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && inputs.recover_pool == '') ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main' &&
@@ -492,6 +497,25 @@ jobs:
                 if test -f .deployment/admin-operations-enabled; then
                   sudo -n python3 -B deploy/admin/idle.py
                 fi
+                # 只有已核实两份镜像、当前健康、无迁移且仅改变连接池时才自动回退。
+                pool_mode=$(sudo -n python3 -B .github/scripts/backend_pool_release.py prepare "$DEPLOY_REVISION")
+                case "$pool_mode" in
+                  protected)
+                    restore_pool() {
+                      status=$?
+                      trap - EXIT HUP TERM
+                      if [ "$status" -ne 0 ]; then
+                        sudo -n python3 -B .github/scripts/backend_pool_release.py recover "$DEPLOY_REVISION" ||
+                          echo "::error::Pool recovery unconfirmed. Use Deploy recover_pool with this exact revision."
+                      fi
+                      exit "$status"
+                    }
+                    trap restore_pool EXIT
+                    trap 'exit 1' HUP TERM
+                    ;;
+                  standard) ;;
+                  *) exit 1 ;;
+                esac
                 record_release "$@"
                 ;;
               deploy-nginx)
@@ -557,11 +581,15 @@ jobs:
               deploy-backend)
                 # API 完成迁移且健康后才启动同一版本的 worker。
                 $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 240 api
+                # 不让 worker 排队等待延长旧网关的上游地址缓存。公共接口验收后再交接任务。
+                $COMPOSE $COMPOSE_FILES exec -T nginx nginx -s reload
+                if [ "$pool_mode" = protected ]; then
+                  sudo -n python3 -B .github/scripts/backend_pool_release.py ready "$DEPLOY_REVISION"
+                fi
                 if test -f .deployment/admin-operations-enabled; then
                   sudo -n python3 -B deploy/admin/idle.py
                 fi
                 $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 90 worker
-                $COMPOSE $COMPOSE_FILES exec -T nginx nginx -s reload
                 PHASE="backend deploy"
                 ;;
               deploy-frontend)
@@ -634,6 +662,7 @@ jobs:
             else
               sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --platform-only --repo "$PWD" >/dev/null
             fi
+            if [ "$DEPLOY_JOB" = deploy-backend ]; then trap - EXIT HUP TERM; fi
             DEPLOY_FINISHED_AT=$(date +%s)
             echo "[deploy] total took $((DEPLOY_FINISHED_AT - DEPLOY_STARTED_AT))s"
             DEPLOY_WITH_TLS_LOCK
@@ -704,3 +733,40 @@ jobs:
         env:
           MAIN_DEPLOY_MODE: deploy-host-runner
         with: *apply_main_release
+
+  recover-pool:
+    name: Restore a recorded pool change
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.recover_pool != '' &&
+      github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate the intended rollback revision
+        env:
+          EXPECTED_REVISION: ${{ inputs.recover_pool }}
+        run: |
+          [[ "$EXPECTED_REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - name: Recover only the exact backend handoff under the gateway lock
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          EXPECTED_REVISION: ${{ inputs.recover_pool }}
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
+          port: ${{ secrets.DEPLOY_PORT }}
+          envs: EXPECTED_REVISION
+          command_timeout: 15m
+          script: |
+            set -eu
+            cd /opt/parallellines
+            test "$(git rev-parse HEAD)" = "$EXPECTED_REVISION"
+            runner="$(git show "$EXPECTED_REVISION:deploy/nginx/run-deploy-with-tls-lock.py")"
+            sudo -n python3 -B -c "$runner" "$EXPECTED_REVISION" <<'POOL_LOCKED'
+            set -eu
+            test "$(git rev-parse HEAD)" = "$1"
+            git diff --quiet "$1" -- .github/scripts
+            sudo -n python3 -B .github/scripts/backend_pool_release.py recover "$1"
+            POOL_LOCKED

@@ -23,6 +23,7 @@
         "desk-ops.yml",
         "admin-web.yml",
         "read-capacity.yml",
+        "content-pool.yml",
         "gateway-web.yml",
         "component-images.yml"
       ],
@@ -39,6 +40,7 @@
         "community_ops.py",
         "component_release.py",
         "deploy_artifacts.py",
+        "backend_pool_release.py",
         "frontend_images.py",
         "measure_desk_home.sh",
         "desk_switch.sh",

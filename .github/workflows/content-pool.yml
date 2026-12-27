@@ -1,0 +1,110 @@
+name: Community content pool
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 只核实、交接内容任务数据库连接、验收或恢复原执行器
+        type: choice
+        required: true
+        default: check
+        options: [check, apply, status, recover]
+      revision:
+        description: 仅验收或恢复时可指定原交接提交（完整 SHA）
+        type: string
+
+permissions:
+  contents: read
+
+# 与主站切换互斥；主机另持内容执行器原管理锁。等待中的操作不能替换其他线上任务。
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  owner:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    timeout-minutes: 22
+    runs-on: ubuntu-latest
+    env:
+      OPERATION: ${{ inputs.operation }}
+      VERSION: ${{ inputs.revision || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the fixed connection-only operation
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[a-f0-9]{40}$ ]]
+          case "$OPERATION" in
+            check|apply) test "$VERSION" = "$GITHUB_SHA" ;;
+            status|recover) ;;
+            *) exit 1 ;;
+          esac
+          python3 -B deploy/community-content/content_pool.py pack --output "$RUNNER_TEMP/content-pool.py"
+
+      - name: Check ownership and perform the selected operation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -f -- "$work/key" "$work/hosts" "$work/result" "$RUNNER_TEMP/content-pool.py"; rmdir "$work"' EXIT
+          test "$(timeout 25 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key"
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$work/hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$work/hosts" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          # 操作与实例均从固定集合取值。只打印受控错误标识，不记录运行参数、实例或业务数据。
+          invoke() {
+            local action=$1 expected=$2 limit=120
+            [[ "$expected" = none || "$expected" =~ ^[a-f0-9]{64}$ ]]
+            case "$action" in
+              check|status) test "$expected" = none ;;
+              apply|recover) test "$expected" != none; limit=720 ;;
+              *) return 1 ;;
+            esac
+            if ! timeout "$limit" ssh -T -p "$port" -i "$work/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o ConnectTimeout=12 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+              -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/hosts" \
+              "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n python3 -B - $action $VERSION $expected" \
+              < "$RUNNER_TEMP/content-pool.py" > "$work/result" 2>/dev/null; then
+              error=$(jq -er '.error | select(type == "string" and test("^[a-zA-Z0-9_.:-]{1,90}$"))' "$work/result" 2>/dev/null || echo unconfirmed)
+              echo "::error::Content pool $action failed: $error"
+              return 1
+            fi
+            jq -e '.complete == true' "$work/result" >/dev/null
+            if [ "$action" = status ]; then
+              echo "content-pool receipt read"
+            else
+              echo "content-pool $action verified"
+            fi
+          }
+          case "$OPERATION" in
+            check|apply)
+              invoke check none
+              jq -e '.ready == true' "$work/result" >/dev/null
+              if [ "$OPERATION" = apply ]; then
+                before=$(jq -er '.old_id' "$work/result")
+                invoke apply "$before"
+              fi ;;
+            status|recover)
+              invoke status none
+              if [ "$OPERATION" = recover ]; then
+                before=$(jq -er '.old_id' "$work/result")
+                invoke recover "$before"
+              else
+                jq -er '.phase | select(test("^[a-z_]{1,40}$"))' "$work/result"
+                if jq -e '.phase == "active"' "$work/result" >/dev/null; then
+                  jq -e '.verified == true' "$work/result" >/dev/null
+                  echo "content-pool current owner, heartbeat and pool verified"
+                fi
+              fi ;;
+          esac

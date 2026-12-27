@@ -106,6 +106,8 @@ pnpm dev:web
 工作台、管理中心前端各自从主干构建和发布。只改专属代码不触发主站 CI；共享图标、依赖或编排变更仍按各自输入核对。构建可以同时进行，只有生产切换进入同一写队列。主站手动全栈恢复沿用登记的前端版本，不补发这两项。
 
 - [圈子](apps/forum/README.md)：页面由 **Forum site** 构建与回退。主站、圈子域和游戏域按各自身份加载同一个已验收版本；Web 的 build:forum 仅构建登录、SEO 和路由外壳。
+- 数据库连接：主 API 保留 5 个常驻位和 10 个临时位，通用任务串行使用 1 个连接，独立内容任务的 2 个连接分别供命名锁和业务使用，另给目录预留 2 个。单进程预算和工厂见 [capacity.py](apps/api/app/db/capacity.py)。预留不代表已经启动目录实例；旧内容镜像须经 [单独交接](deploy/community-content/README.md) 才采用限额。
+- 只改连接池时，增量 Deploy 先核对实例、可用镜像、原域健康和迁移版本，再按 API → worker 的顺序切换。失败后按配对的旧镜像恢复，不降数据库。如果中断，确认没有后续版本及依赖新限额的服务，再于 **Deploy** 的 `recover_pool` 指定本次提交全号恢复；此字段留空是原手动全栈发布，不能当作恢复使用。
 - 工作台：在 **Desk operations** 检查 `health`。已启用站点随输入变更更新，保留 `/` 开关与 `/desk/`。回退版本用 `rollback-version`，填当前登记版本 `expected_revision` 和保留的旧版本 `source_revision`（均为完整提交号）。`rollback-desk` 会撤销入口与首页接管，不能充当版本回退。
 - 管理中心：从 **Admin Web** 单独构建、发布、回退或恢复；同时变更 API 或编排时先核对实际发布回执。具体条件见 [管理中心发布说明](apps/admin/RELEASE.md)。
 - 线上核对：受新流程管理的 HTML 分别携带 `desk-revision` 和 `admin-revision`。核对原域入口、主脚本和预期版本；回退至引入标记之前的旧版时按登记镜像和实际页面核对。

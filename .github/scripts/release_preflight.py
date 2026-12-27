@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shlex
 import subprocess
 import sys
 import time
@@ -94,16 +95,182 @@ def runtime_env(entries):
     return result
 
 
+API_COMMAND = ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+WORKER_COMMAND = ["python", "-m", "app.workers.background_jobs"]
+ROLE_POOLS = {"api": (5, 10), "worker": (1, 0)}
+REVISION_LABEL = "org.opencontainers.image.revision"
+
+
+def service_command(role, command):
+    """只认可当前两个入口。Compose 的折叠空白可变，不接受追加参数、第二个进程或额外迁移。"""
+    if isinstance(command, str):
+        command = shlex.split(command)
+    if role == "worker":
+        return command == WORKER_COMMAND
+    return (
+        role == "api" and isinstance(command, list) and len(command) == 3
+        and command[0] in ("sh", "/bin/sh") and command[1] == "-c"
+        and command[2].split() == ["alembic", "upgrade", "head", "&&", *API_COMMAND]
+    )
+
+
+def require_single_api(env):
+    """未设置时沿用 Uvicorn 的单进程默认值；显式设置须唯一，禁止重载再派生进程。"""
+    if any(env.get(key, "1") != "1" for key in ("WEB_CONCURRENCY", "UVICORN_WORKERS")):
+        raise ValueError("api_concurrency_invalid")
+    if env.get("UVICORN_RELOAD", "false").lower() not in ("false", "0", "no", "off"):
+        raise ValueError("api_reload_forbidden")
+
+
+def check_recipe(services, image_env=None):
+    """只核对主 API 和通用执行器；其他站点或独立任务的副本不计入这两个角色。"""
+    for role in ROLE_POOLS:
+        service = services[role]
+        deploy = service.get("deploy", {})
+        counts = (service.get("scale", 1), deploy.get("replicas", 1))
+        if deploy.get("mode", "replicated") != "replicated" or any(
+            type(count) not in (int, str) or str(count) != "1" for count in counts
+        ):
+            raise ValueError(role + "_replicas_invalid")
+        if service.get("entrypoint") is not None or not service_command(role, service.get("command")):
+            raise ValueError(role + "_entrypoint_invalid")
+        if image_env is not None:
+            # 配方显式取消的变量不能重新继承镜像默认值。空字符串仍视为存在。
+            desired = merged_env(service, image_env)
+            if role == "api":
+                require_single_api(desired)
+            elif any(key in desired for key in PRIVATE):
+                raise ValueError("worker_would_inherit_api_settings")
+
+
+def merged_env(service, defaults):
+    """按 Docker 覆盖语义在内存中还原最终环境，只供比较使用。"""
+    plan = defaults.copy()
+    for key, val in service["environment"].items():
+        if val is None:
+            plan.pop(key, None)
+        else:
+            plan[key] = val
+    return plan
+
+
+def verify_process(role, init, listing):
+    """用 Docker inspect 的宿主 PID 锚定进程树，不把 exec 探针、健康检查或僵尸计为副本。"""
+    if type(init) is not int or init <= 0:
+        raise ValueError(role + "_pid_invalid")
+    processes = {}
+    for line in listing.splitlines()[1:]:
+        pid, parent, status, command = line.split(None, 3)
+        if status.startswith(("Z", "X")):
+            continue
+        pid = int(pid)
+        if pid in processes:
+            raise ValueError(role + "_process_ambiguous")
+        processes[pid] = int(parent), command.split()
+    if init not in processes:
+        raise ValueError(role + "_process_missing")
+    # sh -c 可能等待 Uvicorn 子进程，也可能 exec 为 Uvicorn。只沿本容器 init 的子树计数。
+    tree = {init}
+    while True:
+        children = {pid for pid, (parent, _) in processes.items() if parent in tree}
+        if children <= tree:
+            break
+        tree.update(children)
+    count = 0
+    for pid in tree:
+        words = processes[pid][1]
+        program = Path(words[0]).name
+        python = re.fullmatch(r"python(?:[0-9]+(?:\.[0-9]+)?)?", program)
+        if python and words[1:2] == ["-c"]:
+            if "multiprocessing.spawn" in words[2:]:
+                raise ValueError(role + "_multiprocessing_forbidden")
+            continue
+        if python and words[1:3] == ["-m", WORKER_COMMAND[2]]:
+            if role != "worker" or words[1:] != WORKER_COMMAND[1:]:
+                raise ValueError(role + "_wrong_process")
+            count += 1
+            continue
+        if python and len(words) > 1:
+            words = words[2:] if words[1] == "-m" else words[1:]
+        if words and Path(words[0]).name == "uvicorn":
+            if role != "api" or words[1:] != API_COMMAND[1:]:
+                raise ValueError(role + "_wrong_process")
+            count += 1
+    if count != 1:
+        raise ValueError(role + "_process_count_invalid")
+
+
+def check_running_role(role, container, row):
+    """比对容器启动指令、实际并发环境与进程；进程参数不得进入发布日志。"""
+    config = row["Config"]
+    if (config.get("Entrypoint") or not service_command(role, config["Cmd"])
+            or not service_command(role, [row["Path"], *row["Args"]])):
+        raise ValueError(role + "_runtime_entrypoint_invalid")
+    if role == "api":
+        require_single_api(runtime_env(config["Env"]))
+    verify_process(role, row["State"]["Pid"], run("docker", "top", container, "-eo", "pid,ppid,stat,args", "-ww"))
+
+
+def candidate_image(target):
+    """从本机已加载的不可变提交标签取镜像，不跨存储引擎比较不同主机的镜像 ID。"""
+    if not SHA.fullmatch(target):
+        raise ValueError("invalid_target")
+    image, = json.loads(run("docker", "image", "inspect", "parallellines-backend:" + target))
+    config = image["Config"]
+    if (not re.fullmatch(r"sha256:[0-9a-f]{64}", image["Id"])
+            or config["Labels"].get(REVISION_LABEL) != target
+            or config.get("Entrypoint") or config.get("Cmd") != API_COMMAND):
+        raise ValueError("backend_image_contract_invalid")
+    return image
+
+
+def guard_switch(live, services, target):
+    """锁内复核候选和旧进程。首次人工开站允许尚无旧容器，但不能绕过候选的配方限制。"""
+    image = candidate_image(target)
+    check_recipe(services, runtime_env(image["Config"]["Env"]))
+    for role in ROLE_POOLS:
+        if role in live:
+            row, = json.loads(run("docker", "inspect", live[role]))
+            check_running_role(role, live[role], row)
+
+
+# 仅在新镜像中导入实际会话工厂；不启动服务、不取连接、不读取数据库容量。
+ROLE_PROBE = """
+import json
+import sys
+from app.db.capacity import POOLS, validate_budget, verify_role_engine
+role = sys.argv[1]
+if role == "api":
+    from app.db.session import engine, AsyncSessionLocal
+else:
+    from app.workers.background_jobs import engine, AsyncSessionLocal
+validate_budget(30)
+if AsyncSessionLocal.kw["bind"] is not engine or POOLS["catalog-api"] != (2, 0):
+    raise RuntimeError("session_role_contract")
+print(json.dumps(verify_role_engine(engine, role)))
+"""
+
+
+def verify_pool(role, container):
+    """只接受本次批准的角色、连接上限与会话绑定，拒绝跨角色或无法解析的结果。"""
+    size, overflow = ROLE_POOLS[role]
+    result = json.loads(run("docker", "exec", "-i", container, "python", "-B", "-", role,
+                            data=ROLE_PROBE, seconds=25))
+    if not (
+        isinstance(result, dict) and result.get("role") == role
+        and all(type(result.get(key)) is int for key in ("pool_size", "max_overflow", "limit", "pool_timeout"))
+        and result.get("pool_size") == size
+        and result.get("max_overflow") == overflow and result.get("limit") == size + overflow
+        and result.get("pool_timeout") == 30 and result.get("pre_ping") is True
+    ):
+        raise ValueError(role + "_pool_contract_invalid")
+
+
 def check_env(actual, desired, defaults):
     """在主机内比较两服务环境，只返回服务和问题类别，不记录值或其他变量名。"""
     issues = []
     for role in ("api", "worker"):
-        plan = defaults[role].copy()
-        for key, val in desired[role]["environment"].items():
-            if val is None:
-                plan.pop(key, None)
-            else:
-                plan[key] = val
+        plan = merged_env(desired[role], defaults[role])
         if role == "worker":
             if any(key in plan for key in PRIVATE):
                 issues.append("worker_would_inherit_api_settings")
@@ -122,16 +289,25 @@ def compose_args():
     return ["docker", "compose", *raw.split()]
 
 
-def check_backend(live, compose, policy=None):
+def check_backend(live, compose, policy=None, *, target=None):
     """在当前配置链末端预演候选隔离文件。只在首次引入隔离时允许原 worker 配置摘要变化。"""
     if policy:
         compose = [*compose, "-f", "-"]
     services = json.loads(run(*compose, "config", "--format", "json", data=policy))["services"]
+    check_recipe(services)
+    # 旧版预检和回退不要求镜像已有新工厂；仅对明确指定的新版交付核验其标签和实际池。
+    candidate = candidate_image(target) if target is not None else None
     actual, defaults, issues = {}, {}, []
     for name in ("api", "worker"):
         # 只在进程内取参与比对的字段。不要将 inspect、配置值或差异内容写入输出。
         row = json.loads(run("docker", "inspect", live[name]))[0]
         image = json.loads(run("docker", "image", "inspect", row["Image"]))[0]
+        check_running_role(name, live[name], row)
+        if candidate:
+            if (image["Id"] != candidate["Id"] or row["Config"]["Labels"].get(REVISION_LABEL) != target
+                    or image["Config"]["Labels"].get(REVISION_LABEL) != target):
+                raise ValueError(name + "_active_image_mismatch")
+            verify_pool(name, live[name])
         defaults[name] = runtime_env(image["Config"]["Env"])
         actual[name] = runtime_env(row["Config"]["Env"])
         expected = run(*compose, "config", "--hash", name, data=policy).split()[-1]
@@ -303,15 +479,20 @@ def main():
             services = json.loads(run(*compose_args(), "config", "--format", "json"))["services"]
             if any(services["worker"]["environment"].get(key) is not None for key in PRIVATE):
                 raise ValueError("worker_would_inherit_api_settings")
+            # 主流程已在锁内把 HEAD 对齐到候选；兼容已有不带 --target 的调用。
+            guard_switch(running_release_containers(), services, args.target or run("git", "rev-parse", "HEAD"))
         else:
             live = running_release_containers()
             wait_for_api(live["api"])
-            issues = check_backend(live, compose_args())
+            issues = check_backend(live, compose_args(), target=args.target)
             if issues:
                 raise ValueError(",".join(issues))
             if migration_status(live["api"]) != migration_chain(args.target)[-1]:
                 raise ValueError("database_head_mismatch")
-            print("backend_config_verified database_head_verified")
+            current = running_release_containers()
+            if any(current.get(role) != live[role] for role in ROLE_POOLS):
+                raise ValueError("backend_changed_during_verification")
+            print("backend_config_verified database_head_verified api_limit=15 worker_limit=1 catalog_reserved=2")
 
 
 if __name__ == "__main__":
@@ -322,6 +503,6 @@ if __name__ == "__main__":
         print("preflight: " + (str(exc) if re.fullmatch(r"[a-zA-Z0-9_,:]+", str(exc))
                                else "invalid_input"), file=sys.stderr)
         sys.exit(1)
-    except (KeyError, TypeError, OSError, SyntaxError, subprocess.SubprocessError) as exc:
+    except (KeyError, IndexError, AttributeError, TypeError, OSError, SyntaxError, subprocess.SubprocessError) as exc:
         print("preflight: " + type(exc).__name__, file=sys.stderr)
         sys.exit(1)

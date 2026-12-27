@@ -14,7 +14,7 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
 from app.core.logging import configure_logging, get_logger
 from app.db.base import utcnow
-from app.db.session import AsyncSessionLocal
+from app.db.capacity import create_role_engine
 from app.models.forum import Topic
 from app.models.interaction import Notification
 from app.models.user import UserSession
@@ -30,6 +30,10 @@ from app.services.frontier_news import FrontierNewsService
 from app.services.integrations import IntegrationService
 from app.services.search import SearchIndexService
 from app.services.uploads import UploadService
+
+# 单实例串行轮询只使用一个业务会话；不导入主站会话模块，也不改变外部注入的会话工厂。
+engine = create_role_engine(get_settings().database_url, "worker")
+AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def recompute_hot_scores(session: AsyncSession) -> int:
@@ -280,7 +284,7 @@ async def run_once(
     enqueue_scheduled: bool = True,
 ) -> int:
     runtime_settings = settings or get_settings()
-    factory = session_factory or AsyncSessionLocal
+    factory = AsyncSessionLocal if session_factory is None else session_factory
     handlers = {
         **JOB_HANDLERS,
         research_jobs.CHECK_TASK: partial(research_jobs.handle_check, settings=runtime_settings),
