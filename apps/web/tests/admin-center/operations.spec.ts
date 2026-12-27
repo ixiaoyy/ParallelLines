@@ -19,13 +19,15 @@ test("什么动静自动发布只允许启停并展示日批次回执", async ({
     const live = version !== 2;
     const item = {key, label:"什么动静 · 自动发布",group:"内容采集",mode:"offline",owner:"本机 Codex",
       entry:"scripts.dongjing_daily", controlled:true, version, ticket, actions:[],
-      schedule:live ? "每日 10:00" : "已暂停", slots:live ? ["10:00"] : [],
-      note:"每天北京时间 10:00 选取公开原截图。排除隐私风险和重复来源，合格内容直接发布。"};
+      schedule:live ? "每天一次" : "已暂停", slots:live ? ["10:00"] : [],
+      note:"按北京时间每天最多执行一次。排除隐私风险和重复来源，合格原截图直接发布。"};
     const data = req.url().endsWith("/tickets") ? [ticket] : {items:[item],slots:["10:00"],enabled:true,generated_at:now};
     return route.fulfill({json:{data}});
   });
   await page.goto(admin+"/automation/tasks?task="+key);
   const detail = page.locator(".task-detail");
+  await expect(detail).toContainText("每天一次");
+  await expect(detail).toContainText("晚到当天仍可执行");
   await expect(detail.locator("article")).toContainText("4 条");
   await expect(detail.getByText("业务批次")).toHaveCount(0);
   await detail.screenshot({path:info.outputPath("daily.png"),animations:"disabled"});

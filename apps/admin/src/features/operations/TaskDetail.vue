@@ -57,7 +57,7 @@ async function apply(question:string, work:()=>Promise<string>) {
 /** 专用计划只允许启停，不创建交接申请，也不借用圈子的其他时段。 */
 function toggleDaily() {
   const pause = !!props.row.slots?.length;
-  const prompt = pause ? "暂停自动发布？已发布的内容会保留。" : "每天 10:00 自动采集并直接发布符合条件的原图？";
+  const prompt = pause ? "暂停自动发布？已发布的内容会保留。" : "启用每日采集并直接发布符合条件的原图？";
   void apply(t(prompt), async () => {
     await requests.change(props.row.key, { version: props.row.version ?? 0, slots: pause ? [] : ["10:00"] });
     return t(pause ? "已暂停" : "已启用");
@@ -143,7 +143,7 @@ function decide(item: Ticket, approve: boolean) {
       </section>
       <section v-if="daily">
         <h3>{{ t("自动发布") }}</h3>
-        <p>{{ t("本机 Codex 到点执行。暂停后不再发布新内容，恢复后等下一次计划，不补发。") }}</p>
+        <p>{{ t("本机 Codex 计划在北京时间 10:00 唤醒，晚到当天仍可执行。暂停后停止发布，恢复后不补往日批次。") }}</p>
         <UiButton v-if="row.controlled" :disabled="busy" @click="toggleDaily">
           {{ t(row.slots?.length ? "暂停自动发布" : "启用自动发布") }}
         </UiButton>

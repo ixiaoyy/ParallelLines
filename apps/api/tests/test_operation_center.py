@@ -125,14 +125,18 @@ async def test_board_and_native_slots(ops, client, monkeypatch):
     assert not any(r["actions"] for r in items.values() if r["mode"] == "retired")
 
 
-async def test_daily_gate_and_receipt(ops, client, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "start", [NOW + timedelta(minutes=15), NOW + timedelta(hours=11, minutes=20)]
+)
+async def test_daily_gate_and_receipt(ops, client, tmp_path, monkeypatch, start):
     """隔离验证原图入库、同日拒重、暂停后不能续发，以及实际发布回执。"""
     db, adapter, settings = ops
     DongjingItem.__table__.create(db.get_bind())
     settings.upload_storage_path = str(tmp_path)
     monkeypatch.setattr(daily, "get_settings", lambda: settings)
     monkeypatch.setattr(publish_dongjing, "get_settings", lambda: settings)
-    monkeypatch.setattr(daily, "utcnow", lambda: NOW + timedelta(minutes=15))
+    # 北京时间 10:00 正常唤醒和 21:05 延迟唤醒都应能走完发布链路。
+    monkeypatch.setattr(daily, "utcnow", lambda: start)
 
     @asynccontextmanager
     async def session():
@@ -167,11 +171,23 @@ async def test_daily_gate_and_receipt(ops, client, tmp_path, monkeypatch):
     assert db.scalar(select(DongjingItem.status)) == "published"
     receipt = (await submit(client, "GET", path + "/tickets"))[0]
     assert receipt["status"] == "succeeded" and receipt["receipt"]["count"] == 1
+    # 晚上再次触发只返回原批次，不再采集。
+    monkeypatch.setattr(daily, "utcnow", lambda: datetime(2026, 12, 21, 15, 59, tzinfo=UTC))
+    assert await daily.begin(adapter, "1") == {
+        "state": "already_started", "ticket": first["ticket"]
+    }
     with pytest.raises(ValueError, match="批次不匹配"):
         await daily.deliver(args, batch)
-    monkeypatch.setattr(daily, "utcnow", lambda: NOW + timedelta(days=1, minutes=15))
+    # UTC 日期未变，但北京时间已过午夜，应允许领取新一天，预计唤醒不再显示当天。
+    midnight = datetime(2026, 12, 21, 16, 0, tzinfo=UTC)
+    monkeypatch.setattr(daily, "utcnow", lambda: midnight)
+    monkeypatch.setattr(overview, "utcnow", lambda: midnight)
     second = await daily.begin(adapter, "1")
     assert second["issue"] == 2
+    board = await submit(client, "GET", BASE)
+    row = next(r for r in board["items"] if r["key"] == "dongjing_auto_publish")
+    assert row["ticket"]["batch"] == "2026-12-22"
+    assert row["next_at"].startswith("2026-12-23T10:00")
     # 已发布、同链接存在风险的线索在抓图前移除，普通网名不误拦。
     candidates = [
         daily.Clue(source=draft.source, text="已发"),
@@ -183,6 +199,7 @@ async def test_daily_gate_and_receipt(ops, client, tmp_path, monkeypatch):
         "https://gengtu.net/memes/b/"
     ]
     await submit(client, "PUT", path + "/slots", 200, {"version": 1, "slots": []})
+    assert await daily.begin(adapter, "1") == {"state": "paused"}
     with pytest.raises(ValueError, match="已暂停"):
         await daily.guard(adapter, SimpleNamespace(**second, editor_id="1"), "collecting")
     await daily.finish(SimpleNamespace(**second, editor_id="1"), "collecting", "skipped", 0)

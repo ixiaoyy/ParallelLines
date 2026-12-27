@@ -113,16 +113,14 @@ async def next_issue(db: AsyncSession) -> int:
 
 
 async def begin(db: AsyncSession, actor: str) -> dict:
-    """本机检索前申请当天唯一批次，未登记、暂停、错过时段或已领取均不发许可。"""
+    """按北京时间领取当天唯一批次；未登记、暂停或已经领取时不再采集。"""
     plan = await policy(db)
     now = utcnow()
-    local = as_shanghai_datetime(now)
     if not plan or plan.slots != [DONGJING_TIME]:
         return {"state": "paused"}
-    if local.hour != 10:
-        return {"state": "outside_window"}
     await editor(db, actor)
-    day = local.date().isoformat()
+    # 10 点只是本机计划唤醒时间；晚到仍用实际领取日，不占用其他日期的批次。
+    day = as_shanghai_datetime(now).date().isoformat()
     previous = await db.scalar(
         select(TaskOperation.id).where(
             TaskOperation.task_key == DONGJING_DAILY, TaskOperation.batch == day

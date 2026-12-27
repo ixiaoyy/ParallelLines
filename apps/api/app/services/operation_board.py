@@ -105,8 +105,14 @@ async def board(db: AsyncSession, settings: Settings) -> Board:
                 row.version = policy.version
                 if policy.slots == [DONGJING_TIME]:
                     row.slots = [DONGJING_TIME]
-                    row.schedule = f"每日 {DONGJING_TIME}"
+                    row.schedule = "每天一次"
                     row.next_at = future(row.slots, now)
+                    # 计划时刻之前已经领取过今天的批次时，下一次预计唤醒显示明天。
+                    if (
+                        row.next_at and row.ticket
+                        and row.ticket.batch == row.next_at.date().isoformat()
+                    ):
+                        row.next_at += timedelta(days=1)
         elif row.mode == "channel":
             row.heartbeat = owner.heartbeat_at if owner else None
             row.controlled = live(owner, now)

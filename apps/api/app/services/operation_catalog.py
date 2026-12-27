@@ -231,7 +231,7 @@ def catalog(settings: Settings) -> dict[str, Entry]:
         "scripts.dongjing_daily",
         "offline",
         "已暂停",
-        "每天北京时间 10:00 选取公开原截图。排除隐私风险和重复来源，合格内容直接发布。",
+        "按北京时间每天最多执行一次。排除隐私风险和重复来源，合格原截图直接发布。",
         slots=[],
     )
     for key, (label, entry, source, note) in SCRIPTS.items():

@@ -61,10 +61,10 @@ async def change_slots(
 ):
     """在同一个原执行器锁下核对版本、快照依赖和在途时段，空数组表示暂停。"""
     item = entry(settings, key)
-    # 自动选片不依赖圈子心跳，唯一执行时间与本机调度一致。空数组立即暂停。
+    # 保留已登记的计划时刻作为启用标记，不限制实际领取时间。空数组立即暂停。
     if key == DONGJING_DAILY:
         if body.slots not in ([], [DONGJING_TIME]):
-            raise ValidationError("invalid_slot", "仅支持每天 10:00 或暂停")
+            raise ValidationError("invalid_slot", "仅支持启用或暂停现有每日计划")
         row = await db.scalar(
             select(TaskPolicy).where(TaskPolicy.task_key == key).with_for_update()
         )
