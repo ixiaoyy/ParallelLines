@@ -23,7 +23,7 @@ export function parseTranslationTask(input: string) {
   // 排版选项仍在工具页确认。只移除确实支持的句尾，不丢弃第二种语言或额外操作。
   const request = action.replace(/\?$/, '')
     .replace(/,?(?:并|再|然后)?(?:导出|另存|保存|生成)(?:为|成)?(?:双语(?:对照)?版?)?(?:word|docx)(?:文件|文档|副本)?$/i, '')
-    .replace(/,?(?:保留段落对应关系|只保留译文|(?:导出|生成)双语(?:对照)?版)$/, '')
+    .replace(/,?(?:并|再|然后)?(?:保留段落对应关系|只保留译文|(?:导出|生成|保留)?(?:双语(?:对照)?版?|原文与译文逐段对照))$/, '')
   const match = /^(?:翻译|译|翻)(?:[成为到]([\p{Script=Han}]+?)版?)?$/u.exec(request)
   if (!match) return clarify
   const name = match[1] ?? ''
@@ -34,8 +34,9 @@ export function parseTranslationTask(input: string) {
   href.hash = 'desk-translation-v1' + (language ? '?target=' + language : '')
   const detail = language ? '目标语言：' + name + '。逐段核对后另存副本。' : '在工具箱核对目标语言和待译段落，再另存副本。'
   const translationOnly = action.includes('只保留译文')
-  if (translationOnly && action.includes('双语')) return clarify
+  const bilingual = /双语|原文与译文逐段对照/.test(action)
+  if (translationOnly && bilingual) return clarify
   const layout = translationOnly ? '导出时请选择「仅译文，保留来源」。' :
-    action.includes('双语') ? '导出时保留「原文与译文逐段对照」。' : ''
+    bilingual ? '导出时保留「原文与译文逐段对照」。' : ''
   return { tool: 'translation', title, kind: 'ready', href: href.href, detail: detail + layout } as const
 }
