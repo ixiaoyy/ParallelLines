@@ -124,7 +124,7 @@ jobs:
             current="$(timeout 30 git ls-remote origin refs/heads/main | cut -f1)"
             [[ "$current" =~ ^[0-9a-f]{40}$ ]]
             if [ "$current" != "$TARGET_SHA" ]; then
-              # Desk 只在自动发布时排除纯游戏差异，仍按原版本和线上回执决定是否更新。
+              # Desk 只在自动发布时排除独立前端差异，仍按原版本和线上回执决定是否更新。
               timeout 120 git fetch --quiet --no-tags --filter=blob:none origin "$current"
               state="$(python3 -I -B .github/scripts/main_release_current.py "$TARGET_SHA" "$current")"
               if [ "$state" = superseded ]; then

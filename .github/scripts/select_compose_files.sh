@@ -273,23 +273,25 @@ select_parallellines_compose_files() {
         GAMES_ENABLED=true
     fi
 
-    # 单款版本由 Deploy 在加载镜像前执行 handoff；这里仅在重建 Web 时核对共享挂载。
+    # 目录和单款游戏由 Deploy 在加载镜像前分别核实版本，重建 Web 时核对只读挂载。
     case "${DEPLOY_JOB:-}" in
         deploy-frontend|deploy-full-stack)
-            game_root=/opt/parallellines/var/standalone-games
-            if ! sudo -n test -d "$game_root" || sudo -n test -L "$game_root"; then
-                echo "[deploy] missing or invalid standalone games directory" >&2
-                return 1
-            fi
+            for site_name in standalone-games catalog-site local-tools dongjing; do
+                static_root="/opt/parallellines/var/$site_name"
+                if ! sudo -n test -d "$static_root" || sudo -n test -L "$static_root"; then
+                    echo "[deploy] missing or invalid static site directory: $static_root" >&2
+                    return 1
+                fi
+            done
             # 已部署容器的 Compose 标签记录了原文件名，保留这些路径供后续发布和恢复。
             # 未开游戏子站时不能通过覆盖文件凭空声明 games-web 服务。
-            game_mounts=apps/web/docker-compose.minesweeper.yml
+            web_mounts=apps/web/docker-compose.minesweeper.yml
             if test "$GAMES_ENABLED" = true; then
-                game_mounts="$game_mounts apps/web/docker-compose.games-minesweeper.yml"
+                web_mounts="$web_mounts apps/web/docker-compose.games-minesweeper.yml"
             fi
-            for recipe in $game_mounts; do
+            for recipe in $web_mounts; do
                 if test -L "$recipe" || ! test -f "$recipe" || ! test -s "$recipe"; then
-                    echo "[deploy] missing standalone games mount: $recipe" >&2
+                    echo "[deploy] missing Web static mount: $recipe" >&2
                     return 1
                 fi
                 COMPOSE_FILES="$COMPOSE_FILES -f $recipe"

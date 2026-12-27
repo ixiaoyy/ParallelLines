@@ -86,17 +86,15 @@ test("论坛品牌与主题不残留到原目录后台，原后台保持独立�
   await page.goto("/forum");
   await expect(page.locator(".forum-home")).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--primary"))).toBe("#d946ef");
-  // 用浏览器历史事件单独验证同一 SPA 离开旧论坛兼容页的清理。
-  await page.evaluate(() => {
-    history.pushState(null, "", "/");
-    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
-  });
+  // 使用论坛的真实导航入口，确认切换到目录文档而非继续沿用当前 Web 外壳。
+  await page.locator(".forum-site-footer").getByRole("link", { name: "游戏", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".catalog-page")).toBeVisible();
   await expect(page.locator(".forum-home")).toHaveCount(0);
   await expect(page.locator(".admin-console-shell")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--primary"))).toBe("");
   expect(await page.evaluate(() => document.documentElement.getAttribute("data-interface-theme"))).toBeNull();
-  // 站点槽现在由根应用接手；只清理论坛描述，品牌与唯一图谱继续保留。
+  // 独立目录从新文档接续品牌，不继承论坛描述，也不重复创建站点图谱。
   await expect(page.locator("#seo-site-structured-data")).toHaveCount(1);
   await expect(page.locator("#seo-site-structured-data")).not.toContainText("固定数据验证");
   await page.goto("/admin");

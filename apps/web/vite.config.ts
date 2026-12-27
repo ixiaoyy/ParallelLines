@@ -88,7 +88,7 @@ function gamesEntryHtml(): Plugin {
 }
 
 /** 只在开发时装入独立包。每款游戏各用一个模块地址，多个标签页不共享当前选择。 */
-function standaloneGameDevelopment(): Plugin {
+function standaloneDevelopment(): Plugin {
   const entry = fileURLToPath(new URL("../games/main.ts", import.meta.url)).replaceAll("\\", "/");
   const components: Record<StandaloneGame, string> = {
     minesweeper: "MinesweeperGame.vue",
@@ -102,14 +102,28 @@ function standaloneGameDevelopment(): Plugin {
     component: fileURLToPath(new URL("../games/" + slug + "/" + component, import.meta.url)).replaceAll("\\", "/"),
   }));
   return {
-    name: "standalone-game-development",
+    name: "standalone-development",
     apply: "serve",
-    config: () => ({ resolve: { dedupe: ["vue"] } }),
+    // 目录和共享页面代码可能从不同包解析依赖，应用上下文与查询缓存只能有一份。
+    config: () => ({
+      resolve: { dedupe: ["vue", "vue-router", "ant-design-vue", "@ant-design/icons-vue", "@tanstack/vue-query"] },
+    }),
     configureServer(server) {
+      const downloads = fileURLToPath(new URL("../local-tools/public/", import.meta.url)).replaceAll("\\", "/");
       server.middlewares.use((request, _response, next) => {
-        const path = request.url?.split("?")[0];
+        const url = request.url ?? "";
+        const path = url.split("?")[0];
         const game = games.find(item => item.path === path);
-        if (game) request.url = "/@fs/" + game.source;
+        const page = /^\/__(catalog|dongjing|local-tools)\/entry\.ts$/.exec(path);
+        if (page) {
+          const file = fileURLToPath(new URL("../" + page[1] + "/src/main.ts", import.meta.url));
+          request.url = "/@fs/" + file.replaceAll("\\", "/");
+        } else if (game) {
+          request.url = "/@fs/" + game.source;
+        } else if (/^\/(?:tools\/(?:bead-pattern\/(?:pixel-example\.svg|portrait-example\.(?:png|webp)|(?:OPEN_SOURCE|SOURCES)\.md)|excel-formulas\/excel-formula-practice\.xlsx)|licenses\/(?:excel-formula-engine|sheetjs-ce)\.txt)$/.test(path)) {
+          // 只复用已登记的原始下载地址，保留缓存参数，不暴露工具源码目录。
+          request.url = "/@fs/" + downloads + url.slice(1);
+        }
         next();
       });
     },
@@ -131,7 +145,7 @@ export default defineConfig(({ mode }) => ({
         : "node_modules/.vite",
   plugins: [
     vue(),
-    standaloneGameDevelopment(),
+    standaloneDevelopment(),
     staticAssetPreconnect(),
     standaloneAnalytics(),
     ...(mode === "forum" ? [forumEntryHtml()] : mode === "games" ? [gamesEntryHtml()] : []),

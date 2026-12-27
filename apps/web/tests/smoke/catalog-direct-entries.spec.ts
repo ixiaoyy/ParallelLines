@@ -6,7 +6,7 @@ import { expect, test, type Locator } from "@playwright/test";
 
 import { CATALOG_COVER_ASPECTS_BY_PATH } from "../../src/features/catalog/coverAspectManifest";
 import type { CatalogProjectResponse, CatalogResponse } from "../../src/features/catalog/model";
-import { PERSONAL_LIBRARY_KEY, type PersonalLibrary } from "../../src/features/catalog/personalLibrary";
+import { PERSONAL_LIBRARY_KEY, type PersonalLibrary } from "../../../catalog/src/features/personalLibrary";
 import { catalogPublicFixture } from "./catalog-public-fixture";
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:5173";

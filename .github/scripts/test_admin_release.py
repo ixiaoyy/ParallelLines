@@ -42,7 +42,11 @@ class AdminPlanTests(unittest.TestCase):
                      "apps/web/src/features/auth/unified/session.ts", "apps/web/src/shared/api/client.ts",
                      "apps/web/public/favicon.svg", "pnpm-lock.yaml", "apps/web/Dockerfile.prebuilt"):
             self.assertIn(name, admin & public)
-        self.assertIn("apps/web/src/pages/catalog/CatalogHomePage.vue", public - admin)
+        self.assertIn("apps/web/src/app/standalonePage.ts", public - admin)
+        self.assertIn("apps/web/src/features/catalog/covers.ts", public & admin)
+        page = "apps/catalog/src/pages/CatalogHomePage.vue"
+        self.assertTrue((ROOT / page).is_file())
+        self.assertNotIn(page, public | admin)
         self.assertNotIn("apps/web/src/features/auth/unified/session.test.ts", admin)
         self.assertFalse(any(p.endswith(".md") for p in admin))
 
@@ -62,7 +66,11 @@ class AdminPlanTests(unittest.TestCase):
         state = {"schema": 1, "revisions": dict.fromkeys(artifacts.RELEASE_PATHS, BEFORE),
                  "forum_enabled": True}
         plan = {"revision": SHA, "scopes": {"admin": True}}
-        changed = lambda component, old, new: component == "admin" and old != new
+
+        def changed(component, old, new):
+            """只有已启用且后台输入变化的站点才需要交付管理端。"""
+            return component == "admin" and old != new
+
         self.assertFalse(any(artifacts.reconcile_scopes(plan, state, changed).values()))
         state["admin_revision"] = BEFORE
         scopes = artifacts.reconcile_scopes(plan, state, changed)

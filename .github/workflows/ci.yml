@@ -4,9 +4,13 @@ on:
   pull_request:
   push:
     branches: [main]
-    # 单款游戏由独立流程交付，不能取消同一主干正在构建的主站或 Desk。
+    # 单款游戏和独立浏览器应用分别交付，不能取消同一主干正在构建的主站或 Desk。
     paths-ignore:
       - 'apps/games/**'
+      - 'apps/catalog/**'
+      - 'apps/local-tools/**'
+      - 'apps/dongjing/**'
+      - 'apps/browser-site/**'
 
 concurrency:
   group: ci-${{ github.ref }}

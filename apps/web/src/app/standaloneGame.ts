@@ -1,3 +1,5 @@
+import { loadStandaloneRelease } from "./standaloneRelease";
+
 // 只允许已迁出的游戏接管文档。站内链接与纯静态首屏复用同一份原路由信息。
 const games = {
   "generals-soldiers": {
@@ -34,63 +36,6 @@ export function standaloneGameSlug(path: string): StandaloneGame | undefined {
   return slugs.find(slug => path === "/play/" + slug || path === "/play/" + slug + "/");
 }
 
-/** 发布指针只能选择版本，不能指定脚本地址、站点或任意文件名。 */
-async function activeRevision(slug: StandaloneGame, retry = true): Promise<string> {
-  const response = await fetch("/game-assets/" + slug + "/current.json", {
-    cache: "no-store", credentials: "omit", mode: "same-origin", redirect: "error",
-    signal: AbortSignal.timeout(4000),
-  }).catch((error: unknown) => {
-    if (retry && (error instanceof TypeError || error instanceof DOMException)) return null;
-    throw error;
-  });
-  if (retry && (!response || response.status >= 500)) return activeRevision(slug, false);
-  if (!response?.ok) throw new Error("game_release_unavailable");
-  const manifest: unknown = await response.json();
-  if (!manifest || typeof manifest !== "object" || !("slug" in manifest) || manifest.slug !== slug
-    || !("revision" in manifest) || typeof manifest.revision !== "string" || !/^[a-f0-9]{40}$/.test(manifest.revision)) {
-    throw new Error("invalid_game_release");
-  }
-  return manifest.revision;
-}
-
-/** 样式成功后才允许自动挂载的游戏入口执行；超时或失败时移除未就绪的样式。 */
-function loadStyle(url: string): Promise<HTMLLinkElement> {
-  return new Promise((resolve, reject) => {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = url;
-    const fail = () => {
-      window.clearTimeout(timeout);
-      link.remove();
-      reject(new Error("game_style_unavailable"));
-    };
-    const timeout = window.setTimeout(fail, 5000);
-    link.onerror = fail;
-    link.onload = () => {
-      window.clearTimeout(timeout);
-      resolve(link);
-    };
-    document.head.append(link);
-  });
-}
-
-/** 开发环境读取独立包；生产只挂载同一版本的一份样式和入口，脚本不能重放。 */
-async function loadRelease(slug: StandaloneGame): Promise<void> {
-  if (import.meta.env.DEV) {
-    const entry = "/__games/" + slug + ".ts";
-    await import(/* @vite-ignore */ entry);
-    return;
-  }
-  const assets = "/game-assets/" + slug + "/" + await activeRevision(slug) + "/assets/";
-  const style = await loadStyle(assets + "game.css");
-  try {
-    await import(/* @vite-ignore */ assets + "entry.js");
-  } catch (error) {
-    style.remove();
-    throw error;
-  }
-}
-
 /** 接管已有首屏，无法交接时保留可读的服务端内容，不载入另一套游戏或重置账号。 */
 export async function startStandaloneGame(slug: StandaloneGame): Promise<boolean> {
   const app = document.querySelector("#app");
@@ -104,7 +49,7 @@ export async function startStandaloneGame(slug: StandaloneGame): Promise<boolean
   }
   const original = Array.from(app.childNodes);
   try {
-    await loadRelease(slug);
+    await loadStandaloneRelease({ slug });
     return true;
   } catch {
     console.warn(slug + "_load_failed");

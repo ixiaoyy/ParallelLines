@@ -150,7 +150,7 @@ def switch_version(directory, action, revision, expected, files, *, load, verify
 
 
 # RUNNER_ONLY
-def write_operator(script, files, output):
+def write_operator(script, files, output, *, app=None):
     """只在 runner 把当前提交的固定操作和共享切换代码拼装为单文件，不要求生产工作树同步。"""
     def source(path):
         return Path(path).read_text(encoding="utf-8").split("\n# RUNNER_ONLY\n")[0]
@@ -162,4 +162,6 @@ def write_operator(script, files, output):
         raise ValueError("missing static release boundary")
     body = body.replace(lines[0], shared)
     payload = {name: base64.b64encode(data).decode("ascii") for name, data in files.items()}
-    output.write_text(body + "\nreceive(" + repr(payload) + ")\n", encoding="utf-8")
+    # 共用操作器在打包时固定应用，SSH 参数不能改写目标。单款游戏仍用原来的单参数入口。
+    binding = "" if app is None else ", " + repr(app)
+    output.write_text(body + "\nreceive(" + repr(payload) + binding + ")\n", encoding="utf-8")

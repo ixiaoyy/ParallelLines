@@ -1,3 +1,4 @@
+import { standalonePageFor, startStandalonePage } from "@/app/standalonePage";
 import { standaloneGameSlug, startStandaloneGame } from "@/app/standaloneGame";
 import { installUmami } from "@/features/analytics/umami";
 import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE } from "@/shared/site/links";
@@ -59,6 +60,12 @@ async function start(): Promise<void> {
       void import("@/app/layouts/AppShell.vue").catch(() => { /* Vue 仍处理外壳加载失败。 */ });
     }
   }
+  // 统一登录和隐藏回调必须先分流。独立页面自行挂载，不能重复启动主站和统计。
+  const page = standalonePageFor(location.pathname);
+  if (page) {
+    await startStandalonePage(page);
+    return;
+  }
   // 直达独立游戏不启动主站路由，保留当前域名、服务端元信息和本机成绩。
   const game = !IS_FORUM_SITE && standaloneGameSlug(location.pathname);
   if (game) {
@@ -72,9 +79,9 @@ async function start(): Promise<void> {
     }
     return;
   }
-  // 只预热地址已确定的首页代码，不在搜索、管理或登录回跳时读取额外业务数据。
+  // 只预热圈子首页和手账，不在搜索、管理或登录回跳时读取额外业务数据。
   const path = location.pathname;
-  if (window.top === window && (path === "/" || path === "/forum" || path === "/games")) {
+  if (window.top === window && ((IS_FORUM_SITE && path === "/") || path === "/forum")) {
     if (UNIFIED_AUTH_ENABLED && IS_SUBDOMAIN_SITE) {
       // 先开始主站状态同步；原启动入口幂等接手，下载失败仍由原入口报错。
       void import("@/features/auth/unified/session").then(m => m.startUnifiedBrowserSession())
@@ -83,10 +90,8 @@ async function start(): Promise<void> {
     // 路由随后使用同一模块，保留原本的加载失败处理。
     if (IS_FORUM_SITE && path === "/") {
       void import("@/pages/space/SpacePage.vue").catch(() => {});
-    } else if (path === "/forum") {
+    } else {
       void import("@/pages/home/HomePage.vue").catch(() => {});
-    } else if (!IS_FORUM_SITE) {
-      void import("@/pages/catalog/CatalogHomePage.vue").catch(() => {});
     }
   }
   await import("@/app/bootstrap");

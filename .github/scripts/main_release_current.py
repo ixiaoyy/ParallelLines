@@ -14,11 +14,39 @@ def require_ancestor(target: str, head: str) -> None:
     )
 
 
-def is_current(target: str, head: str) -> bool:
-    """仅当主干未前进，或差异全部属于独立游戏时，保留原主站、Desk 和主机任务候选。"""
+def browser_current(target: str, head: str, app: str) -> bool:
+    """独立站与 CI 用同一份路径清单，不读取新提交中的脚本或配置。"""
+    workflows = {"catalog": "catalog-site", "local-tools": "local-tools", "dongjing": "dongjing"}
+    workflow = workflows[app]
+    text = subprocess.check_output(
+        ["git", "show", f"{target}:.github/workflows/{workflow}.yml"],
+        encoding="utf-8", timeout=30,
+    )
+    block = text.split("\n    paths: &inputs\n", 1)[1].split("\n  pull_request:", 1)[0]
+    paths = []
+    for line in block.splitlines():
+        match = re.fullmatch(r"      - '([a-zA-Z0-9_./*-]+)'", line)
+        if not match:
+            raise ValueError("invalid browser workflow input")
+        paths.append(":(glob)" + match[1])
+    if not paths:
+        raise ValueError("empty browser workflow inputs")
+    result = subprocess.run([
+        "git", "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames",
+        target, head, "--", *paths,
+    ], timeout=45)
+    if result.returncode not in (0, 1):
+        result.check_returncode()
+    return result.returncode == 0
+
+
+def is_current(target: str, head: str, app: str | None = None) -> bool:
+    """仅当主干未前进，或差异全部属于独立静态应用时，保留原主站、Desk 和主机任务候选。"""
     require_ancestor(target, head)
     if target == head:
         return True
+    if app:
+        return browser_current(target, head, app)
     # 与 ci.yml 的 push 排除范围一致。跨目录改名按删除和新增分别比较，不遗漏非游戏侧。
     paths = subprocess.check_output(
         ["git", "diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv",
@@ -26,7 +54,10 @@ def is_current(target: str, head: str) -> bool:
         timeout=45,
     ).split(b"\0")
     return len(paths) > 1 and paths[-1] == b"" and all(
-        path.startswith(b"apps/games/") for path in paths[:-1]
+        path.startswith((
+            b"apps/games/", b"apps/catalog/", b"apps/local-tools/",
+            b"apps/dongjing/", b"apps/browser-site/",
+        )) for path in paths[:-1]
     )
 
 

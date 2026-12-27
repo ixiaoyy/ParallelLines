@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import type { RouteLocationGeneric, RouteLocationNormalized } from "vue-router";
 
+import { standalonePageFor } from "@/app/standalonePage";
 import { standaloneGameRoutes, standaloneGameSlug } from "@/app/standaloneGame";
 import { fetchCurrentUser } from "@/features/auth/api";
 import { CURRENT_USER_STALE_TIME_MS, type UserPublic } from "@/features/auth/model";
@@ -42,18 +43,6 @@ export const router = createRouter({
     if (savedPosition) {
       return savedPosition;
     }
-    // 切换公式教程时由页面定位正文，保留该工具的目录选择和阅读位置。
-    if (to.name === "tool-excel-formulas" && from.name === "tool-excel-formulas") {
-      return false;
-    }
-    // 分享或刷新具体教程时等待正文出现再定位；无课题参数的工具入口仍从顶部开始。
-    if (to.name === "tool-excel-formulas" && typeof to.query.lesson === "string" && to.query.lesson) {
-      return waitForHashTarget("#lesson-title").then((found) => {
-        // 等待期间已经离开该教程时，不再改变后来页面的阅读位置。
-        if (router.currentRoute.value.fullPath !== to.fullPath) return false;
-        return found ? { el: "#lesson-title", top: 24, left: 0 } : { top: 0, left: 0 };
-      });
-    }
     // 版块目录只切换筛选时保持位置，通知楼层链接等待异步内容出现后定位。
     if (to.name === "board-directory" && from.name === "board-directory") {
       return false;
@@ -90,7 +79,7 @@ export const router = createRouter({
       path: IS_FORUM_SITE ? "/games" : "/",
       alias: IS_FORUM_SITE ? [] : "/games",
       name: "home",
-      component: () => import("@/pages/catalog/CatalogHomePage.vue"),
+      component: { render: () => null },
       meta: {
         seo: {
           title: `{siteName}（${SEO_PINYIN_NAME}）· ${SEO_SITE_TAGLINE}`,
@@ -103,7 +92,7 @@ export const router = createRouter({
       // 阅读与审核只在主站使用该站账号和本机进度。
       path: "/dongjing",
       name: "dongjing",
-      component: () => import("@/pages/dongjing/DongjingPage.vue"),
+      component: { render: () => null },
       meta: { seo: { title: "什么动静 · {siteTitle}", description: "看神回复，翻各地趣闻。", robots: NOINDEX_ROBOTS } },
     }, {
       path: "/parallel-life",
@@ -113,7 +102,7 @@ export const router = createRouter({
     }, {
       path: "/game-library-transfer",
       name: "game-library-transfer",
-      component: () => import("@/pages/catalog/GameLibraryTransferPage.vue"),
+      component: { render: () => null },
       meta: { seo: { title: "迁移游戏清单", description: "导出此浏览器的游戏清单。", robots: NOINDEX_ROBOTS } },
     }] : []),
     {
@@ -153,9 +142,9 @@ export const router = createRouter({
     {
       path: "/tools",
       name: "tools",
-      component: () => import("@/pages/tools/ToolsPage.vue"),
+      component: { render: () => null },
       beforeEnter: (to) => {
-        // 兼容 SPA 和旧书签入口，只转交工具目录；既有工具子路径仍留在主站。
+        // 兼容 SPA 和旧书签入口，只转交工具目录；既有工具子路径按原域由工具应用接管。
         const source = new URL(to.fullPath, window.location.origin);
         const destination = new URL("https://tools.pingxingxian.space/");
         destination.search = source.search;
@@ -171,37 +160,10 @@ export const router = createRouter({
         },
       },
     },
-    // Excel 教程独立加载，便于从工具列表打开完整内容。
-    {
-      path: "/tools/excel-formulas",
-      name: "tool-excel-formulas",
-      component: () => import("@/pages/tools/ExcelFormulaPage.vue"),
-      meta: {
-        seo: {
-          title: "Excel 公式速查 · {siteTitle}",
-          description: "文职常用公式，按步骤照着做。",
-          canonicalPath: "/tools/excel-formulas",
-        },
-      },
-    },
-    // 拼豆工具独立加载，图片生成与编辑在浏览器本地完成。
-    {
-      path: "/tools/bead-pattern",
-      name: "tool-bead-pattern",
-      component: () => import("@/pages/tools/BeadPatternPage.vue"),
-      meta: {
-        seo: {
-          title: "拼豆图纸生成器 · {siteTitle}",
-          description: "将图片转换为拼豆图纸，查看色号和用量。",
-          canonicalPath: "/tools/bead-pattern",
-        },
-      },
-    },
-    // 名单核对重定向至 Excel 工具内置查重比对操作
-    {
-      path: "/tools/list-compare",
-      redirect: { path: "/tools/excel-formulas", query: { op: "compare" } },
-    },
+    // 工具内部的教程定位、名单比对重定向由独立工具处理，保留站内命名链接。
+    { path: "/tools/excel-formulas", name: "tool-excel-formulas", component: { render: () => null } },
+    { path: "/tools/bead-pattern", name: "tool-bead-pattern", component: { render: () => null } },
+    { path: "/tools/list-compare", name: "tool-list-compare", component: { render: () => null } },
     // 公共论坛页（版块讨论流）统一位于 /forum；独立圈子站根路径 / 直接进入个人手账空间。
     {
       path: "/forum",
@@ -534,7 +496,7 @@ export const router = createRouter({
   ],
 });
 
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
   // 先于论坛分流和登录执行，避免旧登录链接在论坛、目录与后台之间来回跳。
   if (ADMIN_SITE_ENABLED) {
     const target = adminDestination(to.name === "auth" ? to.query.redirect : to.fullPath);
@@ -555,6 +517,24 @@ router.beforeEach(async (to) => {
       window.location.replace(destination.href);
       return false;
     }
+  }
+  // 独立页面保留旧路由名，跳转时交还网关判断首页归属；只允许同源，原查询和片段随文档保留。
+  if (standalonePageFor(to.path.toLowerCase())) {
+    const target = new URL(to.fullPath, window.location.origin);
+    target.pathname = target.pathname.toLowerCase();
+    if (target.origin !== window.location.origin || target.pathname !== to.path.toLowerCase()) return false;
+    if (target.href === window.location.href) {
+      // 历史事件已改写地址栏。允许此次回退完成，避免 Vue Router 在刷新前撤销历史跳转。
+      if (!from.matched.length) return false;
+      window.location.reload();
+      return true;
+    }
+    if (from.name === "unified-callback" || to.redirectedFrom) {
+      window.location.replace(target.href);
+    } else {
+      window.location.assign(target.href);
+    }
+    return false;
   }
   // 站内跳转交接整份文档，让游戏使用自己的 Vue 和样式，同时保留当前域的存档。
   const game = standaloneGameSlug(to.path.toLowerCase());

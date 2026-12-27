@@ -1,9 +1,19 @@
-# 只挂载版本父目录；切换单款 current 时不重建静态容器，也不创建空目录。
+# 保留现网 Compose 文件名。各应用只读自己的版本目录，不挂宿主工作区。
 services:
   games-web:
     volumes:
       - type: bind
         source: /opt/parallellines/var/standalone-games
         target: /srv/standalone-games
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/parallellines/var/catalog-site
+        target: /srv/catalog-site
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/parallellines/var/local-tools
+        target: /srv/local-tools
         read_only: true
         bind: {create_host_path: false}

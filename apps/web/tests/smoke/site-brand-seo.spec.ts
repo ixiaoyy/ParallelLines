@@ -82,13 +82,16 @@ async function isolateBrandPage(
   return { errors, unexpectedApi, requested };
 }
 
-/** 通过浏览器历史事件验证同一 SPA 的切页，不刷新文档或给正式页面增加测试入口。 */
-async function navigateWithinApp(page: Page, path: string): Promise<void> {
-  await page.evaluate((target) => {
-    history.pushState(null, "", target);
-    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
-  }, path);
+/** 跨应用必须请求新文档，不能只改变旧页面的地址栏。 */
+async function openDocument(page: Page, path: string): Promise<void> {
+  await page.goto(path);
   await expect(page).toHaveURL(new URL(path, BASE_URL).href);
+}
+
+/** 用论坛现有的命名路由入口验证 Web 向目录交接整页。 */
+async function returnToCatalog(page: Page): Promise<void> {
+  await page.locator(".forum-site-footer").getByRole("link", { name: "游戏", exact: true }).click();
+  await expect(page).toHaveURL(new URL("/", BASE_URL).href);
 }
 
 /** 读取唯一站点槽的公开 JSON，重复脚本由数量断言直接判为失败。 */
@@ -153,7 +156,7 @@ test("默认图标在浏览器内完整加载且两种格式一致，论坛仍�
     return { sizes, equal: pixels[0] === pixels[1] };
   });
   expect(rendered).toEqual({ sizes: [[96, 96], [96, 96]], equal: true });
-  await navigateWithinApp(page, "/forum");
+  await openDocument(page, "/forum");
   await expect(page.locator(".forum-home")).toBeVisible();
   await expect.poll(() => faviconCandidates(page)).toEqual(DEFAULT_FAVICONS);
   expect(state.errors).toEqual([]);
@@ -163,16 +166,16 @@ test("默认图标在浏览器内完整加载且两种格式一致，论坛仍�
 test("后台自定义PNG图标覆盖全部候选，离开论坛恢复完整默认属性", async ({ page }) => {
   const state = await isolateBrandPage(page, undefined, "/logo-lines-mark.png");
   await page.goto("/");
-  // 静态图标先于 Vue 初始化可用，等待目录接管后才能通过历史事件测试同一 SPA 切页。
+  // 首屏静态图标先于入口执行，等待应用接管后再验证跨文档导航。
   await expect(page.locator(".catalog-page")).toBeVisible();
   expect(await faviconCandidates(page)).toEqual(DEFAULT_FAVICONS);
-  await navigateWithinApp(page, "/forum");
+  await openDocument(page, "/forum");
   await expect(page.locator(".forum-home")).toBeVisible();
   await expect.poll(() => faviconCandidates(page)).toEqual([
     { href: "/logo-lines-mark.png", type: null, sizes: null },
     { href: "/logo-lines-mark.png", type: null, sizes: null },
   ]);
-  await navigateWithinApp(page, "/");
+  await returnToCatalog(page);
   await expectBrandMeta(page);
   expect(await faviconCandidates(page)).toEqual(DEFAULT_FAVICONS);
   expect(state.errors).toEqual([]);
@@ -238,6 +241,22 @@ test("根入口与 games 兼容地址的品牌元信息和可见介绍一致", a
   expect(state.unexpectedApi).toEqual([]);
 });
 
+test("主域清单迁移保留查询及片段，浏览器返回原目录仍可读", async ({ page }) => {
+  const state = await isolateBrandPage(page);
+  const before = "/games?source=seo#library";
+  await openDocument(page, before);
+  await expectBrandMeta(page);
+  await openDocument(page, "/game-library-transfer?source=seo#entry");
+  await expect(page.locator(".game-library-transfer")).toBeVisible();
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex,nofollow");
+  await expect(page.locator("#seo-site-structured-data")).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(new URL(before, BASE_URL).href);
+  await expectBrandMeta(page);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpectedApi).toEqual([]);
+});
+
 test("首屏自定义图谱由根应用接续，后台登录移除后返回首页可恢复", async ({ page }) => {
   const name = "云游馆 & 创意 ParallelLines";
   const graph = buildSiteStructuredData({
@@ -247,10 +266,10 @@ test("首屏自定义图谱由根应用接续，后台登录移除后返回首�
   await page.goto("/");
   await expectBrandMeta(page);
   await expectSiteGraph(page, graph);
-  await navigateWithinApp(page, "/auth?redirect=/admin");
+  await openDocument(page, "/auth?redirect=/admin");
   await expect(page.getByRole("form", { name: "登录表单" })).toBeVisible();
   await expect(page.locator("#seo-site-structured-data")).toHaveCount(0);
-  await navigateWithinApp(page, "/games?source=seo");
+  await openDocument(page, "/games?source=seo");
   await expectBrandMeta(page);
   await expectSiteGraph(page, graph);
   expect(state.requested.some((request) => request.includes("/site/settings"))).toBe(false);
@@ -266,7 +285,7 @@ test("论坛切回目录及四款独立游戏保留唯一站点图谱，论坛�
   await page.goto("/forum");
   await expect(page.locator(".forum-home")).toBeVisible();
   await expectSiteGraph(page, buildSiteStructuredData({ ...brand, description: "云游馆 & 创意 ParallelLines：论坛验证。浏览公开版块与可追溯讨论。" }));
-  await navigateWithinApp(page, "/");
+  await returnToCatalog(page);
   await expectBrandMeta(page);
   await expectSiteGraph(page, graph);
   const games = [

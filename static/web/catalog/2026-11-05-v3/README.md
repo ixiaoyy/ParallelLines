@@ -52,7 +52,7 @@ YORG Press Kit 明确提供图片用于介绍 / 缩略图；其他出处在上�
 
 - `apps/api/alembic/versions/0106_add_direct_game_sites.py`：唯一数据迁移，前置 `0105_catalog_direct_entries`，无 DDL。
 - `apps/web/src/features/catalog/coverManifest.ts`、`coverAspectManifest.ts`：实际文件名 / 扩展名 / 真实宽高比。
-- `apps/web/src/pages/catalog/CatalogGameCard.scss`：仅上述 ZType 精确源的底部定位，不是全局布局变化。
+- `apps/catalog/src/pages/CatalogGameCard.scss`：仅上述 ZType 精确源的底部定位，不是全局布局变化。
 - `apps/api/scripts/upload_static_web_assets.py`：三张 v3 静态 key 和 JPEG 类型。
 - 三张正式图片、本清单，以及本批 API 独立 / Web 两端回归。
 

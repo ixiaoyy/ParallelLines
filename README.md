@@ -24,7 +24,12 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `apps/web` | Vue 3、Vite、TypeScript 前端 |
+| `apps/web` | 主站兼容壳、账号与圈子页面、共享客户端 |
+| `apps/catalog` | 主域与游戏域的游戏目录、搜索、投稿及本机游戏清单 |
+| `apps/dongjing` | 主域什么动静阅读端，不含后台管理页 |
+| `apps/local-tools` | 两域原有 Excel 公式、名单核对、拼豆工具 |
+| `apps/browser-site` | [独立前端的装载、发布与恢复](apps/browser-site/README.md) |
+| `apps/games` | 扫雷、蛇蛇出洞、飞翼灌篮、将军战小兵各自交付 |
 | `apps/api` | FastAPI、SQLAlchemy、Alembic 后端 |
 | `apps/api/alembic` | 数据表与初始目录迁移 |
 | `static/web/catalog` | 目录封面等静态图片源文件 |
@@ -40,7 +45,7 @@
 docker compose up -d --build
 ```
 
-Compose 会启动 MySQL、Redis、API、静态 Web、Nginx 和后台清理 worker，并在 API 启动时执行 Alembic 迁移。网站地址为 `http://localhost`，API 健康检查为 `http://localhost/healthz`。Compose 使用的数据库地址应指向服务名 `db`。
+基础 Compose 不预置独立静态站；访问独立页面请用下面的开发入口。Compose 会启动 MySQL、Redis、API、静态 Web、Nginx 和后台清理 worker，并在 API 启动时执行 Alembic 迁移。网站地址为 `http://localhost`，API 健康检查为 `http://localhost/healthz`。Compose 使用的数据库地址应指向服务名 `db`。
 
 分别运行前后端：
 
@@ -53,6 +58,11 @@ uv run uvicorn app.main:app --reload --port 8000
 
 ```powershell
 pnpm install
+# 仅为需要联调的独立应用准备对应依赖。
+pnpm --dir apps/catalog install --frozen-lockfile
+pnpm --dir apps/local-tools install --frozen-lockfile
+pnpm --dir apps/dongjing install --frozen-lockfile
+pnpm --dir apps/games install --frozen-lockfile
 pnpm dev:web
 ```
 
