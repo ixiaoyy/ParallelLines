@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import ValidationError
 from app.models.catalog import CatalogCategory, CatalogProject, CatalogRating
 from app.schemas.forum_answers import GAME_LIMIT, ForumGame, ForumSource
-from app.services.catalog import CatalogService
+from app.services.catalog_destination import validate_destination
 
 # 混合分类「实验玩法与多人游戏」不能证明单个条目支持多人，更不能证明能联网。
 _ONLINE = r"联机|联网对战|在线(?:对战|合作|多人)|多人在线|online multiplayer"
@@ -131,7 +131,7 @@ async def game_candidates(
                 if score is None or not (score or explicit):
                     continue
                 try:
-                    CatalogService._validate_destination(game.kind, game.url)
+                    validate_destination(game.kind, game.url)
                 except ValidationError:
                     # 不把旧目录中已经不符合当前入口白名单的地址带回圈子。
                     continue

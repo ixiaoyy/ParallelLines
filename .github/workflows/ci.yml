@@ -202,7 +202,7 @@ jobs:
       - name: Install backend dependencies
         run: uv sync --frozen
       - name: Ruff
-        run: uv run ruff check app tests
+        run: uv run ruff check app catalog_api tests
       - name: Alembic upgrade on MySQL
         env:
           DATABASE_URL: mysql+asyncmy://root:root@127.0.0.1:3306/parallellines_ci?charset=utf8mb4

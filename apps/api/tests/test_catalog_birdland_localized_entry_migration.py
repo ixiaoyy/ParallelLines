@@ -6,7 +6,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.core.exceptions import ValidationError
-from app.services.catalog import CatalogService
+from app.services.catalog_destination import validate_destination
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME_URL = "/games/birdland/index.html"
@@ -234,7 +234,7 @@ def test_source_changed_after_precheck_is_not_overwritten(migration_store):
     ],
 )
 def test_new_and_existing_exact_internal_game_entries_are_allowed(url):
-    CatalogService._validate_destination("internal", url)
+    validate_destination("internal", url)
 
 
 @pytest.mark.parametrize(
@@ -251,10 +251,10 @@ def test_new_and_existing_exact_internal_game_entries_are_allowed(url):
 )
 def test_internal_entry_allowlist_is_not_broadened(url):
     with pytest.raises(ValidationError):
-        CatalogService._validate_destination("internal", url)
+        validate_destination("internal", url)
 
 
 def test_existing_external_https_contract_is_unchanged():
-    CatalogService._validate_destination("external", "https://birdland.camp/")
+    validate_destination("external", "https://birdland.camp/")
     with pytest.raises(ValidationError):
-        CatalogService._validate_destination("external", "http://birdland.camp/")
+        validate_destination("external", "http://birdland.camp/")

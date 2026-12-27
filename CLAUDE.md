@@ -31,7 +31,7 @@ pnpm install
 pnpm dev
 
 # Lint & Typecheck
-uv run ruff check app tests                          # Backend
+uv run ruff check app catalog_api tests                          # Backend
 pnpm --dir apps/web lint                             # Frontend
 pnpm --dir apps/web typecheck                        # Frontend
 

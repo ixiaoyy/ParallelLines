@@ -228,12 +228,11 @@ def pack(target, approved):
 
 def compare_scope(target, before, state):
     """推送前复用增量发布路径，比对生产累计差异与本次推送能交付的制品。"""
-    from deploy_artifacts import ADMIN_PATHS, RELEASE_PATHS, revision
+    from deploy_artifacts import ADMIN_PATHS, RELEASE_PATHS, release_inputs_changed, revision
     from plan_desk_release import DESK_INPUTS
 
     def changes(base, paths):
-        return bool(run("git", "diff", "--name-only", "--no-ext-diff", "--no-textconv",
-                        revision(base), revision(target), "--", *paths))
+        return release_inputs_changed(base, target, paths)
 
     active = [name for name, paths in RELEASE_PATHS.items()
               if not state["revisions"][name] or changes(state["revisions"][name], paths)]

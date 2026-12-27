@@ -26,7 +26,7 @@ test('entry path and formal compressed cover agree with catalog metadata', () =>
   const url='/games/double-pendulum/index.html';
   const cover='catalog/2026-11-30-v1/covers/double-pendulum.webp';
   assert.match(file('apps/web/public'+url).toString('utf8'),/<title>双摆：光迹画室/);
-  for(const name of ['apps/api/alembic/versions/0118_add_double_pendulum.py','apps/api/app/services/catalog.py']) {
+  for(const name of ['apps/api/alembic/versions/0118_add_double_pendulum.py','apps/api/app/services/catalog_destination.py']) {
     assert.ok(file(name).toString('utf8').includes(url));
   }
   for(const name of ['apps/api/scripts/upload_static_web_assets.py','apps/web/src/features/catalog/coverManifest.ts','apps/web/src/features/catalog/coverAspectManifest.ts']) {

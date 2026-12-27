@@ -4,8 +4,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from app.api.v1 import admin, admin_analytics, catalog, dongjing, feedback
+from app.api.v1 import admin, admin_analytics, dongjing, feedback
 from app.models.user import User
+from catalog_api.routes import admin_router as catalog_admin_router
 from tests.test_unified_auth import (
     CALLBACK,
     CHALLENGE,
@@ -83,7 +84,7 @@ async def test_non_admin_cannot_read_private_pages(app, client, memory, role):
     for router in (
         admin.router,
         admin_analytics.router,
-        catalog.admin_router,
+        catalog_admin_router,
         dongjing.admin_router,
         feedback.admin_router,
     ):
@@ -96,6 +97,8 @@ async def test_non_admin_cannot_read_private_pages(app, client, memory, role):
         "analytics/overview",
         "catalog",
         "catalog/submissions",
+        "catalog/submissions/1/evidence",
+        "catalog/submissions/1/cover",
         "feedback",
         "dongjing",
     ):

@@ -26,14 +26,14 @@ from app.schemas.catalog import (
     CatalogViewStateResponse,
 )
 from app.schemas.common import ApiResponse
-from app.services.catalog import CatalogService, parse_catalog_slug_list
-from app.services.catalog_cache import (
+from catalog_api.cache import (
     PublicCatalogPayload,
     public_catalog_json_response,
     read_public_catalog_cache,
     store_public_catalog_cache,
 )
-from app.services.catalog_submissions import CatalogSubmissionError, CatalogSubmissionService
+from catalog_api.service import CatalogService, parse_catalog_slug_list
+from catalog_api.submissions import CatalogSubmissionError, CatalogSubmissionService
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 admin_router = APIRouter(prefix="/admin/catalog", tags=["admin"])

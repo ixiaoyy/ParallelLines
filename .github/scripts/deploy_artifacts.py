@@ -53,6 +53,7 @@ RELEASE_PATHS = {
     # API 与 worker 的镜像不复制 tests；增量构建和按在用版本补发共用此范围。
     "backend": ("apps/api", ":(exclude)apps/api/tests/", "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
+                 ":(exclude,glob)apps/web/scripts/*.test.mjs",
                  *(":(exclude)" + page for page in FORUM_PAGES),
                  "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore"),
     "nginx": ("deploy/nginx", ":(exclude)deploy/nginx/admin.conf",
@@ -191,13 +192,27 @@ def changed_since_release(component: str, before: str, target: str) -> bool:
         if fetched.returncode != 0:
             raise ValueError(f"deploy_baseline_commit_unavailable:{component}")
     paths = {**RELEASE_PATHS, "admin": ADMIN_PATHS, "forum_shell": FORUM_SHELL_PATHS}
-    result = subprocess.run(
-        ["git", "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames",
-         before, target, "--", *paths[component]], timeout=30,
+    return release_inputs_changed(before, target, paths[component])
+
+
+def release_inputs_changed(before: str, target: str, paths: tuple) -> bool:
+    """只比较两棵受信目录树；根清单中纯后端检查命令不构成浏览器的构建输入。"""
+    changed = subprocess.check_output(
+        ["git", "diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--no-renames",
+         revision(before), revision(target), "--", *paths], timeout=30,
     )
-    if result.returncode not in (0, 1):
-        raise ValueError(f"deploy_baseline_diff_failed:{component}")
-    return result.returncode == 1
+    if changed != b"package.json\0":
+        return bool(changed)
+
+    # 只字面读取历史 JSON；构建、安装、生命周期脚本和依赖字段必须全部保留。
+    def browser_manifest(sha: str) -> dict:
+        doc = json.loads(subprocess.check_output(["git", "show", sha + ":package.json"], timeout=15))
+        scripts = doc.get("scripts", {})
+        for name in ("lint:api", "test:api", "openapi:api", "openapi:api:check"):
+            scripts.pop(name, None)
+        return doc
+
+    return browser_manifest(before) != browser_manifest(target)
 
 
 def admin_recipes(repo: Path, redirects: bool) -> dict:

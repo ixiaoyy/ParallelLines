@@ -76,6 +76,21 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(probe.call_count, 1)
             self.assertEqual(probe.call_args.args[-1], "sample")
 
+    def test_api_commands_do_not_publish_browser_images(self):
+        import deploy_artifacts as ops
+
+        def changed(files, current):
+            """用提交读取替身核对纯后端、安装脚本及混合改动。"""
+            before = b'{"scripts":{"lint:api":"old","build:web":"build"}}'
+            with patch.object(ops.subprocess, "check_output", side_effect=[files, before, current]):
+                return ops.release_inputs_changed("a" * 40, "b" * 40, ops.RELEASE_PATHS["frontend"])
+
+        api = b'{"scripts":{"lint:api":"new","build:web":"build"}}'
+        self.assertFalse(changed(b"package.json\0", api))
+        self.assertTrue(changed(b"package.json\0", api.replace(b'"build"', b'"new build"')))
+        self.assertTrue(changed(b"package.json\0", b'{"scripts":{"postinstall":"other"}}'))
+        self.assertTrue(changed(b"package.json\0pnpm-lock.yaml\0", api))
+
     def test_main_candidate_survives_only_standalone_changes(self):
         import main_release_current as current
 

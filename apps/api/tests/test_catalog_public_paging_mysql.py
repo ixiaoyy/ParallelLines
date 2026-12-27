@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.api.v1.dependencies import get_session
 from app.main import create_app
 from app.models.catalog import CatalogCategory, CatalogProject
-from app.services.catalog_cache import invalidate_public_catalog_cache
+from catalog_api.cache import invalidate_public_catalog_cache
 from tests.helpers import get_test_database_url, reset_test_database
 
 

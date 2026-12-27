@@ -24,7 +24,8 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `apps/web` | 主站兼容壳、账号与圈子页面、共享客户端 |
+| `apps/web` | 主站兼容壳、账号、公共资料与共享客户端 |
+| `apps/forum` | 圈子独立前端，按原访问域加载手账和讨论 |
 | `apps/catalog` | 主域与游戏域的游戏目录、搜索、投稿及本机游戏清单 |
 | `apps/parallel-life` | 平行人生、图鉴、闪卡与故事入口；主域账号与本机数据 |
 | `apps/wish-star` | 许愿星、原有账号树与新旧邀请分流；礼盒版仍由 `apps/wish-tree` 维护 |
@@ -34,6 +35,7 @@
 | `apps/browser-site` | [独立前端的装载、发布与恢复](apps/browser-site/README.md) |
 | `apps/games` | 扫雷、蛇蛇出洞、飞翼灌篮、将军战小兵各自交付 |
 | `apps/api` | FastAPI、SQLAlchemy、Alembic 后端 |
+| `apps/api/catalog_api` | 目录查询、浏览、评分、投稿和后台审核；由主站 v1 路由组合 |
 | `apps/api/alembic` | 数据表与初始目录迁移 |
 | `static/web/catalog` | 目录封面等静态图片源文件 |
 | `deploy/nginx` | 公网站点与 API 的 Nginx 配置 |
@@ -98,6 +100,8 @@ pnpm dev:web
 **续期验收**：既有 Certbot renew 不等于 Nginx 已加载新证书。独立核验 Games lineage 的续签与 reload 入口；将真实源站 SNI 返回的叶证书序列号或 SHA-256 指纹与磁盘链比对。证书更新只在现有 TLS 锁内通过 `nginx -t` 后 reload，再核源站与公网；CDN 证书不能证明源站已更新。自动加载未验证前，应将续签后的检查与加载纳入运维台账。
 
 ## 检查与部署
+
+目录 API 的构建目标 `catalog-package` 只交付 Python 包，默认后端镜像复制该包并由原 `app.main:app` 加载，保持同一会话、事务、连接池和 OpenAPI。主站 SEO 只读公开链接；圈子推荐与目录共用地址规则。目录 API 尚不单独启动或回退，恢复仍按已有 API 和 worker 的配套版本执行，不能用目录前端回退代替。新增目录源码检查已纳入 `pnpm lint:api`。
 
 工作台、管理中心前端各自从主干构建和发布。只改专属代码不触发主站 CI；共享图标、依赖或编排变更仍按各自输入核对。构建可以同时进行，只有生产切换进入同一写队列。主站手动全栈恢复沿用登记的前端版本，不补发这两项。
 

@@ -17,7 +17,6 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.v1.catalog import admin_router, router
 from app.api.v1.dependencies import get_current_user
 from app.core.config import get_settings
 from app.core.exceptions import AppError, NotFoundError, ValidationError
@@ -39,13 +38,14 @@ from app.schemas.catalog import (
     CatalogProjectCreateRequest,
     CatalogProjectUpdateRequest,
 )
-from app.services.catalog import CatalogService, parse_catalog_slug_list
 from app.services.catalog_ai_ratings import CatalogAiRatingService
-from app.services.catalog_cache import (
+from catalog_api.cache import (
     invalidate_public_catalog_cache,
     read_public_catalog_cache,
     store_public_catalog_cache,
 )
+from catalog_api.routes import admin_router, router
+from catalog_api.service import CatalogService, parse_catalog_slug_list
 
 NOW = datetime(2026, 11, 4, tzinfo=UTC)
 SETTINGS = SimpleNamespace(
@@ -501,6 +501,57 @@ class CatalogPublicPagingTests(unittest.IsolatedAsyncioTestCase):
                     "1", CatalogProjectUpdateRequest(name="失败"), self.admin
                 )
         self.assertIsNotNone(read_public_catalog_cache(key)[0])
+
+    async def test_submission_is_private_until_approval_commits_once(self):
+        """匿名投稿和管理员审核共用同一目录；失败不得留下可见项目或失效公开缓存。"""
+        submission_path = "/api/v1/catalog/submissions"
+        draft = {
+            "category_name": "卡牌",
+            "project_name": "待审作品",
+            "url": "https://example.org/review-fixture",
+            "contact": "private@example.invalid",
+        }
+        key = ("overview", None, 0)
+        await self.client.get("/api/v1/catalog/overview")
+        cached, generation = read_public_catalog_cache(key)
+        self.assertIsNotNone(cached)
+        response = await self.client.post(
+            submission_path, data=draft, headers={"X-Real-IP": "192.0.2.42"}
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        created = response.json()["data"]
+        self.assertEqual(set(created), {"id", "status"})
+        self.assertEqual(created["status"], "pending")
+        review = f"/api/v1/admin/catalog/submissions/{created['id']}/review"
+        approve = {"decision": "approve"}
+        projects = sa.select(CatalogProject.id).where(
+            CatalogProject.destination_url == draft["url"]
+        )
+
+        # 审核失败后应仍可重试，同一条投稿不应重复创建项目。
+        with patch.object(self.bridge, "commit", AsyncMock(side_effect=SQLAlchemyError("failure"))):
+            failed = await self.client.post(review, json=approve)
+        self.assertEqual(failed.status_code, 503, failed.text)
+        self.assertIsNone(self.session.scalar(projects))
+        pending = self.session.get(CatalogSubmission, created["id"])
+        self.assertEqual((pending.status, pending.contact), ("pending", draft["contact"]))
+        self.assertEqual(read_public_catalog_cache(key), (cached, generation))
+
+        accepted = await self.client.post(review, json=approve)
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(accepted.headers["cache-control"], "private, no-store")
+        self.assertIsNone(read_public_catalog_cache(key)[0])
+        project_id = accepted.json()["data"]["project_id"]
+        retried = await self.client.post(review, json=approve)
+        self.assertEqual(retried.status_code, 200, retried.text)
+        self.assertEqual(retried.json()["data"]["project_id"], project_id)
+        self.assertEqual(self.session.scalars(projects).all(), [project_id])
+        self.session.expire_all()
+        saved = self.session.get(CatalogSubmission, created["id"])
+        self.assertEqual((saved.status, saved.project_id), ("approved", project_id))
+        self.assertIsNone(saved.contact)
+        self.assertIsNone(saved.pending_url_digest)
 
     async def test_approval_clears_cache_and_failures_are_not_cached(self):
         self.session.add(

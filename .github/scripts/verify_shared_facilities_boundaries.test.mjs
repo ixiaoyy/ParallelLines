@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { verifySharedFacilitiesBoundaries } from './verify_shared_facilities_boundaries.mjs';
+import { apiSources, verifySharedFacilitiesBoundaries } from './verify_shared_facilities_boundaries.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -31,4 +32,44 @@ test('BackgroundJobService.acquire_next uses atomic conditional UPDATE CAS claim
 	assert.match(service, /update\(BackgroundJob\)/);
 	assert.match(service, /BackgroundJob\.status == "queued"/);
 	assert.match(service, /claim\.rowcount/);
+});
+
+test('真实目录包的路由、查询、缓存和审核都在组合交付边界内', () => {
+	const app = path.join(REPO_ROOT, 'apps', 'api', 'app');
+	const files = new Set(apiSources(app));
+	for (const name of ['routes', 'service', 'cache', 'submissions', 'review']) {
+		assert.ok(files.has(path.join(app, '..', 'catalog_api', name + '.py')), name);
+	}
+	assert.ok(files.has(path.join(app, 'services', 'catalog.py')));
+	assert.match(fs.readFileSync(path.join(app, 'api', 'v1', 'router.py'), 'utf8'),
+		/^(?:import catalog_api\b|from catalog_api(?:\.routes)? import )/m);
+});
+
+test('只允许主站路由表组装目录，目录自身不能绕过共享设施写入', (t) => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-catalog-facilities-'));
+	t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+	const app = path.join(tmp, 'apps', 'api', 'app');
+	const catalog = path.join(tmp, 'apps', 'api', 'catalog_api');
+	fs.mkdirSync(path.join(app, 'api', 'v1'), { recursive: true });
+	fs.copyFileSync(path.join(REPO_ROOT, 'docker-compose.email-worker-pilot.yml'),
+		path.join(tmp, 'docker-compose.email-worker-pilot.yml'));
+	fs.writeFileSync(path.join(app, 'api', 'v1', 'router.py'), 'from catalog_api import routes as catalog\n');
+	assert.throws(() => verifySharedFacilitiesBoundaries(tmp), /catalog_api_root_missing/);
+
+	fs.mkdirSync(path.join(catalog, 'services'), { recursive: true });
+	fs.writeFileSync(path.join(catalog, 'routes.py'), 'from catalog_api.service import CatalogService\n');
+	assert.equal(verifySharedFacilitiesBoundaries(tmp).scanned_files, 2);
+
+	fs.writeFileSync(path.join(app, 'account_main.py'), 'import os, catalog_api as business\n');
+	fs.writeFileSync(path.join(app, 'main.py'), 'from catalog_api.routes import router\n');
+	fs.writeFileSync(path.join(catalog, 'services', 'uploads.py'), 'Upload()\n');
+	fs.writeFileSync(path.join(catalog, 'services', 'background_jobs.py'), 'BackgroundJob()\nsend_email()\n');
+	assert.throws(() => verifySharedFacilitiesBoundaries(tmp), (error) => {
+		assert.match(error.message, /unauthorized_catalog_import:account_main\.py/);
+		assert.match(error.message, /unauthorized_catalog_import:main\.py/);
+		assert.match(error.message, /unauthorized_upload_write:.*catalog_api\/services\/uploads\.py/);
+		assert.match(error.message, /unauthorized_background_job_write:.*catalog_api\/services\/background_jobs\.py/);
+		assert.match(error.message, /unauthorized_raw_send_email:.*catalog_api\/services\/background_jobs\.py/);
+		return true;
+	});
 });

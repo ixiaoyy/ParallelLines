@@ -6,7 +6,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.core.exceptions import ValidationError
-from app.services.catalog import CatalogService
+from app.services.catalog_destination import validate_destination
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -121,7 +121,7 @@ def test_missing_either_category_stops_before_first_write(migration_store, categ
     ["/play/generals-soldiers", "/play/snake-escape", "/play/flappy-dunk", "/play/minesweeper"],
 )
 def test_internal_game_whitelist_preserves_old_game_and_accepts_new_games(url):
-    CatalogService._validate_destination("internal", url)
+    validate_destination("internal", url)
 
 
 @pytest.mark.parametrize(
@@ -130,10 +130,10 @@ def test_internal_game_whitelist_preserves_old_game_and_accepts_new_games(url):
 )
 def test_unregistered_internal_destinations_stay_rejected(url):
     with pytest.raises(ValidationError):
-        CatalogService._validate_destination("internal", url)
+        validate_destination("internal", url)
 
 
 def test_external_https_behavior_stays_unchanged():
-    CatalogService._validate_destination("external", "https://example.com/game")
+    validate_destination("external", "https://example.com/game")
     with pytest.raises(ValidationError):
-        CatalogService._validate_destination("external", "http://example.com/game")
+        validate_destination("external", "http://example.com/game")

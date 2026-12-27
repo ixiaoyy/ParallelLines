@@ -10,13 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.models.catalog_ai_rating import AiGameAssessment
 from app.schemas.catalog_ai_ratings import AiImportBundle, AiRuleInput, AiWeightSchemeInput
-from app.services.catalog import CatalogService
 from app.services.catalog_ai_rating_defaults import (
     CURRENT_AI_RULE,
     CURRENT_AI_WEIGHT_SCHEME,
     PUBLIC_AI_WEIGHT_VERSION,
 )
 from app.services.catalog_ai_ratings import CatalogAiRatingService
+from catalog_api.service import CatalogService
 from tests.test_catalog_ai_ratings import OBSERVED, SQLiteSession, observation, run
 from tests.test_catalog_ai_ratings import store as store
 

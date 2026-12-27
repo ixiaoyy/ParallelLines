@@ -6,7 +6,7 @@ import pytest
 from starlette.requests import Request
 
 from app.core.exceptions import AppError
-from app.services.catalog import RATING_UNAVAILABLE_MESSAGE, CatalogService
+from catalog_api.service import RATING_UNAVAILABLE_MESSAGE, CatalogService
 
 VALID_JWT = "unit-test-jwt-key-with-at-least-32-characters"
 DERIVATION_CONTEXT = b"catalog-rating-ip-key-v1"

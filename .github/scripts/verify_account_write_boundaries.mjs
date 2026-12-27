@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { apiSources } from './verify_shared_facilities_boundaries.mjs';
 
 export const ACCOUNT_CORE_WRITERS = new Set([
 	'services/account_commands.py',
@@ -38,20 +39,6 @@ const CREDENTIAL_ASSIGN_RE =
 const ATTR_ASSIGN_RE =
 	/\b(?:user|target_user|current_user|account|owner)\.(email|email_verified|email_verified_at|is_active|role|status|deleted_at|anonymized_at|session_version|token_version|username|display_name|avatar_url|bio|points_balance|experience_total|trust_level)\s*=(?!=)/g;
 
-function walkPythonFiles(dir) {
-	let files = [];
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		if (entry.name === '__pycache__') continue;
-		const fullPath = path.join(dir, entry.name);
-		if (entry.isDirectory()) {
-			files = files.concat(walkPythonFiles(fullPath));
-		} else if (entry.isFile() && entry.name.endsWith('.py')) {
-			files.push(fullPath);
-		}
-	}
-	return files.sort();
-}
-
 export function scanAccountWritesInSource(text) {
 	const hits = new Set();
 	for (const re of [CTOR_RE, SQL_WRITE_RE, CREDENTIAL_ASSIGN_RE, ATTR_ASSIGN_RE]) {
@@ -70,7 +57,7 @@ export function verifyAccountWriteBoundaries(apiAppRoot) {
 		throw new Error(`api_app_root_missing:${root}`);
 	}
 
-	const files = walkPythonFiles(root);
+	const files = apiSources(root);
 	const violations = [];
 	const coreWriterHits = {};
 	const legacyWriterHits = {};

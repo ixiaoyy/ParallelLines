@@ -28,10 +28,10 @@ from app.schemas.catalog import (
     CatalogSubmissionCreateRequest,
     CatalogSubmissionCreateResponse,
 )
-from app.services.catalog import CatalogService
-from app.services.catalog_cache import invalidate_public_catalog_cache
-from app.services.catalog_review import review_matches
+from app.services.catalog_destination import validate_destination
 from app.services.uploads import UploadContent, UploadService
+from catalog_api.cache import invalidate_public_catalog_cache
+from catalog_api.review import review_matches
 
 logger = logging.getLogger(__name__)
 SUBMISSION_WINDOW = timedelta(hours=24)
@@ -64,7 +64,7 @@ class CatalogSubmissionService:
 
         digest = self._ip_digest(request)
         try:
-            CatalogService._validate_destination("external", payload.url)
+            validate_destination("external", payload.url)
         except ValidationError as exc:
             raise CatalogSubmissionError("invalid") from exc
         url = self._canonical_url(payload.url)
@@ -251,7 +251,7 @@ class CatalogSubmissionService:
 
                 if decision == "approve":
                     try:
-                        CatalogService._validate_destination("external", submission.destination_url)
+                        validate_destination("external", submission.destination_url)
                     except ValidationError as exc:
                         raise CatalogSubmissionError("invalid") from exc
                     if await self._project_with_url(submission.destination_url):

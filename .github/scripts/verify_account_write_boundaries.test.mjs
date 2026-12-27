@@ -13,7 +13,7 @@ import {
 
 const API_APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'apps', 'api', 'app');
 
-test('current ParallelLines apps/api/app satisfies account write boundary guard', () => {
+test('组合交付保留主站账号写入白名单和全部旧约束', () => {
 	const summary = verifyAccountWriteBoundaries(API_APP_ROOT);
 	assert.equal(summary.ok, true);
 	assert.deepEqual(summary.core_writers, [...ACCOUNT_CORE_WRITERS].sort());
@@ -66,4 +66,21 @@ test('blocks registered legacy writer from expanding to new account write types'
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
+});
+
+test('目录的同名服务与模型目录不继承主站账号写权限', (t) => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-catalog-accounts-'));
+	t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+	const app = path.join(tmp, 'app');
+	fs.mkdirSync(app);
+	const catalog = path.join(tmp, 'catalog_api');
+	fs.mkdirSync(path.join(catalog, 'services'), { recursive: true });
+	fs.mkdirSync(path.join(catalog, 'models'));
+	fs.writeFileSync(path.join(catalog, 'services', 'auth.py'), 'db.add(UserSession(user_id=uid))\n');
+	fs.writeFileSync(path.join(catalog, 'models', 'user.py'), 'current_user.status = "off"\n');
+	assert.throws(() => verifyAccountWriteBoundaries(app), (error) => {
+		assert.match(error.message, /unauthorized_account_write:.*catalog_api\/services\/auth\.py:UserSession\(/);
+		assert.match(error.message, /unauthorized_account_write:.*catalog_api\/models\/user\.py:current_user\.status=/);
+		return true;
+	});
 });

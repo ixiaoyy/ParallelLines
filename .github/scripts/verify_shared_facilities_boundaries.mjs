@@ -22,16 +22,36 @@ function walkPythonFiles(dir) {
 	return files.sort();
 }
 
+/** 同时扫描组合交付的主站与目录包；单独传入的测试源码目录仍可独立检查。 */
+export function apiSources(appRoot) {
+	const files = walkPythonFiles(appRoot);
+	if (path.basename(appRoot) !== 'app') return files;
+
+	// 目录必须按真实文件树检查，不能依赖 __init__.py 或已知文件名来推断范围。
+	const catalog = path.resolve(appRoot, '..', 'catalog_api');
+	const stat = fs.lstatSync(catalog, { throwIfNoEntry: false });
+	if (!stat && !fs.existsSync(path.join(appRoot, 'api/v1/router.py'))) return files;
+	if (!stat?.isDirectory()) throw new Error(`catalog_api_root_missing:${catalog}`);
+	return files.concat(walkPythonFiles(catalog));
+}
+
+// 常规导入、别名和同一条 import 的多模块写法都不能令业务包成为主站其他模块的依赖。
+const CATALOG_IMPORT = /(?:^|;)[ \t]*(?:from\s+catalog_api\b|import\s+(?:[^\n#;]*,\s*)?catalog_api\b)/m;
+
 export function verifySharedFacilitiesBoundaries(repoRoot) {
 	const root = path.resolve(repoRoot);
 	const apiAppRoot = path.join(root, 'apps', 'api', 'app');
-	const files = walkPythonFiles(apiAppRoot);
+	const files = apiSources(apiAppRoot);
 	const violations = [];
 
 	for (const filePath of files) {
 		const rel = path.relative(apiAppRoot, filePath).replace(/\\/g, '/');
-		if (rel.startsWith('models/')) continue;
 		const text = fs.readFileSync(filePath, 'utf8');
+		// 仅主站 v1 路由表可以组装目录；目录内部互引允许，但没有主站的写入豁免。
+		if (!rel.startsWith('../') && rel !== 'api/v1/router.py' && CATALOG_IMPORT.test(text)) {
+			violations.push('unauthorized_catalog_import:' + rel);
+		}
+		if (rel.startsWith('models/')) continue;
 
 		if (/\bUpload\s*\(/.test(text) && !ALLOWED_UPLOAD_CONSTRUCTORS.has(rel)) {
 			violations.push(`unauthorized_upload_write:${rel}`);

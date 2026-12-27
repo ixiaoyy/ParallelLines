@@ -16,7 +16,6 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.v1.catalog import router
 from app.core.config import get_settings
 from app.core.exceptions import AppError, NotFoundError
 from app.db.base import Base
@@ -31,7 +30,8 @@ from app.models.catalog_ai_rating import (
     AiRatingWeightScheme,
 )
 from app.schemas.catalog import CatalogProjectCreateRequest, CatalogProjectUpdateRequest
-from app.services.catalog import SAVE_FAILED_MESSAGE, CatalogService
+from catalog_api.routes import router
+from catalog_api.service import SAVE_FAILED_MESSAGE, CatalogService
 
 ROOT = Path(__file__).resolve().parents[1]
 BEFORE = datetime(2026, 9, 26, 0, 0, tzinfo=UTC)

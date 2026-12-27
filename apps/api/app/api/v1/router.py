@@ -12,7 +12,6 @@ from app.api.v1 import (
     auth_chat_sso,
     auth_unified,
     boards,
-    catalog,
     daily_reports,
     discussion,
     dongjing,
@@ -45,6 +44,7 @@ from app.api.v1 import (
     workspace_research,
     workspace_todos,
 )
+from catalog_api import routes as catalog
 
 api_router = APIRouter()
 api_router.include_router(health.router)
