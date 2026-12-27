@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'apps/games/**'
+      - '.github/scripts/static_games.py'
   pull_request:
     paths:
       - 'apps/games/**'
@@ -76,7 +77,7 @@ jobs:
           else
             [[ -z "$CURRENT$RESTORE" ]]
           fi
-      - name: Verify public cover before activation
+      - name: Require the existing catalog cover and dimensions
         if: env.CAN_PUBLISH == 'true' && env.OPERATION != 'rollback'
         run: timeout 20 python3 -B .github/scripts/static_games.py cover --game "$GAME"
       - name: Switch only this game and verify its original URL

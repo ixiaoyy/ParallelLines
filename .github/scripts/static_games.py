@@ -148,23 +148,27 @@ def handoff(slug, *, check_origin):
 
 
 def cover_check(slug):
-    """从固定 CDN 复核现有封面，本次不上传，缺失、冲突或拦截都停止。"""
-    import urllib.request
-
+    """游戏独立更新只接受已登记的原封面；换图、改比例或新收录须先走目录发布。"""
     directory = Path("apps/games") / check_slug(slug)
     key = json.loads((directory / "game.json").read_bytes())["cover"]
     if not re.fullmatch(r"/catalog/\d{4}-\d{2}-\d{2}-v[1-9]\d*/covers/" + slug + r"\.webp", key):
         raise ValueError("invalid cover key")
+    catalog = Path("apps/web/src/features/catalog")
+    path = (catalog / "coverManifest.ts").read_text(encoding="utf-8")
+    ratios = (catalog / "coverAspectManifest.ts").read_text(encoding="utf-8")
     cover = directory / "cover.webp"
-    if cover.is_symlink() or not 0 < cover.stat().st_size <= 2 * 1024 * 1024:
-        raise ValueError("invalid cover size or path")
-    source = cover.read_bytes()
-    url = "https://img.pingxingxian.space/static/web" + key
-    with urllib.request.urlopen(url, timeout=8) as response:
-        if (response.status != 200 or response.url != url
-                or response.headers.get_content_type() != "image/webp"
-                or response.read(len(source) + 1) != source):
-            raise ValueError("cover does not match the published version")
+    registered = Path("static/web") / key[1:]
+    for file in (cover, registered):
+        if file.is_symlink() or not 0 < file.stat().st_size <= 2 * 1024 * 1024:
+            raise ValueError("invalid cover size or path")
+    # 目录仅接受原登记路径和文件；构建时已从 WebP 原件取得比例。
+    if f'{slug}: "{key}",' not in path or cover.read_bytes() != registered.read_bytes():
+        raise ValueError("publish catalog cover before game update")
+    match = re.search(re.escape(f'"{key}": ') + r"(\d+) / (\d+),", ratios)
+    info = json.loads((directory.parent / "dist" / slug / "game.json").read_bytes())
+    if (not match or int(match[2]) == 0 or info["cover"] != key
+            or abs(info["cover_aspect"] - int(match[1]) / int(match[2])) > 1e-6):
+        raise ValueError("game cover does not match catalog dimensions")
 
 
 if __name__ == "__main__":
