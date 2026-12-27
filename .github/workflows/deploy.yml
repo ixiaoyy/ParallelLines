@@ -46,7 +46,7 @@ jobs:
         with:
           ref: ${{ env.DEPLOY_SHA }}
       - name: Skip late CI for an older main commit
-        id: target
+        id: current
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
@@ -66,13 +66,25 @@ jobs:
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Download the exact CI scope
-        if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_run'
+        if: steps.current.outputs.ready == 'true' && github.event_name == 'workflow_run'
         uses: actions/download-artifact@v4
         with:
           name: deploy-plan-${{ env.DEPLOY_SHA }}
           path: ${{ runner.temp }}/parallellines-plan
           github-token: ${{ github.token }}
           run-id: ${{ env.SOURCE_RUN_ID }}
+      - name: Keep a catalog-only candidate outside production
+        id: target
+        if: steps.current.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ] &&
+             jq -e '.catalog_build_only == true' "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" >/dev/null; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Catalog API candidate only; no server access."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Prepare manual full-stack scope without a historical artifact
         env:
           VITE_ADMIN_SITE_ENABLED: ${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}

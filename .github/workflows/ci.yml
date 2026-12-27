@@ -8,6 +8,10 @@ on:
     paths-ignore:
       - 'apps/games/**'
       - 'apps/catalog/**'
+      - 'apps/api/catalog_api/**'
+      - 'apps/api/Dockerfile.catalog'
+      - 'deploy/catalog-api/**'
+      - '.github/workflows/catalog-api.yml'
       - 'apps/forum/**'
       - 'apps/web/src/features/posts/**'
       - 'apps/web/src/features/drafts/**'
@@ -58,6 +62,8 @@ jobs:
       pipeline: ${{ steps.filter.outputs.pipeline == 'true' || steps.base.outputs.full == 'true' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       # 保存原 push 的 before；无法取得旧提交时按全范围处理，不猜 HEAD 的上一提交。
       - name: Resolve push comparison base
         id: base
@@ -143,7 +149,22 @@ jobs:
           CHECK_BACKEND: ${{ steps.filter.outputs.backend || 'false' }}
           CHECK_FRONTEND: ${{ steps.filter.outputs.frontend || 'false' }}
           CHECK_WORKFLOW: ${{ steps.filter.outputs.workflow || 'false' }}
-        run: python3 .github/scripts/deploy_artifacts.py plan --detect-inputs --platform-only --output "$RUNNER_TEMP/parallellines-ci/deploy-plan.json" --github-output "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/parallellines-ci/deploy-plan.json"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$FULL_SCOPE" = false ]; then
+            # 仅候选和自身的运维接线时不申请主站生产会话。混合更新保留原完整补发规则。
+            catalog_only=$(python3 -I -B deploy/catalog-api/scope.py "$BEFORE_SHA" "$GITHUB_SHA")
+            if [ "$catalog_only" = true ]; then
+              export REPAIR_ARTIFACTS=false
+            fi
+          fi
+          python3 .github/scripts/deploy_artifacts.py plan --detect-inputs --platform-only --output "$plan" --github-output "$GITHUB_OUTPUT"
+          if [ "${catalog_only:-false}" = true ]; then
+            jq -e 'if ([.scopes[]] | any) then error("unexpected platform scope")
+                   else . + {catalog_build_only:true} end' "$plan" > "$plan.candidate"
+            mv "$plan.candidate" "$plan"
+          fi
       - name: Publish main-push scope for the matching Deploy run
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4

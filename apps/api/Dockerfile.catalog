@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+# 依赖与 API 同锁。生产阶段不携带 uv、构建缓存、测试、迁移或主站签名入口。
+FROM python:3.12-slim AS dependencies
+WORKDIR /app
+RUN pip install --no-cache-dir uv
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,id=parallellines-uv-py312,target=/root/.cache/uv \
+    UV_LINK_MODE=copy uv sync --frozen --no-dev
+
+FROM python:3.12-slim
+WORKDIR /app
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY --from=dependencies /app/.venv /app/.venv
+COPY app/__init__.py ./app/
+COPY app/core/config.py app/core/exceptions.py app/core/growth.py app/core/permissions.py \
+    app/core/personas.py app/core/response_cache.py app/core/trust.py ./app/core/
+COPY app/db/base.py app/db/schema_comments.py app/db/capacity.py ./app/db/
+COPY app/models/ ./app/models/
+COPY app/repositories/__init__.py app/repositories/catalog_ai_public.py \
+    app/repositories/catalog_ai_ratings.py ./app/repositories/
+COPY app/schemas/admin.py app/schemas/afei.py app/schemas/badges.py app/schemas/catalog.py \
+    app/schemas/catalog_ai_ratings.py app/schemas/common.py app/schemas/moderation.py \
+    app/schemas/space.py ./app/schemas/
+# uploads.py 仍引用账号、运营和空间的共享实现；只含导入所需源文件，不装配这些业务路由。
+COPY app/services/account_commands.py app/services/admin.py app/services/afei_economy.py \
+    app/services/afei_habits.py app/services/afei_life.py app/services/afei_props.py \
+    app/services/afei_stories.py app/services/afei_world_arc.py app/services/background_jobs.py \
+    app/services/badges.py app/services/board_access.py app/services/catalog_ai_rating_defaults.py \
+    app/services/catalog_ai_ratings.py app/services/catalog_destination.py app/services/email.py \
+    app/services/growth.py app/services/space.py app/services/spam.py app/services/uploads.py ./app/services/
+COPY catalog_api/__init__.py catalog_api/access.py catalog_api/cache.py catalog_api/dependencies.py \
+    catalog_api/endpoints.py catalog_api/review.py catalog_api/runtime.py catalog_api/runtime_config.py \
+    catalog_api/service.py catalog_api/submissions.py catalog_api/uploads.py catalog_api/visitor.py ./catalog_api/
+USER 10001:10001
+# 不获取生产配置、不启动应用。构建时拒绝隐式导入主站路由、连接池或签名模块。
+RUN python -B -c 'import sys, catalog_api.runtime, catalog_api.endpoints; assert not {"app.main","app.db.session","app.core.security","app.api.v1.dependencies"} & sys.modules.keys()'
+CMD ["uvicorn", "catalog_api.runtime:create_catalog_app", "--factory", "--workers", "1", "--uds", "/run/parallellines-catalog/api.sock", "--no-proxy-headers", "--no-access-log"]

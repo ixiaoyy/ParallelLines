@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
-import ipaddress
 import json
 import logging
 import math
 import re
 from base64 import b64decode, urlsafe_b64encode
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import and_, case, func, literal, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -16,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from starlette.requests import Request
 
-from app.core.config import Settings
 from app.core.exceptions import (
     AppError,
     NotFoundError,
@@ -27,7 +25,6 @@ from app.core.permissions import is_admin
 from app.db.base import as_utc_datetime
 from app.models.catalog import CatalogCategory, CatalogProject, CatalogRating
 from app.models.upload import Upload
-from app.models.user import User
 from app.schemas.catalog import (
     SLUG_PATTERN,
     AdminCatalogCategoryResponse,
@@ -52,6 +49,11 @@ from app.schemas.catalog import (
 from app.services.catalog_ai_ratings import CatalogAiRatingService
 from app.services.catalog_destination import validate_destination
 from catalog_api.cache import invalidate_public_catalog_cache
+from catalog_api.uploads import catalog_icon
+from catalog_api.visitor import CatalogPrincipal, DigestProvider, rating_digest
+
+if TYPE_CHECKING:
+    from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
 RATING_UNAVAILABLE_MESSAGE = "评分暂时不可用，请稍后重试。"
@@ -78,9 +80,13 @@ def parse_catalog_slug_list(raw: str | None) -> tuple[str, ...] | None:
 class CatalogService:
     """管理公开目录、管理员内容和访客的一次性评分。"""
 
-    def __init__(self, session: AsyncSession, settings: Settings) -> None:
+    def __init__(
+        self, session: AsyncSession, settings: Settings, *,
+        rating_source: DigestProvider = rating_digest,
+    ) -> None:
         self.session = session
         self.settings = settings
+        self._rating_source = rating_source
 
     async def public_catalog(self, request: Request | None = None) -> CatalogResponse:
         """返回可见目录；有请求时按访客 IP 附上首次评分。"""
@@ -394,7 +400,7 @@ class CatalogService:
                 "catalog_rating_unavailable", RATING_UNAVAILABLE_MESSAGE, status_code=503
             ) from exc
 
-    async def admin_catalog(self, current_user: User) -> AdminCatalogResponse:
+    async def admin_catalog(self, current_user: CatalogPrincipal) -> AdminCatalogResponse:
         """返回全部分类和项目供管理员编辑，隐藏项目也保留在列表。"""
 
         self._require_admin(current_user)
@@ -408,7 +414,7 @@ class CatalogService:
         )
 
     async def create_category(
-        self, payload: CatalogCategoryCreateRequest, current_user: User
+        self, payload: CatalogCategoryCreateRequest, current_user: CatalogPrincipal
     ) -> AdminCatalogCategoryResponse:
         """新增分类，并在同一事务内绑定已上传的管理员图标。"""
 
@@ -424,7 +430,8 @@ class CatalogService:
         return self._admin_category_response(category, {})
 
     async def update_category(
-        self, category_id: str, payload: CatalogCategoryUpdateRequest, current_user: User
+        self, category_id: str, payload: CatalogCategoryUpdateRequest,
+        current_user: CatalogPrincipal,
     ) -> AdminCatalogCategoryResponse:
         """局部更新分类；隐藏操作保留项目和历史评分。"""
 
@@ -449,7 +456,7 @@ class CatalogService:
         return self._admin_category_response(category, summaries)
 
     async def create_project(
-        self, payload: CatalogProjectCreateRequest, current_user: User
+        self, payload: CatalogProjectCreateRequest, current_user: CatalogPrincipal
     ) -> AdminCatalogProjectResponse:
         """新增 HTTPS 外链或获准的站内游戏入口。"""
 
@@ -469,7 +476,7 @@ class CatalogService:
         return self._admin_project_response(project, {})
 
     async def update_project(
-        self, project_id: str, payload: CatalogProjectUpdateRequest, current_user: User
+        self, project_id: str, payload: CatalogProjectUpdateRequest, current_user: CatalogPrincipal
     ) -> AdminCatalogProjectResponse:
         """局部更新项目；原有评分继续归属同一项目 ID。"""
 
@@ -618,47 +625,13 @@ class CatalogService:
         return f"/uploads/{upload_id}/content" if upload_id is not None else None
 
     def _ip_digest(self, request: Request, *, required: bool) -> str | None:
-        """只使用 Nginx 覆盖的 X-Real-IP 或直连地址，不保存原始 IP。"""
-
-        # 已有专用密钥保留原始字节，包括首尾空白，避免改变历史评分的访客身份。
-        configured_secret = self.settings.catalog_rating_ip_secret
-        if configured_secret and len(configured_secret) < 32:
-            if required:
-                raise AppError(
-                    "catalog_rating_unavailable", RATING_UNAVAILABLE_MESSAGE, status_code=503
-                )
-            return None
-        # 没有单独配置时从现有生产 JWT 密钥派生用途隔离的评分密钥，避免新站上线后评分恒为 503。
-        if configured_secret:
-            digest_key = configured_secret.encode("utf-8")
-        else:
-            root_secret = self.settings.jwt_secret_key
-            if len(root_secret) < 32 or root_secret.startswith("change-me-"):
-                if required:
-                    raise AppError(
-                        "catalog_rating_unavailable", RATING_UNAVAILABLE_MESSAGE, status_code=503
-                    )
-                return None
-            # 十六进制子密钥可原样固定到专用配置，便于轮换 JWT 时保留评分身份。
-            digest_key = hmac.new(
-                root_secret.encode("utf-8"), b"catalog-rating-ip-key-v1", hashlib.sha256
-            ).hexdigest().encode("ascii")
-        raw_ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
-        try:
-            address = ipaddress.ip_address(raw_ip)
-        except ValueError as exc:
-            if required:
-                raise AppError(
-                    "catalog_rating_unavailable", RATING_UNAVAILABLE_MESSAGE, status_code=503
-                ) from exc
-            return None
-        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-            address = address.ipv4_mapped
-        return hmac.new(
-            digest_key,
-            address.compressed.encode("ascii"),
-            hashlib.sha256,
-        ).hexdigest()
+        """公开读取可无访客身份；首次评分必须有与历史记录一致的摘要。"""
+        digest = self._rating_source(self.settings, request)
+        if digest is None and required:
+            raise AppError(
+                "catalog_rating_unavailable", RATING_UNAVAILABLE_MESSAGE, status_code=503
+            )
+        return digest
 
     async def _get_category(self, category_id: str) -> CatalogCategory:
         category = await self.session.get(CatalogCategory, self._numeric_id(category_id))
@@ -672,18 +645,13 @@ class CatalogService:
             raise NotFoundError()
         return project
 
-    async def _validate_icon(self, upload_id: str | None, current_user: User) -> Upload | None:
+    async def _validate_icon(
+        self, upload_id: str | None, current_user: CatalogPrincipal
+    ) -> Upload | None:
         if upload_id is None:
             return None
-        upload = await self.session.get(Upload, self._numeric_id(upload_id))
-        if (
-            upload is None
-            or upload.user_id != current_user.id
-            or upload.kind != "catalog_icon"
-            or upload.status not in {"temporary", "catalog_icon"}
-            or upload.deleted_at is not None
-            or not upload.is_image
-        ):
+        upload = await catalog_icon(self.session, self._numeric_id(upload_id), current_user.id)
+        if upload is None:
             raise ValidationError()
         return upload
 
@@ -743,6 +711,6 @@ class CatalogService:
             raise ValidationError()
 
     @staticmethod
-    def _require_admin(current_user: User) -> None:
+    def _require_admin(current_user: CatalogPrincipal) -> None:
         if not is_admin(current_user):
             raise PermissionDeniedError()

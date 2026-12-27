@@ -13,6 +13,7 @@ from deploy_artifacts import checksum, content_digest, revision, write_json
 
 WEB = "parallellines-web"
 ADMIN = "parallellines-admin-web"
+CATALOG_API = "parallellines-catalog-api"
 METADATA_LIMIT = 4 * 1024 * 1024
 REVISION_LABEL = "org.opencontainers.image.revision"
 MANIFEST_TYPES = {"application/vnd.oci.image.manifest.v1+json",
@@ -27,11 +28,11 @@ LAYER_TYPES = {"application/vnd.oci.image.layer.v1.tar",
 
 
 def image_tags(sha: str, image: str) -> list[str]:
-    """返回一种站点唯一允许的归档标签集合，禁止用主站归档替代后台。"""
-    if image not in (WEB, ADMIN):
+    """主站沿用双标签；独立后台和目录接口只能使用各自的完整提交标签。"""
+    if image not in (WEB, ADMIN, CATALOG_API):
         raise ValueError("invalid_image_family")
     tags = [f"{image}:{revision(sha)}"]
-    return tags if image == ADMIN else tags + [f"{image}:latest"]
+    return tags if image != WEB else tags + [f"{image}:latest"]
 
 
 def archive_name(sha: str, image: str = WEB) -> str:
@@ -55,7 +56,7 @@ def config_identity(config: dict, sha: str) -> dict:
             "rootfs_diff_ids": layers, "image_revision": sha}
 
 
-def archive_identity(archive: Path, sha: str, image: str = WEB) -> dict:
+def archive_identity(archive: Path, sha: str, image: str = WEB, *, check_config=None) -> dict:
     """从 docker-save 归档原始 config bytes 取摘要，不解包、不重序列化 config。"""
     revision(sha)
     with tarfile.open(archive, "r:gz") as bundle:
@@ -84,7 +85,11 @@ def archive_identity(archive: Path, sha: str, image: str = WEB) -> dict:
         digest = "sha256:" + hashlib.sha256(raw).hexdigest()
         if name.removesuffix(".json").split("/")[-1] != digest.removeprefix("sha256:"):
             raise ValueError("web_archive_config_digest_mismatch")
-        identity = config_identity(json.loads(raw), sha)
+        config = json.loads(raw)
+        identity = config_identity(config, sha)
+        # 服务可就地核对镜像入口与默认环境，不能向公开回执添加运行配置。
+        if check_config is not None:
+            check_config(config["config"])
         layers = entry.get("Layers", [])
         if (not isinstance(layers, list) or len(layers) != len(identity["rootfs_diff_ids"])
                 or any(not bundle.getmember(layer).isfile() for layer in layers)):

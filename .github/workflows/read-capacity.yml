@@ -3,6 +3,12 @@ name: Read platform capacity
 on:
   workflow_dispatch:
     inputs:
+      probe:
+        description: 仅读取所选项目，目录接入核对不查询数据库或重复取容量数据
+        type: choice
+        options: [capacity, catalog]
+        default: capacity
+        required: true
       recipient:
         description: 本次报告的 RSA 4096 公钥（DER SubjectPublicKeyInfo，标准 Base64）
         required: true
@@ -26,10 +32,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts/read_capacity.py
+          sparse-checkout: |
+            .github/scripts/read_capacity.py
+            deploy/catalog-api/check_access.py
+            deploy/nginx/default.conf
+            deploy/nginx/games.conf
+            deploy/nginx/forum.conf
+            deploy/nginx/admin.conf
           sparse-checkout-cone-mode: false
-      - name: Read one capacity sample and seal the numeric report
+      - name: Read the selected service summary and seal the result
         env:
+          PROBE: ${{ inputs.probe }}
           RECIPIENT: ${{ inputs.recipient }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
@@ -39,7 +52,7 @@ jobs:
           set -euo pipefail
           umask 077
           work="$(mktemp -d)"
-          trap 'rm -f -- "$work/key" "$work/hosts" "$work/recipient"; rmdir "$work"' EXIT
+          trap 'rm -f -- "$work/key" "$work/hosts" "$work/recipient" "$work/probe"; rmdir "$work"' EXIT
           # 公共仓库不记录容量原文，临时私钥仅由派发方持有；不把工作流输入传给主机。
           [[ "${#RECIPIENT}" = 736 && "$RECIPIENT" =~ ^[A-Za-z0-9+/]+==$ ]]
           printf %s "$RECIPIENT" | base64 -d > "$work/recipient"
@@ -49,6 +62,11 @@ jobs:
               -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
           }
           printf 'check' | seal > /dev/null
+          case "$PROBE" in
+            capacity) cp .github/scripts/read_capacity.py "$work/probe" ;;
+            catalog) python3 -I -B deploy/catalog-api/check_access.py pack > "$work/probe" ;;
+            *) exit 1 ;;
+          esac
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key"
           port=${DEPLOY_PORT:-22}
           ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$work/hosts" 2>/dev/null
@@ -57,8 +75,13 @@ jobs:
           report="$(timeout 75 ssh -T -p "$port" -i "$work/key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o ConnectTimeout=12 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
             -o UserKnownHostsFile="$work/hosts" "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B -' \
-            < .github/scripts/read_capacity.py 2>/dev/null | \
-            jq -ces 'if length == 1 and (.[0] | type == "object" and length == 13 and all(.[]; type == "number"))
-                     then .[0] else error("invalid capacity summary") end' | seal | base64 -w0)"
+            < "$work/probe" 2>/dev/null | \
+            jq -ces --arg probe "$PROBE" '
+              if length == 1 and (.[0] | type == "object" and (
+                ($probe == "capacity" and length == 13 and all(.[]; type == "number")) or
+                ($probe == "catalog" and length == 17 and all(.[];
+                  type == "boolean" or type == "number" or
+                  (type == "string" and test("^(local|s3|match|source|mount|inode|revision|[a-f0-9]{40})$"))))
+              )) then .[0] else error("invalid report") end' | seal | base64 -w0)"
           test "${#report}" -eq 684
           printf 'capacity-sealed:%s\n' "$report"

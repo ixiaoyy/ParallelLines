@@ -1,0 +1,267 @@
+"""目录实例的固定运行配方。仅在授权交接时使用，不读取或修改平台配置、账号和网关。"""
+
+import errno
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import subprocess
+import time
+from urllib.parse import urlsplit
+
+from deploy_artifacts import revision
+from frontend_images import CATALOG_API, REVISION_LABEL, verify_loaded
+
+ROOT = Path("/opt/parallellines/.deployment/catalog-api")
+RUN = ROOT / "run"
+SOCKET = RUN / "api.sock"
+ENV = ROOT / "runtime.env"
+PROJECT = "parallellines-catalog"
+SERVICE = "catalog-api"
+NETWORK = "parallellines_default"
+USER = "10001:10001"
+RUNTIME = "/run/parallellines-catalog"
+STORAGE = "/var/lib/parallellines/uploads"
+PRIVATE = ("catalog-submissions", "_thumbnails/catalog-submissions")
+CMD = ["uvicorn", "catalog_api.runtime:create_catalog_app", "--factory", "--workers", "1",
+       "--uds", RUNTIME + "/api.sock", "--no-proxy-headers", "--no-access-log"]
+BASE_ENV = {"PATH", "LANG", "GPG_KEY", "PYTHON_VERSION", "PYTHON_SHA256",
+            "PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED"}
+REQUIRED_S3 = {"UPLOAD_S3_BUCKET", "UPLOAD_S3_ENDPOINT_URL", "UPLOAD_S3_ACCESS_KEY_ID",
+               "UPLOAD_S3_SECRET_ACCESS_KEY"}
+OPTIONAL_S3 = {"UPLOAD_S3_REGION", "UPLOAD_S3_REQUEST_TIMEOUT_SECONDS"}
+MAX_FILE = 65536
+
+
+def require(condition, code):
+    """校验条件失败时只返回固定分类，不输出配置、路径或异常上下文。"""
+    if not condition:
+        raise ValueError(code)
+
+
+def digest(data):
+    """以文件原始字节核对配方、回执和主机本地配置的一致性。"""
+    return hashlib.sha256(data).hexdigest()
+
+
+def encode(value):
+    """固定 JSON 编码使同一版本两种存储配方的摘要都可在交付前确定。"""
+    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+
+
+def private_file(path):
+    """只读本目录内由 root 控制的普通小文件，拒绝软链接及多重硬链接。"""
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077
+                and info.st_nlink == 1 and 0 < info.st_size <= MAX_FILE, "invalid_private_file")
+        return stream.read(MAX_FILE + 1)
+
+
+def check_root():
+    """必须先由运维准备受控目录，不代建挂载点或放宽权限。"""
+    require(ROOT.resolve(strict=True) == ROOT and ROOT.is_dir(), "invalid_root")
+    info = ROOT.stat()
+    require(info.st_uid == 0 and not info.st_mode & 0o077, "unsafe_root")
+    info = RUN.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == info.st_gid == 10001
+            and stat.S_IMODE(info.st_mode) == 0o700, "unsafe_run_directory")
+    require(all(p.name in {"api.sock", "active"} for p in RUN.iterdir()), "unexpected_run_file")
+
+
+def active():
+    """标记仅供将来平台显式接管流量，目录操作器从不创建、删除或改写它。"""
+    marker = RUN / "active"
+    if not os.path.lexists(marker):
+        return False
+    require(private_file(marker) in (b"v1", b"v1\n"), "invalid_handoff")
+    return True
+
+
+def environment(data):
+    """只接受严格的 raw KEY=value 文件；数据库角色、实际授权与 S3 范围另由应用核实。"""
+    values = {}
+    for line in data.decode("utf-8").splitlines():
+        key, sep, value = line.partition("=")
+        require(sep and key not in values and value and value == value.strip()
+                and all(ch.isprintable() for ch in value), "malformed_environment")
+        values[key] = value
+    url = values.get("CATALOG_DATABASE_URL", "")
+    require(re.fullmatch(
+        r"mysql\+asyncmy://pl_catalog:(?:[A-Za-z0-9._~-]|%[a-fA-F0-9]{2})+"
+        r"@db(?::3306)?/parallellines(?:\?charset=utf8mb4)?", url,
+    ), "unexpected_database")
+    keys = set(values) - {"CATALOG_DATABASE_URL", "UPLOAD_STORAGE_BACKEND"}
+    mode = values.get("UPLOAD_STORAGE_BACKEND")
+    if mode == "local":
+        require(not keys, "unexpected_local_settings")
+    else:
+        require(mode == "s3" and REQUIRED_S3 <= keys <= REQUIRED_S3 | OPTIONAL_S3,
+                "unexpected_s3_settings")
+        endpoint = urlsplit(values["UPLOAD_S3_ENDPOINT_URL"])
+        require(endpoint.scheme == "https" and endpoint.hostname and endpoint.username is None
+                and not endpoint.query and not endpoint.fragment, "invalid_s3_endpoint")
+        timeout = float(values.get("UPLOAD_S3_REQUEST_TIMEOUT_SECONDS", "10"))
+        require(math.isfinite(timeout) and 0 < timeout <= 15, "invalid_s3_timeout")
+    return values
+
+
+def mounts(mode):
+    """只挂目录套接字和两条私有文件子树，不能挂整个上传卷或平台根目录。"""
+    require(mode in ("local", "s3"), "unknown_storage")
+    pairs = [(str(RUN), RUNTIME)]
+    if mode == "local":
+        pairs += [("/data/uploads/parallellines/" + sub, STORAGE + "/" + sub) for sub in PRIVATE]
+    return [{"type": "bind", "source": src, "target": dst, "bind": {"create_host_path": False}}
+            for src, dst in pairs]
+
+
+def recipe(sha, mode):
+    """独立 Compose 工程只有一个进程；对外零端口，默认网络仅用于访问必要后端。"""
+    service = {
+        "image": CATALOG_API + ":" + revision(sha), "container_name": CATALOG_API,
+        "pull_policy": "never", "restart": "unless-stopped", "user": USER,
+        "env_file": [{"path": str(ENV), "format": "raw", "required": True}],
+        "environment": {"CATALOG_REVISION": sha, "UPLOAD_STORAGE_PATH": STORAGE},
+        "command": CMD, "read_only": True, "security_opt": ["no-new-privileges:true"],
+        "cap_drop": ["ALL"], "tmpfs": ["/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"],
+        "volumes": mounts(mode), "networks": ["db"], "stop_grace_period": "60s",
+    }
+    return encode({"name": PROJECT, "services": {SERVICE: service},
+                   "networks": {"db": {"name": NETWORK, "external": True}}})
+
+
+def command(*args, timeout=15, quiet=False):
+    """限时执行固定命令。只在内存核对返回值，不把工具输出或服务配置转入日志。"""
+    result = subprocess.run(
+        args, timeout=timeout, check=True, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL if quiet else subprocess.PIPE,
+    )
+    return result.stdout
+
+
+def check_image(sha, identity):
+    """沿用现有 classic/containerd 双存储核对；不能拿 Runner 的 ID 替代宿主机身份。"""
+    result = verify_loaded(sha, identity["image_config_digest"], identity, image=CATALOG_API)
+    return result["native_image_id"]
+
+
+def compose_args(sha):
+    """仅执行本次版本回执固定的配方，不自动寻找工作树或用户的 .env。"""
+    return ["docker", "compose", "--project-name", PROJECT, "--env-file", "/dev/null",
+            "-f", str(ROOT / (revision(sha) + ".compose.json"))]
+
+
+def container():
+    """核对固定名称、服务和项目。拒绝额外副本、遗留同名容器和手工启动的服务实例。"""
+    fields = ('{{.ID}}|{{.Image}}|{{.Names}}|{{.Label "com.docker.compose.project"}}'
+              '|{{.Label "com.docker.compose.service"}}')
+    ids = []
+    for row in command("docker", "ps", "-a", "--no-trunc", "--format", fields).decode().splitlines():
+        cid, image, name, project, service = row.split("|")
+        if project == PROJECT or name == CATALOG_API or image.startswith(CATALOG_API + ":"):
+            require(project == PROJECT and name == CATALOG_API and service == SERVICE
+                    and re.fullmatch("[0-9a-f]{64}", cid), "unexpected_container")
+            ids.append(cid)
+    require(len(ids) <= 1, "multiple_containers")
+    return ids[0] if ids else None
+
+
+def inspect_owned(cid, records):
+    """仅接受当前回执或中断回执拥有的确切容器，核对进程、镜像、网络和挂载。"""
+    row, = json.loads(command("docker", "inspect", "--type", "container", cid))
+    conf, host = row["Config"], row["HostConfig"]
+    sha = conf["Labels"].get(REVISION_LABEL)
+    owned = next((r for r in records if r and r["revision"] == sha), None)
+    require(owned and owned["image"] == row["Image"] and conf["Image"] == CATALOG_API + ":" + sha
+            and row["Id"] == cid and conf["User"] == USER and not conf.get("Entrypoint")
+            and conf["Cmd"] == CMD and not conf.get("ExposedPorts")
+            and host["ReadonlyRootfs"] and not host.get("PortBindings")
+            and set(row["NetworkSettings"]["Networks"]) == {NETWORK}, "runtime_identity_drift")
+    want = {(item["source"], item["target"]) for item in mounts(owned["storage"])}
+    actual = set()
+    for item in row["Mounts"]:
+        if item["Type"] == "tmpfs" and item["Destination"] == "/tmp":
+            continue
+        require(item["Type"] == "bind" and item["RW"], "unexpected_mount")
+        actual.add((item["Source"], item["Destination"]))
+    require(want == actual, "mount_drift")
+    # 只在已核对归属的实例内比较环境；不能把额外配置或同名变量的不同值视为同一版本。
+    expected = environment(private_file(ENV))
+    expected.update(CATALOG_REVISION=sha, UPLOAD_STORAGE_PATH=STORAGE)
+    actual = {}
+    for entry in conf.get("Env", []):
+        key, sep, value = entry.partition("=")
+        require(sep and key not in actual and (key in BASE_ENV or key in expected), "unexpected_runtime_key")
+        actual[key] = value
+    require(all(actual.get(k) == v for k, v in expected.items()), "runtime_environment_changed")
+    return owned, row["State"]["Status"]
+
+
+def check_socket():
+    """只允许服务账号持有的常规 Unix 套接字，拒绝软链接和硬链接替代。"""
+    info = SOCKET.lstat()
+    require(stat.S_ISSOCK(info.st_mode) and info.st_uid == 10001 and info.st_nlink == 1,
+            "unexpected_socket")
+
+
+def retire(records):
+    """先停止并确认旧实例退出，再清理唯一旧 socket；不强杀、不允许两代并行占池。"""
+    cid = container()
+    if cid:
+        inspect_owned(cid, records)
+        command("docker", "stop", "--timeout", "-1", cid, timeout=90, quiet=True)
+        require(container() == cid, "stopped_container_changed")
+        _, status = inspect_owned(cid, records)
+        require(status in ("exited", "created"), "old_process_running")
+        command("docker", "rm", cid, quiet=True)
+    require(container() is None, "old_container_present")
+    if os.path.lexists(SOCKET):
+        require(any(records), "orphan_socket")
+        check_socket()
+        with socket.socket(socket.AF_UNIX) as conn:
+            conn.settimeout(2)
+            require(conn.connect_ex(str(SOCKET)) == errno.ECONNREFUSED, "socket_still_running")
+        SOCKET.unlink()
+
+
+def get_json(path, sha):
+    """仅从专用 socket 读取两个无凭据的固定 GET；拒绝跳转、旧版本和异常响应。"""
+    raw = command("curl", "-q", "--silent", "--show-error", "--fail", "--noproxy", "*",
+                  "--unix-socket", str(SOCKET), "--connect-timeout", "1", "--max-time", "5",
+                  "--max-filesize", "2097152", "--include", "http://localhost" + path, timeout=7)
+    headers, body = raw.split(b"\r\n\r\n", 1)
+    lines = headers.decode("latin1").split("\r\n")
+    versions = [line.partition(":")[2].strip() for line in lines[1:]
+                if line.partition(":")[0].lower() == "x-catalog-revision"]
+    require(lines[0].split()[1] == "200" and versions == [sha], "response_revision_mismatch")
+    return json.loads(body)
+
+
+def ready(record):
+    """限时等待可用性，再核对空推荐概览和容器实际角色；不写入评分、浏览量或投稿。"""
+    sha = record["revision"]
+    cid = container()
+    require(cid and inspect_owned(cid, [record])[1] == "running", "catalog_not_running")
+    for attempt in range(10):
+        try:
+            check_socket()
+            result = get_json("/readyz", sha)
+            break
+        except (FileNotFoundError, subprocess.SubprocessError):
+            if attempt == 9:
+                raise
+            time.sleep(1.5)
+    require(result == {"status": "ready", "service": CATALOG_API, "revision": sha}, "not_ready")
+    data = get_json("/api/v1/catalog/overview?hero_slugs=", sha)["data"]
+    require(isinstance(data["categories"], list)
+            and data["hero"] == {"projects": [], "total": 0, "next_offset": None}, "wrong_overview")
+    probe = ("from app.db.capacity import POOLS, validate_budget; validate_budget(30); "
+             "print(POOLS['catalog-api'])")
+    require(command("docker", "exec", cid, "python", "-B", "-c", probe).strip() == b"(2, 0)",
+            "catalog_budget_changed")
+    require(container() == cid, "container_changed")

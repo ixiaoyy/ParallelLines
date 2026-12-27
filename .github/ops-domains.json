@@ -8,6 +8,7 @@
         "gateway-version.yml",
         "static-games.yml",
         "catalog-site.yml",
+        "catalog-api.yml",
         "forum-site.yml",
         "dongjing.yml",
         "parallel-life.yml",

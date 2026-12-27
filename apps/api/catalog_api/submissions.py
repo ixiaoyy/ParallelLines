@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import hmac
-import ipaddress
 import logging
 import unicodedata
 from datetime import timedelta
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import UploadFile
@@ -15,13 +14,11 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
-from app.core.config import Settings
 from app.core.exceptions import AppError, ValidationError
 from app.core.permissions import is_admin
 from app.db.base import utcnow
 from app.models.catalog import CatalogCategory, CatalogProject, CatalogSubmission
 from app.models.upload import Upload
-from app.models.user import User
 from app.schemas.catalog import (
     AdminCatalogSubmissionResponse,
     CatalogReviewEvidence,
@@ -29,9 +26,13 @@ from app.schemas.catalog import (
     CatalogSubmissionCreateResponse,
 )
 from app.services.catalog_destination import validate_destination
-from app.services.uploads import UploadContent, UploadService
 from catalog_api.cache import invalidate_public_catalog_cache
 from catalog_api.review import review_matches
+from catalog_api.uploads import CatalogUploadService, UploadContent, pending_cover, review_cover
+from catalog_api.visitor import CatalogPrincipal, DigestProvider, submission_digest
+
+if TYPE_CHECKING:
+    from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
 SUBMISSION_WINDOW = timedelta(hours=24)
@@ -50,9 +51,13 @@ class CatalogSubmissionError(Exception):
 class CatalogSubmissionService:
     """保存匿名目录投稿，并由管理员审核后写入公开目录。"""
 
-    def __init__(self, session: AsyncSession, settings: Settings) -> None:
+    def __init__(
+        self, session: AsyncSession, settings: Settings, *,
+        submission_source: DigestProvider = submission_digest,
+    ) -> None:
         self.session = session
         self.settings = settings
+        self._submission_source = submission_source
 
     async def create_submission(
         self,
@@ -69,7 +74,7 @@ class CatalogSubmissionService:
             raise CatalogSubmissionError("invalid") from exc
         url = self._canonical_url(payload.url)
         url_digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
-        upload_service = UploadService(self.session, self.settings)
+        upload_service = CatalogUploadService(self.session, self.settings)
         cover_upload: Upload | None = None
         committed = False
 
@@ -163,7 +168,7 @@ class CatalogSubmissionService:
             raise CatalogSubmissionError("duplicate")
 
     async def list_pending(
-        self, current_user: User, *, limit: int = MAX_REVIEW_LIST_SIZE
+        self, current_user: CatalogPrincipal, *, limit: int = MAX_REVIEW_LIST_SIZE
     ) -> list[AdminCatalogSubmissionResponse]:
         """仅管理员读取最多 100 条待审投稿，按提交时间和 ID 稳定排序。"""
 
@@ -186,7 +191,7 @@ class CatalogSubmissionService:
             raise CatalogSubmissionError("unavailable") from exc
 
     async def review_evidence(
-        self, submission_id: str, current_user: User
+        self, submission_id: str, current_user: CatalogPrincipal
     ) -> CatalogReviewEvidence:
         """只查当前待审项；审批仍须在原事务中重新判断状态和正式地址。"""
         self._require_admin(current_user)
@@ -221,7 +226,7 @@ class CatalogSubmissionService:
             raise CatalogSubmissionError("unavailable") from exc
 
     async def review_submission(
-        self, submission_id: str, decision: str, current_user: User
+        self, submission_id: str, decision: str, current_user: CatalogPrincipal
     ) -> AdminCatalogSubmissionResponse:
         """批准或拒绝一条投稿；批准时分类、项目与审核状态在同一事务提交。"""
 
@@ -321,7 +326,7 @@ class CatalogSubmissionService:
         raise CatalogSubmissionError("conflict")
 
     async def get_cover(
-        self, submission_id: str, current_user: User
+        self, submission_id: str, current_user: CatalogPrincipal
     ) -> UploadContent:
         """只允许管理员通过审核接口读取待审或已批准投稿的封面字节。"""
 
@@ -333,27 +338,16 @@ class CatalogSubmissionService:
             or submission.cover_upload_id is None
         ):
             raise CatalogSubmissionError("not_found")
-        upload = await self.session.get(Upload, submission.cover_upload_id)
-        if (
-            upload is None
-            or upload.deleted_at is not None
-            or upload.status not in {"catalog_submission_cover", "catalog_icon"}
-            or not upload.is_image
-        ):
+        upload = await review_cover(self.session, submission.id, submission.cover_upload_id)
+        if upload is None:
             raise CatalogSubmissionError("not_found")
-        return await UploadService(self.session, self.settings).read_upload_content(upload)
+        return await CatalogUploadService(self.session, self.settings).read_upload_content(upload)
 
     async def _pending_cover(self, submission: CatalogSubmission) -> Upload | None:
         if submission.cover_upload_id is None:
             return None
-        upload = await self.session.get(Upload, submission.cover_upload_id)
-        if (
-            upload is None
-            or upload.kind != "catalog_submission_cover"
-            or upload.status != "catalog_submission_cover"
-            or upload.deleted_at is not None
-            or not upload.is_image
-        ):
+        upload = await pending_cover(self.session, submission.id, submission.cover_upload_id)
+        if upload is None:
             raise CatalogSubmissionError("invalid")
         return upload
 
@@ -421,23 +415,11 @@ class CatalogSubmissionService:
         ) is not None
 
     def _ip_digest(self, request: Request) -> str:
-        # 投稿与评分各自派生密钥；只信任 Nginx 覆盖的 X-Real-IP 或直连地址。
-        root_secret = self.settings.jwt_secret_key
-        if len(root_secret) < 32 or root_secret.startswith("change-me-"):
+        """未获得原来源的投稿身份时拒绝写入，不绕过滚动窗口限额。"""
+        digest = self._submission_source(self.settings, request)
+        if digest is None:
             raise CatalogSubmissionError("unavailable")
-        raw_ip = request.headers.get("x-real-ip") or (
-            request.client.host if request.client else ""
-        )
-        try:
-            address = ipaddress.ip_address(raw_ip)
-        except ValueError as exc:
-            raise CatalogSubmissionError("unavailable") from exc
-        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-            address = address.ipv4_mapped
-        key = hmac.new(
-            root_secret.encode("utf-8"), b"catalog-submission-ip-key-v1", hashlib.sha256
-        ).digest()
-        return hmac.new(key, address.compressed.encode("ascii"), hashlib.sha256).hexdigest()
+        return digest
 
     @staticmethod
     def _canonical_url(url: str) -> str:
@@ -466,7 +448,7 @@ class CatalogSubmissionService:
         return value
 
     @staticmethod
-    def _require_admin(current_user: User) -> None:
+    def _require_admin(current_user: CatalogPrincipal) -> None:
         if not is_admin(current_user):
             raise CatalogSubmissionError("forbidden")
 

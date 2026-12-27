@@ -1,0 +1,233 @@
+"""合成归档和内存交接模拟，不访问主机运行目录、Docker、网络或数据库。"""
+
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import release
+from release import host
+import frontend_images as images
+from test_deploy_artifacts import LoadedFixture, SHA, image_config, make_archive
+
+NEXT = "e" * 40
+OTHER = "f" * 40
+TAG = images.CATALOG_API + ":" + SHA
+LOCAL = (b"CATALOG_DATABASE_URL=mysql+asyncmy://pl_catalog:fixture%20value@db:3306/"
+         b"parallellines?charset=utf8mb4\nUPLOAD_STORAGE_BACKEND=local\n")
+
+
+class DeliveryTests(unittest.TestCase):
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.work = Path(work.name)
+        self.archive = self.work / "catalog-api.tar.gz"
+        self.operator = self.work / "catalog-api.pyz"
+        self.receipt = self.work / "catalog-api.json"
+        self.config = image_config()
+        self.config["config"].update(Cmd=host.CMD, User=host.USER, Env=["LANG=C.UTF-8"])
+        make_archive(self.archive, config=self.config, tags=[TAG])
+
+    def test_self_contained_check_and_replaced_inputs(self):
+        """从只有三个文件的目录独立运行 pyz，不能依赖工作树、运行环境或已安装库。"""
+        result = release.seal(SimpleNamespace(revision=SHA, archive=self.archive,
+                                             operator=self.operator, output=self.receipt))
+        with ZipFile(self.operator) as archive:
+            self.assertEqual(set(archive.namelist()), {
+                "__main__.py", "catalog_host.py", "deploy_artifacts.py", "frontend_images.py",
+            })
+
+        def check():
+            return subprocess.run([
+                sys.executable, "-I", "-B", self.operator.name, "check",
+                "--receipt", self.receipt.name, "--receipt-sha256", result["receipt_sha256"],
+                "--revision", SHA, "--archive", self.archive.name,
+            ], cwd=self.work, capture_output=True, text=True, timeout=15)
+
+        ok = check()
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(ok.stdout.strip(), "verified=" + SHA)
+        data = self.receipt.read_bytes()
+        self.receipt.write_bytes(data + b"\n")
+        self.assertNotEqual(check().returncode, 0)
+        self.receipt.write_bytes(data)
+        self.archive.write_bytes(self.archive.read_bytes() + b"replaced")
+        self.assertNotEqual(check().returncode, 0)
+
+    def test_configuration_and_tag_boundary(self):
+        for changes in ({"Cmd": ["uvicorn", "app.main:app"]}, {"User": "0"},
+                        {"Env": ["JWT_SECRET_KEY=fixture"]}, {"ExposedPorts": {"8000/tcp": {}}}):
+            with self.assertRaisesRegex(ValueError, "image_contract"):
+                release.image_contract(self.config["config"] | changes)
+        for tags in ([TAG, images.CATALOG_API + ":latest"], ["parallellines-web:" + SHA]):
+            make_archive(self.archive, config=self.config, tags=tags)
+            with self.assertRaisesRegex(ValueError, "alias"):
+                images.archive_identity(self.archive, SHA, images.CATALOG_API)
+        self.assertEqual(images.image_tags(SHA, images.ADMIN), [images.ADMIN + ":" + SHA])
+        self.assertEqual(len(images.image_tags(SHA, images.WEB)), 2)
+
+    def test_classic_and_containerd_accept_only_exact_catalog_tag(self):
+        for classic in (True, False):
+            fixture = LoadedFixture(classic=classic)
+            fixture.records = fixture.records[:1]
+            with patch.object(images.shutil, "which", return_value="fixture-ctr"):
+                images.verify_loaded(SHA, fixture.config_digest, run=fixture.run, image=images.CATALOG_API)
+            self.assertEqual(fixture.calls[0][5:], [TAG])
+
+    def test_recipe_and_environment_are_restricted(self):
+        self.assertEqual(host.environment(LOCAL)["UPLOAD_STORAGE_BACKEND"], "local")
+        s3 = LOCAL.replace(b"local", b"s3") + (
+            b"UPLOAD_S3_BUCKET=fixture\nUPLOAD_S3_ENDPOINT_URL=https://example.invalid\n"
+            b"UPLOAD_S3_ACCESS_KEY_ID=fixture\nUPLOAD_S3_SECRET_ACCESS_KEY=fixture\n"
+        )
+        self.assertEqual(host.environment(s3)["UPLOAD_STORAGE_BACKEND"], "s3")
+        for data in (
+            LOCAL.replace(b"pl_catalog", b"another"), LOCAL.replace(b"db:", b"remote:"),
+            LOCAL.replace(b"utf8mb4", b"utf8mb4#other"), LOCAL + b"JWT_SECRET_KEY=private\n",
+            LOCAL + b"UPLOAD_STORAGE_BACKEND=s3\n", LOCAL + b"UPLOAD_S3_REGION=test\n",
+            s3.replace(b"https:", b"http:"), s3 + b"UPLOAD_S3_REQUEST_TIMEOUT_SECONDS=16\n",
+        ):
+            with self.assertRaises(ValueError):
+                host.environment(data)
+        for mode in ("local", "s3"):
+            recipe = json.loads(host.recipe(SHA, mode))
+            self.assertEqual(list(recipe["services"]), ["catalog-api"])
+            service = recipe["services"]["catalog-api"]
+            self.assertEqual(service["image"], TAG)
+            self.assertEqual(service["user"], "10001:10001")
+            self.assertNotIn("ports", service)
+            self.assertEqual(service["command"][service["command"].index("--uds") + 1],
+                             "/run/parallellines-catalog/api.sock")
+            self.assertEqual(len(service["volumes"]), 3 if mode == "local" else 1)
+            self.assertTrue(all(not v["bind"]["create_host_path"] for v in service["volumes"]))
+            self.assertNotIn("JWT_SECRET_KEY", json.dumps(recipe))
+
+    def test_ready_rejects_stale_version_or_missing_empty_hero(self):
+        with patch.object(host, "container", return_value="fixture"), \
+                patch.object(host, "inspect_owned", return_value=({}, "running")), \
+                patch.object(host, "check_socket"), patch.object(host, "command") as run:
+            header = b"HTTP/1.1 200 OK\r\nX-Catalog-Revision: " + SHA.encode() + b"\r\n\r\n"
+            body = host.encode({"status": "ready", "service": images.CATALOG_API, "revision": SHA})
+            overview = {"data": {"categories": [], "hero": {"total": 0, "projects": [], "next_offset": None}}}
+            run.side_effect = [header + body, header + host.encode(overview), b"(2, 0)\n"]
+            host.ready({"revision": SHA})
+            run.side_effect = [header.replace(SHA.encode(), NEXT.encode()) + body]
+            with self.assertRaisesRegex(ValueError, "revision_mismatch"):
+                host.ready({"revision": SHA})
+            overview["data"]["hero"]["total"] = 1
+            run.side_effect = [header + body, header + host.encode(overview)]
+            with self.assertRaisesRegex(ValueError, "wrong_overview"):
+                host.ready({"revision": SHA})
+
+
+class HandoffTests(unittest.TestCase):
+    """切换替身严格拒绝旧实例尚在时启动新实例，模拟版本失败和断电续办。"""
+
+    def setUp(self):
+        self.state = {"current": None, "previous": None, "pending": None}
+        self.running = None
+        self.enabled = False
+        self.fail = set()
+        self.events = []
+        for module, name, callback in (
+            (release, "validate", lambda record: None),
+            (release, "install", lambda args: {"revision": args.revision}),
+            (release, "atomic", self.store),
+            (release, "read_state", lambda: deepcopy(self.state)),
+            (host, "active", lambda: self.enabled),
+            (host, "container", lambda: self.running),
+            (host, "inspect_owned", lambda cid, records: (records[0], "running")),
+            (host, "retire", self.retire), (host, "command", self.start), (host, "ready", self.ready),
+            (release.os.path, "lexists", lambda path: False),
+        ):
+            swap = patch.object(module, name, side_effect=callback)
+            swap.start()
+            self.addCleanup(swap.stop)
+
+    def store(self, path, blob):
+        self.assertEqual(path, release.STATE)
+        self.state = json.loads(blob)
+
+    def retire(self, records):
+        if self.running:
+            self.assertIn(self.running, [r["revision"] for r in records if r])
+            self.events.append(("stopped", self.running))
+            self.running = None
+
+    def start(self, *args, **kwargs):
+        self.assertIsNone(self.running)
+        self.assertEqual(args[-1], host.SERVICE)
+        self.running = Path(args[args.index("-f") + 1]).name.split(".")[0]
+        self.events.append(("started", self.running))
+
+    def ready(self, record):
+        self.assertEqual(self.running, record["revision"])
+        if self.running in self.fail:
+            raise ValueError("wrong_version")
+
+    def apply(self, action, revision, expected=None):
+        return release.switch(SimpleNamespace(action=action, revision=revision, expected=expected))
+
+    def test_exact_transfer_and_rollback(self):
+        self.apply("prepare", SHA)
+        self.assertFalse(self.enabled)
+        self.assertEqual(self.apply("verify", SHA), SHA)
+        self.enabled = True
+        with self.assertRaises(ValueError):
+            self.apply("publish", NEXT, OTHER)
+        self.apply("publish", NEXT, SHA)
+        with self.assertRaises(ValueError):
+            self.apply("rollback", OTHER, NEXT)
+        self.apply("rollback", SHA, NEXT)
+        self.assertEqual(self.events, [
+            ("started", SHA), ("stopped", SHA), ("started", NEXT), ("stopped", NEXT), ("started", SHA),
+        ])
+        self.assertTrue(self.enabled)
+
+    def test_failed_candidate_restores_old_and_preserves_receipt(self):
+        self.apply("prepare", SHA)
+        before = deepcopy(self.state)
+        self.fail.add(NEXT)
+        with self.assertRaisesRegex(RuntimeError, "restored_previous"):
+            self.apply("publish", NEXT, SHA)
+        self.assertEqual(self.state, before)
+        self.assertEqual(self.running, SHA)
+
+    def test_interruption_requires_expected_and_target(self):
+        self.apply("prepare", SHA)
+        self.fail.update((SHA, NEXT))
+        with patch.object(host, "ready", side_effect=[None, ValueError(), ValueError()]):
+            with self.assertRaises(ValueError):
+                self.apply("publish", NEXT, SHA)
+        self.assertEqual(self.state["pending"]["target"]["revision"], NEXT)
+        with self.assertRaisesRegex(ValueError, "recovery_required"):
+            self.apply("publish", OTHER, SHA)
+        with self.assertRaisesRegex(ValueError, "recovery_mismatch"):
+            self.apply("recover", SHA, OTHER)
+        self.fail.clear()
+        self.apply("recover", SHA, NEXT)
+        self.assertIsNone(self.state["pending"])
+        self.assertEqual(self.running, SHA)
+
+    def test_initial_failure_must_not_enable_or_leave_candidate_running(self):
+        self.fail.add(SHA)
+        with self.assertRaises(ValueError):
+            self.apply("prepare", SHA)
+        self.assertIsNone(self.running)
+        self.assertFalse(self.enabled)
+        self.fail.clear()
+        self.apply("recover", SHA, SHA)
+        self.assertEqual(self.running, SHA)
+
+
+if __name__ == "__main__":
+    unittest.main()

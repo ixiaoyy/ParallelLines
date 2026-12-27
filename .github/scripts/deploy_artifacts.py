@@ -50,8 +50,9 @@ FORUM_PAGES = (
 )
 FORUM_ASSETS = Path(".deployment/forum-assets-enabled")
 RELEASE_PATHS = {
-    # API 与 worker 的镜像不复制 tests；增量构建和按在用版本补发共用此范围。
-    "backend": ("apps/api", ":(exclude)apps/api/tests/", "deploy/docker-compose.worker-isolation.yml"),
+    # 目录候选由 Catalog API 单独构建，不能因预置或回退触发主站重建。首次交接必须显式改主站配方。
+    "backend": ("apps/api", ":(exclude)apps/api/tests/", ":(exclude)apps/api/catalog_api/",
+                ":(exclude)apps/api/Dockerfile.catalog", "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
                  ":(exclude,glob)apps/web/scripts/*.test.mjs",
                  *(":(exclude)" + page for page in FORUM_PAGES),
