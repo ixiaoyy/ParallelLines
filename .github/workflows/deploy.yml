@@ -138,6 +138,11 @@ jobs:
             echo "::error::Release pending. Resolve the reported baseline or missing artifact first. For admin-only recovery see apps/admin/RELEASE.md; a manual full-stack Deploy is a separate operation."
             exit 1
           fi
+      - name: Constrain the first tree handoff to the verified Web release
+        if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/tree_release_scope.sh "${{ steps.plan.outputs.frontend }}" "${{ steps.plan.outputs.forum_shell }}" "${{ steps.plan.outputs.backend }}" "${{ steps.plan.outputs.compose }}" "${{ steps.plan.outputs.nginx }}" "${{ steps.plan.outputs.host_runner }}"
       - name: Download the CI Web image
         id: download_web
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && github.event_name == 'workflow_run'
@@ -467,14 +472,10 @@ jobs:
               else
                 sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff
               fi
-              record_release "$@"
-              WEB_IMAGE_BASE="/tmp/parallellines-web-$DEPLOY_REVISION"
-              WEB_IMAGE_ARCHIVE="$WEB_IMAGE_BASE.tar.gz"
-              # 保留归档和跨 classic/containerd 的 config 身份核验。
-              (cd /tmp && sha256sum -c "${WEB_IMAGE_ARCHIVE}.sha256")
-              sudo docker load -i "${WEB_IMAGE_ARCHIVE}"
-              sudo python3 -B .github/scripts/deploy_artifacts.py verify-loaded --sha "$DEPLOY_REVISION"                 --receipt "$WEB_IMAGE_BASE.image.json" --run-id "${{ env.SOURCE_RUN_ID }}"                 --expected-config-digest "$(cat "$WEB_IMAGE_BASE.image-config-digest")"
-              rm -f "${WEB_IMAGE_ARCHIVE}" "${WEB_IMAGE_ARCHIVE}.sha256" "$WEB_IMAGE_BASE.image-id"                 "$WEB_IMAGE_BASE.image-config-digest" "$WEB_IMAGE_BASE.image.json"
+              . .github/scripts/web_handoff.sh
+              FORUM_SHELL="${{ steps.plan.outputs.forum_shell }}"
+              WEB_SOURCE_RUN_ID="${{ env.SOURCE_RUN_ID }}"
+              prepare_web "$@"
               STEP_FINISHED_AT=$(date +%s)
               echo "[deploy] $LOAD_PHASE took $((STEP_FINISHED_AT - STEP_STARTED_AT))s"
             fi
@@ -605,14 +606,18 @@ jobs:
                 PHASE="backend deploy"
                 ;;
               deploy-frontend)
-                $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate web
-                if [ "$FORUM_ENABLED" = true ] && [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
-                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate forum-web
+                if [ "$TREE_HANDOFF" = true ]; then
+                  sudo -n python3 -B .github/scripts/tree_web_recovery.py switch "$DEPLOY_REVISION" -- $COMPOSE_FILES
+                else
+                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate web
+                  if [ "$FORUM_ENABLED" = true ] && [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
+                    $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate forum-web
+                  fi
+                  if [ "$GAMES_ENABLED" = true ]; then
+                    $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate games-web
+                  fi
+                  $COMPOSE $COMPOSE_FILES exec -T nginx nginx -s reload
                 fi
-                if [ "$GAMES_ENABLED" = true ]; then
-                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate games-web
-                fi
-                $COMPOSE $COMPOSE_FILES exec -T nginx nginx -s reload
                 PHASE="frontend deploy"
                 ;;
               deploy-nginx)
@@ -653,6 +658,7 @@ jobs:
               for site in catalog local-tools dongjing parallel-life wish-star afei; do
                 sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --verify
               done
+              check_tree_sites --verify
               # 三个域经实际入口与版本资源核实后才允许独立切换，预置不交接运维权限。
               sudo -n python3 -B .github/scripts/browser_sites.py --app forum --verify
               marker=.deployment/forum-assets-enabled
@@ -675,6 +681,10 @@ jobs:
               sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --platform-only --repo "$PWD" >/dev/null
             fi
             if [ "$DEPLOY_JOB" = deploy-backend ]; then trap - EXIT HUP TERM; fi
+            if [ "${TREE_HANDOFF:-false}" = true ]; then
+              tree_guard finish
+              trap - EXIT HUP TERM
+            fi
             DEPLOY_FINISHED_AT=$(date +%s)
             echo "[deploy] total took $((DEPLOY_FINISHED_AT - DEPLOY_STARTED_AT))s"
             DEPLOY_WITH_TLS_LOCK

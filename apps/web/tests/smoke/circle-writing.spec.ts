@@ -151,7 +151,7 @@ test("慢图长文跳到第六节，切换圈友动态再后退，图片加载�
   const back = new Promise<void>(resolve => { releaseBack = resolve; });
   await page.route("**/api/v1/uploads/*/content", async route => {
     await (returning ? back : first);
-    await route.fulfill({ path: "public/christmas-tree/static/examples/christmas-cabin.jpg" });
+    await route.fulfill({ path: "../tree-sites/christmas-tree/static/examples/christmas-cabin.jpg" });
   });
   const target = page.getByRole("heading", { name: sections[5], level: 2 });
   const photos = page.locator("#post-1 .markdown-body img");

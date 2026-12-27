@@ -161,7 +161,7 @@ test("从图文流返回时先按照片已知比例占位，慢图解码前后�
   const held = new Promise<void>(resolve => { allowPictures = resolve; });
   await page.route("**/api/v1/uploads/*/content", async route => {
     if (returning) await held;
-    await route.fulfill({ path: "public/christmas-tree/static/examples/christmas-cabin.jpg" });
+    await route.fulfill({ path: "../tree-sites/christmas-tree/static/examples/christmas-cabin.jpg" });
   });
   await page.route("**/api/v1/space/users/101", route => route.fulfill({ json: { data: {
     user_id: USER.id, username: USER.username, space_title: "读图测试", journals: [],

@@ -17,7 +17,9 @@
 
 在此目录使用 package-lock.json 和已准备的 Node 依赖；npm run dev 默认仅监听 127.0.0.1:5202。开发代理只处理 /api/v1/wish-trees，WISH_TREE_DEV_API 可指定明确的测试 API，默认指向本机 5203。没有该服务时私人功能仍能使用，创建邀请明确报错，不生成离线假链接。localhost 链接不能从其他设备访问。
 
-npm run build 生成根路径版本；npm run build:site 生成以 /christmas-tree/ 为基路径的发布版本。把后者的 dist 内容放入 apps/web/public/christmas-tree/，仅清理已被本次产物替代的旧哈希资源；主站常规构建直接消费已准备的静态文件，不新增 npm 安装步骤。先显示界面和树，HDR 反射延后加载，手势引擎只在启用相机后加载。生产版点播放音乐后加载并循环播放原版背景音乐 `static/music/Christmas_List.m4a`。依赖许可随构建生成 THIRD-PARTY-NOTICES.txt。
+`npm run build` 生成根路径版本；`npm run build:site` 生成以 `/christmas-tree/` 为基路径的发布版本。首次独立交付沿用 `apps/tree-sites/christmas-tree/` 中的原件，后续发布由 `Christmas tree` 工作流从本目录构建。Web 开发与预览仍通过原地址读取已迁出的静态文件；改动礼盒源码时用本目录的开发入口查看。不要将 `dist` 写回主站，也不要覆盖 `apps/tree-sites/legacy-tree/` 下的历史版本。已发出的指纹资源需保留，确保旧标签页仍能加载分块。
+
+先显示界面和树，HDR 反射延后加载，手势引擎只在启用相机后加载。生产版点播放音乐后加载并循环播放原版背景音乐 `static/music/Christmas_List.m4a`。依赖许可随构建生成 THIRD-PARTY-NOTICES.txt。
 
 ## 发布前置与回退
 

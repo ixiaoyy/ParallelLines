@@ -19,7 +19,7 @@ def browser_paths(target: str, app: str) -> list[str]:
     workflows = {
         "catalog": "catalog-site", "local-tools": "local-tools", "dongjing": "dongjing",
         "parallel-life": "parallel-life", "wish-star": "wish-star", "afei": "afei",
-        "forum": "forum-site",
+        "forum": "forum-site", "christmas-tree": "christmas-tree", "legacy-tree": "legacy-tree",
     }
     workflow = workflows[app]
     text = subprocess.check_output(
@@ -58,7 +58,8 @@ def publish_needed(before: str, target: str, app: str) -> bool:
     """只改交付脚本会验证制品，但不自动替换没有业务或构建源变更的在用版本。"""
     require_ancestor(before, target)
     inputs = [p for p in browser_paths(target, app) if p.startswith("apps/")]
-    if f"apps/{app}/**" not in inputs:
+    source = f"apps/tree-sites/{app}" if app in ("christmas-tree", "legacy-tree") else f"apps/{app}"
+    if source + "/**" not in inputs:
         raise ValueError("missing application source")
     return not unchanged(before, target, inputs)
 

@@ -7,3 +7,9 @@ services:
         target: /srv/forum
         read_only: true
         bind: {create_host_path: false}
+      # 圈子保留礼盒的同源旧入口；历史 /games/ 由外层网关跳转，不挂其他游戏。
+      - type: bind
+        source: /opt/parallellines/var/standalone-games/christmas-tree
+        target: /srv/standalone-games/christmas-tree
+        read_only: true
+        bind: {create_host_path: false}

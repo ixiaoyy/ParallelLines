@@ -102,8 +102,11 @@ def origin(host, path):
     return body, mime.partition(b";")[0]
 
 
-def switch_version(directory, action, revision, expected, files, *, load, verify):
-    """每个交付单元独占自己的目录锁；预置不得改写现有入口，回退必须指定精确前后版本。"""
+def switch_version(
+    directory, action, revision, expected, files, *, load, verify,
+    expose=None, replace_prepared=False,
+):
+    """按产品加锁；只有确认入口尚未接管的调用方可显式替换指定预置版本。"""
     import fcntl
 
     if action not in ("prepare", "publish", "rollback") or not SHA.fullmatch(revision):
@@ -118,7 +121,10 @@ def switch_version(directory, action, revision, expected, files, *, load, verify
     with os.fdopen(os.open(directory / ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         before = current(directory)
-        if action == "prepare" and before not in (None, revision):
+        if replace_prepared:
+            if action != "prepare" or not before or expected != before:
+                raise ValueError("prepare preimage mismatch")
+        elif action == "prepare" and before not in (None, revision):
             raise ValueError("prepare cannot overwrite an active version")
         if action == "rollback":
             if not before or before != expected or before == revision:
@@ -128,6 +134,9 @@ def switch_version(directory, action, revision, expected, files, *, load, verify
             install(directory, revision, files, load)
         if before and action != "rollback":
             previous = load(directory / "versions" / before, before)
+        # 旧网址不带版本号的应用，切入口前先让新旧指纹块共存；失败不改变原入口。
+        if expose is not None:
+            expose(directory, revision, files)
         # 回滚只依赖已知可恢复版本，不能要求故障版文件仍然完整。
         print(f"component={directory.name} action={action} before={before} target={revision}", flush=True)
         if before != revision:

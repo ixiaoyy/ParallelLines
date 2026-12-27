@@ -1,0 +1,49 @@
+name: Christmas tree
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - 'apps/wish-tree/**'
+      - 'apps/tree-sites/christmas-tree/**'
+      - '.github/workflows/browser-site.yml'
+      - '.github/scripts/tree_site.py'
+      - '.github/scripts/main_release_current.py'
+      - '.github/scripts/static_slots.py'
+      - '.github/workflows/christmas-tree.yml'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: First mount, independent publish or explicit recovery
+        type: choice
+        options: [prepare, publish, rollback]
+        required: true
+      current:
+        description: Current revision (required for rollback or replacing an inactive preparation)
+        type: string
+      restore:
+        description: Installed application revision (rollback only)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: christmas-tree-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  site:
+    uses: ./.github/workflows/browser-site.yml
+    with:
+      app: christmas-tree
+      operation: ${{ inputs.operation || 'auto' }}
+      current: ${{ inputs.current || '' }}
+      restore: ${{ inputs.restore || '' }}
+    secrets:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

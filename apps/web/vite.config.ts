@@ -4,6 +4,7 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig, type Plugin } from "vite";
 import type { StandaloneGame } from "./src/app/standaloneGame";
 import { standaloneAnalytics } from "./standalone-analytics";
+import { serveTreeSites } from "./vite.tree-sites";
 
 const devApiProxyTarget = process.env.VITE_DEV_API_PROXY_TARGET;
 // 后台多来源联调时，统一登录需要看到与浏览器 Origin 一致的主站 Host；其他开发代理维持原样。
@@ -108,7 +109,11 @@ function standaloneDevelopment(): Plugin {
     config: () => ({
       resolve: { dedupe: ["vue", "vue-router", "ant-design-vue", "@ant-design/icons-vue", "@tanstack/vue-query", "md-editor-v3", "dompurify"] },
     }),
+    configurePreviewServer(server) {
+      server.middlewares.use(serveTreeSites);
+    },
     configureServer(server) {
+      server.middlewares.use(serveTreeSites);
       const downloads = fileURLToPath(new URL("../local-tools/public/", import.meta.url)).replaceAll("\\", "/");
       server.middlewares.use((request, _response, next) => {
         const url = request.url ?? "";

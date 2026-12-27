@@ -277,7 +277,7 @@ test("点击作者访问动态和相册，鉴权缩略图、预览与原图失�
     received.push(path);
     if (path.endsWith("871/content")) return route.fulfill({ status: 404, json: { error: { code: "upload_not_found" } } });
     if (path.endsWith("/content")) readFull = true;
-    await route.fulfill({ path: "public/christmas-tree/static/examples/" + (path.includes("/870/") ? "christmas-cabin.jpg" : "christmas-cocoa.jpg") });
+    await route.fulfill({ path: "../tree-sites/christmas-tree/static/examples/" + (path.includes("/870/") ? "christmas-cabin.jpg" : "christmas-cocoa.jpg") });
   });
   await page.route("**/space/feed?*", route => route.fulfill({ json: { data: [shared] } }));
   await page.route("**/users/id/72", route => route.fulfill({ json: { data: {

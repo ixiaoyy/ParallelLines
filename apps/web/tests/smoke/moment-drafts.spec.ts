@@ -275,7 +275,7 @@ test("多选照片后跨页只接收已在途的首张；清空动态需确认�
   });
   try {
     await composer.locator("input[type=file]").setInputFiles([
-      "public/space/river-cover.webp", "public/christmas-tree/static/examples/christmas-cabin.jpg",
+      "public/space/river-cover.webp", "../tree-sites/christmas-tree/static/examples/christmas-cabin.jpg",
     ]);
     await expect.poll(() => writes.length).toBe(1);
     await expect(clear).toBeDisabled();

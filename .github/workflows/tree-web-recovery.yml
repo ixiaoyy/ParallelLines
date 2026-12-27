@@ -1,0 +1,66 @@
+name: Tree Web recovery
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact Web handoff revision
+        type: string
+        required: true
+      operation:
+        description: Recover an interruption or roll back a completed initial handoff
+        type: choice
+        options: [recover, rollback]
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+  queue: max
+jobs:
+  restore:
+    name: Restore the previous Web shells
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.revision != '' &&
+      github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate the intended rollback revision
+        env:
+          EXPECTED_REVISION: ${{ inputs.revision }}
+          ACTION: ${{ inputs.operation }}
+        run: |
+          [[ "$ACTION" == recover || "$ACTION" == rollback ]]
+          [[ "$EXPECTED_REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - name: Recover only the exact Web handoff under the gateway lock
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          EXPECTED_REVISION: ${{ inputs.revision }}
+          WEB_ACTION: ${{ inputs.operation }}
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
+          port: ${{ secrets.DEPLOY_PORT }}
+          envs: EXPECTED_REVISION,WEB_ACTION
+          command_timeout: 15m
+          script: |
+            set -eu
+            cd /opt/parallellines
+            test "$(git rev-parse HEAD)" = "$EXPECTED_REVISION"
+            case "$WEB_ACTION" in recover|rollback) ;; *) exit 1 ;; esac
+            runner="$(git show "$EXPECTED_REVISION:deploy/nginx/run-deploy-with-tls-lock.py")"
+            {
+            case "$WEB_ACTION" in
+              recover) echo 'set -- "$1" recover' ;;
+              rollback) echo 'set -- "$1" rollback' ;;
+            esac
+            cat <<'WEB_LOCKED'
+            set -eu
+            test "$(git rev-parse HEAD)" = "$1"
+            git diff --quiet "$1" -- .github/scripts
+            sudo -n python3 -B .github/scripts/tree_web_recovery.py "$2" "$1"
+            WEB_LOCKED
+            } | sudo -n python3 -B -c "$runner" "$EXPECTED_REVISION"

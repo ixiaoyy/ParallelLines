@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      VUE_BUILD: ${{ inputs.operation != 'rollback' && inputs.app != 'christmas-tree' && inputs.app != 'legacy-tree' }}
       SITE: ${{ inputs.app }}
       OPERATION: ${{ inputs.operation }}
       CURRENT: ${{ inputs.current }}
@@ -29,10 +30,12 @@ jobs:
       - name: Check release request
         run: |
           set -euo pipefail
-          [[ "$SITE" =~ ^(catalog|local-tools|dongjing|parallel-life|wish-star|afei|forum)$ ]]
+          [[ "$SITE" =~ ^(catalog|local-tools|dongjing|parallel-life|wish-star|afei|forum|christmas-tree|legacy-tree)$ ]]
           [[ "$OPERATION" =~ ^(auto|prepare|publish|rollback)$ ]]
           if [ "$OPERATION" = rollback ]; then
             [[ "$CURRENT" =~ ^[a-f0-9]{40}$ && "$RESTORE" =~ ^[a-f0-9]{40}$ ]]
+          elif [[ "$OPERATION" == prepare && "$SITE" =~ ^(christmas-tree|legacy-tree)$ ]]; then
+            [[ -z "$RESTORE" && ( -z "$CURRENT" || "$CURRENT" =~ ^[a-f0-9]{40}$ ) ]]
           else
             [[ -z "$CURRENT$RESTORE" ]]
           fi
@@ -41,17 +44,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - uses: pnpm/action-setup@v4
-        if: env.OPERATION != 'rollback'
+        if: env.VUE_BUILD == 'true'
         with:
           version: 11.1.1
       - uses: actions/setup-node@v4
-        if: env.OPERATION != 'rollback'
+        if: env.VUE_BUILD == 'true'
         with:
           node-version: '22'
           cache: pnpm
           cache-dependency-path: apps/${{ inputs.app }}/pnpm-lock.yaml
       - name: Build only the selected application
-        if: env.OPERATION != 'rollback'
+        if: env.VUE_BUILD == 'true'
         working-directory: apps/${{ inputs.app }}
         env:
           VITE_API_BASE_URL: /api/v1
@@ -76,15 +79,48 @@ jobs:
             pnpm run --if-present test
           fi
           pnpm run build
-      - name: Check bundle and bind application identity
+      - name: Select the gift bundle
+        id: gift
+        if: env.SITE == 'christmas-tree' && env.OPERATION != 'rollback'
         run: |
           set -euo pipefail
-          if [ "$OPERATION" = rollback ]; then
-            args=(--revision "$RESTORE")
+          # 首次交接采用迁出前正在使用的原件；应用的后续变更才从维护源构建。
+          if [ "$OPERATION" = prepare ] || git cat-file -e 'HEAD^:apps/web/public/christmas-tree/index.html' 2>/dev/null; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
           else
-            args=(--revision "$GITHUB_SHA" --dist "apps/$SITE/dist")
+            echo "build=true" >> "$GITHUB_OUTPUT"
           fi
-          python3 -B .github/scripts/browser_sites.py --app "$SITE" "${args[@]}" --output "$RUNNER_TEMP/browser-release.py"
+      - uses: actions/setup-node@v4
+        if: steps.gift.outputs.build == 'true'
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/wish-tree/package-lock.json
+      - name: Build only the maintained gift
+        if: steps.gift.outputs.build == 'true'
+        working-directory: apps/wish-tree
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then npm run check; fi
+          npm run build -- --base=/christmas-tree/
+      - name: Check bundle and bind application identity
+        env:
+          GIFT_BUILD: ${{ steps.gift.outputs.build }}
+          VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ "$SITE" =~ ^(christmas-tree|legacy-tree)$ ]]; then
+            pack=(tree_site.py --site "$SITE")
+            dist="apps/tree-sites/$SITE"
+            if [ "$GIFT_BUILD" = true ]; then dist=apps/wish-tree/dist; fi
+          else
+            pack=(browser_sites.py --app "$SITE")
+            dist="apps/$SITE/dist"
+          fi
+          args=(--revision "${RESTORE:-$GITHUB_SHA}")
+          if [ "$OPERATION" != rollback ]; then args+=(--dist "$dist"); fi
+          python3 -B ".github/scripts/${pack[0]}" "${pack[@]:1}" "${args[@]}" --output "$RUNNER_TEMP/browser-release.py"
       - name: Refuse superseded inputs
         id: version
         if: env.CAN_PUBLISH == 'true'
@@ -139,7 +175,7 @@ jobs:
           test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
           # 三域制品合批传输；为验收失败后的旧版复核预留完整时间。
           limit=240
-          if [ "$SITE" = forum ]; then limit=420; fi
+          if [[ "$SITE" =~ ^(forum|christmas-tree|legacy-tree)$ ]]; then limit=420; fi
           timeout "$limit" ssh -T -p "$port" -i "$key" -o BatchMode=yes -o ConnectTimeout=15 \
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known" \
             "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n python3 -B - '$OPERATION' '$version' '${CURRENT:-none}'" \
