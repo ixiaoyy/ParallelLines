@@ -30,7 +30,12 @@ const topics: Topic[] = [
 ]
 const gameGroups = new Set('action shooting racing stages puzzle rts tower-defense cards rpg simulation casual romance horror exploration farming games funny astra-action-arcade astra-puzzle-brain astra-strategy-simulation astra-rpg-adventure astra-platform-racing astra-experimental-multiplayer'.split(' '))
 const siteOrigins = new Set(['https://pingxingxian.space','https://tools.pingxingxian.space','https://games.pingxingxian.space'])
-const start = /^(?:请|麻烦|帮我|给我|我想|我需要|我看看|能不能|可以)?\s*(?:帮我|给我)?\s*(?:找|推荐|想玩|想找|想用|有没有|有什么|看看|search for|recommend|find)/i
+const start = /^(?:请|麻烦|帮我|给我|我想|我需要|我看看|能不能|可以)?\s*(?:帮我|给我)?\s*(?:找|推荐|我?想玩|想找|想用|有没有|有什么|看看|search for|recommend|find)/i
+// 排除项只由既有主题组成。「不要恐怖和射击」须整体识别，不能把第二项当作用户想玩的类型。
+const topicName = '(?:' + topics.map(topic => topic.request.source).join('|') + ')(?:元素|内容)?'
+const exclusions = new RegExp(
+  '(?:不想玩|不想要?|不需要|不玩|避开|排除|不喜欢|不要|别|没有|非|无|不)(?:带有?|包含|含有?|有|太)?\\s*' +
+  '(' + topicName + '(?:\\s*(?:和|、|或|以及|及)\\s*' + topicName + ')*)', 'gi')
 const platforms: [RegExp, string, string][] = [
   [/\bwindows\b|win11|win10/gi,'windows','Windows'], [/\bmac(?:os)?\b/gi,'macos','macOS'],
   [/\blinux\b/gi,'linux','Linux'], [/\bchrome\b/gi,'chrome','Chrome'],
@@ -52,6 +57,8 @@ export function recommendationIntent(input: string): RecommendationIntent | null
 
   let rest = query
   const checks: Check[] = []
+  // 不把「不要网页版」「非免费」拆成正向限制。目录无法证明反向条件时，由已有澄清入口接手。
+  const unsupportedNegative = /(?:不(?:要|用|需要|想要?)?|非|排除|别)\s*(?:在线|网页|免费|站内)/.test(query)
   const collect = (pattern: RegExp, check: Check) => {
     rest = rest.replace(pattern, () => {
       if (!checks.some(item => item.label === check.label)) checks.push(check)
@@ -59,13 +66,14 @@ export function recommendationIntent(input: string): RecommendationIntent | null
     })
   }
   collect(/不跳外站|不去外站|不要外站|只(?:要|看|找|在)?本站|站内|平行线的/gi,{ kind:'onsite',label:'仅站内入口' })
-  collect(/不用安装|不需要安装|不安装|免安装|不用下载|不下载|在线|网页(?:版|直接用)?|浏览器(?:打开|能玩|直接玩|直接用)/gi,{kind:'online',label:'网页使用'})
-  collect(/免费|不收费|不用付费|不要付费/gi,{kind:'free',label:'免费'})
+  collect(/(?:无[需须]|不需要|不用|免|不要|不想|不)(?:下载安装|安装|下载)|在线|网页(?:版|直接用)?|浏览器(?:打开|能玩|直接玩|直接用)/gi,{kind:'online',label:'网页使用'})
+  collect(/免费|不收费|(?:无需|不用|不要|不需要)付费/gi,{kind:'free',label:'免费'})
   for (const [pattern, value, label] of platforms) collect(pattern,{kind:'platform',value,label})
   // 当前目录没有这些结构化承诺；用语只是被识别到的要求，不构造支持结论。
   for (const [pattern,label] of [
     [/不登录|免登录|无需登录|不用登录|不要登录|不注册|免注册|无需注册|不用注册/gi,'无需登录或注册'],
-    [/不上传|本地处理|离线/gi,'不上传或离线'],
+    [/(?:无[需须]|不需要|不用|不)联网|离线(?:使用|运行|玩)?/gi,'离线使用'],
+    [/(?:无[需须]|不需要|不用|不要|不)上传|本地处理/gi,'不上传或本地处理'],
     [/手机|移动端|\bandroid\b|\bios\b|平板/gi,'移动设备'],
     [/无广告|不要广告|不投广告/gi,'无广告'],
   ] as const) collect(pattern,{kind:'unverified',label})
@@ -73,10 +81,13 @@ export function recommendationIntent(input: string): RecommendationIntent | null
   const wantsGames = /游戏|想玩|小玩意|\bgames?\b/.test(rest)
   const wantsTools = /工具|软件|网站|插件|扩展|\btools?\b/.test(rest)
   const excluded: Topic[] = []
-  for (const topic of topics) {
-    const exclusion = new RegExp('(?:不想玩|不要|不玩|避开|排除|不喜欢|不)\\s*(?:' + topic.request.source + ')', 'gi')
-    rest = rest.replace(exclusion, () => { excluded.push(topic); return ' ' })
-  }
+  // 先消费整段否定条件，以免「不带恐怖元素」被切成两个未知词和一个正向恐怖主题。
+  rest = rest.replace(exclusions, (_, names: string) => {
+    for (const topic of topics) {
+      if (names.search(topic.request) >= 0 && !excluded.includes(topic)) excluded.push(topic)
+    }
+    return ' '
+  })
   const found: Topic[] = []
   for (const topic of topics) {
     if ((wantsGames && !wantsTools && topic.scope !== 'games') || (wantsTools && !wantsGames && topic.scope !== 'tools')) continue
@@ -97,7 +108,7 @@ export function recommendationIntent(input: string): RecommendationIntent | null
   const filler = /^(?:把|将|一份|一个|做成|网站|和|以及)$/
   const terms = rest.split(/[，。！？、；,;?!\s]+/).filter(term => term && !filler.test(term))
   // 明确排除但无法识别的条件不做近似推荐；复合转换方向交给用户改写为单一用途。
-  const complex = tooLong || terms.some(term => /不要|不想|排除|只限|必须/.test(term)) ||
+  const complex = tooLong || unsupportedNegative || terms.some(term => /不要|不想|排除|只限|必须/.test(term)) ||
     /(?:\bpdf\b|\bword\b|\bdocx\b|\bjpg\b|\bpng\b|\bwebp\b)\s*(?:转换?[成为到]?|变成|到|to)\s*(?:pdf|word|docx|jpg|png|webp)/i.test(query)
   return { scope, topics: found, excluded, checks, terms, complex }
 }
@@ -130,7 +141,9 @@ function qualifies(entry: ShortcutEntry, check: Check, onsite: boolean, browserG
     case 'onsite': return onsite ? '站内链接' : false
     case 'online':
       if (browserGame) return '站内网页游戏入口'
-      if (facts?.formats && facts.action) return facts.formats.includes('online') && facts.action === 'online' ? '目录标注为在线工具' : false
+      // 旧索引缺一项仍可排除明确冲突的入口；只有形态和入口动作均为网页时才算核实。
+      if ((facts?.action && facts.action !== 'online') || (facts?.formats && !facts.formats.includes('online'))) return false
+      if (facts?.formats && facts.action) return '目录标注为在线工具'
       return undefined
     case 'free':
       return facts?.pricing === 'free' ? '目录标注免费' : facts?.pricing ? false : undefined

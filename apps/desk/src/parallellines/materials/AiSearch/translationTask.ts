@@ -32,7 +32,7 @@ export function parseTranslationTask(input: string) {
   if (name && !language) return clarify
   const href = new URL('office/document-translate', toolboxUrl)
   href.hash = 'desk-translation-v1' + (language ? '?target=' + language : '')
-  const detail = language ? '目标语言：' + name + '。逐段核对后另存副本。' : '在工具箱核对目标语言和待译段落，再另存副本。'
+  const detail = language ? '译成' + name + '，逐段核对后导出 Word。' : '选择目标语言和待译段落，核对后导出 Word。'
   const translationOnly = action.includes('只保留译文')
   const bilingual = /双语|原文与译文逐段对照/.test(action)
   if (translationOnly && bilingual) return clarify
