@@ -10,11 +10,13 @@ const src = fileURLToPath(new URL('../src/', import.meta.url))
 const { outputFiles } = buildSync({
   stdin: { resolveDir: src, contents: [
     "export { executePlan, planningPrompt } from './parallellines/actions/actionPlan'",
+    "export { reapply, previousSteps } from './parallellines/actions/taskRevision'",
+    "export { compareProducts } from './parallellines/actions/compareProducts'",
     "export { toolShortcuts } from './parallellines/shortcutCatalog'",
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { executePlan, planningPrompt, toolShortcuts } = await import(
+const { executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -58,6 +60,57 @@ test('同一份材料分节摘录，保留多行依据；仅将指定步骤交�
   assert.deepEqual(product.sections[0].items[0].evidence, ['第 1 行：一期已完成', '第 2 行：还需核对附件'])
   assert.deepEqual(product.todo.items.map(item => item.title), ['核对附件', '发给小组'])
   assert.deepEqual(product.todo, { items: product.sections[1].items, start: today, time: '09:30', interval: 1 })
+})
+
+test('原文留在本机，空行不压缩行号；同样行数的替换材料重新筛选并更新待办', () => {
+  const access = { ...available, localOnly: true, material: ['已办：归档', '  ', '  待办：核对库存  '] }
+  const prompt = planningPrompt('筛选待办', access, today)
+  assert.match(prompt, /^lines：/m)
+  assert.doesNotMatch(prompt, /^extract：|归档|核对库存/m)
+  assert.deepEqual(JSON.parse(prompt.split('\n').at(-1)), { goal: '筛选待办', material: [], localLines: 3 })
+  assert.throws(() => executePlan(plan([['extract', [['归档', [1]]]]]), access, inputs), /invalid_action_plan/)
+
+  const first = executePlan(plan([['lines'], ['filter', 1, 'title', 'include', ['待办']]],
+    { todo: [2, today, '', 0] }), access, inputs)
+  assert.deepEqual(first.product.trace.map(step => step.count), [2, 1])
+  const next = reapply(first.plan, { ...access, material: ['待办：核对运费', '', '已办：核对库存'] }, inputs)
+  assert.deepEqual(next.product.sections[0].items.map(row => row.title), ['待办：核对运费'])
+  assert.deepEqual(next.product.todo.items[0].evidence, ['第 1 行：待办：核对运费'])
+  assert.deepEqual(first.product.todo.items[0].evidence, ['第 3 行：  待办：核对库存  '])
+})
+
+test('即使含逐行步骤，旧摘要或已撤权书签也不能重放；收回原文授权后不外传旧参数', () => {
+  const access = { ...available, material: ['内部编号甲'] }
+  const first = executePlan(plan([
+    ['lines'], ['filter', 1, 'title', 'include', ['内部编号甲']], ['extract', [['旧摘要', [1]]]],
+  ], { sections: [['原行', 2], ['摘要', 3]] }), access, inputs)
+  assert.equal(reapply(first.plan, { ...access, material: ['内部编号乙'] }, inputs), undefined)
+  const material = access.material[0]
+  const prior = previousSteps({ ...first, material, shareText: true })
+  const prompt = planningPrompt('保留筛选', { ...access, localOnly: true }, today, prior)
+  assert.doesNotMatch(prompt, /内部编号甲|旧摘要/)
+  assert.deepEqual(JSON.parse(prompt.split('\n').at(-1)).priorSteps, [['lines'], ['filter'], ['extract']])
+
+  const saved = executePlan(plan([['lines'], ['bookmarks'], ['combine', 1, 2, 'title', 'except']]),
+    { ...access, bookmarks: true }, { ...inputs, bookmarks: () => [] })
+  assert.equal(reapply(saved.plan, access, inputs), undefined)
+})
+
+test('版本对照区分同名异址的增减、原址改名和相对顺序变化，不改写任一版', () => {
+  const product = rows => executePlan(plan([['bookmarks']]), { ...available, bookmarks: true }, {
+    ...inputs, bookmarks: () => rows.map(([title, path]) => ({ title, url: 'https://example.test/' + path })),
+  }).product
+  const before = product([['甲', 'a'], ['乙', 'b'], ['同名', 'old']])
+  const after = product([['乙', 'b'], ['甲新版', 'a'], ['同名', 'new']])
+  const original = structuredClone([before, after])
+  const diff = compareProducts(before, after)
+  assert.equal(diff.added.length, 1)
+  assert.equal(diff.removed.length, 1)
+  assert.match(diff.added[0], /同名.*\/new/)
+  assert.match(diff.removed[0], /同名.*\/old/)
+  assert.match(diff.changed.join('\n'), /乙.*从第 2 项移到第 1 项/)
+  assert.match(diff.changed.join('\n'), /甲新版.*原名为「甲」/)
+  assert.deepEqual([before, after], original)
 })
 
 test('未授权来源、非法步骤、引用或字段使整份计划失效', () => {

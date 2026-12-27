@@ -57,8 +57,18 @@ textarea::placeholder { color: #67798a; }
 .tools strong { color: #182e45; font-size: 15px; }
 .sources { flex-wrap: wrap; gap: 6px 16px; margin-top: 5px; }
 .sources span::before { content: '✓'; color: #17785f; font-weight: bold; margin-right: 5px; }
-.sources label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.sources input { width: 16px; height: 16px; margin: 0; accent-color: #216cbd; }
+.sources label, .permit { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.permit { font-size: 14px; color: #455e75; margin-top: -7px; }
+.sources input, .permit input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: #216cbd; }
+.prior textarea { margin-top: 8px; }
+.versions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: #536a80; font-size: 13px; }
+.versions button { font-size: 14px; min-height: 36px; padding: 6px 12px; }
+.versions button[aria-pressed="true"] { background: #e6f2ff; color: #114e8d; border-color: #6ca9eb; }
+.delta { color: #394e66; padding: 12px 0; margin: 3px 0 17px; border-bottom: 1px solid #d3dfeb; }
+.delta summary { color: #1459a4; cursor: pointer; font-size: 14px; }
+.delta strong { display: block; margin-top: 12px; font-size: 14px; }
+.delta ul { font-size: 14px; margin: 6px 0; padding-left: 20px; overflow-wrap: anywhere; }
+.delta li + li { margin-top: 5px; }
 .link { border: 0; padding: 3px 5px; min-height: 30px; color: #1d579b; }
 .review summary { cursor: pointer; }
 .review pre { font: 13px/1.6 system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
