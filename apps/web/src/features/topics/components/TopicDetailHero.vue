@@ -6,6 +6,10 @@ import { relativeTime } from "@/shared/lib/format";
 import OperatorIdentityBadge from "@/features/users/components/OperatorIdentityBadge.vue";
 import { boardToneClass, tagToneClass } from "@/shared/theme/boardPalette";
 import UiBadge from "@/shared/ui/Badge.vue";
+import { useCurrentUser } from "@/features/auth/queries";
+import TopicDiscussion from "@/features/ai/components/TopicDiscussion.vue";
+
+const viewer = useCurrentUser();
 
 defineProps<{
   topic: TopicCardVM;
@@ -57,6 +61,13 @@ defineProps<{
       >
         #{{ tag }}
       </RouterLink>
+      <TopicDiscussion
+        v-if="viewer.data.value?.id && topic.topicType==='regular' && topic.visibility==='public'
+          && topic.status!=='hidden' && topic.boardVisibility==='public' && topic.boardSlug!=='private-space'"
+        :key="topic.id + ':' + viewer.data.value.id"
+        :topic-id="topic.id"
+        :owner="viewer.data.value.id"
+      />
     </div>
   </section>
 </template>

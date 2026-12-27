@@ -5,6 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import { isAdmin } from "@/features/auth/permissions";
 import { useCurrentUser } from "@/features/auth/queries";
+import ForumAnswers from "@/features/ai/components/ForumAnswers.vue";
 import TopicList from "@/features/topics/components/TopicList.vue";
 import type { TopicSort } from "@/features/topics/model";
 import { useTopicSearch } from "@/features/topics/queries";
@@ -61,6 +62,13 @@ const searchParams = computed(() => ({
 }));
 
 const searchQuery = useTopicSearch(searchParams);
+// 提问沿用检索范围，但不把单独输入的问句写入搜索 URL。筛选或换号时销毁上一次引用。
+const questionScope = computed(() => ({
+  question: q.value,
+  board: searchParams.value.board,
+  author: searchParams.value.author,
+  tag: searchParams.value.tag,
+}));
 const topics = computed(() => searchQuery.data.value ?? []);
 const canDeleteTopics = computed(() => isAdmin(currentUserQuery.data.value));
 const { deletingTopicId, requestDeleteTopic } = useAdminTopicDelete({
@@ -163,6 +171,13 @@ const sortTabs: Array<{ key: TopicSort; label: string }> = [
         </RouterLink>
       </div>
     </UiCard>
+
+    <ForumAnswers
+      v-if="currentUserQuery.data.value?.id"
+      :key="JSON.stringify([currentUserQuery.data.value.id, questionScope])"
+      :owner="currentUserQuery.data.value.id"
+      :initial="questionScope"
+    />
 
     <UiCard v-if="hasQuery && searchQuery.isError.value" class="search-state search-state--error" role="alert">
       <strong>{{ uiText("搜索暂时不可用") }}</strong>

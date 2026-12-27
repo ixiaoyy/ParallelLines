@@ -9,6 +9,32 @@ export const postTools: ToolbarNames[] = [
 ];
 export const articleTools: ToolbarNames[] = [0, ...postTools];
 
+/** 每轮从第一行开始顺序调用，标题与发帖检查都跳过代码围栏和资讯卡片。 */
+export function articleLineFilter() {
+  let fence = "";
+  let card = false;
+  return (text:string) => {
+    if (card) {
+      if (text.trim() === ":::") card = false;
+      return false;
+    }
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
+    if (fence) {
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = "";
+      return false;
+    }
+    if (marker && (marker[1][0] === "~" || !marker[2].includes("`"))) {
+      fence = marker[1];
+      return false;
+    }
+    if (text.trim() === ":::news-card") {
+      card = true;
+      return false;
+    }
+    return true;
+  };
+}
+
 /** 对光标行或选中的完整行切换标题。仅改行首，映射原选区，整次操作只产生一个撤销步骤。 */
 export function toggleHeading(editor: ExposeParam | null, level: 2 | 3) {
   const view = editor?.getEditorView();
@@ -26,28 +52,11 @@ export function toggleHeading(editor: ExposeParam | null, level: 2 | 3) {
   // 只有主动按标题键时才检查选区之前的围栏。与圈子首帖的同类、等长或更长结束标记一致。
   const prefix = "#".repeat(level) + " ";
   const targets: { from: number; to: number; same: boolean }[] = [];
-  let fence = "";
-  let card = false;
+  const editable = articleLineFilter();
   const lastLine = doc.lineAt(selection.ranges[selection.ranges.length - 1].to).number;
   for (let number = 1; number <= lastLine; number++) {
     const { from, text } = doc.line(number);
-    if (card) {
-      if (text.trim() === ":::") card = false;
-      continue;
-    }
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
-    if (fence) {
-      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = "";
-      continue;
-    }
-    if (marker && (marker[1][0] === "~" || !marker[2].includes("`"))) {
-      fence = marker[1];
-      continue;
-    }
-    if (text.trim() === ":::news-card") {
-      card = true;
-      continue;
-    }
+    if (!editable(text)) continue;
     if (!rows.has(number) || (rows.size > 1 && !text.trim())) continue;
     // 仅识别带分隔空白的标题，保留正文话题、编号、代码和普通井号。
     const existing = /^( {0,3})(#{1,6})[ \t]+/.exec(text);

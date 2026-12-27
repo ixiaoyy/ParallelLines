@@ -105,6 +105,7 @@ export async function fixture(page: Page, role?: "user" | "admin") {
     if (path === "/space/feed" && method === "GET") return send([]);
     if (role && path === `/users/${user.username}/relationships/following` && method === "GET") return send([]);
     if (path === "/boards") return send([BOARD]);
+    if (path === "/ai/similar-topics" && method === "POST") return send([]);
     if (path === "/boards/lounge") return send({ ...BOARD, latest_topics: [state.topic], child_boards: [] });
     if (path === "/boards/lounge/topics" && method === "POST") {
       const data = request.postDataJSON() as { title: string; raw_md: string };

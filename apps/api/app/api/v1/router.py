@@ -14,11 +14,13 @@ from app.api.v1 import (
     boards,
     catalog,
     daily_reports,
+    discussion,
     dongjing,
     drafts,
     email,
     events,
     feedback,
+    forum_answers,
     health,
     integrations,
     interactions,
@@ -39,6 +41,7 @@ from app.api.v1 import (
     wish_tree,
     workspace,
     workspace_ai,
+    workspace_mini_share,
     workspace_research,
     workspace_todos,
 )
@@ -76,12 +79,15 @@ api_router.include_router(admin.router)
 api_router.include_router(admin_analytics.router)
 api_router.include_router(admin_automation.router)
 api_router.include_router(ai.router)
+api_router.include_router(discussion.router)
+api_router.include_router(forum_answers.router)
 api_router.include_router(daily_reports.router)
 api_router.include_router(site.router)
 api_router.include_router(space.router)
 api_router.include_router(wish_tree.router)
 api_router.include_router(workspace.router)
 api_router.include_router(workspace_ai.router)
+api_router.include_router(workspace_mini_share.router)
 api_router.include_router(workspace_todos.router)
 api_router.include_router(workspace_research.router)
 api_router.include_router(parallel_life.router)

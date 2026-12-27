@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAdminDraftGuard } from "../useAdminDraftGuard";
+import SubmissionEvidence from "./SubmissionEvidence.vue";
 import {
   currentLocale, uiText, queryKeys, resolveApiAssetUrl,
   UiButton,
@@ -369,6 +370,11 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
             <img v-else :src="coverPreviewUrls[submission.id]" :alt="uiText('{value0} 的投稿封面', { value0: submission.project_name })" decoding="async" />
             <p v-if="coverPreviewErrorId === submission.id" role="alert">{{ uiText("封面加载失败，请稍后重试。") }}</p>
           </div>
+          <SubmissionEvidence
+            v-if="!submissionsQuery.isFetching.value && !reviewPendingId"
+            :key="submissionsQuery.dataUpdatedAt.value"
+            :id="submission.id"
+          />
           <div class="catalog-admin__submission-actions">
             <UiButton :disabled="Boolean(reviewPendingId)" :aria-label="uiText('通过 {value0} 的投稿', { value0: submission.project_name })" @click="reviewSubmission(submission, 'approve')">{{ reviewPendingId === submission.id ? uiText("处理中…") : uiText("通过") }}</UiButton>
             <UiButton tone="danger" :disabled="Boolean(reviewPendingId)" :aria-label="uiText('拒绝 {value0} 的投稿', { value0: submission.project_name })" @click="reviewSubmission(submission, 'reject')">{{ uiText("拒绝") }}</UiButton>

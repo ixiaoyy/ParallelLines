@@ -388,6 +388,9 @@ export interface components {
     ApiResponse_CatalogResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_CatalogReviewEvidence_: {
+      [key: string]: unknown;
+    };
     ApiResponse_CatalogSubmissionCreateResponse_: {
       [key: string]: unknown;
     };
@@ -419,6 +422,12 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_dict_str__str__: {
+      [key: string]: unknown;
+    };
+    ApiResponse_DiscussionAnswer_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_DiscussionPlan_: {
       [key: string]: unknown;
     };
     ApiResponse_DjFeed_: {
@@ -476,6 +485,12 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_FlagResponse_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_ForumAnswer_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_ForumEvidence_: {
       [key: string]: unknown;
     };
     ApiResponse_FrontierNewsCollectResponse_: {
@@ -730,6 +745,12 @@ export interface components {
     ApiResponse_SignupTokenPair_: {
       [key: string]: unknown;
     };
+    ApiResponse_SimilarPlan_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_SimilarResult_: {
+      [key: string]: unknown;
+    };
     ApiResponse_SiteSettingResponse_: {
       [key: string]: unknown;
     };
@@ -872,6 +893,9 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_WorkspaceConfigSnapshot_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WritingResult_: {
       [key: string]: unknown;
     };
     AuditLogResponse: {
@@ -1300,6 +1324,18 @@ export interface components {
     CatalogResponse: {
       categories: Array<components["schemas"]["CatalogCategoryResponse"]>;
     };
+    CatalogReviewEvidence: {
+      matches: Array<components["schemas"]["CatalogReviewMatch"]>;
+      submission_id: string;
+    };
+    CatalogReviewMatch: {
+      address: "same" | "variant" | "route" | "different";
+      category: string;
+      id: string;
+      name: string;
+      same_name: boolean;
+      source: "catalog" | "hidden" | "pending" | "rejected";
+    };
     CatalogSubmissionCreateResponse: {
       id: string;
       status: "pending" | "approved" | "rejected";
@@ -1459,6 +1495,40 @@ export interface components {
     };
     Decision: {
       decision: "approve" | "cancel";
+    };
+    DiscussionAnswer: {
+      part: number;
+      revision: string;
+      summary: components["schemas"]["DiscussionPoint"];
+      topic_id: string;
+      views: Array<components["schemas"]["DiscussionPoint"]>;
+    };
+    DiscussionPart: {
+      count: number;
+      end: number;
+      fragment: boolean;
+      start: number;
+    };
+    DiscussionPlan: {
+      model?: string | null;
+      parts: Array<components["schemas"]["DiscussionPart"]>;
+      post_count: number;
+      reader_id: string;
+      revision: string;
+      topic_id: string;
+    };
+    DiscussionPoint: {
+      floor: number;
+      post_id: string;
+      quote: string;
+      text: string;
+    };
+    DiscussionRequest: {
+      confirmed: boolean;
+      model: string;
+      part: number;
+      request_id: string;
+      revision: string;
     };
     DjAdminItem: {
       answer: string;
@@ -1889,6 +1959,65 @@ export interface components {
     FlagStatusUpdateRequest: {
       resolution_note?: string | null;
       status: "pending" | "resolved" | "rejected";
+    };
+    ForumAnswer: {
+      claims: Array<components["schemas"]["ForumClaim"]>;
+      revision: string;
+    };
+    ForumAsk: {
+      confirmed: boolean;
+      model: string;
+      request_id: string;
+      revision: string;
+      selection: components["schemas"]["ForumSelection"];
+    };
+    ForumCitation: {
+      post_id: string;
+      quote: string;
+    };
+    ForumClaim: {
+      citations: Array<components["schemas"]["ForumCitation"]>;
+      game_id?: string | null;
+      kind: "accepted" | "opinion" | "disputed";
+      text: string;
+    };
+    ForumEvidence: {
+      games?: Array<components["schemas"]["ForumGame"]>;
+      model?: string | null;
+      reader_id: string;
+      revision: string;
+      sources: Array<components["schemas"]["ForumSource"]>;
+    };
+    ForumGame: {
+      average_score?: number | null;
+      category: string;
+      description: string | null;
+      id: string;
+      kind: "internal" | "external";
+      name: string;
+      rating_count?: number;
+      url: string;
+    };
+    ForumQuestion: {
+      author?: string | null;
+      board?: string | null;
+      games?: boolean;
+      question: string;
+      tag?: string | null;
+    };
+    ForumSelection: {
+      game_ids?: Array<string>;
+      post_ids: Array<string>;
+      query: components["schemas"]["ForumQuestion"];
+    };
+    ForumSource: {
+      accepted: boolean;
+      excerpt: string;
+      floor: number;
+      post_id: string;
+      slug: string;
+      title: string;
+      topic_id: string;
     };
     FrontierNewsCollectResponse: {
       created_count: number;
@@ -2684,12 +2813,37 @@ export interface components {
       token_type?: string;
       user: components["schemas"]["UserPublic"];
     };
+    SimilarComparison: {
+      confirmed: boolean;
+      model: string;
+      request_id: string;
+      revision: string;
+      selection: components["schemas"]["SimilarSelection"];
+    };
+    SimilarPlan: {
+      model: string;
+      reader_id: string;
+      revision: string;
+    };
+    SimilarResult: {
+      quote: string;
+      reason: string;
+      relation: "same" | "related" | "different" | "uncertain";
+      revision: string;
+    };
+    SimilarSelection: {
+      source_revision: string;
+      title: string;
+      topic_id: string;
+    };
     SimilarTopicResponse: {
+      accepted_floor?: number | null;
       board_name: string;
       board_slug: string;
       excerpt: string;
       id: string;
       matched_terms: Array<string>;
+      revision: string;
       score: number;
       slug: string;
       title: string;
@@ -3552,6 +3706,22 @@ export interface components {
       schema_version: number;
       updated_at: string | null;
     };
+    WritingExcerpt: {
+      board: string;
+      paragraph: string;
+    };
+    WritingRequest: {
+      confirmed: boolean;
+      model: string;
+      request_id: string;
+      revision: string;
+      selection: components["schemas"]["WritingExcerpt"];
+    };
+    WritingResult: {
+      advice: string;
+      quote: string;
+      revision: string;
+    };
   };
 }
 
@@ -3672,6 +3842,9 @@ export interface paths {
     };
     "/api/v1/admin/catalog/submissions/{submission_id}/cover": {
       get: { response: unknown; operationId: "get_catalog_submission_cover_api_v1_admin_catalog_submissions__submission_id__cover_get" };
+    };
+    "/api/v1/admin/catalog/submissions/{submission_id}/evidence": {
+      get: { response: components["schemas"]["ApiResponse_CatalogReviewEvidence_"]; operationId: "get_catalog_review_evidence_api_v1_admin_catalog_submissions__submission_id__evidence_get" };
     };
     "/api/v1/admin/catalog/submissions/{submission_id}/review": {
       post: { response: components["schemas"]["ApiResponse_AdminCatalogSubmissionResponse_"]; operationId: "review_catalog_submission_api_v1_admin_catalog_submissions__submission_id__review_post" };
@@ -3822,6 +3995,21 @@ export interface paths {
     };
     "/api/v1/ai/similar-topics": {
       post: { response: components["schemas"]["ApiResponse_list_SimilarTopicResponse__"]; operationId: "suggest_similar_topics_api_v1_ai_similar_topics_post" };
+    };
+    "/api/v1/ai/similar-topics/check": {
+      post: { response: components["schemas"]["ApiResponse_dict_str__str__"]; operationId: "check_similar_topics_api_v1_ai_similar_topics_check_post" };
+    };
+    "/api/v1/ai/similar-topics/compare": {
+      post: { response: components["schemas"]["ApiResponse_SimilarResult_"]; operationId: "compare_questions_api_v1_ai_similar_topics_compare_post" };
+    };
+    "/api/v1/ai/similar-topics/preview": {
+      post: { response: components["schemas"]["ApiResponse_SimilarPlan_"]; operationId: "preview_comparison_api_v1_ai_similar_topics_preview_post" };
+    };
+    "/api/v1/ai/writing/advice": {
+      post: { response: components["schemas"]["ApiResponse_WritingResult_"]; operationId: "review_writing_api_v1_ai_writing_advice_post" };
+    };
+    "/api/v1/ai/writing/preview": {
+      post: { response: components["schemas"]["ApiResponse_SimilarPlan_"]; operationId: "preview_writing_api_v1_ai_writing_preview_post" };
     };
     "/api/v1/auth/2fa/disable": {
       post: { response: components["schemas"]["ApiResponse_dict_str__bool__"]; operationId: "disable_two_factor_api_v1_auth_2fa_disable_post" };
@@ -4232,6 +4420,15 @@ export interface paths {
     "/api/v1/search": {
       get: { response: components["schemas"]["ApiResponse_list_TopicResponse__"]; operationId: "search_topics_api_v1_search_get" };
     };
+    "/api/v1/search/ai-answer": {
+      post: { response: components["schemas"]["ApiResponse_ForumAnswer_"]; operationId: "answer_question_api_v1_search_ai_answer_post" };
+    };
+    "/api/v1/search/ai-check": {
+      post: { response: components["schemas"]["ApiResponse_str_"]; operationId: "check_sources_api_v1_search_ai_check_post" };
+    };
+    "/api/v1/search/ai-sources": {
+      post: { response: components["schemas"]["ApiResponse_ForumEvidence_"]; operationId: "find_sources_api_v1_search_ai_sources_post" };
+    };
     "/api/v1/seo/meta": {
       get: { response: components["schemas"]["ApiResponse_SeoMetaResponse_"]; operationId: "seo_meta_api_v1_seo_meta_get" };
     };
@@ -4287,6 +4484,10 @@ export interface paths {
     };
     "/api/v1/topics/{topic_id}": {
       get: { response: components["schemas"]["ApiResponse_TopicResponse_"]; operationId: "get_topic_api_v1_topics__topic_id__get" };
+    };
+    "/api/v1/topics/{topic_id}/ai-discussion": {
+      get: { response: components["schemas"]["ApiResponse_DiscussionPlan_"]; operationId: "discussion_plan_api_v1_topics__topic_id__ai_discussion_get" };
+      post: { response: components["schemas"]["ApiResponse_DiscussionAnswer_"]; operationId: "summarize_discussion_api_v1_topics__topic_id__ai_discussion_post" };
     };
     "/api/v1/topics/{topic_id}/ai-summary": {
       get: { response: components["schemas"]["ApiResponse_TopicAiSummaryResponse_"]; operationId: "get_topic_ai_summary_api_v1_topics__topic_id__ai_summary_get" };

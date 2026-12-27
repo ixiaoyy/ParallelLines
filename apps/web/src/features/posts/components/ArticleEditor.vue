@@ -52,7 +52,16 @@ function togglePreview(visible: boolean) {
   // 手机预览期间输入列被隐藏，等视图切回后再恢复光标，避免焦点停在已卸载的按钮上。
   if (!visible) void nextTick(() => editor.value?.getEditorView()?.focus());
 }
-defineExpose({ togglePreview });
+/** 只对仍与预览一致的正文补分隔空格，保留选区、撤销记录和原有草稿保存逻辑。 */
+function applySpacing(source:string, positions:number[]) {
+  const view=editor.value?.getEditorView();
+  if (!view || props.disabled || view.composing || view.state.readOnly ||
+      !positions.length || view.state.doc.toString()!==source) return;
+  const changes=view.state.changes(positions.map(from=>({ from,insert:" " })));
+  view.dispatch({changes,selection:view.state.selection.map(changes,1),userEvent:"format.spacing"});
+  view.focus();
+}
+defineExpose({ togglePreview, applySpacing });
 
 /** 保留原编辑器对预览 HTML 的清洗，不把预览结果作为发布正文。 */
 function sanitizeEditorHtml(html: string) {

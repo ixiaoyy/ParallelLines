@@ -24,11 +24,13 @@ from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.catalog import (
     AdminCatalogSubmissionResponse,
+    CatalogReviewEvidence,
     CatalogSubmissionCreateRequest,
     CatalogSubmissionCreateResponse,
 )
 from app.services.catalog import CatalogService
 from app.services.catalog_cache import invalidate_public_catalog_cache
+from app.services.catalog_review import review_matches
 from app.services.uploads import UploadContent, UploadService
 
 logger = logging.getLogger(__name__)
@@ -181,6 +183,41 @@ class CatalogSubmissionService:
         except SQLAlchemyError as exc:
             await self.session.rollback()
             logger.error("catalog_submission_list_failed", extra={"error_type": type(exc).__name__})
+            raise CatalogSubmissionError("unavailable") from exc
+
+    async def review_evidence(
+        self, submission_id: str, current_user: User
+    ) -> CatalogReviewEvidence:
+        """只查当前待审项；审批仍须在原事务中重新判断状态和正式地址。"""
+        self._require_admin(current_user)
+        numeric_id = self._numeric_id(submission_id)
+        try:
+            async with asyncio.timeout(8):
+                row = (
+                    await self.session.execute(
+                        select(
+                            CatalogSubmission.project_name, CatalogSubmission.destination_url
+                        ).where(
+                            CatalogSubmission.id == numeric_id,
+                            CatalogSubmission.status == "pending",
+                        )
+                    )
+                ).one_or_none()
+                if row is None:
+                    raise CatalogSubmissionError("not_found")
+                matches = await review_matches(
+                    self.session, numeric_id, row.project_name, row.destination_url
+                )
+                return CatalogReviewEvidence(submission_id=numeric_id, matches=matches)
+        except (TimeoutError, SQLAlchemyError) as exc:
+            await self.session.rollback()
+            logger.error(
+                "catalog_review_evidence_failed",
+                extra={
+                    "submission_id": numeric_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
             raise CatalogSubmissionError("unavailable") from exc
 
     async def review_submission(

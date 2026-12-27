@@ -20,7 +20,7 @@ import LifePersona from "./LifePersona.vue";
 
 const showingFoil = ref(false);
 const props = defineProps<{ play: Play; owner: string; work?: Work; params?: URLSearchParams }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; merchant: [name: string] }>();
 const dialog = ref<HTMLDialogElement>();
 const upload = ref<HTMLInputElement>();
 const work = ref<Work | undefined>(props.work);
@@ -460,6 +460,8 @@ function close() {
           </template>
           <button v-else-if="!isPortrait" class="life-primary" :disabled="!!pending || unsaved" @click="nextScene">续写人生</button>
           <button v-else class="life-primary" :disabled="!!pending || unsaved" @click="work = undefined; error = message = ''">再猜一次</button>
+          <button v-if="card && result.owner === owner && !unsaved && !sharing" class="life-secondary"
+            :disabled="!!pending" @click="emit('merchant', card.name)">雾港灯商 · 新局可沿用卡名</button>
         </template>
         <PortraitQuiz v-else-if="isPortrait && owner" :owner="owner" :busy="!!pending" @complete="completeQuiz">
           <label class="portrait-review">你会怎么评价自己？ <small>选填</small>

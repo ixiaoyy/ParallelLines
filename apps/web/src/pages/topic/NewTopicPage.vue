@@ -5,6 +5,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 
 import type { BoardSummary } from "@/entities/board/model";
+import SimilarTopicHints from "@/features/ai/components/SimilarTopicHints.vue";
+import WritingReview from "@/features/ai/components/WritingReview.vue";
+import { useCurrentUser } from "@/features/auth/queries";
 import { useBoards } from "@/features/boards/queries";
 import { useWritingDraft } from "@/features/drafts/writingDraft";
 import type { DraftResponse } from "@/features/drafts/model";
@@ -35,6 +38,7 @@ const DRAFT_STORAGE_KEY = "parallellines:new-topic-draft";
 const route = useRoute();
 const router = useRouter();
 const boardsQuery = useBoards();
+const currentUser = useCurrentUser();
 const createTopic = useCreateTopic();
 const saveDraftMutation = useSaveDraft();
 const owner = useWritingDraft(DRAFT_STORAGE_KEY, "new_topic", "");
@@ -597,6 +601,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
           <span v-if="tagIssue" class="tag-issue">{{ tagIssue }}</span>
         </div>
 
+        <SimilarTopicHints
+          v-if="currentUser.data.value && selectedBoardCanCreateTopic && selectedBoard?.visibility==='public'
+            && selectedBoard.slug!=='private-space' && !createTopic.isPending.value"
+          :key="currentUser.data.value.id+':'+selectedBoard.id"
+          :owner="currentUser.data.value.id" :current="owner.current"
+          :title="title" :body="body" :tags="parsedTags"
+        />
+
         <div class="editor-box">
           <ArticleEditor
             id="new-topic-editor"
@@ -615,6 +627,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
           <span class="body-count" :class="{ 'is-over-limit': isBodyTooLong }">{{ body.length }} / 20000</span>
         </div>
 
+        <WritingReview
+          v-if="!loadingDraft && currentUser.data.value && selectedBoardCanCreateTopic
+            && selectedBoard?.visibility==='public' && selectedBoard.slug!=='private-space' && !createTopic.isPending.value"
+          :key="currentUser.data.value.id+':writing:'+selectedBoard.id"
+          :owner="currentUser.data.value.id" :current="owner.current" :board="selectedBoard.slug"
+          :title="title" :body="body" @spacing="topicEditorRef?.applySpacing(body, $event)"
+        />
         <p v-if="publishError" class="form-error" role="alert">{{ uiText(publishError) }}</p>
 
         <footer class="composer-footer">
