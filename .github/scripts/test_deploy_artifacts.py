@@ -63,6 +63,54 @@ class DeployPlanTests(unittest.TestCase):
         self.assertNotIn("workflows", api_filter)
         self.assertIn("BACKEND_CHANGED: ${{ steps.filter.outputs.api || 'false' }}", ci)
 
+    def test_backend_release_inputs_keep_runtime_but_not_the_test_tree(self):
+        """按实际 Git 路径规则确认镜像输入，测试目录以外的迁移、运维入口和任务配方仍生效。"""
+        files = set(subprocess.check_output(
+            ["git", "ls-files", "--", *artifacts.RELEASE_PATHS["backend"]],
+            cwd=ROOT, text=True, timeout=10,
+        ).splitlines())
+        self.assertFalse(any(name.startswith("apps/api/tests/") for name in files))
+        self.assertTrue({
+            "apps/api/Dockerfile", "apps/api/uv.lock", "apps/api/pyproject.toml",
+            "apps/api/app/main.py", "apps/api/alembic.ini", "apps/api/alembic/env.py",
+            "apps/api/scripts/publish_dongjing.py", "apps/api/scripts/dongjing_daily.py",
+            "deploy/docker-compose.worker-isolation.yml",
+        } <= files)
+
+    def test_detect_inputs_refines_only_incremental_push_backend_not_checks(self):
+        """纯测试推送不切换 API；混合推送按真实输入，修复制品、PR 和全量范围保持原语义。"""
+        args = ["cli", "plan", "--detect-inputs", "--output", "plan", "--github-output", "out"]
+        for event, full, runtime, expected in (
+            ("push", False, False, False), ("push", False, True, True),
+            ("pull_request", False, False, True), ("push", True, False, True),
+        ):
+            env = self.environment(
+                GITHUB_EVENT_NAME=event, BEFORE_SHA="0" * 40 if full else BEFORE,
+                BACKEND_CHANGED="true", CHECK_BACKEND="true", FRONTEND_CHANGED="true",
+                REPAIR_ARTIFACTS="true", FULL_SCOPE=str(full).lower(),
+            )
+            with (
+                self.subTest(event=event, full=full, runtime=runtime),
+                mock.patch.object(artifacts.os, "environ", env),
+                mock.patch.object(sys, "argv", args),
+                mock.patch.object(
+                    artifacts, "changed_since_release",
+                    side_effect=lambda key, *_: runtime if key == "backend" else key == "admin",
+                ) as changed,
+                mock.patch.object(artifacts, "write_json") as write,
+                mock.patch.object(artifacts, "outputs") as emit,
+            ):
+                artifacts.main()
+                plan = write.call_args.args[1]
+                self.assertIs(plan["scopes"]["backend"], expected)
+                self.assertIs(emit.call_args.args[1]["backend"], expected)
+                self.assertTrue(plan["checks"]["backend"])
+                self.assertTrue(plan["scopes"]["frontend"])
+                if event == "push" and not full:
+                    changed.assert_any_call("backend", BEFORE, SHA)
+                else:
+                    changed.assert_not_called()
+
     def test_wrong_source_and_pr_plans_cannot_enter_deployment(self):
         good = artifacts.make_plan(self.environment())
         for field, value in (("revision", BEFORE), ("repository", "other/repo"),

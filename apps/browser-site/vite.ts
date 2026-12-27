@@ -7,7 +7,7 @@ const target = process.env.VITE_DEV_API_PROXY_TARGET;
 
 /** 主域静态应用共用版本目录和依赖边界；Vue 插件和业务依赖由调用方安装。 */
 export function browserSite(
-  app: "local-tools" | "dongjing",
+  app: "local-tools" | "dongjing" | "parallel-life" | "wish-star" | "afei",
   command: "build" | "serve",
   revision: string | undefined,
   vuePlugin: Plugin,
@@ -16,7 +16,15 @@ export function browserSite(
   if (command === "build" && !/^[a-f0-9]{40}$/.test(revision ?? "")) {
     throw new Error("Missing revision for " + app);
   }
-  const folder = app === "local-tools" ? site + "/" : "";
+  // 站点身份在构建时固定。只在主域存在的阅读和创作页不生成子域入口。
+  const folder = app === "dongjing" || app === "parallel-life" ? "" : site + "/";
+  const sources = [process.cwd(), shared, fileURLToPath(new URL(".", import.meta.url))];
+  if (app === "wish-star") {
+    // 礼盒版和旧场景使用同一浏览器标识，只共享原有的两个客户端文件。
+    for (const name of ["inviteIdentity", "music"]) {
+      sources.push(fileURLToPath(new URL("../wish-tree/utils/" + name + ".ts", import.meta.url)));
+    }
+  }
   return {
     // 共用源码只依赖本应用已安装的包；不继承相邻 Web 工程的构建配置。
     esbuild: { tsconfigRaw: "{}" },
@@ -68,7 +76,7 @@ export function browserSite(
       } },
     },
     server: {
-      fs: { allow: [process.cwd(), shared, fileURLToPath(new URL(".", import.meta.url))] },
+      fs: { allow: sources },
       proxy: target ? { "/api": { target, changeOrigin: true, secure: true } } : undefined,
     },
   };

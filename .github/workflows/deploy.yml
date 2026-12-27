@@ -430,7 +430,7 @@ jobs:
               fi
               # Web 交出旧入口前，先确认独立包已完整预置。常规游戏换版无需重启 Web。
               sudo -n python3 -B .github/scripts/static_games.py handoff
-              for site in catalog local-tools dongjing; do
+              for site in catalog local-tools dongjing parallel-life wish-star afei; do
                 sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --handoff
               done
               record_release "$@"
@@ -593,7 +593,7 @@ jobs:
                 sudo -n python3 -B .github/scripts/static_games.py verify
               fi
               # 检查生效域名、目录版本和清单迁移入口，不将工作台首页当作目录验收。
-              for site in catalog local-tools dongjing; do
+              for site in catalog local-tools dongjing parallel-life wish-star afei; do
                 sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --verify
               done
             fi

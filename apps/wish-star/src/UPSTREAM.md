@@ -6,4 +6,4 @@
 - `upstream-shaders.ts`：保留 `components/TreeSystem/Shaders.ts` 的树叶、金色光带着色器。
 - `scene.ts`：将上游 `Foliage`、`Ribbon`、`Snow`、`CameraRig` 对应的粒子、雪、光带采样和镜头跟随改接原生 Three.js；未导入原项目照片、配乐、摄像头或后端服务。
 
-`/wish-tree` 是本地样片。挂件和照片只留在本次页面，刷新后不保留；拆信日仅模拟界面，不是真实封存。音乐由页面合成，无外部音频素材。
+`/wish-tree` 是本地样片。挂件和照片只留在本次页面，刷新后不保留；拆信日仅模拟界面，不是真实封存。播放沿用[礼盒版](../../wish-tree/README.md)的同源资源，不另打包。

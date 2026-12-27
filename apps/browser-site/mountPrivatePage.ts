@@ -4,7 +4,7 @@ import { mountBrowserApp } from "./mount";
 import PrivatePage from "./PrivatePage.vue";
 
 /** 版本目录只承载资源；业务页面保留原域路径、历史记录和登录返回地址。 */
-export function mountPrivatePage(...pages: RouteRecordRaw[]) {
+export function mountPrivatePage(marker: string, ...pages: RouteRecordRaw[]) {
   const router = createRouter({
     history: createWebHistory("/"),
     routes: [...pages, { path: "/auth", name: "auth", component: { render: () => null } }],
@@ -19,5 +19,5 @@ export function mountPrivatePage(...pages: RouteRecordRaw[]) {
     window.location.assign(to.fullPath);
     return false;
   });
-  mountBrowserApp(PrivatePage, router, "dongjingSite");
+  mountBrowserApp(PrivatePage, router, marker);
 }

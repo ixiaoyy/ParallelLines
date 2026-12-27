@@ -97,7 +97,7 @@ export const router = createRouter({
     }, {
       path: "/parallel-life",
       name: "parallel-life",
-      component: () => import("@/pages/parallel-life/ParallelLifePage.vue"),
+      component: { render: () => null },
       meta: { seo: { title: "平行人生 · {siteTitle}", description: "拆开幻想卡包，或用照片探索另一个世界的自己。", robots: NOINDEX_ROBOTS } },
     }, {
       path: "/game-library-transfer",
@@ -108,20 +108,20 @@ export const router = createRouter({
     {
       path: "/wish-tree",
       name: "wish-tree",
-      component: () => import("@/pages/wish-tree/WishTreePage.vue"),
+      component: { render: () => null },
       meta: { seo: { title: "许愿星 · {siteTitle}", description: "在树上挂星、照片和信。", robots: NOINDEX_ROBOTS } },
     },
     {
       // 访问码留在 URL 片段，不进入网关日志、来源地址或站内流量采集。
       path: "/wish-tree/share",
       name: "wish-tree-shared",
-      component: () => import("@/pages/wish-tree/WishTreeShareEntry.vue"),
+      component: { render: () => null },
       meta: { seo: { title: "许愿星 · {siteTitle}", description: "在同一棵树上挂下心意。", robots: NOINDEX_ROBOTS } },
     },
     {
       path: "/play/afei",
       name: "play-afei",
-      component: () => import("@/pages/play/AfeiPage.vue"),
+      component: { render: () => null },
       meta: {
         seo: {
           title: "阿废的出租屋 · {siteTitle}",
@@ -135,7 +135,7 @@ export const router = createRouter({
     ...(import.meta.env.DEV ? [{
       path: "/play/afei/local",
       name: "play-afei-local",
-      component: () => import("@/features/play/afei/AfeiRoom.vue"),
+      component: { render: () => null },
       meta: { seo: { title: "阿废 · 单机试玩", description: "浏览器本地存档，不影响公共房间。", robots: NOINDEX_ROBOTS } },
     }] : []),
     ...standaloneGameRoutes,

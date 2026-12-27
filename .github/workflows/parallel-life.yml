@@ -1,0 +1,61 @@
+name: Parallel Life
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - 'apps/parallel-life/**'
+      - 'apps/browser-site/mount.ts'
+      - 'apps/web/src/shared/**'
+      - 'apps/web/src/features/auth/**'
+      - 'apps/web/src/features/feedback/**'
+      - 'apps/web/src/features/analytics/umami.ts'
+      - '.github/workflows/browser-site.yml'
+      - '.github/scripts/browser_sites.py'
+      - '.github/scripts/main_release_current.py'
+      - '.github/scripts/static_slots.py'
+      - 'apps/browser-site/vite.ts'
+      - 'apps/browser-site/mountPrivatePage.ts'
+      - 'apps/browser-site/PrivatePage.vue'
+      - 'apps/web/src/features/parallel-life/fantasy.ts'
+      - 'apps/web/src/features/space/api.ts'
+      - 'apps/web/src/features/space/model.ts'
+      - 'apps/web/src/features/uploads/**'
+      - 'apps/web/src/entities/user/model.ts'
+      - '.github/workflows/parallel-life.yml'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: First mount, independent publish or explicit recovery
+        type: choice
+        options: [prepare, publish, rollback]
+        required: true
+      current:
+        description: Current application revision (rollback only)
+        type: string
+      restore:
+        description: Installed application revision (rollback only)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parallel-life-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  site:
+    uses: ./.github/workflows/browser-site.yml
+    with:
+      app: parallel-life
+      operation: ${{ inputs.operation || 'auto' }}
+      current: ${{ inputs.current || '' }}
+      restore: ${{ inputs.restore || '' }}
+    secrets:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

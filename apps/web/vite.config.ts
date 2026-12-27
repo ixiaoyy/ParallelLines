@@ -114,7 +114,7 @@ function standaloneDevelopment(): Plugin {
         const url = request.url ?? "";
         const path = url.split("?")[0];
         const game = games.find(item => item.path === path);
-        const page = /^\/__(catalog|dongjing|local-tools)\/entry\.ts$/.exec(path);
+        const page = /^\/__(catalog|dongjing|local-tools|parallel-life|wish-star|afei)\/entry\.ts$/.exec(path);
         if (page) {
           const file = fileURLToPath(new URL("../" + page[1] + "/src/main.ts", import.meta.url));
           request.url = "/@fs/" + file.replaceAll("\\", "/");

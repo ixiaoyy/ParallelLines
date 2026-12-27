@@ -272,7 +272,7 @@ watch(uid, () => {
           {{ world ? "第" + world.age_days + "天 " + time.slice(11,16) : "公共房间" }}
         </button>
         <button class="plate" aria-label="显示互动位置" title="显示互动位置" :aria-pressed="hints" @click="hints = !hints"><Icon :icon="faLocationCrosshairs" /></button>
-        <RouterLink class="plate" to="/games" aria-label="返回游戏目录"><Icon :icon="faArrowLeft" /></RouterLink>
+        <a class="plate" href="/games" aria-label="返回游戏目录"><Icon :icon="faArrowLeft" /></a>
       </header>
       <div class="speech" aria-live="polite">
         <button v-if="error" @click="sync">{{ error }} · 重试</button>

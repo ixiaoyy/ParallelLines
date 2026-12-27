@@ -26,6 +26,9 @@
 | --- | --- |
 | `apps/web` | 主站兼容壳、账号与圈子页面、共享客户端 |
 | `apps/catalog` | 主域与游戏域的游戏目录、搜索、投稿及本机游戏清单 |
+| `apps/parallel-life` | 平行人生、图鉴、闪卡与故事入口；主域账号与本机数据 |
+| `apps/wish-star` | 许愿星、原有账号树与新旧邀请分流；礼盒版仍由 `apps/wish-tree` 维护 |
+| `apps/afei` | 阿废公共房间；本机玩法仅开发入口开放 |
 | `apps/dongjing` | 主域什么动静阅读端，不含后台管理页 |
 | `apps/local-tools` | 两域原有 Excel 公式、名单核对、拼豆工具 |
 | `apps/browser-site` | [独立前端的装载、发布与恢复](apps/browser-site/README.md) |
@@ -62,6 +65,9 @@ pnpm install
 pnpm --dir apps/catalog install --frozen-lockfile
 pnpm --dir apps/local-tools install --frozen-lockfile
 pnpm --dir apps/dongjing install --frozen-lockfile
+pnpm --dir apps/parallel-life install --frozen-lockfile
+pnpm --dir apps/wish-star install --frozen-lockfile
+pnpm --dir apps/afei install --frozen-lockfile
 pnpm --dir apps/games install --frozen-lockfile
 pnpm dev:web
 ```

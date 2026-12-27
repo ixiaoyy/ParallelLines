@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, shallowRef, watch, type Ref } from "vue";
 
-import { fetchWishPhoto, type SharedWishTree, type WishAccess } from "./shared-api";
+import type { SharedWishTree, WishAccess } from "@/features/wish-tree/shared-api";
+import { fetchWishPhoto } from "./shared-api";
 
 /** 挂件只拿已授权的照片；换树和摘下即时释放本地对象地址。 */
 export function useSharedWishPhotos(access: Ref<WishAccess | null>, tree: Ref<SharedWishTree | undefined>) {

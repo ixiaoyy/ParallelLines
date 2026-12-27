@@ -1,4 +1,4 @@
-"""公开目录、阅读和旧工具按应用独立换版，每款的不同域入口在同一版本中配对。"""
+"""原域页面按应用独立换版，每款的不同域入口在同一版本中配对。"""
 
 import argparse
 import base64
@@ -12,7 +12,8 @@ import time
 from static_slots import MEDIA_TYPES, SHA, current, origin, read_tree, switch_version
 
 ROOT = Path("/opt/parallellines/var")
-APPS = ("catalog", "dongjing", "local-tools")
+APPS = ("catalog", "dongjing", "local-tools", "parallel-life", "wish-star", "afei")
+MAIN_ONLY = {"dongjing", "parallel-life"}
 MARKERS = Path("/opt/parallellines/.deployment")
 MAIN = "pingxingxian.space"
 MAX_FILES = 192
@@ -35,7 +36,7 @@ SUBDIRS = ("main", "games", "assets", "licenses", "tools", "bead-pattern", "exce
 ASSET = re.compile(r"assets/[A-Za-z0-9_-]+\.(?:js|css|webp|png|svg|woff2?)")
 TOOL_WORKER = re.compile(r"assets/worker-[A-Za-z0-9_.-]+\.js")
 RELATIVE = re.compile(r"""["'](?:\./|assets/)([A-Za-z0-9_.-]+\.(?:js|css|webp|png|svg|woff2?))["']""")
-ABSOLUTE = re.compile(r"""/(?:catalog|dongjing|local-tools)-assets/[^"'()\s]+""")
+ABSOLUTE = re.compile(r"""/(?:catalog|dongjing|local-tools|parallel-life|wish-star|afei)-assets/[^"'()\s]+""")
 
 
 class SiteShell(HTMLParser):
@@ -79,7 +80,7 @@ class BrowserSite:
         self.app = app
         self.root = ROOT / ("catalog-site" if app == "catalog" else app)
         self.prefix = "/" + app + "-assets/"
-        self.folders = {"main": ""} if app == "dongjing" else {"main": "main/", "games": "games/"}
+        self.folders = {"main": ""} if app in MAIN_ONLY else {"main": "main/", "games": "games/"}
         self.style = "catalog.css" if app == "catalog" else "app.css"
 
     def check(self, files, revision):
@@ -158,7 +159,18 @@ class BrowserSite:
         if self.app == "dongjing":
             yield MAIN, "main", ["/dongjing", "/dongjing/?issue=1&item=1"]
             return
+        if self.app == "parallel-life":
+            # 只取创作页外壳，不发报价、生成或模型调用。
+            yield MAIN, "main", ["/parallel-life", "/parallel-life/"]
+            return
         games = enabled("games-enabled")
+        if self.app == "wish-star":
+            # 不发送任何邀请片段；参与权限只在浏览器内处理。
+            paths = ["/wish-tree", "/wish-tree/share"]
+            yield MAIN, "main", paths
+            if games:
+                yield "games." + MAIN, "games", paths
+            return
         if self.app == "local-tools":
             paths = ["/tools/excel-formulas?lesson=person-total", "/tools/list-compare",
                      "/tools/bead-pattern"]
@@ -169,6 +181,13 @@ class BrowserSite:
         redirect = enabled("games-redirect-enabled")
         if redirect and not games:
             raise RuntimeError("catalog redirect requires games host")
+        if self.app == "afei":
+            # 游戏域接管 /play 时，主域只负责原链接 301，不把重定向当成房间页面。
+            if not redirect:
+                yield MAIN, "main", ["/play/afei"]
+            if games:
+                yield "games." + MAIN, "games", ["/play/afei"]
+            return
         paths = ["/game-library-transfer"]
         if not redirect:
             paths.append("/games")

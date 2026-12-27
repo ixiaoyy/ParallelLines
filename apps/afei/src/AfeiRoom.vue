@@ -138,7 +138,7 @@ onUnmounted(() => {
           <Icon :icon="isDay ? faSun : faMoon" /> 第{{ dayOf(life.minute) }}天 {{ clock(life.minute) }}
         </button>
         <button class="plate" aria-label="显示互动位置" title="显示互动位置" :aria-pressed="hints" @click="hints = !hints"><Icon :icon="faLocationCrosshairs" /></button>
-        <RouterLink class="plate" to="/games" aria-label="返回游戏目录" title="返回游戏目录"><Icon :icon="faArrowLeft" /></RouterLink>
+        <a class="plate" href="/games" aria-label="返回游戏目录" title="返回游戏目录"><Icon :icon="faArrowLeft" /></a>
       </header>
       <div class="speech" aria-live="polite">
         <strong>阿废</strong> {{ line }}

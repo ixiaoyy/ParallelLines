@@ -42,7 +42,8 @@ ADMIN_ARCHIVE_LIMIT = 128 * 1024 * 1024
 ADMIN_STATE = Path(".deployment/admin-enabled")
 ADMIN_REDIRECTS = Path(".deployment/admin-redirects-enabled")
 RELEASE_PATHS = {
-    "backend": ("apps/api", "deploy/docker-compose.worker-isolation.yml"),
+    # API 与 worker 的镜像不复制 tests；增量构建和按在用版本补发共用此范围。
+    "backend": ("apps/api", ":(exclude)apps/api/tests/", "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
                  "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore"),
     "nginx": ("deploy/nginx", ":(exclude)deploy/nginx/admin.conf",
@@ -534,7 +535,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("plan")
-    plan.add_argument("--detect-inputs", action="store_true", help="Compute admin scope from the checked out push.")
+    plan.add_argument("--detect-inputs", action="store_true", help="Resolve release scopes from the checked out push.")
     plan.add_argument("--output", type=Path, required=True)
     plan.add_argument("--github-output", type=Path, required=True)
     resolve = commands.add_parser("resolve-deploy")
@@ -580,6 +581,9 @@ def main() -> None:
         if args.detect_inputs and value["event"] == "push" and not value["full_scope"]:
             scopes = value["scopes"]
             scopes["admin"] = changed_since_release("admin", value["before"], value["revision"])
+            # CI 仍对全部 API 路径标记检查；只收窄本次实际需要交付的镜像。
+            if scopes["backend"]:
+                scopes["backend"] = changed_since_release("backend", value["before"], value["revision"])
             # 管理中心共用接口的适配器在 apps/web 下；它本身不要求构建原站及圈子。
             if scopes["nginx"]:
                 scopes["nginx"] = changed_since_release("nginx", value["before"], value["revision"])

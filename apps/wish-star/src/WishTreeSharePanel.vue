@@ -6,8 +6,12 @@ import { useCurrentUser } from "@/features/auth/queries";
 import { ApiError } from "@/shared/api/client";
 import { queryKeys } from "@/shared/api/queryKeys";
 
-import { addSharedWishItem, createGuestWishTree, createWishAccess, createWishTree, fetchMyWishTree, localPublishId, type SharedWishDraft } from "./shared-api";
-import { beginAnotherTree, invitationUrl, ownedTrees, previousTree, selectOwnedTree } from "../../../../wish-tree/utils/inviteIdentity";
+import type { SharedWishDraft } from "@/features/wish-tree/shared-api";
+import {
+  addSharedWishItem, createGuestWishTree, createWishAccess, createWishTree,
+  fetchMyWishTree, localPublishId,
+} from "./shared-api";
+import { beginAnotherTree, invitationUrl, ownedTrees, previousTree, selectOwnedTree } from "../../wish-tree/utils/inviteIdentity";
 
 type LocalItem = Pick<SharedWishDraft,"kind"|"place"|"text"> & {id:string;photo?:string;targetId?:string};
 const props = defineProps<{ shareId?: string; treeTitle?: string; accepting?: boolean; localItems?: LocalItem[] }>();

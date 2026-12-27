@@ -14,9 +14,12 @@ def require_ancestor(target: str, head: str) -> None:
     )
 
 
-def browser_current(target: str, head: str, app: str) -> bool:
-    """独立站与 CI 用同一份路径清单，不读取新提交中的脚本或配置。"""
-    workflows = {"catalog": "catalog-site", "local-tools": "local-tools", "dongjing": "dongjing"}
+def browser_paths(target: str, app: str) -> list[str]:
+    """从本次候选读取独立站输入，不执行后来提交中的脚本或配置。"""
+    workflows = {
+        "catalog": "catalog-site", "local-tools": "local-tools", "dongjing": "dongjing",
+        "parallel-life": "parallel-life", "wish-star": "wish-star", "afei": "afei",
+    }
     workflow = workflows[app]
     text = subprocess.check_output(
         ["git", "show", f"{target}:.github/workflows/{workflow}.yml"],
@@ -28,16 +31,35 @@ def browser_current(target: str, head: str, app: str) -> bool:
         match = re.fullmatch(r"      - '([a-zA-Z0-9_./*-]+)'", line)
         if not match:
             raise ValueError("invalid browser workflow input")
-        paths.append(":(glob)" + match[1])
+        paths.append(match[1])
     if not paths:
         raise ValueError("empty browser workflow inputs")
+    return paths
+
+
+def unchanged(target: str, head: str, paths: list[str]) -> bool:
+    """比较完整输入，不能把无法核对版本当作没有变更。"""
     result = subprocess.run([
         "git", "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames",
-        target, head, "--", *paths,
+        target, head, "--", *[":(glob)" + path for path in paths],
     ], timeout=45)
     if result.returncode not in (0, 1):
         result.check_returncode()
     return result.returncode == 0
+
+
+def browser_current(target: str, head: str, app: str) -> bool:
+    """源码、工作流、发布规则均可使前序候选过期。"""
+    return unchanged(target, head, browser_paths(target, app))
+
+
+def publish_needed(before: str, target: str, app: str) -> bool:
+    """只改交付脚本会验证制品，但不自动替换没有业务或构建源变更的在用版本。"""
+    require_ancestor(before, target)
+    inputs = [p for p in browser_paths(target, app) if p.startswith("apps/")]
+    if f"apps/{app}/**" not in inputs:
+        raise ValueError("missing application source")
+    return not unchanged(before, target, inputs)
 
 
 def is_current(target: str, head: str, app: str | None = None) -> bool:
@@ -56,10 +78,16 @@ def is_current(target: str, head: str, app: str | None = None) -> bool:
     return len(paths) > 1 and paths[-1] == b"" and all(
         path.startswith((
             b"apps/games/", b"apps/catalog/", b"apps/local-tools/",
-            b"apps/dongjing/", b"apps/browser-site/",
-        )) for path in paths[:-1]
+            b"apps/dongjing/", b"apps/browser-site/", b"apps/parallel-life/",
+            b"apps/wish-star/", b"apps/afei/",
+        )) or path in {
+            b"apps/wish-tree/utils/inviteIdentity.ts", b"apps/wish-tree/utils/music.ts",
+        } for path in paths[:-1]
     )
 
 
 if __name__ == "__main__":
-    print("current" if is_current(*sys.argv[1:]) else "superseded")
+    if sys.argv[1] == "--publish-needed":
+        print("publish" if publish_needed(*sys.argv[2:]) else "validate")
+    else:
+        print("current" if is_current(*sys.argv[1:]) else "superseded")

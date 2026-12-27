@@ -4,16 +4,18 @@ import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from "vue";
 import { useRoute } from "vue-router";
 import { useCurrentUser } from "@/features/auth/queries";
-import type { mountWishScene, BranchPoint } from "@/features/wish-tree/scene";
-import { playWishMusic } from "@/features/wish-tree/music";
+import type { mountWishScene } from "./scene";
+import type {
+  BranchPoint, SharedWishItem, SharedWishTree, WishAccess,
+  WishKind as Kind, WishOrnament as Ornament,
+} from "@/features/wish-tree/shared-api";
+import { playWishMusic } from "./music";
 import {
   addSharedWishItem, createWishAccess, fetchSharedWishTree, lightSharedWishItem,
   removeSharedWishItem, setWishTreeAccepting, shareIdFromHash,
-  type SharedWishItem, type SharedWishTree, type WishAccess,
-  type WishKind as Kind, type WishOrnament as Ornament,
-} from "@/features/wish-tree/shared-api";
-import { useSharedWishPhotos } from "@/features/wish-tree/shared-photos";
-import WishTreeSharePanel from "@/features/wish-tree/WishTreeSharePanel.vue";
+} from "./shared-api";
+import { useSharedWishPhotos } from "./shared-photos";
+import WishTreeSharePanel from "./WishTreeSharePanel.vue";
 import { ApiError } from "@/shared/api/client";
 import { queryKeys } from "@/shared/api/queryKeys";
 
@@ -160,7 +162,7 @@ onMounted(async () => {
   if (!hosts.value) return;
   try {
     // 表单与邀请入口先显示；等待场景代码期间已离开页面则不创建 WebGL 上下文。
-    const { mountWishScene } = await import("@/features/wish-tree/scene");
+    const { mountWishScene } = await import("./scene");
     if (!destroyed && hosts.value) scene.value = mountWishScene(hosts.value, (active) => { touring.value = active; });
   }
   catch { sceneError.value = true; }
@@ -629,4 +631,6 @@ async function toggleReceiving() {
 </template>
 
 <style src="./WishTreePage.scss" lang="scss"></style>
+<style src="./WishTreeOrnaments.scss" lang="scss"></style>
+<style src="./WishTreePaper.scss" lang="scss"></style>
 <style src="./WishTreeSharing.scss" lang="scss"></style>

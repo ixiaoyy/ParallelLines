@@ -10,6 +10,11 @@ on:
       - 'apps/catalog/**'
       - 'apps/local-tools/**'
       - 'apps/dongjing/**'
+      - 'apps/parallel-life/**'
+      - 'apps/wish-star/**'
+      - 'apps/afei/**'
+      - 'apps/wish-tree/utils/inviteIdentity.ts'
+      - 'apps/wish-tree/utils/music.ts'
       - 'apps/browser-site/**'
 
 concurrency:

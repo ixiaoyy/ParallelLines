@@ -181,10 +181,10 @@
 
 ## 本地实现与上线条件
 
-- 入口：工作台搜索或站点快捷库 → 主站 `/parallel-life`。页面在 `apps/web/src/pages/parallel-life/`，照片模板和身份在 `apps/api/app/services/parallel_life.py`。幻想玩法入口共用 `apps/web/src/features/parallel-life/fantasy.ts`，题目与指令在 `apps/api/app/services/life_fantasy.py`。新增玩法同步修改本表、入口、闪卡和服务端指令。照片玩法的人物、构图与光影依据用户自己的照片重新设计。圈子站须同步发布 `SpaceJournalCard.vue` 才会把同款链接显示为对应卡包的入口。
+- 入口：工作台搜索或站点快捷库 → 主站 `/parallel-life`。创作页、图鉴、闪卡和七套故事的源码在 `apps/parallel-life/src/`，照片模板和身份在 `apps/api/app/services/parallel_life.py`。幻想玩法入口共用 `apps/web/src/features/parallel-life/fantasy.ts`，题目与指令在 `apps/api/app/services/life_fantasy.py`。新增玩法同步修改本表、入口、闪卡和服务端指令。照片玩法的人物、构图与光影依据用户自己的照片重新设计。圈子站须同步发布 `SpaceJournalCard.vue` 才会把同款链接显示为对应卡包的入口。
 - 照片卡包的随机穿越由主站抽取四位宇宙编号，按编号确定角色与职业，依照能力、职业事件编排故事与续写选择，不另调文本模型，再由模型结合照片生成形象。每日身份来自账号和上海日期；复看只适用于本机已保存且未移除的原作，换设备或移除后重新生成会重新报价。照片续写以最近一幕作为唯一参考，幻想续写只传文字。自定义设想和续写场景各最多 240 字。
 - 仅下载图片，身份资料在本机图鉴；不将图鉴自动上传。照片同款参数可公开解码，同款文本登录前暂存在当前标签页，登录跳转只携带短标识，恢复后移除；不改全站回跳校验。图鉴新作品以二进制原格式保存，兼容旧数据。落盘失败可下载或重试保存，重试保存不再次扣费，保存后才能续写。
 - 选择单张 JPG、PNG、WebP 或本机可解码的 HEIC/HEIF，最多 25 MiB、5000 万像素。浏览器不能解码时，可自行前往工具箱转 JPG，照片不会自动传给工具箱。压缩为长边不超过 1600 的 JPEG，最多 256 KiB。主站 `POST /api/v1/parallel-life/quote` 不含照片，报价 5 分钟内限同一会话使用一次；`POST /api/v1/parallel-life/render` 才发照片并申请钱包消费。每次确认生成一张 1024 × 1024 图片，九宫格也是一张。与工作台共用单账号并发 1、每分钟最多 5 次申请，不能据此推断线上容量。中断先核对账单，不能凭浏览器没有结果判定未扣费。
 - 依赖主站、Redis、工作台私网和现有钱包绑定，不新增表。主站私网模板 `deploy/nginx/render-workspace-ai.py`、主站反代和 New API 图片能力需配套。工作台私网和 `WORKSPACE_IMAGE_ENABLED=true` 缺一不可；实际模型、渠道和价格须按目标环境核对。整套图片功能回退时先关闭 `WORKSPACE_IMAGE_ENABLED`，排空后撤入口与私网图片路径，保留用户数据与原工作台。
 - 旧版文档记录（非当前环境核验）：`releases/v0.13.2-pkce.16-life.4/` 专用镜像内置图片开关，通用镜像不默认启用。图片专用入口采用 `gpt-image-2.6-flare` 中等质量渠道，单张基础 25,000 原始额度，按原生分组倍率结算，不覆盖全局定价或其他应用。2026-12-15 首版已部署；旧模型真实出图失败，网关未预扣且无消费记录。新模型须单独核验真实出图和账单，不以询价成功、模拟测试或镜像健康替代。回退到 life.1 仅用于服务恢复，不能恢复已退役模型。
-- 定向验证入口：`apps/api/tests/test_parallel_life.py`、`apps/web/tests/smoke/fantasy.spec.ts`、`apps/web/tests/smoke/parallel-life.spec.ts`、`apps/web/tests/smoke/portrait.spec.ts`。网关或私网改动另验 `deploy/nginx/test_workspace_ai_network.py` 和对应配方的隔离钱包测试。
+- 定向验证入口：独立前端规则用例在 `apps/parallel-life/src/`，使用本包的 `pnpm run test`。接口与原网址回归见 `apps/api/tests/test_parallel_life.py`、`apps/web/tests/smoke/fantasy.spec.ts`、`apps/web/tests/smoke/parallel-life.spec.ts`、`apps/web/tests/smoke/portrait.spec.ts`。故事入口另见 `apps/web/tests/smoke/` 下的 `merchant-story.spec.ts`、`harbor-mystery.spec.ts`、`tide-cavern.spec.ts`、`harbor-debate.spec.ts`、`harbor-interview.spec.ts`、`night-shop.spec.ts`、`harbor-workshop.spec.ts`。网关或私网改动另验 `deploy/nginx/test_workspace_ai_network.py` 和对应配方的隔离钱包测试。

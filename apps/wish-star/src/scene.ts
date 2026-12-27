@@ -1,6 +1,7 @@
 import * as Three from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { createWishHangings, type BranchPoint } from "./scene-hangings";
+import type { BranchPoint } from "@/features/wish-tree/shared-api";
+import { createWishHangings } from "./scene-hangings";
 import { generateSpiralPath, generateTreeAttributes, TREE_CONFIG } from "./upstream-geometry";
 import {
   FoliageMaterialFragment,
@@ -8,8 +9,6 @@ import {
   RibbonParticleMaterialFragment,
   RibbonParticleMaterialVertex,
 } from "./upstream-shaders";
-
-export type { BranchPoint } from "./scene-hangings";
 
 // 粒子分布、雪花漂移与光带采样移植自 SUertee；在这里接到原生 Three.js 的渲染循环。
 export function mountWishScene(

@@ -1,8 +1,8 @@
 import type { StandaloneGame } from "./standaloneGame";
 
 export type PageRelease =
-  | { page: "catalog" | "local-tools"; site: "main" | "games" }
-  | { page: "dongjing" };
+  | { page: "catalog" | "local-tools" | "wish-star" | "afei"; site: "main" | "games" }
+  | { page: "dongjing" | "parallel-life" };
 
 type Release = { slug: StandaloneGame } | PageRelease;
 

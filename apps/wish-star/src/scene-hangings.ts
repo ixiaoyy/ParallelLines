@@ -1,9 +1,7 @@
 import * as Three from "three";
 
-import type { WishKind, WishOrnament } from "./shared-api";
+import type { BranchPoint, WishKind, WishOrnament } from "@/features/wish-tree/shared-api";
 import { TREE_CONFIG } from "./upstream-geometry";
-
-export type BranchPoint = [number, number, number];
 
 export interface SceneHanging {
   id: string;

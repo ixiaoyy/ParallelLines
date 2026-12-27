@@ -22,3 +22,18 @@ services:
         target: /srv/dongjing
         read_only: true
         bind: {create_host_path: false}
+      - type: bind
+        source: /opt/parallellines/var/wish-star
+        target: /srv/wish-star
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/parallellines/var/afei
+        target: /srv/afei
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/parallellines/var/parallel-life
+        target: /srv/parallel-life
+        read_only: true
+        bind: {create_host_path: false}

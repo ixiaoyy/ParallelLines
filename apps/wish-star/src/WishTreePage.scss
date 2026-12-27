@@ -1,0 +1,359 @@
+@keyframes wish-sheet-unfold {
+  from {
+    opacity: 0;
+    transform: perspective(860px) rotateX(-10deg) translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(860px) rotateX(0deg) translateY(0) scale(1);
+  }
+}
+
+.wish-tree {
+  --wish-hand: "LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", "FangSong", "Songti SC", serif;
+
+  position: relative;
+  isolation: isolate;
+  min-height: 440px;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  color: #f7f0dc;
+  background:
+    radial-gradient(circle at 50% 22%, rgb(247 207 122 / 7%), transparent 42%),
+    radial-gradient(ellipse at 50% 80%, #19322e 0%, #0b151c 48%, #060a12 86%);
+
+  &::before {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    content: "";
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 50% 50%, transparent 54%, rgb(3 6 11 / 52%) 100%),
+      linear-gradient(180deg, rgb(5 9 16 / 44%) 0%, transparent 22%, transparent 78%, rgb(5 9 16 / 58%) 100%);
+  }
+
+  &__scene {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    touch-action: none;
+  }
+  &__scene.is-over-hanging {
+    cursor: pointer;
+  }
+  &.is-placing &__scene {
+    cursor: crosshair;
+  }
+  &__scene canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  &__fallback {
+    position: absolute;
+    inset: 30% 20%;
+    text-align: center;
+    color: #e4c47a;
+    font-size: 82px;
+    text-shadow: 0 0 28px rgb(244 198 104 / 45%);
+  }
+
+  &__header {
+    position: absolute;
+    top: max(clamp(18px, 3.2vh, 30px), env(safe-area-inset-top));
+    right: max(clamp(16px, 4.5vw, 64px), env(safe-area-inset-right));
+    left: max(clamp(16px, 4.5vw, 64px), env(safe-area-inset-left));
+    z-index: 3;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    pointer-events: none;
+  }
+
+  &__edition {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 8px;
+    color: #d7c59e;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.24em;
+
+    &::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      transform: rotate(45deg);
+      background: #ecc777;
+      box-shadow: 0 0 8px rgb(236 199 119 / 65%);
+    }
+  }
+
+  h1 {
+    margin: 0;
+    color: #fbf4e3;
+    font-family: "Songti SC", "Noto Serif SC", "STSong", SimSun, serif;
+    font-size: clamp(32px, 4.6vw, 56px);
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: 0.14em;
+    text-shadow:
+      0 4px 28px rgb(246 205 120 / 20%),
+      0 2px 6px rgb(0 0 0 / 55%);
+  }
+
+  &__controls,
+  &__choices,
+  &__placing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  button {
+    min-height: 42px;
+    min-width: 42px;
+    padding: 8px 14px;
+    pointer-events: auto;
+    border: 1px solid rgb(225 198 136 / 26%);
+    border-radius: 999px;
+    background: rgb(12 22 30 / 64%);
+    color: inherit;
+    cursor: pointer;
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      color 0.2s ease,
+      box-shadow 0.2s ease,
+      transform 0.2s ease;
+
+    &:hover:not(:disabled) {
+      border-color: rgb(238 209 143 / 62%);
+    }
+    &:focus {
+      outline: none;
+    }
+    &:focus-visible {
+      outline: 2px solid #ffd982;
+      outline-offset: 2px;
+    }
+    &:disabled {
+      opacity: 0.52;
+      cursor: not-allowed;
+    }
+  }
+
+  &__icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    stroke: #f2cf84;
+    fill: none;
+    stroke-width: 1.55;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  &__controls button,
+  &__controls a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 42px;
+    padding: 8px 15px;
+    pointer-events: auto;
+    border: 1px solid rgb(225 198 136 / 26%);
+    border-radius: 999px;
+    background: rgb(12 22 30 / 64%);
+    color: inherit;
+    font-size: 13.5px;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow:
+      0 8px 24px rgb(0 0 0 / 28%),
+      inset 0 1px 0 rgb(255 246 220 / 8%);
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      color 0.2s ease,
+      box-shadow 0.2s ease,
+      transform 0.2s ease;
+
+    &:hover:not(:disabled) {
+      border-color: rgb(238 209 143 / 62%);
+      background: rgb(19 34 44 / 78%);
+      transform: translateY(-1px);
+    }
+    &:focus-visible {
+      outline: 2px solid #ffd982;
+      outline-offset: 2px;
+    }
+    &[aria-pressed="true"] {
+      border-color: rgb(245 211 134 / 72%);
+      background: rgb(242 202 116 / 16%);
+      color: #ffebb8;
+      box-shadow:
+        0 0 22px rgb(245 198 102 / 20%),
+        inset 0 1px 0 rgb(255 246 220 / 18%);
+    }
+  }
+
+  &__notice {
+    position: absolute;
+    top: clamp(96px, 14vh, 122px);
+    left: 50%;
+    z-index: 3;
+    transform: translateX(-50%);
+    max-width: calc(100% - 32px);
+    margin: 0;
+    padding: 7px 16px;
+    border: 1px solid rgb(232 200 132 / 32%);
+    border-radius: 999px;
+    background: rgb(12 22 30 / 82%);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #f6e3b6;
+    font-size: 13px;
+    text-align: center;
+    box-shadow: 0 10px 28px rgb(0 0 0 / 35%);
+    pointer-events: none;
+  }
+
+  &__dock {
+    position: absolute;
+    left: 50%;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    z-index: 3;
+    transform: translateX(-50%);
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    width: max-content;
+    max-width: calc(100% - 20px);
+    text-align: center;
+    pointer-events: none;
+  }
+
+  &__choices {
+    gap: 4px;
+    padding: 5px;
+    border: 1px solid rgb(225 198 136 / 28%);
+    border-radius: 999px;
+    background: rgb(10 19 26 / 78%);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow:
+      0 16px 42px rgb(0 0 0 / 48%),
+      inset 0 1px 0 rgb(255 246 220 / 10%);
+    pointer-events: auto;
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 15px;
+      border-color: transparent;
+      background: transparent;
+      font-size: 14px;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+
+      &:hover:not(:disabled) {
+        border-color: rgb(244 211 137 / 24%);
+        background: rgb(244 211 137 / 10%);
+        color: #fff7e2;
+      }
+      &.is-active {
+        border-color: rgb(244 209 131 / 52%);
+        background: rgb(244 209 131 / 16%);
+        color: #ffebb8;
+      }
+    }
+  }
+
+  &__placing {
+    padding: 5px 6px 5px 16px;
+    border: 1px solid rgb(238 205 132 / 36%);
+    border-radius: 999px;
+    background: rgb(12 23 31 / 84%);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 42%);
+    pointer-events: auto;
+  }
+  &__placing-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 4px;
+    color: #f4e1b4;
+    font-size: 13.5px;
+    letter-spacing: 0.04em;
+
+    &::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #f5cd79;
+      box-shadow: 0 0 10px #f5cd79;
+    }
+  }
+  button.wish-tree__hang-btn {
+    min-height: 34px;
+    padding: 5px 16px;
+    border-color: #f4dca2;
+    background: linear-gradient(180deg, #f2d798 0%, #d4a857 100%);
+    color: #24190c;
+    font-size: 13.5px;
+    font-weight: 600;
+    box-shadow: 0 2px 10px rgb(236 190 98 / 28%);
+
+    &:hover:not(:disabled) {
+      border-color: #ffe8b5;
+      background: linear-gradient(180deg, #f8e0a8 0%, #ddb364 100%);
+    }
+  }
+  button.wish-tree__cancel-btn {
+    min-height: 34px;
+    padding: 5px 13px;
+    border-color: rgb(225 198 136 / 22%);
+    background: rgb(255 255 255 / 4%);
+    color: #d9ccb0;
+    font-size: 13.5px;
+
+    &:hover:not(:disabled) {
+      background: rgb(255 255 255 / 10%);
+      color: #fbf2dd;
+    }
+  }
+
+  &__status,
+  &__limit {
+    margin: 0;
+    padding: 5px 14px;
+    border: 1px solid rgb(236 204 134 / 30%);
+    border-radius: 999px;
+    background: rgb(12 23 31 / 76%);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #f6e3b4;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    box-shadow: 0 8px 22px rgb(0 0 0 / 32%);
+  }
+  &__status:empty {
+    display: none;
+  }
+}

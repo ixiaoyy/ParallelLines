@@ -29,7 +29,7 @@ jobs:
       - name: Check release request
         run: |
           set -euo pipefail
-          [[ "$SITE" =~ ^(catalog|local-tools|dongjing)$ ]]
+          [[ "$SITE" =~ ^(catalog|local-tools|dongjing|parallel-life|wish-star|afei)$ ]]
           [[ "$OPERATION" =~ ^(auto|prepare|publish|rollback)$ ]]
           if [ "$OPERATION" = rollback ]; then
             [[ "$CURRENT" =~ ^[a-f0-9]{40}$ && "$RESTORE" =~ ^[a-f0-9]{40}$ ]]
@@ -39,6 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: pnpm/action-setup@v4
         if: env.OPERATION != 'rollback'
         with:
@@ -59,6 +60,9 @@ jobs:
           VITE_ADMIN_SITE_ENABLED: ${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}
           VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
           CATALOG_REVISION: ${{ github.sha }}
+          PARALLEL_LIFE_REVISION: ${{ github.sha }}
+          WISH_STAR_REVISION: ${{ github.sha }}
+          AFEI_REVISION: ${{ github.sha }}
           DONGJING_REVISION: ${{ github.sha }}
           LOCAL_TOOLS_REVISION: ${{ github.sha }}
         run: |
@@ -68,7 +72,7 @@ jobs:
           export NODE_PATH="$PWD/node_modules"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             pnpm run typecheck
-            if [ "$SITE" != dongjing ]; then pnpm run test; fi
+            pnpm run --if-present test
           fi
           pnpm run build
       - name: Check bundle and bind application identity
@@ -85,13 +89,28 @@ jobs:
         if: env.CAN_PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            [[ "$BEFORE" =~ ^[a-f0-9]{40}$ ]]
+            if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              timeout 120 git fetch --quiet --no-tags --filter=blob:none --unshallow origin "$GITHUB_SHA"
+            fi
+            scope="$(python3 -I -B .github/scripts/main_release_current.py --publish-needed "$BEFORE" "$GITHUB_SHA" "$SITE")"
+            if [ "$scope" = validate ]; then
+              echo "::notice::Validated delivery logic; $SITE sources unchanged."
+              exit 0
+            fi
+            test "$scope" = publish
+          fi
           head="$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
           [[ "$head" =~ ^[a-f0-9]{40}$ ]]
           if [ "$head" != "$GITHUB_SHA" ]; then
             test "$GITHUB_EVENT_NAME" = push
-            timeout 120 git fetch --quiet --no-tags --filter=blob:none --unshallow origin "$head"
+            extra=()
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then extra=(--unshallow); fi
+            timeout 120 git fetch --quiet --no-tags --filter=blob:none "${extra[@]}" origin "$head"
             state="$(python3 -I -B .github/scripts/main_release_current.py "$GITHUB_SHA" "$head" "$SITE")"
             if [ "$state" = superseded ]; then
               echo "::notice::Skipping superseded $SITE candidate."

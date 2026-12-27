@@ -276,7 +276,7 @@ select_parallellines_compose_files() {
     # 目录和单款游戏由 Deploy 在加载镜像前分别核实版本，重建 Web 时核对只读挂载。
     case "${DEPLOY_JOB:-}" in
         deploy-frontend|deploy-full-stack)
-            for site_name in standalone-games catalog-site local-tools dongjing; do
+            for site_name in standalone-games catalog-site local-tools dongjing parallel-life wish-star afei; do
                 static_root="/opt/parallellines/var/$site_name"
                 if ! sudo -n test -d "$static_root" || sudo -n test -L "$static_root"; then
                     echo "[deploy] missing or invalid static site directory: $static_root" >&2

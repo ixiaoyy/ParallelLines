@@ -1,6 +1,6 @@
 import { mountPrivatePage } from "../../browser-site/mountPrivatePage";
 
-mountPrivatePage({
+mountPrivatePage("dongjingSite", {
   path: "/dongjing",
   name: "dongjing",
   component: () => import("./DongjingPage.vue"),

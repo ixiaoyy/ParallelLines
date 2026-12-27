@@ -29,7 +29,7 @@ def test_presets_and_identity():
     """文档、页面和创作指令必须成套；同款与续写复用身份。"""
     root = Path(__file__).resolve().parents[3]
     doc = (root / "PARALLEL_LIFE.md").read_text(encoding="utf8")
-    plays = (root / "apps/web/src/pages/parallel-life/plays.ts").read_text(encoding="utf8")
+    plays = (root / "apps/parallel-life/src/plays.ts").read_text(encoding="utf8")
     assert len(PRESETS) == 39
     assert re.findall(r"^\| ([a-z]+) \|", doc, re.M) == list(PRESETS)
     assert re.findall(r'^  \{ id: "([a-z]+)", title:', plays, re.M) == list(PRESETS)

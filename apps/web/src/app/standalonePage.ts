@@ -12,6 +12,12 @@ export function standalonePageFor(path: string): PageRelease | undefined {
   if (/^\/tools\/(?:excel-formulas|bead-pattern|list-compare)\/?$/.test(path)) {
     return { page: "local-tools", site };
   }
+  // 分享片段只由许愿星读取，路由选择不处理访问码。单机房间不进入正式构建。
+  if (/^\/wish-tree(?:\/share)?\/?$/.test(path)) return { page: "wish-star", site };
+  if (/^\/play\/afei\/?$/.test(path) || (import.meta.env.DEV && /^\/play\/afei\/local\/?$/.test(path))) {
+    return { page: "afei", site };
+  }
+  if (site === "main" && /^\/parallel-life\/?$/.test(path)) return { page: "parallel-life" };
   if (site === "main" && /^\/dongjing\/?$/.test(path)) return { page: "dongjing" };
 }
 
