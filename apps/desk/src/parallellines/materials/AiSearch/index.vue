@@ -194,6 +194,10 @@
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">在工具箱粘贴两列名单，查看交集、各自独有项及重复项。只传匹配选项，不传名单。</span>
             </template>
+            <template v-else-if="fileTask.tool === 'sheetReconcile'">
+              <span>{{ fileTask.detail }}</span>
+              <span class="direct-detail">文件仅在工具箱本地处理，不上传、不扣费；检查结果后可手动导出 Excel 明细。</span>
+            </template>
             <template v-else-if="fileTask.tool === 'sheet'">
               <span>{{ fileTask.detail }}</span>
               <span class="direct-detail">在工具箱选择 Excel 或 CSV，核对列映射和冲突后导出。文件只在本机处理。</span>

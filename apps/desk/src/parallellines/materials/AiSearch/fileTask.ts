@@ -10,6 +10,7 @@ import { parseStudyTask } from './studyTask'
 import { parseResumeFitTask } from './resumeFitTask'
 import { parseImageResizeTask } from './imageResizeTask'
 import { parseProductPhotosTask } from './productPhotosTask'
+import { parseSheetReconcileTask } from './sheetReconcileTask'
 
 const merge = /合并|合成|拼接/
 const extract = /提取|抽取|拆分|拆出|取出|导出|截取/
@@ -93,6 +94,7 @@ const labels = {
   image: { button: '查看压缩方案', label: '图片压缩方案', link: '打开工具箱选图' },
   pdf: { button: '查看 PDF 方案', label: 'PDF 处理方案', link: '打开工具箱选文件' },
   sheet: { button: '查看表格方案', label: '表格处理方案', link: '打开工具箱选文件' },
+  sheetReconcile: { button: '查看数据核对方案', label: '数据核对方案', link: '打开工具箱核对两份表格' },
   resumeFit: { button: '查看岗位自查方案', label: '简历岗位自查方案', link: '打开工具箱核对简历' },
   study: { button: '查看阅读方案', label: '文档阅读方案', link: '打开工具箱选文档' },
   translation: { button: '查看翻译方案', label: '文档翻译方案', link: '打开工具箱选文档' },
@@ -105,8 +107,11 @@ const labels = {
 
 /** 本地文件操作共用确认浮层，不自动调用模型或提交文件。 */
 export function parseFileTask(input: string) {
-  const task = parseResumeFitTask(input) ?? parseDocumentCompare(input) ?? parseStudyTask(input) ?? parseTranslationTask(input) ?? parseDocumentFields(input) ?? parsePdfTask(input) ??
-    parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ?? parseExtractTask(input) ?? parseProductPhotosTask(input) ?? parseCutoutTask(input) ?? parseImageResizeTask(input)
+  // 两份表里的合同编号、月度金额是字段，不能把核对需求变成合同对比或单表月报。
+  const task = parseSheetReconcileTask(input) ?? parseResumeFitTask(input) ?? parseDocumentCompare(input) ??
+    parseStudyTask(input) ?? parseTranslationTask(input) ?? parseDocumentFields(input) ?? parsePdfTask(input) ??
+    parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ??
+    parseExtractTask(input) ?? parseProductPhotosTask(input) ?? parseCutoutTask(input) ?? parseImageResizeTask(input)
   if (task) return { ...task, labels: labels[task.tool] }
   const image = parseImageCompressionTask(input)
   return image ? { tool: 'image' as const, title: '批量压缩图片', labels: labels.image, ...image } : null

@@ -145,7 +145,13 @@
     >
       <header class="catalog-header">
         <h2>添加快捷入口</h2>
-        <button type="button" class="catalog-close" aria-label="关闭快捷库" @click="showCatalogDialog = false">×</button>
+        <div class="catalog-header-actions">
+          <button type="button" class="catalog-tab" aria-haspopup="dialog"
+            @click="showCatalogDialog = false; showSmartCollection = true">智能收藏</button>
+          <button type="button" class="catalog-tab" aria-haspopup="dialog"
+            @click="showCatalogDialog = false; showMyTools = true">我的工具</button>
+          <button type="button" class="catalog-close" aria-label="关闭快捷库" @click="showCatalogDialog = false">×</button>
+        </div>
       </header>
       <div class="catalog-body">
         <input
@@ -218,6 +224,24 @@
     </dialog>
 
     <!-- 云同步与冲突处理弹窗 -->
+    <SmartCollectionDialog v-if="showSmartCollection" @close="showSmartCollection = false" />
+    <MyToolsDialog v-if="showMyTools" @close="showMyTools = false"
+      @meeting="showMyTools = false; showMeetingTemplate = true"
+      @weekly="showMyTools = false; showWeeklyReport = true"
+      @practice="showMyTools = false; showStudyPractice = true"
+      @product-material="showMyTools = false; showProductMaterial = true"
+      @content-draft="showMyTools = false; showContentDraft = true"
+      @research="showMyTools = false; showResearch = true"
+      @research-subscriptions="showMyTools = false; showResearchSubscriptions = true" />
+    <MeetingTemplateDialog v-if="showMeetingTemplate" @close="showMeetingTemplate = false" />
+    <WeeklyReportDialog v-if="showWeeklyReport" @close="showWeeklyReport = false" />
+    <StudyPracticeDialog v-if="showStudyPractice" @close="showStudyPractice = false" />
+    <ProductMaterialDialog v-if="showProductMaterial" @close="showProductMaterial = false" />
+    <ContentDraftDialog v-if="showContentDraft" @close="showContentDraft = false" />
+    <PublicResearchDialog v-if="showResearch" @close="showResearch = false" />
+    <ResearchSubscriptionsDialog v-if="showResearchSubscriptions" @close="showResearchSubscriptions = false"
+      @research="showResearchSubscriptions = false; showResearch = true" />
+
     <easy-dialog
       v-model="showSyncDialog"
       title="工作台云同步"
@@ -291,7 +315,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import DeskFeedback from './DeskFeedback.vue'
 import { ElNotification } from 'element-plus'
 import { useStore } from '@/store'
@@ -313,6 +337,24 @@ import { fetchProjectShortcuts } from '@/parallellines/publicShortcutCatalog'
 
 const props = defineProps<{ officePetEnabled: boolean; palette?: DeskPalette }>()
 const showFeedback = ref(false)
+const showSmartCollection = ref(false)
+const SmartCollectionDialog = defineAsyncComponent(() => import('./smart-collection/SmartCollectionDialog.vue'))
+const showMyTools = ref(false)
+const MyToolsDialog = defineAsyncComponent(() => import('../my-tools/MyToolsDialog.vue'))
+const showMeetingTemplate = ref(false)
+const MeetingTemplateDialog = defineAsyncComponent(() => import('../meeting-template/MeetingTemplateDialog.vue'))
+const showWeeklyReport = ref(false)
+const WeeklyReportDialog = defineAsyncComponent(() => import('../weekly-template/WeeklyReportDialog.vue'))
+const showStudyPractice = ref(false)
+const StudyPracticeDialog = defineAsyncComponent(() => import('../study-practice/StudyPracticeDialog.vue'))
+const showProductMaterial = ref(false)
+const ProductMaterialDialog = defineAsyncComponent(() => import('../product-material/ProductMaterialDialog.vue'))
+const showContentDraft = ref(false)
+const ContentDraftDialog = defineAsyncComponent(() => import('../content-draft/ContentDraftDialog.vue'))
+const showResearch = ref(false)
+const PublicResearchDialog = defineAsyncComponent(() => import('../public-research/PublicResearchDialog.vue'))
+const showResearchSubscriptions = ref(false)
+const ResearchSubscriptionsDialog = defineAsyncComponent(() => import('../research-subscriptions/ResearchSubscriptionsDialog.vue'))
 const emit = defineEmits<{
   (event: 'add-component'): void
   (event: 'toggle-office-pet'): void

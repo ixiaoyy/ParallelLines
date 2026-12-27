@@ -55,6 +55,45 @@ async def external(setup_flows, monkeypatch):
     return seen, hosts, replies
 
 
+async def test_shared_reader_preserves_toolbox_and_project_version_rows(external):
+    """复用有界 JSON 读取后，原工具索引和版本结果仍按原有字段及顺序输出。"""
+    seen, _, replies = external
+    replies["/search-index.json"] = httpx.Response(200, json={
+        "version": 1,
+        "tools": [
+            {"title": "图像处理", "url": "/image/compress"},
+            {"title": "外部工具", "url": "https://example.org/tools/"},
+        ],
+    })
+    releases = list(sources.UPSTREAM.items())
+    for index, (_, repository) in enumerate(releases):
+        # 管理端旧合同只要求 tag_name；不能引入用户订阅的额外发布字段要求。
+        replies[f"/repos/{repository}/releases/latest"] = httpx.Response(
+            200, json={"tag_name": f"v{index + 1}"}
+        )
+    assert await sources.external_rows("toolbox") == [
+        {
+            "key": sources.TOOL_ORIGIN + "/image/compress", "title": "图像处理",
+            "url": sources.TOOL_ORIGIN + "/image/compress", "category": "builtin",
+        },
+        {
+            "key": "https://example.org/tools/", "title": "外部工具",
+            "url": "https://example.org/tools/", "category": "external",
+        },
+    ]
+    assert await sources.external_rows("project_versions") == [
+        {
+            "key": repository, "title": name, "version": f"v{index + 1}",
+            "url": "https://github.com/" + repository + "/releases/latest",
+        }
+        for index, (name, repository) in enumerate(releases)
+    ]
+    assert [request.url.host for request in seen] == [
+        "tools.pingxingxian.space",
+        *["api.github.com"] * len(releases),
+    ]
+
+
 def catalog(db):
     """同一条公开链接可以归属两个项目；另备隐藏、站内和不符合访问范围的样例。"""
     for model in (CatalogCategory, CatalogProject):

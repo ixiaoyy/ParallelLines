@@ -31,6 +31,7 @@ export interface OmniResultEntry {
 const mainSite = 'https://pingxingxian.space'
 export const parallelLifeUrl = mainSite + '/parallel-life'
 export const toolboxUrl = 'https://tools.pingxingxian.space/'
+export const sheetReconcileUrl = toolboxUrl + 'office/sheet-reconcile'
 
 // 双摆已有独立游戏站直达入口；目录中同一作品继续用这个地址。
 export const pendulumShortcut: ShortcutEntry = {

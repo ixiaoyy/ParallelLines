@@ -13,12 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.db.base import utcnow
-from app.models.email import UserEmailPreference
 from app.models.push import PushSubscription
 from app.models.user import UserSession
 from app.schemas.workspace_todos import push_url_allowed
-from app.services.chat_sso import SqlChatSsoRepository
-from app.services.email import EmailService
+from app.services.workspace_email import send_workspace_message
+from app.services.workspace_email import verified_mail as verified_mail
 
 
 def public_key(settings: Settings) -> str | None:
@@ -81,39 +80,13 @@ async def active_subscriptions(
     }
 
 
-async def verified_mail(
-    session: AsyncSession, settings: Settings, uid: str, *, sending: bool = False
-) -> str | None:
-    """沿用主站邮箱证明、退信与全局禁邮设置；实际投递时再检查 UTC 免打扰。"""
-    if settings.email_delivery_mode != "smtp" or not settings.smtp_host:
-        return None
-    if not settings.public_site_url:
-        return None
-    pref = await session.scalar(
-        select(UserEmailPreference).where(UserEmailPreference.user_id == uid)
-    )
-    if pref and (not pref.email_enabled or pref.delivery_status != "ok"):
-        return None
-    if sending and pref and pref.quiet_hours_start is not None and pref.quiet_hours_end is not None:
-        start, end, hour = pref.quiet_hours_start, pref.quiet_hours_end, utcnow().hour
-        if start <= hour < end or (start >= end and (hour >= start or hour < end)):
-            return None
-    account = await SqlChatSsoRepository(session).get_user(uid)
-    if account and account.status == "active" and account.email_verified:
-        return account.email
-    return None
-
-
 async def send_mail(settings: Settings, address: str, title: str, when: str) -> dict:
     """邮件内容仅含本次事项与工作台入口，不带备注、令牌或其他清单。"""
     body = f"{when} · {title}\n\n查看待办：{settings.public_site_url}/desk/"
-    # SMTP 交付中断可能发生在服务端接收之后，不重发结果未知的邮件。
-    try:
-        async with asyncio.timeout(settings.smtp_timeout_seconds + 5):
-            await EmailService(settings).send_message(
-                to_email=address, subject="平行线 · 待办提醒", body=body, kind="workspace_todo"
-            )
-    except (TimeoutError, AppError):
+    outcome = await send_workspace_message(
+        settings, address=address, subject="平行线 · 待办提醒", body=body, kind="workspace_todo"
+    )
+    if outcome == "unknown":
         return {"status": "unknown", "reason": "smtp_interrupted"}
     return {"status": "accepted", "channel": "email"}
 

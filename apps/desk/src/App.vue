@@ -41,6 +41,7 @@
     <TabCarousel />
     <TodoNotices />
     <MonthlyReview v-if="reviewOpen" :kind="reviewOpen" @close="reviewOpen = null" />
+    <SaveSheetToolDialog v-if="saveSheetToolOpen" @close="saveSheetToolOpen = false" />
     <DeskPublicToolPin v-if="toolPinRequest" :request="toolPinRequest" @close="toolPinRequest = null" />
   </div>
 </template>
@@ -73,8 +74,11 @@ import { DEFAULT_DESK_PRESET, deskPalette, type DeskThemeSetting } from '@/paral
 
 // 提醒层独立于卡片挂载；时区计算和推送逻辑不并入首屏主包。
 const MonthlyReview = defineAsyncComponent(() => import('@/parallellines/components/MonthlyReview.vue'))
+const SaveSheetToolDialog = defineAsyncComponent(() => import('@/parallellines/my-tools/SaveSheetToolDialog.vue'))
 // 只有工具箱主动打开的专用顶层窗口才准备确认，不改变普通首页或固定工具入口。
 const reviewHash = window.location.hash
+const saveSheetToolOpen = ref(window.top === window && !!window.opener &&
+  window.location.origin === 'https://pingxingxian.space' && reviewHash === '#save-sheet-recipe-v1')
 const reviewOpen = ref<'monthly' | 'translation' | 'study' | null>(window.top === window && !!window.opener &&
   window.location.origin === 'https://pingxingxian.space' ?
   reviewHash === '#study-review-v1' ? 'study' : reviewHash === '#translation-review-v1' ? 'translation' : reviewHash === '#monthly-review-v1' ? 'monthly' : null : null)
