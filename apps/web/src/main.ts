@@ -1,4 +1,4 @@
-import { startMinesweeper } from "@/app/minesweeper";
+import { standaloneGameSlug, startStandaloneGame } from "@/app/standaloneGame";
 import { installUmami } from "@/features/analytics/umami";
 import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE } from "@/shared/site/links";
 import { beginSubdomainLogin, CALLBACK_PATH, isStatusClient, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
@@ -59,9 +59,10 @@ async function start(): Promise<void> {
       void import("@/app/layouts/AppShell.vue").catch(() => { /* Vue 仍处理外壳加载失败。 */ });
     }
   }
-  // 直达扫雷不启动主站路由，保留当前域名、服务端元信息和本机成绩。
-  if (!IS_FORUM_SITE && /^\/play\/minesweeper\/?$/.test(location.pathname)) {
-    if (await startMinesweeper()) {
+  // 直达独立游戏不启动主站路由，保留当前域名、服务端元信息和本机成绩。
+  const game = !IS_FORUM_SITE && standaloneGameSlug(location.pathname);
+  if (game) {
+    if (await startStandaloneGame(game)) {
       // 版本交接失败时不碰账号；成功后沿用主站或游戏域各自的会话和统计流程。
       installUmami();
       if (UNIFIED_AUTH_ENABLED) {

@@ -1,0 +1,9 @@
+{
+  "slug": "snake-escape",
+  "name": "蛇蛇出洞",
+  "description": "按顺序放走彩色小蛇，避开阻挡，在倒计时结束前清空棋盘。",
+  "category": "puzzle",
+  "entry": "SnakeEscapeGame.vue",
+  "cover": "/catalog/2026-09-30-v1/covers/snake-escape.webp",
+  "replacesWeb": true
+}

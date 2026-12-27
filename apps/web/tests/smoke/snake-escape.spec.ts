@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import {
   LEVEL_COUNT, LEVEL_TIME_MS, availableSnakes, canEscape, createGame, createLevel,
   elapseTime, setPlaying, solveLevel, takeHint, tapSnake, type GameState, type Snake,
-} from "../../src/features/play/snake-escape/rules";
-import { parseProgress, unlockNext } from "../../src/features/play/snake-escape/storage";
+} from "../../../games/snake-escape/rules";
+import { parseProgress, unlockNext } from "../../../games/snake-escape/storage";
 
 /** 按蛇头真实行列定位，测试不依赖关卡存储编号或显示颜色。 */
 function headName(snake: Snake): RegExp {

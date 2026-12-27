@@ -2,6 +2,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, type Plugin } from "vite";
+import type { StandaloneGame } from "./src/app/standaloneGame";
 import { standaloneAnalytics } from "./standalone-analytics";
 
 const devApiProxyTarget = process.env.VITE_DEV_API_PROXY_TARGET;
@@ -86,27 +87,34 @@ function gamesEntryHtml(): Plugin {
   };
 }
 
-/** 只在开发时从原网址装入独立包；生产构建不扫描或解析游戏模块。 */
-function minesweeperDevelopment(): Plugin {
+/** 只在开发时装入独立包。每款游戏各用一个模块地址，多个标签页不共享当前选择。 */
+function standaloneGameDevelopment(): Plugin {
+  const entry = fileURLToPath(new URL("../games/main.ts", import.meta.url)).replaceAll("\\", "/");
+  const components: Record<StandaloneGame, string> = {
+    minesweeper: "MinesweeperGame.vue",
+    "snake-escape": "SnakeEscapeGame.vue",
+  };
+  const games = Object.entries(components).map(([slug, component]) => ({
+    path: "/__games/" + slug + ".ts",
+    source: entry + "?game=" + slug,
+    component: fileURLToPath(new URL("../games/" + slug + "/" + component, import.meta.url)).replaceAll("\\", "/"),
+  }));
   return {
-    name: "minesweeper-development",
+    name: "standalone-game-development",
     apply: "serve",
-    config() {
-      return {
-        resolve: {
-          dedupe: ["vue"],
-          alias: {
-            "virtual:single-game": fileURLToPath(new URL("../games/minesweeper/MinesweeperGame.vue", import.meta.url)),
-          },
-        },
-      };
-    },
+    config: () => ({ resolve: { dedupe: ["vue"] } }),
     configureServer(server) {
-      const entry = fileURLToPath(new URL("../games/main.ts", import.meta.url)).replaceAll("\\", "/");
       server.middlewares.use((request, _response, next) => {
-        if (request.url?.split("?")[0] === "/__games/minesweeper.ts") request.url = "/@fs/" + entry;
+        const path = request.url?.split("?")[0];
+        const game = games.find(item => item.path === path);
+        if (game) request.url = "/@fs/" + game.source;
         next();
       });
+    },
+    resolveId(id, importer) {
+      // 仅响应本地独立包入口的虚拟导入，不按用户输入拼接文件路径。
+      if (id !== "virtual:single-game") return;
+      return games.find(game => game.source === importer)?.component;
     },
   };
 }
@@ -121,7 +129,7 @@ export default defineConfig(({ mode }) => ({
         : "node_modules/.vite",
   plugins: [
     vue(),
-    minesweeperDevelopment(),
+    standaloneGameDevelopment(),
     staticAssetPreconnect(),
     standaloneAnalytics(),
     ...(mode === "forum" ? [forumEntryHtml()] : mode === "games" ? [gamesEntryHtml()] : []),

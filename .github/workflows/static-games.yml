@@ -4,7 +4,6 @@ on:
     branches: [main]
     paths:
       - 'apps/games/**'
-      - '.github/scripts/static_games.py'
   pull_request:
     paths:
       - 'apps/games/**'
@@ -13,6 +12,12 @@ on:
       - '.github/scripts/static_slots.py'
   workflow_dispatch:
     inputs:
+      game:
+        description: Only the selected game will be switched
+        type: choice
+        options: [minesweeper, snake-escape]
+        default: minesweeper
+        required: true
       operation:
         type: choice
         options: [prepare, publish, rollback]
@@ -27,17 +32,41 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: static-minesweeper-${{ github.ref }}
-  cancel-in-progress: false
-  queue: max
-
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      games: ${{ steps.changed.outputs.games }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          SELECTED: ${{ inputs.game }}
+        run: |
+          set -euo pipefail
+          python3 -B .github/scripts/static_games.py select --before "$BEFORE" --game "$SELECTED" >> "$GITHUB_OUTPUT"
+
   game:
+    needs: scope
+    if: needs.scope.outputs.games != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJSON(needs.scope.outputs.games) }}
+    concurrency:
+      group: static-${{ matrix.game }}-${{ github.ref }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      GAME: minesweeper
+      GAME: ${{ matrix.game }}
       GAME_REVISION: ${{ github.sha }}
       OPERATION: ${{ inputs.operation || 'auto' }}
       CURRENT: ${{ inputs.current }}

@@ -14,7 +14,7 @@
 .se-game__eyebrow { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: #688052; i { width: 7px; height: 7px; background: #89ac69; border-radius: 50%; } }
 .se-game h1 { font-family: "STKaiti", "KaiTi", "Noto Serif SC", serif; font-size: clamp(30px, 4.2vw, 44px); font-weight: 800; margin: 6px 0 8px; letter-spacing: 0.03em; span { display: inline-block; margin-left: 12px; color: #e6aa54; font-family: serif; font-size: 30px; transform: rotate(-12deg); } }
 .se-game__heading p { margin: 0; font-size: 14px; color: #77826a; }
-.se-game__back { display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 44px; flex-shrink: 0; color: var(--text); font-size: 13px; text-decoration: none; border-bottom: 1px solid #cbd5c0; }
+.se-game__back { display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 44px; flex-shrink: 0; color: var(--text, #475569); font-size: 13px; text-decoration: none; border-bottom: 1px solid #cbd5c0; }
 .se-game__layout { display: grid; grid-template-columns: minmax(0, 760px) 260px; gap: 24px; align-items: start; }
 .se-arena { overflow: clip; border: 1px solid #dae1ce; border-radius: 24px; background: #fffdf7; box-shadow: 0 7px 0 #eef0e7, 0 14px 36px #405b2910; }
 .se-hud { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 17px 24px; }

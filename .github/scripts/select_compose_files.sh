@@ -273,16 +273,15 @@ select_parallellines_compose_files() {
         GAMES_ENABLED=true
     fi
 
-    # 只在主站重建 Web 时要求已预置的扫雷。后台、工作台和后端检查不依赖该目录。
+    # 单款版本由 Deploy 在加载镜像前执行 handoff；这里仅在重建 Web 时核对共享挂载。
     case "${DEPLOY_JOB:-}" in
         deploy-frontend|deploy-full-stack)
-            game_current=/opt/parallellines/var/standalone-games/minesweeper/current
-            if ! sudo -n test -L "$game_current" || ! sudo -n test -s "$game_current/game.json" ||
-               ! sudo -n test -s "$game_current/assets/entry.js" ||
-               ! sudo -n test -s "$game_current/assets/game.css"; then
-                echo "[deploy] prepare minesweeper before replacing Web" >&2
+            game_root=/opt/parallellines/var/standalone-games
+            if ! sudo -n test -d "$game_root" || sudo -n test -L "$game_root"; then
+                echo "[deploy] missing or invalid standalone games directory" >&2
                 return 1
             fi
+            # 已部署容器的 Compose 标签记录了原文件名，保留这些路径供后续发布和恢复。
             # 未开游戏子站时不能通过覆盖文件凭空声明 games-web 服务。
             game_mounts=apps/web/docker-compose.minesweeper.yml
             if test "$GAMES_ENABLED" = true; then
@@ -290,7 +289,7 @@ select_parallellines_compose_files() {
             fi
             for recipe in $game_mounts; do
                 if test -L "$recipe" || ! test -f "$recipe" || ! test -s "$recipe"; then
-                    echo "[deploy] missing minesweeper mount: $recipe" >&2
+                    echo "[deploy] missing standalone games mount: $recipe" >&2
                     return 1
                 fi
                 COMPOSE_FILES="$COMPOSE_FILES -f $recipe"

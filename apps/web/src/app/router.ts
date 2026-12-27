@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import type { RouteLocationGeneric, RouteLocationNormalized } from "vue-router";
 
+import { standaloneGameSlug } from "@/app/standaloneGame";
 import { fetchCurrentUser } from "@/features/auth/api";
 import { CURRENT_USER_STALE_TIME_MS, type UserPublic } from "@/features/auth/model";
 import { canAccessModeration, isAdmin } from "@/features/auth/permissions";
@@ -164,7 +165,7 @@ export const router = createRouter({
     {
       path: "/play/snake-escape",
       name: "play-snake-escape",
-      component: () => import("@/pages/play/SnakeEscapePage.vue"),
+      component: { render: () => null },
       meta: {
         seo: {
           title: "蛇蛇出洞 · {siteTitle}",
@@ -604,9 +605,10 @@ router.beforeEach(async (to) => {
     }
   }
   // 站内跳转交接整份文档，让游戏使用自己的 Vue 和样式，同时保留当前域的存档。
-  if (to.name === "play-minesweeper") {
+  const game = standaloneGameSlug(to.path.toLowerCase());
+  if (game) {
     const target = new URL(to.fullPath, window.location.origin);
-    target.pathname = "/play/minesweeper";
+    target.pathname = "/play/" + game;
     if (target.origin === window.location.origin && target.href !== window.location.href) {
       window.location.assign(target.href);
     }

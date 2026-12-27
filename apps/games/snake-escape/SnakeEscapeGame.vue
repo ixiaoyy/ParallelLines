@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { RouterLink } from "vue-router";
-import UiButton from "@/shared/ui/Button.vue";
+import GameButton from "../GameButton.vue";
+import licenseUrl from "./LICENSE.txt?url&no-inline";
 import {
   DIRECTION_DELTA, LEVEL_COUNT, createGame, elapseTime, setPlaying, snakeDirection,
   takeHint, tapSnake, type Cell, type Snake,
@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
         <h1>蛇蛇出洞<span aria-hidden="true">✿</span></h1>
         <p>看准蛇头方向，帮缠在一起的小蛇找到出口。</p>
       </div>
-      <RouterLink to="/" class="se-game__back">返回目录 <span aria-hidden="true">↗</span></RouterLink>
+      <a href="/games" class="se-game__back">返回目录 <span aria-hidden="true">↗</span></a>
     </header>
 
     <div class="se-game__layout">
@@ -329,10 +329,10 @@ onBeforeUnmount(() => {
           <div v-if="showCurtain" class="se-curtain">
             <div class="se-curtain__card" role="status">
               <span class="se-curtain__flower" aria-hidden="true">{{ state.status === 'won' ? '✿' : state.status === 'lost' ? '☁' : '☘' }}</span>
-              <template v-if="state.status === 'ready'"><small>第 {{ state.level.number }} 关 · {{ tier }}</small><h2>小蛇们等你帮忙</h2><p>点击小蛇，沿着蛇头方向出洞。<br />遇到挡路的小蛇，先让它离开。</p><UiButton tone="primary" @click="beginGame">开始游戏 <span aria-hidden="true">→</span></UiButton></template>
-              <template v-else-if="state.status === 'paused'"><small>休息一下</small><h2>花园暂停营业</h2><p>小蛇和时间都在原地等你。</p><UiButton tone="primary" @click="beginGame">继续游戏</UiButton></template>
-              <template v-else-if="state.status === 'won'"><small>第 {{ state.level.number }} 关完成</small><h2>全部顺利出洞！</h2><p>{{ state.level.number === LEVEL_COUNT ? '你已走遍花园的每一条小径。' : '下一片花园，还有新的小蛇等你。' }}</p><UiButton v-if="state.level.number < LEVEL_COUNT" tone="primary" @click="loadLevel(state.level.number + 1, true)">下一关 <span aria-hidden="true">→</span></UiButton><UiButton v-else tone="primary" @click="loadLevel(1, true)">再游花园</UiButton><button class="se-curtain__secondary" type="button" @click="loadLevel(state.level.number, true)">再玩这关</button></template>
-              <template v-else><small>这次先休息一下</small><h2>{{ state.failure === 'time' ? '时间到啦' : '生命用完啦' }}</h2><p>记住挡路的小蛇，再换一个顺序试试。</p><UiButton tone="primary" @click="loadLevel(state.level.number, true)">重新挑战</UiButton></template>
+              <template v-if="state.status === 'ready'"><small>第 {{ state.level.number }} 关 · {{ tier }}</small><h2>小蛇们等你帮忙</h2><p>点击小蛇，沿着蛇头方向出洞。<br />遇到挡路的小蛇，先让它离开。</p><GameButton tone="primary" @click="beginGame">开始游戏 <span aria-hidden="true">→</span></GameButton></template>
+              <template v-else-if="state.status === 'paused'"><small>休息一下</small><h2>花园暂停营业</h2><p>小蛇和时间都在原地等你。</p><GameButton tone="primary" @click="beginGame">继续游戏</GameButton></template>
+              <template v-else-if="state.status === 'won'"><small>第 {{ state.level.number }} 关完成</small><h2>全部顺利出洞！</h2><p>{{ state.level.number === LEVEL_COUNT ? '你已走遍花园的每一条小径。' : '下一片花园，还有新的小蛇等你。' }}</p><GameButton v-if="state.level.number < LEVEL_COUNT" tone="primary" @click="loadLevel(state.level.number + 1, true)">下一关 <span aria-hidden="true">→</span></GameButton><GameButton v-else tone="primary" @click="loadLevel(1, true)">再游花园</GameButton><button class="se-curtain__secondary" type="button" @click="loadLevel(state.level.number, true)">再玩这关</button></template>
+              <template v-else><small>这次先休息一下</small><h2>{{ state.failure === 'time' ? '时间到啦' : '生命用完啦' }}</h2><p>记住挡路的小蛇，再换一个顺序试试。</p><GameButton tone="primary" @click="loadLevel(state.level.number, true)">重新挑战</GameButton></template>
             </div>
           </div>
         </div>
@@ -353,7 +353,7 @@ onBeforeUnmount(() => {
         <ol><li><b>01</b><div><strong>认准蛇头</strong><p>小蛇只会朝蛇头方向走，点击身体也可以。</p></div></li><li><b>02</b><div><strong>先给朋友让路</strong><p>前方有其他小蛇会撞退，并扣一条生命。</p></div></li><li><b>03</b><div><strong>全部出洞就过关</strong><p>每关 3 条生命、3 次提示，限时 5 分钟。</p></div></li></ol>
         <div class="se-guide__levels"><label for="se-level-select">去过的花园</label><select id="se-level-select" :value="state.level.number" @change="changeLevel"><option v-for="number in selectedLevels" :key="number" :value="number">第 {{ number }} 关</option></select><p>已解锁 {{ progress.highestUnlocked }} / {{ LEVEL_COUNT }} 关</p></div>
         <p class="se-guide__keyboard">键盘也能玩：Tab 选择，方向键切换小蛇，空格或回车出洞。</p>
-        <p class="se-guide__credit">玩法规则与关卡基于 <a href="https://github.com/iamrahul25/arrow-escape/tree/85167e2c8c2f7273694cf58e0dd333917f2b0c4f" target="_blank" rel="noopener noreferrer">Arrow Escape</a> · MIT · <a href="/licenses/arcade-games.txt" target="_blank" rel="noopener noreferrer">开源许可</a></p>
+        <p class="se-guide__credit">玩法规则与关卡基于 <a href="https://github.com/iamrahul25/arrow-escape/tree/85167e2c8c2f7273694cf58e0dd333917f2b0c4f" target="_blank" rel="noopener noreferrer">Arrow Escape</a> · MIT · <a :href="licenseUrl" target="_blank" rel="noopener noreferrer">开源许可</a></p>
       </aside>
     </div>
   </main>

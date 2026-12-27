@@ -11,7 +11,7 @@ from static_slots import MEDIA_TYPES, SHA, current, origin, read_tree, switch_ve
 
 ROOT = Path("/opt/parallellines/var/standalone-games")
 MAIN = "pingxingxian.space"
-GAMES = {"minesweeper"}
+GAMES = {"minesweeper", "snake-escape"}
 ASSET = re.compile(r"assets/[A-Za-z0-9_-]+\.(?:js|css|woff2?|webp|png|svg|txt)")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_FILES = 64
@@ -35,6 +35,11 @@ def check_package(files, slug, revision):
             raise ValueError("unexpected game file: " + path)
     if not {"assets/entry.js", "assets/game.css", "index.html", "game.json"} <= files.keys():
         raise ValueError("missing standalone entry")
+    # 蛇蛇出洞必须随包交付原始许可，不能内联为不可单独访问的文字。
+    if slug == "snake-escape":
+        licenses = [name for name in files if re.fullmatch(r"assets/LICENSE-[\w-]+\.txt", name)]
+        if len(licenses) != 1 or licenses[0].encode() not in files["assets/entry.js"]:
+            raise ValueError("missing linked game license")
     if len(files["game.json"]) > 8192 or len(files["index.html"]) > 256 * 1024:
         raise ValueError("oversized description or HTML")
     info = json.loads(files["game.json"])
@@ -77,7 +82,8 @@ def verify(slug, revision, files):
         # 首次接管沿用 API 的 SEO 首屏，等原来缓存的 Web 壳自然过期。
         for attempt in range(12):
             html, mime = origin(host, "/play/" + slug)
-            if mime == b"text/html" and f'data-game-loader="{slug}"'.encode() in html:
+            marker = re.search(rb'data-game-loader="([^"]+)"', html)
+            if mime == b"text/html" and marker and slug.encode() in marker[1].split():
                 break
             if time.monotonic() >= deadline or attempt == 11:
                 raise RuntimeError("game loader unavailable: " + host)
@@ -132,7 +138,45 @@ def pack(directory, slug, revision, output):
     from static_slots import write_operator
 
     files = load(directory.resolve(), slug, revision) if directory else {}
+    if files and slug == "snake-escape":
+        license_text = (Path("apps/games") / slug / "LICENSE.txt").read_bytes()
+        if not license_text or license_text not in files.values():
+            raise ValueError("game license content mismatch")
     write_operator(__file__, files, output)
+
+
+def select_games(before, selected):
+    """手动只切指定游戏。推送按完整变更集选款，公共入口或依赖变化才处理全部。"""
+    import subprocess
+
+    if selected:
+        games = {check_slug(selected)}
+    else:
+        if not SHA.fullmatch(before) or before == "0" * 40:
+            raise ValueError("missing game comparison base; dispatch a game explicitly")
+        paths = subprocess.check_output([
+            "git", "diff", "--name-only", "--no-renames", "-z", before, "HEAD", "--",
+            "apps/games",
+        ], timeout=30).decode().split("\0")
+        games = set()
+        for path in paths:
+            if not path or path.endswith((".md", ".test.ts", ".spec.ts", ".gitignore", ".d.ts")):
+                continue
+            file = Path(path).relative_to("apps/games")
+            if len(file.parts) > 1:
+                games.add(check_slug(file.parts[0]))
+            elif file.name == "GameButton.vue":
+                # 只有实际引入该组件的游戏需要更新；扫雷原生按钮不依赖它。
+                for slug in GAMES:
+                    if any("../GameButton.vue" in f.read_text(encoding="utf-8")
+                           for f in (Path("apps/games") / slug).glob("*.vue")):
+                        games.add(slug)
+            else:
+                games.update(GAMES)
+    for game in games:
+        if not (Path("apps/games") / game / "game.json").is_file():
+            raise ValueError("cannot remove an active game through automatic deployment")
+    print("games=" + json.dumps(sorted(games), separators=(",", ":")))
 
 
 def handoff(slug, *, check_origin):
@@ -162,20 +206,34 @@ def cover_check(slug):
         if file.is_symlink() or not 0 < file.stat().st_size <= 2 * 1024 * 1024:
             raise ValueError("invalid cover size or path")
     # 目录仅接受原登记路径和文件；构建时已从 WebP 原件取得比例。
-    if f'{slug}: "{key}",' not in path or cover.read_bytes() != registered.read_bytes():
+    # 旧表的属性名可带引号；比例既有十进制，也有宽 / 高。严格匹配一条，不执行表达式。
+    slug_key = re.escape(slug)
+    registered_paths = re.findall(
+        rf'^\s*(?:{slug_key}|"{slug_key}"):\s*"([^"]+)",\s*$', path, re.MULTILINE,
+    )
+    if registered_paths != [key] or cover.read_bytes() != registered.read_bytes():
         raise ValueError("publish catalog cover before game update")
-    match = re.search(re.escape(f'"{key}": ') + r"(\d+) / (\d+),", ratios)
+    dimensions = re.findall(
+        rf'^\s*"{re.escape(key)}":\s*(\d+(?:\.\d+)?)(?:\s*/\s*(\d+))?,\s*$',
+        ratios, re.MULTILINE,
+    )
+    if len(dimensions) != 1:
+        raise ValueError("missing or ambiguous cover ratio")
+    width, height = dimensions[0]
     info = json.loads((directory.parent / "dist" / slug / "game.json").read_bytes())
-    if (not match or int(match[2]) == 0 or info["cover"] != key
-            or abs(info["cover_aspect"] - int(match[1]) / int(match[2])) > 1e-6):
+    if (int(height or 1) == 0 or info["cover"] != key
+            or abs(info["cover_aspect"] - float(width) / int(height or 1)) > 1e-6):
         raise ValueError("game cover does not match catalog dimensions")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
+    select = commands.add_parser("select")
+    select.add_argument("--before", default="")
+    select.add_argument("--game", default="")
     for action in ("handoff", "verify"):
-        commands.add_parser(action).add_argument("--game", required=True, type=check_slug)
+        commands.add_parser(action).add_argument("--game", type=check_slug)
     check = commands.add_parser("cover")
     check.add_argument("--game", type=check_slug, required=True)
     package = commands.add_parser("pack")
@@ -184,8 +242,11 @@ if __name__ == "__main__":
     package.add_argument("--dist", type=Path)
     package.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.action in ("handoff", "verify"):
-        handoff(args.game, check_origin=args.action == "verify")
+    if args.action == "select":
+        select_games(args.before, args.game)
+    elif args.action in ("handoff", "verify"):
+        for slug in [args.game] if args.game else sorted(GAMES):
+            handoff(slug, check_origin=args.action == "verify")
     elif args.action == "cover":
         cover_check(args.game)
     else:

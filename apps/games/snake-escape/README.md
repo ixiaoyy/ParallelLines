@@ -8,7 +8,7 @@
 - 固定版本：`85167e2c8c2f7273694cf58e0dd333917f2b0c4f`
 - `levels.ts` 适配自该版本的 `src/levels/json/level-01.json` 至 `level-50.json`，保留固定种子、蛇路径与参考解。
 - `rules.ts` 中的头部通道与碰撞判断适配自 `src/game/geometry.ts`、`src/game/collision.ts`，语义为头部前方射线清空后可离场，身体跟随原路径。
-- 原始 MIT 许可及其版权声明原样保留在本目录的 `LICENSE`。该源仓库的许可文件使用 `650 Industries, Inc. (aka Expo)` 版权声明。
+- 原始 MIT 许可及其版权声明原样保留在本目录的 `LICENSE.txt`。该源仓库的许可文件使用 `650 Industries, Inc. (aka Expo)` 版权声明。
 - 花园场景、彩蛇 SVG 绘制、网页交互、倒计时与存储实现由本项目制作；未复制抖音游戏图标、画面或其他美术资源。
 
 ## 规则与资源边界
