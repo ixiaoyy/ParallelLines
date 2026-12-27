@@ -13,8 +13,8 @@ import { parseProductPhotosTask } from './productPhotosTask'
 import { parseSheetReconcileTask } from './sheetReconcileTask'
 
 const merge = /合并|合成|拼接|合在一起/
-const extract = /提取|抽取|拆分|拆出|拆成|取出|导出|截取/
-const mergeSource = /(?:这|那)?(?:[一二两三多几]个|[一二两三多几]份|些|份|个)?pdf(?:文件|文档)?/
+const extract = /提取|抽取|抽出|拆分|拆出|拆成|取出|导出|截取/
+const mergeSource = /(?:这|那)?(?:(?:[二两三四五六七八九十多几]|[2-9]|[1-9]\d+)[个份]|些|批|份|个)?pdf(?:文件|文档)?/
 const singleSource = /(?:这|那)?(?:[一1]?[份个])?pdf(?:文件|文档)?/
 
 /** 仅识别明确的 PDF 任务；问题、工具名称仍按旧入口处理。链接只包含固定地址和数字页码。 */
@@ -24,36 +24,43 @@ function parsePdfTask(input: string) {
   const selecting = extract.test(text) || (/保留|只留|只要|单独保存/.test(text) && /\d/.test(text) && /第|页/.test(text))
   const merging = merge.test(text)
   if (!text.includes('pdf') || (!merging && !selecting) ||
-      /[?？]|如何|怎么|教程|工具|软件|推荐|能否|为什么/.test(text) ||
+      /[?？]|如何|怎么|怎样|教程|工具|软件|推荐|能否|能不能|为什么|请问|查询|(?:合并|拆分)方法|吗[。!]*$/.test(text) ||
       /^(?:合并\s*pdf|拆分\s*pdf|pdf\s*(?:合并|拆分))$/.test(text) ||
-      !/^(?:请|帮|从|把|将|提取|抽取|拆|合|取出|导出|截取|按顺序|这|pdf|拼接|保留|只|仅|单独保存|不要|别|不用|无需)/.test(text)) return null
+      !/^(?:请|帮|从|把|将|提取|抽取|抽出|拆|合|取出|导出|截取|按顺序|这|pdf|拼接|保留|只|仅|单独保存|不要|别|不用|无需)/.test(text)) return null
 
   const title = merging ? '合并 PDF' : '拆分 PDF'
   const clarify = (message: string) => ({ tool: 'pdf', kind: 'clarify', title, message } as const)
-  if (input.length > 200 || (merging && selecting)) {
+  if (input.length > 200 || (merging && selecting) || /不要|不用|无需|别(?:再|把|将|提取|抽取|拆|合)/.test(text)) {
     return clarify('请一次只做一件事，例如「提取 PDF 第 3 到 8 页」或「合并这几份 PDF」。')
   }
 
   // 分隔数字的空白不能拼成另一个页码；未识别的条件不能静默丢弃。
   if (/\d\s+\d/.test(text)) return clarify('请用逗号分隔页码，例如「提取 PDF 第 1、3-5 页」。')
   const command = text.replace(/\s/g, '').replace(/[。！!]+$/, '')
-  const target = command.replace(/^(?:请)?(?:帮我|帮忙)?(?:从|把|将)?/, '')
+  const target = command.replace(/^(?:请)?(?:帮我|帮忙)?(?:只从|仅从|从|把|将)?/, '')
   if (merging) {
-    if (!/^(?:按顺序|按文件顺序)?(?:合在一起|(?:合并|合成|拼接)(?:成|为|到)?(?:一份|一个|一起)?)$/.test(target.replace(mergeSource, '').replace(mergeSource, ''))) {
+    // 只移去来源，输出只能是一份；不能把「合并成两份 PDF」也当成来源丢掉。
+    const source = mergeSource.exec(target)
+    const action = target.replace(mergeSource, '')
+    if (!source || /(?:合并[成为]|合成|拼接[成为])$/.test(target.slice(0, source.index)) ||
+        !/^(?:按顺序|按文件顺序)?(?:合在一起|(?:合并|合成|拼接)(?:在一起|(?:成|为|到)?(?:[一1][份个]|一起)?(?:pdf(?:文件|文档)?)?))$/.test(action)) {
       return clarify('请在工具箱选择文件并调整顺序，例如「帮我合并这几份 PDF」。')
     }
     return { tool: 'pdf', kind: 'ready', title, pages: '', href: new URL('pdf/merge-pdf', toolboxUrl).href } as const
   }
 
   // 拆分一次只选一份文件。多份文件的量词不能像合并时一样被消掉。
-  const body = target.replace(singleSource, '#').replace(/^#(?:中|里)?的?/, '')
-  const spec = body.replace(/^(?:只|仅)?(?:提取|抽取|拆分|拆出|取出|导出|截取|保留|单独保存|只留|只要)(?:从)?(?:#(?:中|里)?的?)?/, '')
-    .replace(/(?:提取|抽取|拆分|拆出|取出|导出|截取)(?:出来)?$|(?:保留(?:下来)?|单独保存)$/, '')
+  const body = target.replace(singleSource, '#').replace(/^#(?:中|里面?)?(?:的|把|将)?/, '')
+  // 「从 PDF 里提取出第 3 页」和「把第 3 页从 PDF 里拆出来」只消费动词旁的来源。
+  const spec = body.replace(/^(?:只|仅)?(?:单独)?(?:(?:提取|抽取|拆分|截取)出?|抽出|拆出|取出|导出|保留|保存|只留|只要)(?:从)?(?:#(?:中|里面?)?的?)?/, '')
+    .replace(/(?:从#(?:中|里面?)?)?(?:单独)?(?:(?:提取|抽取|拆分|截取)(?:出来)?|(?:抽出|拆出|取出|导出)来?|保留(?:下来)?|保存)$/, '')
     // 前 N 页可直接换成固定范围，末尾页数未知，不能猜测倒数页码。
     .replace(/^前(\d+)页$/, '1-$1')
   // 只在完整的页码边界去掉「第、页」，不能把「第 1 页第 2 页」误拼成第 12 页。
   const pages = spec.replace(/[至到–—]/g, '-').replace(/、|和|及/g, ',')
     .replace(/(^|[,-])第/g, '$1').replace(/页(?=[,-]|$)/g, '')
+  // 金额、发票号码等仍由文档提取处理。页码不完整或含后续操作时只能澄清，不改走成表或总结。
+  if (/提取|抽取/.test(text) && !/拆分|拆出|页|第\d/.test(command) && !/^[\d,./-]+$|^\d+[,-]\d/.test(pages)) return null
   if (!/^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/.test(pages) ||
       pages.split(/[,-]/).some(n => !Number.isSafeInteger(Number(n)) || Number(n) < 1)) {
     return clarify('请写明完整的起止页或单页，例如「提取 PDF 第 3 到 8 页」或「提取 PDF 第 1、5-8 页」。')
@@ -128,7 +135,7 @@ export function parseFileTask(input: string) {
   // 两份表里的合同编号、月度金额是字段，不能把核对需求变成合同对比或单表月报。
   // 翻译里的「双语对照」是排版，不是多版本比对。翻译规则会单独拦住多步要求。
   const task = parseSheetReconcileTask(input) ?? parseResumeFitTask(input) ?? parseTranslationTask(input) ??
-    parseDocumentCompare(input) ?? parseStudyTask(input) ?? parseDocumentFields(input) ?? parsePdfTask(input) ??
+    parsePdfTask(input) ?? parseDocumentCompare(input) ?? parseStudyTask(input) ?? parseDocumentFields(input) ??
     parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ??
     parseExtractTask(input) ?? parseProductPhotosTask(input) ?? parseCutoutTask(input) ?? parseImageResizeTask(input)
   if (task) return { ...task, labels: labels[task.tool] }

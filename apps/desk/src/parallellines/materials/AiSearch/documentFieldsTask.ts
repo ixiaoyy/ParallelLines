@@ -11,6 +11,8 @@ const codes = new Map([
 /** 只把已登记的字段代号交给工具箱。原始文件、用户自定义标签和未知内容都不进入链接。 */
 export function parseDocumentFields(input: string) {
   const text = input.normalize('NFKC').replace(/\s+/g, '').replace(/[。!]+$/, '')
+  // PDF 操作问法不能在拆分入口避让后又落入手填字段页。
+  if (/pdf/i.test(text) && /[?？]|怎样|软件|能否|能不能|请问|查询|吗$/.test(text)) return null
   if (!/文档|合同|协议|发票|word|docx|pdf/i.test(text) ||
       !/提取|抽取|整理成表|生成表格/.test(text) ||
       /如何|怎么|教程|工具|推荐|为什么/.test(text) ||
