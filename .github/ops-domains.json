@@ -22,6 +22,7 @@
         "life-image-only.py",
         "newapi-runtime-version.py",
         "release_umami_collector.py",
+        "main_release_current.py",
         "static_games.py",
         "static_slots.py",
         "community_ops.py",

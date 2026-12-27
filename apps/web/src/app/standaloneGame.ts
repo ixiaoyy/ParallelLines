@@ -1,4 +1,4 @@
-const games = ["minesweeper", "snake-escape"] as const;
+const games = ["minesweeper", "snake-escape", "flappy-dunk"] as const;
 export type StandaloneGame = typeof games[number];
 
 /** 只接管已迁出的固定地址；其他玩法和多层路径仍由原站路由处理。 */

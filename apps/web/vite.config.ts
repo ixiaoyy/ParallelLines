@@ -93,6 +93,7 @@ function standaloneGameDevelopment(): Plugin {
   const components: Record<StandaloneGame, string> = {
     minesweeper: "MinesweeperGame.vue",
     "snake-escape": "SnakeEscapeGame.vue",
+    "flappy-dunk": "FlappyDunkGame.vue",
   };
   const games = Object.entries(components).map(([slug, component]) => ({
     path: "/__games/" + slug + ".ts",

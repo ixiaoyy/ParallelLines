@@ -59,10 +59,11 @@ test("飞球页面在手机宽度可触屏起跳且没有横向溢出", async ({
     await page.clock.runFor(10_000);
     await expect(court).toHaveAttribute("data-phase", "over");
     const restart = page.getByTestId("dunk-restart");
-    // 比较实际文字与按钮的中心，避免只检查 CSS 声明而漏掉样式覆盖。
+    await expect(restart).toHaveText("再来一局");
+    // 独立按钮直接渲染插槽文字，用 Range 测量文字本身，不假定有额外的 span。
     const offset = await restart.evaluate((button) => {
       const range = document.createRange();
-      range.selectNodeContents(button.querySelector("span")!);
+      range.selectNodeContents(button);
       const text = range.getBoundingClientRect();
       const rect = button.getBoundingClientRect();
       return Math.abs(text.x + text.width / 2 - rect.x - rect.width / 2);

@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { advanceDunk, COURT, createDunkState, dunkSpeed, flapDunk, toggleDunkPause, type DunkState } from "../../src/features/play/flappy-dunk/rules";
-import { parseDunkBest } from "../../src/features/play/flappy-dunk/storage";
+import { advanceDunk, COURT, createDunkState, dunkSpeed, flapDunk, toggleDunkPause, type DunkState } from "../../../games/flappy-dunk/rules";
+import { parseDunkBest } from "../../../games/flappy-dunk/storage";
 
 /** 建立只有一只目标篮圈的可复现局面，测试不依赖随机后续场景。 */
-function position(ballY: number, velocityY: number, hoopX = COURT.ballX): DunkState {
+function position(ballY: number, velocityY: number, hoopX: number = COURT.ballX): DunkState {
   const state = createDunkState();
   state.phase = "running";
   state.ballY = ballY;

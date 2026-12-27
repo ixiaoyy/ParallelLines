@@ -15,7 +15,7 @@ on:
       game:
         description: Only the selected game will be switched
         type: choice
-        options: [minesweeper, snake-escape]
+        options: [minesweeper, snake-escape, flappy-dunk]
         default: minesweeper
         required: true
       operation:
@@ -94,23 +94,37 @@ jobs:
           python3 -B .github/scripts/static_games.py pack --game "$GAME" --revision "$GAME_REVISION" \
             --dist "apps/games/dist/$GAME" --output "$RUNNER_TEMP/game-release.py"
       - name: Refuse superseded candidates
+        id: version
         if: env.CAN_PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GAME_REVISION" ]]
+          head="$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+          if [ "$head" != "$GAME_REVISION" ]; then
+            # 手动预置、发布、回退都必须来自最新主干，不自动沿用旧操作。
+            test "$GITHUB_EVENT_NAME" = push
+            timeout 120 git fetch --quiet --no-tags --filter=blob:none --unshallow origin "$head"
+            state="$(python3 -B .github/scripts/static_games.py current --target "$GAME_REVISION" --head "$head" --game "$GAME")"
+            if [ "$state" = superseded ]; then
+              echo "::notice::Newer release inputs for $GAME; skipping this build."
+              exit 0
+            fi
+            test "$state" = current
+          fi
           if [ "$OPERATION" = rollback ]; then
             [[ "$CURRENT" =~ ^[0-9a-f]{40}$ && "$RESTORE" =~ ^[0-9a-f]{40}$ ]]
             python3 -B .github/scripts/static_games.py pack --game "$GAME" --revision "$RESTORE" --output "$RUNNER_TEMP/game-release.py"
           else
             [[ -z "$CURRENT$RESTORE" ]]
           fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Require the existing catalog cover and dimensions
-        if: env.CAN_PUBLISH == 'true' && env.OPERATION != 'rollback'
+        if: steps.version.outputs.ready == 'true' && env.OPERATION != 'rollback'
         run: timeout 20 python3 -B .github/scripts/static_games.py cover --game "$GAME"
       - name: Switch only this game and verify its original URL
-        if: env.CAN_PUBLISH == 'true'
+        if: steps.version.outputs.ready == 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}

@@ -50,9 +50,15 @@ jobs:
             CURRENT="$(timeout 30 git ls-remote origin refs/heads/main | cut -f1)"
             [[ "$CURRENT" =~ ^[0-9a-f]{40}$ ]]
             if [ "$CURRENT" != "$DEPLOY_SHA" ]; then
-              echo "ready=false" >> "$GITHUB_OUTPUT"
-              echo "::notice::Skipping an older CI result; main has moved."
-              exit 0
+              # 只补齐比较所需的历史和目录树；后续构建和部署仍使用原 CI 候选。
+              timeout 120 git fetch --quiet --no-tags --filter=blob:none --unshallow origin "$CURRENT"
+              state="$(python3 -I -B .github/scripts/main_release_current.py "$DEPLOY_SHA" "$CURRENT")"
+              if [ "$state" = superseded ]; then
+                echo "ready=false" >> "$GITHUB_OUTPUT"
+                echo "::notice::Skipping an older CI result; main inputs changed."
+                exit 0
+              fi
+              test "$state" = current
             fi
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -333,9 +339,21 @@ jobs:
             DEPLOY_REVISION="$1"
             DEPLOY_JOB="${{ env.MAIN_DEPLOY_MODE }}"
             if [ "$DEPLOY_JOB" = deploy-host-runner ]; then
-              if [ "$(git rev-parse refs/remotes/origin/main)" != "$DEPLOY_REVISION" ]; then
-                echo "[deploy] host runner skipped: main advanced"
-                exit 0
+              CURRENT="$(git rev-parse refs/remotes/origin/main)"
+              if [ "$CURRENT" != "$DEPLOY_REVISION" ]; then
+                # 手动发布仍须匹配最新主干。自动发布只执行已验证候选中的核对程序。
+                if [ "${{ github.event_name }}" != workflow_run ]; then
+                  echo "[deploy] host runner skipped: main advanced"
+                  exit 0
+                fi
+                guard="$(git show "$DEPLOY_REVISION:.github/scripts/main_release_current.py")"
+                test -n "$guard"
+                state="$(python3 -I -B -c "$guard" "$DEPLOY_REVISION" "$CURRENT")"
+                if [ "$state" = superseded ]; then
+                  echo "[deploy] host runner skipped: main inputs changed"
+                  exit 0
+                fi
+                test "$state" = current
               fi
               RELEASE_HELPER="$(git show "${DEPLOY_REVISION}:.github/scripts/deploy_artifacts.py")"
               test -n "$RELEASE_HELPER"

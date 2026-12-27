@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { RouterLink } from "vue-router";
-import { ArrowLeftOutlined, PauseOutlined, ReloadOutlined } from "@ant-design/icons-vue";
-import UiButton from "@/shared/ui/Button.vue";
+import GameButton from "../GameButton.vue";
+import licenseUrl from "./LICENSE.txt?url&no-inline";
 import { advanceDunk, COURT, createDunkState, flapDunk, toggleDunkPause, type DunkState, type LossReason } from "./rules";
 import { drawDunkCourt } from "./render";
 import { readDunkBest, saveDunkBest } from "./storage";
@@ -171,7 +170,7 @@ onBeforeUnmount(() => {
   <main class="flappy-dunk" @keydown="onKeydown">
     <div class="flappy-dunk__layout">
       <aside class="flappy-dunk__intro">
-        <RouterLink to="/" class="flappy-dunk__back"><ArrowLeftOutlined aria-hidden="true" /> 返回目录</RouterLink>
+        <a href="/games" class="flappy-dunk__back"><svg width="1em" height="1em" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M17 10H3m7-7-7 7 7 7"/></svg> 返回目录</a>
         <p class="flappy-dunk__eyebrow">一颗篮球，一双小翅膀</p>
         <h1 aria-label="飞翼灌篮">飞翼<span>灌篮</span></h1>
         <p class="flappy-dunk__description">轻轻一点，让篮球飞起来。<br />找准节奏，从上方落进篮圈。</p>
@@ -184,13 +183,13 @@ onBeforeUnmount(() => {
           <p class="flappy-dunk__note">避开天花板和地板，别漏掉篮圈。</p>
         </div>
         <div class="flappy-dunk__actions">
-          <UiButton class="flappy-dunk__rules-toggle" tone="ghost" :aria-expanded="showRules" aria-controls="dunk-rules" @click="showRules = !showRules">{{ showRules ? '收起玩法' : '查看玩法' }}</UiButton>
-          <UiButton v-if="phase === 'running' || phase === 'paused'" tone="subtle" @click="togglePause">
-            <PauseOutlined aria-hidden="true" />{{ phase === 'paused' ? '继续游戏' : '暂停' }}
-          </UiButton>
-          <UiButton tone="ghost" @click="restart"><ReloadOutlined aria-hidden="true" />重新开始</UiButton>
+          <GameButton class="flappy-dunk__rules-toggle" tone="ghost" :aria-expanded="showRules" aria-controls="dunk-rules" @click="showRules = !showRules">{{ showRules ? '收起玩法' : '查看玩法' }}</GameButton>
+          <GameButton v-if="phase === 'running' || phase === 'paused'" tone="subtle" @click="togglePause">
+            <svg width="1em" height="1em" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M5 3h3v14H5zm7 0h3v14h-3z"/></svg>{{ phase === 'paused' ? '继续游戏' : '暂停' }}
+          </GameButton>
+          <GameButton tone="ghost" @click="restart"><svg width="1em" height="1em" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M17 8a7 7 0 1 0 0 5m0-10v5h-5"/></svg>重新开始</GameButton>
         </div>
-        <p class="flappy-dunk__local-record">最高分保存在当前浏览器 · <a href="/licenses/arcade-games.txt" target="_blank" rel="noopener noreferrer">开源许可</a></p>
+        <p class="flappy-dunk__local-record">最高分保存在当前浏览器 · <a :href="licenseUrl" target="_blank" rel="noopener noreferrer">开源许可</a></p>
       </aside>
 
       <section class="flappy-dunk__game" aria-label="飞翼灌篮球场">
@@ -209,19 +208,19 @@ onBeforeUnmount(() => {
                 <span class="flappy-dunk__dialog-label">准备起飞</span>
                 <h2>把下一球投进去</h2>
                 <p>点击开始，也可以按空格</p>
-                <UiButton data-testid="dunk-start" @click="flap">开始游戏</UiButton>
+                <GameButton data-testid="dunk-start" @click="flap">开始游戏</GameButton>
               </template>
               <template v-else-if="phase === 'paused'">
                 <span class="flappy-dunk__dialog-label">稍息一下</span>
                 <h2>游戏已暂停</h2>
                 <p>你的分数和球场都留在这里</p>
-                <UiButton @click="togglePause">继续游戏</UiButton>
+                <GameButton @click="togglePause">继续游戏</GameButton>
               </template>
               <template v-else>
                 <span class="flappy-dunk__dialog-label">这一局，拿下 {{ score }} 分</span>
                 <h2>{{ lossMessage }}</h2>
                 <p>{{ score > 0 && score === best ? '新的好成绩！继续挑战自己吧' : '轻点起跳，松手落进篮圈' }}</p>
-                <UiButton data-testid="dunk-restart" @click="restart">再来一局</UiButton>
+                <GameButton data-testid="dunk-restart" @click="restart">再来一局</GameButton>
               </template>
             </div>
           </div>

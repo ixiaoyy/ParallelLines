@@ -177,7 +177,7 @@ export const router = createRouter({
     {
       path: "/play/flappy-dunk",
       name: "play-flappy-dunk",
-      component: () => import("@/pages/play/FlappyDunkPage.vue"),
+      component: { render: () => null },
       meta: {
         seo: {
           title: "飞翼灌篮 · {siteTitle}",

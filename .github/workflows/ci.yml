@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+    # 单款游戏由独立流程交付，不能取消同一主干正在构建的主站或 Desk。
+    paths-ignore:
+      - 'apps/games/**'
 
 concurrency:
   group: ci-${{ github.ref }}

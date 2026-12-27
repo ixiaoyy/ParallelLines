@@ -1,0 +1,9 @@
+{
+  "slug": "flappy-dunk",
+  "name": "飞翼灌篮",
+  "description": "点按让带翅膀的篮球跳跃，从上方穿过篮圈，挑战连续进球和最高分。",
+  "category": "casual",
+  "entry": "FlappyDunkGame.vue",
+  "cover": "/catalog/2026-09-30-v1/covers/flappy-dunk.webp",
+  "replacesWeb": true
+}

@@ -11,7 +11,9 @@ from static_slots import MEDIA_TYPES, SHA, current, origin, read_tree, switch_ve
 
 ROOT = Path("/opt/parallellines/var/standalone-games")
 MAIN = "pingxingxian.space"
-GAMES = {"minesweeper", "snake-escape"}
+# 有上游许可的玩法必须交付与组件链接匹配的许可原文。
+LICENSED_GAMES = {"snake-escape", "flappy-dunk"}
+GAMES = {"minesweeper", *LICENSED_GAMES}
 ASSET = re.compile(r"assets/[A-Za-z0-9_-]+\.(?:js|css|woff2?|webp|png|svg|txt)")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_FILES = 64
@@ -22,6 +24,14 @@ def check_slug(value):
     if value not in GAMES:
         raise ValueError("invalid game slug")
     return value
+
+
+def linked_license(files):
+    """返回脚本直接引用的唯一许可文件；不能用未链接的附件代替。"""
+    names = [name for name in files if re.fullmatch(r"assets/LICENSE-[\w-]+\.txt", name)]
+    if len(names) != 1 or names[0].encode() not in files["assets/entry.js"]:
+        raise ValueError("missing linked game license")
+    return files[names[0]]
 
 
 def check_package(files, slug, revision):
@@ -35,11 +45,8 @@ def check_package(files, slug, revision):
             raise ValueError("unexpected game file: " + path)
     if not {"assets/entry.js", "assets/game.css", "index.html", "game.json"} <= files.keys():
         raise ValueError("missing standalone entry")
-    # 蛇蛇出洞必须随包交付原始许可，不能内联为不可单独访问的文字。
-    if slug == "snake-escape":
-        licenses = [name for name in files if re.fullmatch(r"assets/LICENSE-[\w-]+\.txt", name)]
-        if len(licenses) != 1 or licenses[0].encode() not in files["assets/entry.js"]:
-            raise ValueError("missing linked game license")
+    if slug in LICENSED_GAMES:
+        linked_license(files)
     if len(files["game.json"]) > 8192 or len(files["index.html"]) > 256 * 1024:
         raise ValueError("oversized description or HTML")
     info = json.loads(files["game.json"])
@@ -138,41 +145,64 @@ def pack(directory, slug, revision, output):
     from static_slots import write_operator
 
     files = load(directory.resolve(), slug, revision) if directory else {}
-    if files and slug == "snake-escape":
+    if files and slug in LICENSED_GAMES:
         license_text = (Path("apps/games") / slug / "LICENSE.txt").read_bytes()
-        if not license_text or license_text not in files.values():
+        if not license_text or license_text != linked_license(files):
             raise ValueError("game license content mismatch")
     write_operator(__file__, files, output)
 
 
-def select_games(before, selected):
-    """手动只切指定游戏。推送按完整变更集选款，公共入口或依赖变化才处理全部。"""
+def affected_games(before, after):
+    """只让同一款或它的直接构建依赖影响选版；选款和防旧提交覆盖使用相同口径。"""
     import subprocess
 
-    if selected:
-        games = {check_slug(selected)}
-    else:
-        if not SHA.fullmatch(before) or before == "0" * 40:
-            raise ValueError("missing game comparison base; dispatch a game explicitly")
-        paths = subprocess.check_output([
-            "git", "diff", "--name-only", "--no-renames", "-z", before, "HEAD", "--",
-            "apps/games",
-        ], timeout=30).decode().split("\0")
-        games = set()
-        for path in paths:
-            if not path or path.endswith((".md", ".test.ts", ".spec.ts", ".gitignore", ".d.ts")):
-                continue
-            file = Path(path).relative_to("apps/games")
-            if len(file.parts) > 1:
-                games.add(check_slug(file.parts[0]))
-            elif file.name == "GameButton.vue":
-                # 只有实际引入该组件的游戏需要更新；扫雷原生按钮不依赖它。
-                for slug in GAMES:
-                    if any("../GameButton.vue" in f.read_text(encoding="utf-8")
-                           for f in (Path("apps/games") / slug).glob("*.vue")):
-                        games.add(slug)
-            else:
-                games.update(GAMES)
+    if not SHA.fullmatch(before) or before == "0" * 40:
+        raise ValueError("missing game comparison base; dispatch a game explicitly")
+    paths = subprocess.check_output([
+        "git", "diff", "--name-only", "--no-renames", "-z", before, after, "--", "apps/games",
+    ], timeout=30).decode().split("\0")
+    games = set()
+    for path in paths:
+        if not path or path.endswith((".md", ".test.ts", ".spec.ts", ".gitignore", ".d.ts")):
+            continue
+        file = Path(path).relative_to("apps/games")
+        if len(file.parts) > 1:
+            games.add(check_slug(file.parts[0]))
+        elif file.name == "GameButton.vue":
+            # 只有实际引入该组件的游戏需要更新；扫雷原生按钮不依赖它。
+            for slug in GAMES:
+                if any("../GameButton.vue" in f.read_text(encoding="utf-8")
+                       for f in (Path("apps/games") / slug).glob("*.vue")):
+                    games.add(slug)
+        else:
+            games.update(GAMES)
+    return games
+
+
+def is_game_current(slug, target, head):
+    """自动推送允许后续无关修改；发布脚本或原封面归属变化时须重新核验。"""
+    import subprocess
+
+    from main_release_current import require_ancestor
+
+    require_ancestor(target, head)
+    if slug in affected_games(target, head):
+        return False
+    # 不运行后来提交中的代码。覆盖文件或交付规则变化不等同于有新版游戏可接手。
+    cover = json.loads((Path("apps/games") / slug / "game.json").read_bytes())["cover"]
+    subprocess.run([
+        "git", "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames",
+        target, head, "--", ".github/workflows/static-games.yml", ".github/scripts/static_games.py",
+        ".github/scripts/main_release_current.py", ".github/scripts/static_slots.py",
+        "apps/web/src/features/catalog/coverManifest.ts",
+        "apps/web/src/features/catalog/coverAspectManifest.ts", "static/web" + cover,
+    ], check=True, timeout=30)
+    return True
+
+
+def select_games(before, selected):
+    """手动操作只切指定游戏，自动操作按提交差异选款。"""
+    games = {check_slug(selected)} if selected else affected_games(before, "HEAD")
     for game in games:
         if not (Path("apps/games") / game / "game.json").is_file():
             raise ValueError("cannot remove an active game through automatic deployment")
@@ -229,6 +259,10 @@ def cover_check(slug):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
+    guard = commands.add_parser("current")
+    guard.add_argument("--game", required=True, type=check_slug)
+    guard.add_argument("--target", required=True)
+    guard.add_argument("--head", required=True)
     select = commands.add_parser("select")
     select.add_argument("--before", default="")
     select.add_argument("--game", default="")
@@ -242,7 +276,9 @@ if __name__ == "__main__":
     package.add_argument("--dist", type=Path)
     package.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.action == "select":
+    if args.action == "current":
+        print("current" if is_game_current(args.game, args.target, args.head) else "superseded")
+    elif args.action == "select":
         select_games(args.before, args.game)
     elif args.action in ("handoff", "verify"):
         for slug in [args.game] if args.game else sorted(GAMES):
