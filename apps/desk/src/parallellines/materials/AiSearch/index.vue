@@ -147,80 +147,53 @@
         <CatalogRecommendations v-if="catalogRecommendation" :result="catalogRecommendation"
           @edit="closeFilePlan" @retry="retryCatalog" @follow="handleResultClick" />
         <section v-else-if="fileTask" class="direct-search-result file-result" :aria-label="fileTask.labels.label">
-          <div role="status">
-            <strong>{{ fileTask.title }}</strong>
-            <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
-            <template v-else-if="fileTask.tool === 'productPhotos'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">先排主图和详情图，再核对画布和文件名。原图不上网。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'cutout'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">原图不上网。自动模型未就绪时可用纯色清除或画笔。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'resize'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">核对目标后手动开始。保留原图，逐张查看实际像素与大小。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'resumeFit'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">只在本机使用简历和岗位要求。原件不变，不评分，不调用模型。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'study'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">原件在本机读取。每批明确确认发送范围与本人额度，只导出已对照原文的要点。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'translation'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">原件在本机读取。调用模型前需另行确认所选原文和本人额度，排版导出不收费。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'docFields'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">文件在浏览器内读取。核对原文位置、缺失项和不同候选后再导出 Excel。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'documents'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">原件只在本机读取。图片、印章和版式差异需另行核对。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'monthly'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">在工具箱选 Excel 或 CSV，下载含图表和公式的报告。AI 解读需另行确认并使用本人额度。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'fields'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">到工具箱查看提取规则和示例，再粘贴原文。缺失和解析失败会分别标明。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'list'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">在工具箱粘贴两列名单，查看交集、各自独有项及重复项。只传匹配选项，不传名单。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'sheetReconcile'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">文件仅在工具箱本地处理，不上传、不扣费；检查结果后可手动导出 Excel 明细。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'sheet'">
-              <span>{{ fileTask.detail }}</span>
-              <span class="direct-detail">在工具箱选择 Excel 或 CSV，核对列映射和冲突后导出。文件只在本机处理。</span>
-            </template>
-            <template v-else-if="fileTask.tool === 'pdf'">
-              <span>{{ fileTask.pages ? '提取页码：' + fileTask.pages : '按文件列表从上到下合并，可调整顺序。' }}</span>
-              <span class="direct-detail" v-if="fileTask.pages">按原文档顺序去重。若未预填，请在工具箱手动输入上述页码。</span>
-              <span class="direct-detail">选好文件并核对后再导出，原件留在本机。</span>
-            </template>
-            <template v-else>
-              <span>每张 ≤ {{ fileTask.bytes.toLocaleString('zh-CN') }} 字节 · {{ fileTask.format === 'keep' ? '保留原格式' : fileTask.format === 'webp' ? 'WebP' : fileTask.format.toUpperCase() }}</span>
-              <span class="direct-detail">长边最多 {{ fileTask.edge }} 像素，压缩时可能继续缩小。</span>
-              <span class="direct-detail">在工具箱选图后再开始，文件只在浏览器内处理。</span>
-              <details class="direct-detail">
+          <div class="file-summary" role="status">
+            <svg class="file-symbol" viewBox="0 0 24 24" aria-hidden="true">
+              <path v-if="fileTask.tool === 'translation'" d="M3 5h12M9 2v3m4 0c-1 5-4.5 9-10 12M5 9c1.4 2.6 3.3 4.4 6 6m1 6 5-12 5 12m-8-4h6" />
+              <path v-else d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8m-8 4h5" />
+            </svg>
+            <div>
+              <strong>{{ fileTask.title }}</strong>
+              <span v-if="fileTask.kind === 'clarify'">{{ fileTask.message }}</span>
+              <span v-else-if="fileTask.tool === 'pdf'">{{ fileTask.pages ? '提取页码：' + fileTask.pages : '按文件列表从上到下合并，可调整顺序。' }}</span>
+              <span v-else-if="fileTask.tool === 'image'">每张 ≤ {{ fileTask.bytes.toLocaleString('zh-CN') }} 字节 · {{ fileTask.format === 'keep' ? '保留原格式' : fileTask.format === 'webp' ? 'WebP' : fileTask.format.toUpperCase() }}</span>
+              <span v-else>{{ fileTask.detail }}</span>
+            </div>
+          </div>
+          <div v-if="fileTask.kind === 'ready'" class="file-note">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5m0-9v.5" />
+            </svg>
+            <span v-if="fileTask.tool === 'translation'">原件在本机读取，排版导出免费。AI 翻译使用本人额度，发送所选原文前需再次确认。</span>
+            <span v-else-if="fileTask.tool === 'productPhotos'">先排主图和详情图，再核对画布和文件名。原图不上网。</span>
+            <span v-else-if="fileTask.tool === 'cutout'">原图不上网。自动模型未就绪时可用纯色清除或画笔。</span>
+            <span v-else-if="fileTask.tool === 'resize'">核对目标后手动开始。保留原图，逐张查看实际像素与大小。</span>
+            <span v-else-if="fileTask.tool === 'resumeFit'">只在本机使用简历和岗位要求。原件不变，不评分，不调用模型。</span>
+            <span v-else-if="fileTask.tool === 'study'">原件在本机读取。每批明确确认发送范围与本人额度，只导出已对照原文的要点。</span>
+            <span v-else-if="fileTask.tool === 'docFields'">文件在浏览器内读取。核对原文位置、缺失项和不同候选后再导出 Excel。</span>
+            <span v-else-if="fileTask.tool === 'documents'">原件只在本机读取。图片、印章和版式差异需另行核对。</span>
+            <span v-else-if="fileTask.tool === 'monthly'">在工具箱选 Excel 或 CSV，下载含图表和公式的报告。AI 解读需另行确认并使用本人额度。</span>
+            <span v-else-if="fileTask.tool === 'fields'">到工具箱查看提取规则和示例，再粘贴原文。缺失和解析失败会分别标明。</span>
+            <span v-else-if="fileTask.tool === 'list'">在工具箱粘贴两列名单，查看交集、各自独有项及重复项。只传匹配选项，不传名单。</span>
+            <span v-else-if="fileTask.tool === 'sheetReconcile'">文件仅在工具箱本地处理，不上传、不扣费；检查结果后可手动导出 Excel 明细。</span>
+            <span v-else-if="fileTask.tool === 'sheet'">在工具箱选择 Excel 或 CSV，核对列映射和冲突后导出。文件只在本机处理。</span>
+            <span v-else-if="fileTask.tool === 'pdf'"><template v-if="fileTask.pages">按原文档顺序去重。若未预填，请在工具箱手动输入上述页码。</template>选好文件并核对后再导出，原件留在本机。</span>
+            <div v-else>
+              长边最多 {{ fileTask.edge }} 像素，压缩时可能继续缩小。在工具箱选图后再开始，文件只在浏览器内处理。
+              <details>
                 <summary>旧版工具箱未带入设置？</summary>
                 请手动填写单张目标 {{ fileTask.bytes / 1048576 }} MB，并核对格式和长边。
               </details>
-            </template>
+            </div>
           </div>
-          <div class="attachment-actions">
-            <button type="button" class="mini-btn" @click="closeFilePlan">{{ fileTask.kind === 'ready' ? '修改指令' : '返回修改' }}</button>
-            <a v-if="fileTask.kind === 'ready'" class="mini-btn primary" :href="fileTask.href"
-              target="_blank" rel="noopener noreferrer">{{ fileTask.labels.link }} ↗</a>
+          <div class="file-actions">
+            <button type="button" @click="closeFilePlan">{{ fileTask.kind === 'ready' ? '修改指令' : '返回修改' }}</button>
+            <a v-if="fileTask.kind === 'ready'" :href="fileTask.href" target="_blank" rel="noopener noreferrer"
+              :aria-label="fileTask.labels.link + ' ↗'">
+              {{ fileTask.labels.link }}
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11" /></svg>
+            </a>
           </div>
         </section>
         <section v-else-if="quickVisible && quickAnswer" class="direct-search-result" aria-label="本机计算结果">

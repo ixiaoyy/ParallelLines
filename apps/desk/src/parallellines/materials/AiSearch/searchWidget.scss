@@ -45,10 +45,69 @@
 
 .direct-detail { display: block; color: var(--desk-theme-muted, #cbd5e1); font-size: 12px; }
 .file-result {
-  // 复用搜索浮层样式，小屏时动作随说明换行，不挤压设置文字。
-  flex-wrap: wrap;
-  [role="status"] { min-width: 0; overflow-wrap: anywhere; }
-  .direct-detail { margin-top: 4px; }
+  // 卡片跟随工作台组件的实际宽度，窄列与手机都把操作移到说明下方。
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px 20px;
+  padding: 16px 18px 13px;
+  overflow-wrap: anywhere;
+
+  svg {
+    flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .file-summary {
+    display: flex; align-items: flex-start; gap: 12px;
+    font-size: 14px; line-height: 1.55; text-wrap: balance;
+    color: var(--desk-theme-muted, #ccd9ed);
+    strong {
+      margin-bottom: 4px; font-size: 17px; font-weight: 600; line-height: 1.35;
+      color: var(--desk-theme-text, #f8fafc);
+    }
+  }
+  .file-symbol {
+    box-sizing: border-box; width: 40px; height: 40px; padding: 9px; border-radius: 11px; margin-top: 2px;
+    background: var(--desk-theme-hover, #243c62); color: var(--desk-theme-text, #a1c9ff);
+  }
+  .file-note {
+    grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 7px;
+    border-top: 1px solid var(--desk-theme-line, #344157); padding-top: 11px;
+    color: var(--desk-theme-muted, #b7c6dd); font-size: 13px; line-height: 1.6;
+    svg { margin-top: 2px; }
+    summary { margin-top: 4px; cursor: pointer; color: var(--desk-theme-text, #b4d4ff); }
+  }
+  .file-actions {
+    grid-area: 1 / 2; display: flex; align-items: stretch; gap: 8px;
+    button, a {
+      box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+      min-height: 38px; padding: 7px 13px; gap: 5px; border-radius: 9px;
+      font: inherit; font-size: 14px; font-weight: 500; line-height: 1.4;
+      text-align: center; text-decoration: none; cursor: pointer;
+      &:focus-visible { outline: 2px solid var(--desk-theme-text, #aed1ff); outline-offset: 3px; }
+    }
+    button {
+      border: 1px solid var(--desk-theme-line, #485872);
+      color: var(--desk-theme-text, #e3edfc); background: transparent;
+      &:hover { background: var(--desk-theme-hover, #283852); }
+    }
+    a {
+      border: 1px solid transparent; background: var(--desk-theme-accent, #3666d9);
+      color: var(--desk-theme-on-accent, #fff); font-weight: 600;
+      &:hover { filter: brightness(1.09); }
+    }
+  }
+  @container (max-width: 570px) {
+    .file-summary { grid-column: 1 / -1; gap: 10px; }
+    .file-actions {
+      grid-area: auto / 1 / auto / -1;
+      a, button { min-height: 42px; padding-inline: 10px; }
+      a, button:only-child { flex: 1; }
+    }
+  }
+  @container (max-width: 265px) {
+    .file-actions { flex-direction: column; }
+  }
 }
 .entry-source { flex-shrink: 0; font-size: 11px; opacity: 0.78; }
 
