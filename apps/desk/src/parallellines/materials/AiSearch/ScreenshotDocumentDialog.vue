@@ -165,24 +165,27 @@ function closed() {
 onMounted(show)
 watch(() => props.open, show)
 onUnmounted(() => { outputSession++; URL.revokeObjectURL(imageUrl) })
-watch(rows, () => { status.value = '' }, { deep: true })
+// 校订、调整顺序或排除段落后，旧快照的复制回执不再代表当前正文。
+watch(rows, () => { outputSession++; status.value = '' }, { deep: true })
 
 const currentOutput = () => dialog.value?.open && props.isCurrent(props.file)
 
 async function copyDocument() {
   if (!canOutput.value || exporting.value || !currentOutput()) return
+  const session = ++outputSession
+  status.value = ''
   try {
     await navigator.clipboard.writeText(output.value.map(row => row.text).join('\n\n'))
-    status.value = '已复制校订后的正文'
+    if (session === outputSession && currentOutput()) status.value = '已复制校订后的正文'
   } catch {
-    status.value = '无法写入剪贴板，请导出 Word'
+    if (session === outputSession && currentOutput()) status.value = '无法写入剪贴板，请导出 Word'
   }
 }
 
 /** 导出点击时的正文快照。关闭、换图或切换账号后，迟到的模块加载不能触发下载。 */
 async function downloadDocument() {
   if (!canOutput.value || exporting.value || !currentOutput()) return
-  const session = outputSession
+  const session = ++outputSession
   const snapshot = output.value.map(({ text, style }) => ({ text, style }))
   exporting.value = true
   status.value = ''
