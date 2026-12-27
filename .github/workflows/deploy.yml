@@ -410,6 +410,8 @@ jobs:
               else
                 LOAD_PHASE="image load"
               fi
+              # Web 交出旧入口前，先确认独立包已完整预置。常规游戏换版无需重启 Web。
+              sudo -n python3 -B .github/scripts/static_games.py handoff --game minesweeper
               record_release "$@"
               WEB_IMAGE_BASE="/tmp/parallellines-web-$DEPLOY_REVISION"
               WEB_IMAGE_ARCHIVE="$WEB_IMAGE_BASE.tar.gz"
@@ -562,6 +564,13 @@ jobs:
             # 后端切换后，实测隔离与迁移版本；失败保留待发布，不能写成功记录。
             if [ "$DEPLOY_JOB" = deploy-backend ] || [ "$DEPLOY_JOB" = deploy-full-stack ]; then
               sudo -n python3 -B .github/scripts/release_preflight.py verify --target "$DEPLOY_REVISION"
+            fi
+            if [ "$DEPLOY_JOB" = deploy-frontend ] || [ "$DEPLOY_JOB" = deploy-full-stack ]; then
+              # 网关平滑重载时可能短暂命中旧容器。只读检查有限重试，失败不写成功记录。
+              if ! sudo -n python3 -B .github/scripts/static_games.py verify --game minesweeper; then
+                sleep 4
+                sudo -n python3 -B .github/scripts/static_games.py verify --game minesweeper
+              fi
             fi
             record_release --revision "$DEPLOY_REVISION" "$@"
             sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --repo "$PWD" >/dev/null

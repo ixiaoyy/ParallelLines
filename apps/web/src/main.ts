@@ -1,3 +1,5 @@
+import { startMinesweeper } from "@/app/minesweeper";
+import { installUmami } from "@/features/analytics/umami";
 import { IS_FORUM_SITE, IS_SUBDOMAIN_SITE } from "@/shared/site/links";
 import { beginSubdomainLogin, CALLBACK_PATH, isStatusClient, UNIFIED_AUTH_ENABLED } from "@/features/auth/unified/protocol";
 import { isChatSsoContinuation } from "@/shared/router/authReturn";
@@ -56,6 +58,18 @@ async function start(): Promise<void> {
       // 普通账号页沿用站点导航；把外壳下载并行化，不让它成为表单的下一次往返。
       void import("@/app/layouts/AppShell.vue").catch(() => { /* Vue 仍处理外壳加载失败。 */ });
     }
+  }
+  // 直达扫雷不启动主站路由，保留当前域名、服务端元信息和本机成绩。
+  if (!IS_FORUM_SITE && /^\/play\/minesweeper\/?$/.test(location.pathname)) {
+    if (await startMinesweeper()) {
+      // 版本交接失败时不碰账号；成功后沿用主站或游戏域各自的会话和统计流程。
+      installUmami();
+      if (UNIFIED_AUTH_ENABLED) {
+        const session = await import("@/features/auth/unified/session");
+        session.startUnifiedBrowserSession();
+      }
+    }
+    return;
   }
   // 只预热地址已确定的首页代码，不在搜索、管理或登录回跳时读取额外业务数据。
   const path = location.pathname;

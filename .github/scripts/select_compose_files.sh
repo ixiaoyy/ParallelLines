@@ -273,6 +273,31 @@ select_parallellines_compose_files() {
         GAMES_ENABLED=true
     fi
 
+    # 只在主站重建 Web 时要求已预置的扫雷。后台、工作台和后端检查不依赖该目录。
+    case "${DEPLOY_JOB:-}" in
+        deploy-frontend|deploy-full-stack)
+            game_current=/opt/parallellines/var/standalone-games/minesweeper/current
+            if ! sudo -n test -L "$game_current" || ! sudo -n test -s "$game_current/game.json" ||
+               ! sudo -n test -s "$game_current/assets/entry.js" ||
+               ! sudo -n test -s "$game_current/assets/game.css"; then
+                echo "[deploy] prepare minesweeper before replacing Web" >&2
+                return 1
+            fi
+            # 未开游戏子站时不能通过覆盖文件凭空声明 games-web 服务。
+            game_mounts=apps/web/docker-compose.minesweeper.yml
+            if test "$GAMES_ENABLED" = true; then
+                game_mounts="$game_mounts apps/web/docker-compose.games-minesweeper.yml"
+            fi
+            for recipe in $game_mounts; do
+                if test -L "$recipe" || ! test -f "$recipe" || ! test -s "$recipe"; then
+                    echo "[deploy] missing minesweeper mount: $recipe" >&2
+                    return 1
+                fi
+                COMPOSE_FILES="$COMPOSE_FILES -f $recipe"
+            done
+            ;;
+    esac
+
     GAMES_REDIRECT_ENABLED=false
     if test -e .deployment/games-redirect-enabled || test -L .deployment/games-redirect-enabled; then
         test ! -L .deployment/games-redirect-enabled && test -f .deployment/games-redirect-enabled || {

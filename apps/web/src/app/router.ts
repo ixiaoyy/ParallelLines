@@ -188,7 +188,7 @@ export const router = createRouter({
     {
       path: "/play/minesweeper",
       name: "play-minesweeper",
-      component: () => import("@/pages/play/MinesweeperPage.vue"),
+      component: { render: () => null },
       meta: {
         seo: {
           title: "经典扫雷 · {siteTitle}",
@@ -602,6 +602,15 @@ router.beforeEach(async (to) => {
       window.location.replace(destination.href);
       return false;
     }
+  }
+  // 站内跳转交接整份文档，让游戏使用自己的 Vue 和样式，同时保留当前域的存档。
+  if (to.name === "play-minesweeper") {
+    const target = new URL(to.fullPath, window.location.origin);
+    target.pathname = "/play/minesweeper";
+    if (target.origin === window.location.origin && target.href !== window.location.href) {
+      window.location.assign(target.href);
+    }
+    return false;
   }
   // 挂载前清除片段；主站只接收多人聊天室的流程标记，标记不授予入场权。
   if (to.name === "tavern-invite" && (to.hash || Object.keys(to.query).length)) {

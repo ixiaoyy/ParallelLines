@@ -86,6 +86,31 @@ function gamesEntryHtml(): Plugin {
   };
 }
 
+/** 只在开发时从原网址装入独立包；生产构建不扫描或解析游戏模块。 */
+function minesweeperDevelopment(): Plugin {
+  return {
+    name: "minesweeper-development",
+    apply: "serve",
+    config() {
+      return {
+        resolve: {
+          dedupe: ["vue"],
+          alias: {
+            "virtual:single-game": fileURLToPath(new URL("../games/minesweeper/MinesweeperGame.vue", import.meta.url)),
+          },
+        },
+      };
+    },
+    configureServer(server) {
+      const entry = fileURLToPath(new URL("../games/main.ts", import.meta.url)).replaceAll("\\", "/");
+      server.middlewares.use((request, _response, next) => {
+        if (request.url?.split("?")[0] === "/__games/minesweeper.ts") request.url = "/@fs/" + entry;
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   // 主站、游戏与论坛可同时本地预览，不能互相覆盖依赖预构建状态。
   cacheDir:
@@ -96,6 +121,7 @@ export default defineConfig(({ mode }) => ({
         : "node_modules/.vite",
   plugins: [
     vue(),
+    minesweeperDevelopment(),
     staticAssetPreconnect(),
     standaloneAnalytics(),
     ...(mode === "forum" ? [forumEntryHtml()] : mode === "games" ? [gamesEntryHtml()] : []),
