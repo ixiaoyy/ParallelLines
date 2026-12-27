@@ -1,0 +1,9 @@
+{
+  "slug": "minesweeper",
+  "name": "经典扫雷",
+  "description": "首翻安全，按数字推断雷位。可选三档难度，支持长按插旗、数字快开和分档计时。",
+  "category": "puzzle",
+  "entry": "MinesweeperGame.vue",
+  "cover": "/catalog/2026-12-25-v1/covers/minesweeper.webp",
+  "replacesWeb": true
+}

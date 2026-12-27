@@ -5,6 +5,9 @@
     "main": {
       "workflows": [
         "architecture-guards.yml",
+        "gateway-version.yml",
+        "static-games.yml",
+        "umami-collector.yml",
         "ci.yml",
         "deploy.yml",
         "build-ai-rollback.yml",
@@ -15,6 +18,12 @@
       ],
       "scripts": [
         "admin_release.py",
+        "check_newapi_version.py",
+        "life-image-only.py",
+        "newapi-runtime-version.py",
+        "release_umami_collector.py",
+        "static_games.py",
+        "static_slots.py",
         "community_ops.py",
         "component_release.py",
         "deploy_artifacts.py",

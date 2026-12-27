@@ -1,0 +1,104 @@
+name: Independent static games
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/games/**'
+  pull_request:
+    paths:
+      - 'apps/games/**'
+      - '.github/workflows/static-games.yml'
+      - '.github/scripts/static_games.py'
+      - '.github/scripts/static_slots.py'
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [prepare, publish, rollback]
+        required: true
+      current:
+        description: Current revision for rollback
+        type: string
+      restore:
+        description: Previously installed revision for rollback
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-minesweeper-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  game:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GAME: minesweeper
+      GAME_REVISION: ${{ github.sha }}
+      OPERATION: ${{ inputs.operation || 'auto' }}
+      CURRENT: ${{ inputs.current }}
+      RESTORE: ${{ inputs.restore }}
+      CAN_PUBLISH: ${{ github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        if: env.OPERATION != 'rollback'
+        with:
+          version: 11.1.1
+      - uses: actions/setup-node@v4
+        if: env.OPERATION != 'rollback'
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: apps/games/pnpm-lock.yaml
+      - name: Build only this game, without a Web or API build
+        if: env.OPERATION != 'rollback'
+        run: |
+          set -euo pipefail
+          (cd apps/games && pnpm install --frozen-lockfile && pnpm run build "$GAME")
+          python3 -B .github/scripts/static_games.py pack --game "$GAME" --revision "$GAME_REVISION" \
+            --dist "apps/games/dist/$GAME" --output "$RUNNER_TEMP/game-release.py"
+      - name: Refuse superseded candidates
+        if: env.CAN_PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GAME_REVISION" ]]
+          if [ "$OPERATION" = rollback ]; then
+            [[ "$CURRENT" =~ ^[0-9a-f]{40}$ && "$RESTORE" =~ ^[0-9a-f]{40}$ ]]
+            python3 -B .github/scripts/static_games.py pack --game "$GAME" --revision "$RESTORE" --output "$RUNNER_TEMP/game-release.py"
+          else
+            [[ -z "$CURRENT$RESTORE" ]]
+          fi
+      - name: Verify public cover before activation
+        if: env.CAN_PUBLISH == 'true' && env.OPERATION != 'rollback'
+        run: timeout 20 python3 -B .github/scripts/static_games.py cover --game "$GAME"
+      - name: Switch only this game and verify its original URL
+        if: env.CAN_PUBLISH == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$GAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && "$OPERATION" =~ ^(auto|prepare|publish|rollback)$ ]]
+          version="${RESTORE:-$GAME_REVISION}"
+          [[ "$version" =~ ^[0-9a-f]{40}$ && "${CURRENT:-none}" =~ ^(none|[0-9a-f]{40})$ ]]
+          key=$(mktemp); known=$(mktemp)
+          trap 'rm -f -- "$key" "$known"' EXIT
+          chmod 600 "$key"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$known" 2>/dev/null
+          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          timeout 240 ssh -T -p "$port" -i "$key" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n python3 -B - '$OPERATION' '$GAME' '$version' '${CURRENT:-none}'" \
+            < "$RUNNER_TEMP/game-release.py"

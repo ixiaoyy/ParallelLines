@@ -1,0 +1,188 @@
+"""独立小游戏发布：只写单款不可变目录和 current 指针，不操作应用进程或 Git 工作树。"""
+
+import argparse
+import base64
+import json
+from pathlib import Path
+import re
+import time
+
+from static_slots import MEDIA_TYPES, SHA, current, origin, read_tree, switch_version
+
+ROOT = Path("/opt/parallellines/var/standalone-games")
+MAIN = "pingxingxian.space"
+GAMES = {"minesweeper"}
+ASSET = re.compile(r"assets/[A-Za-z0-9_-]+\.(?:js|css|woff2?|webp|png|svg|txt)")
+MAX_BYTES = 8 * 1024 * 1024
+MAX_FILES = 64
+
+
+def check_slug(value):
+    """命令、文件和目录只能引用单个安全的游戏标识。"""
+    if value not in GAMES:
+        raise ValueError("invalid game slug")
+    return value
+
+
+def check_package(files, slug, revision):
+    """确保 HTML、清单、静态引用来自同一次构建；目录不接收任意路径。"""
+    if not SHA.fullmatch(revision) or not 4 <= len(files) <= MAX_FILES:
+        raise ValueError("invalid game revision or file count")
+    if sum(map(len, files.values())) > MAX_BYTES or not all(files.values()):
+        raise ValueError("invalid game file size")
+    for path in files:
+        if path not in ("game.json", "index.html") and not ASSET.fullmatch(path):
+            raise ValueError("unexpected game file: " + path)
+    if not {"assets/entry.js", "assets/game.css", "index.html", "game.json"} <= files.keys():
+        raise ValueError("missing standalone entry")
+    if len(files["game.json"]) > 8192 or len(files["index.html"]) > 256 * 1024:
+        raise ValueError("oversized description or HTML")
+    info = json.loads(files["game.json"])
+    if (info["slug"] != slug or info["revision"] != revision
+            or not re.fullmatch(r"/catalog/\d{4}-\d{2}-\d{2}-v[1-9]\d*/covers/" + slug + r"\.webp", info["cover"])
+            or not 0 < info["cover_aspect"] <= 4_000_000):
+        raise ValueError("invalid game identity")
+    html = files["index.html"].decode()
+    prefix = f"/game-assets/{slug}/{revision}/"
+    refs = re.findall(r'(?:src|href)="(/game-assets/[^"]+)"', html)
+    if (not {prefix + "assets/entry.js", prefix + "assets/game.css"} <= set(refs)
+            or any(not ref.startswith(prefix) or ref[len(prefix):] not in files for ref in refs)
+            or any(html.count(f"<!-- parallellines-seo-{marker} -->") != 1
+                   for marker in ("head-start", "head-end", "body"))):
+        raise ValueError("incomplete game entry")
+    return info
+
+
+def load(directory, slug, revision):
+    """读取单款已安装版本并校验发布身份与引用。"""
+    files = read_tree(directory, MAX_BYTES, MAX_FILES)
+    check_package(files, slug, revision)
+    return files
+
+
+def verify(slug, revision, files):
+    """逐站确认原地址、版本引用和实际脚本/样式内容，不能只认符号链接。"""
+    markers = Path("/opt/parallellines/.deployment")
+    hosts = [MAIN]
+    if (markers / "games-enabled").is_file():
+        hosts.append("games." + MAIN)
+    if (markers / "games-redirect-enabled").is_file():
+        if len(hosts) == 1:
+            raise RuntimeError("redirect requires games host")
+        hosts.remove(MAIN)
+    deadline = time.monotonic() + 90
+    base = f"/game-assets/{slug}/"
+    prefix = base + revision + "/"
+    for host in hosts:
+        # 首次接管沿用 API 的 SEO 首屏，等原来缓存的 Web 壳自然过期。
+        for attempt in range(12):
+            html, mime = origin(host, "/play/" + slug)
+            if mime == b"text/html" and f'data-game-loader="{slug}"'.encode() in html:
+                break
+            if time.monotonic() >= deadline or attempt == 11:
+                raise RuntimeError("game loader unavailable: " + host)
+            time.sleep(3)
+        info, mime = origin(host, base + "current.json")
+        if mime != b"application/json" or info != files["game.json"]:
+            raise RuntimeError("game origin version mismatch: " + host)
+        for name, data in files.items():
+            if name.startswith("assets/"):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("game asset verification deadline")
+                body, mime = origin(host, prefix + name)
+                # Worker 的 JS、许可原文和棋子图片同样属于已发布版本，不能用 SPA 页面替代。
+                if body != data or mime not in MEDIA_TYPES[Path(name).suffix]:
+                    raise RuntimeError("game origin asset mismatch: " + name)
+
+
+def activate(slug, action, revision, expected, files):
+    """按单款根目录隔离游戏锁和回滚目标，不触碰目录站点的版本。"""
+    check_slug(slug)
+    # 首次推送仅预置，不能接管尚未挂载资源目录的旧 Web。后续只切换本款。
+    if action == "auto":
+        action = "publish" if current(ROOT / slug) else "prepare"
+    if action != "rollback":
+        check_package(files, slug, revision)
+    elif files:
+        raise ValueError("unexpected rollback payload")
+    if action == "publish" and not current(ROOT / slug):
+        raise ValueError("prepare game before publishing")
+    if ROOT.parent.resolve(strict=True) != ROOT.parent:
+        raise ValueError("unexpected game root")
+    ROOT.mkdir(mode=0o755, exist_ok=True)
+    switch_version(
+        ROOT / slug, action, revision, expected, files,
+        load=lambda path, ref: load(path, slug, ref),
+        verify=lambda ref, data: verify(slug, ref, data),
+    )
+
+
+def receive(payload):
+    """远端只接受受限动作和固定格式参数。"""
+    import sys
+
+    action, slug, revision, expected = sys.argv[1:]
+    files = {name: base64.b64decode(data, validate=True) for name, data in payload.items()}
+    activate(slug, action, revision, expected, files)
+
+
+# RUNNER_ONLY
+def pack(directory, slug, revision, output):
+    """将单款发布程序、公共槽位逻辑和可选静态包交付给固定的 SSH 步骤。"""
+    from static_slots import write_operator
+
+    files = load(directory.resolve(), slug, revision) if directory else {}
+    write_operator(__file__, files, output)
+
+
+def handoff(slug, *, check_origin):
+    """首次重建 Web 前校验磁盘版本；更新后从原域读取同版本清单、样式和脚本。"""
+    directory = ROOT / check_slug(slug)
+    revision = current(directory)
+    if not revision:
+        raise ValueError("game has not been prepared")
+    files = load(directory / "versions" / revision, slug, revision)
+    if check_origin:
+        verify(slug, revision, files)
+    print(f"game={slug} revision={revision} origin_checked={check_origin}")
+
+
+def cover_check(slug):
+    """从固定 CDN 复核现有封面，本次不上传，缺失、冲突或拦截都停止。"""
+    import urllib.request
+
+    directory = Path("apps/games") / check_slug(slug)
+    key = json.loads((directory / "game.json").read_bytes())["cover"]
+    if not re.fullmatch(r"/catalog/\d{4}-\d{2}-\d{2}-v[1-9]\d*/covers/" + slug + r"\.webp", key):
+        raise ValueError("invalid cover key")
+    cover = directory / "cover.webp"
+    if cover.is_symlink() or not 0 < cover.stat().st_size <= 2 * 1024 * 1024:
+        raise ValueError("invalid cover size or path")
+    source = cover.read_bytes()
+    url = "https://img.pingxingxian.space/static/web" + key
+    with urllib.request.urlopen(url, timeout=8) as response:
+        if (response.status != 200 or response.url != url
+                or response.headers.get_content_type() != "image/webp"
+                or response.read(len(source) + 1) != source):
+            raise ValueError("cover does not match the published version")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="action", required=True)
+    for action in ("handoff", "verify"):
+        commands.add_parser(action).add_argument("--game", required=True, type=check_slug)
+    check = commands.add_parser("cover")
+    check.add_argument("--game", type=check_slug, required=True)
+    package = commands.add_parser("pack")
+    package.add_argument("--game", required=True, type=check_slug)
+    package.add_argument("--revision", required=True)
+    package.add_argument("--dist", type=Path)
+    package.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if args.action in ("handoff", "verify"):
+        handoff(args.game, check_origin=args.action == "verify")
+    elif args.action == "cover":
+        cover_check(args.game)
+    else:
+        pack(args.dist, args.game, args.revision, args.output)

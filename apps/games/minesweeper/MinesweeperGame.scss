@@ -1,0 +1,350 @@
+@use "./MinesweeperBoard";
+
+.ms-studio {
+  --ms-desk: #f6f8fb;
+  --ms-surface: #ffffff;
+  --ms-subtle: #edf2f7;
+  --ms-border: #e2e8f0;
+  --ms-ink: #1e293b;
+  --ms-muted: #64748b;
+  --ms-accent: #409eff;
+  --ms-popover-shadow: 0 12px 32px rgba(15, 23, 42, 0.1), 0 2px 6px rgba(15, 23, 42, 0.05);
+
+  &.dark {
+    color-scheme: dark;
+    --ms-desk: #111821;
+    --ms-surface: #1b2532;
+    --ms-subtle: #233040;
+    --ms-border: #2c3b4e;
+    --ms-ink: #eef4fa;
+    --ms-muted: #93a6bc;
+    --ms-accent: #66b1ff;
+    --ms-popover-shadow: 0 16px 36px rgba(0, 0, 0, 0.42);
+  }
+
+  min-height: 100svh;
+  padding: clamp(20px, 5svh, 52px) 16px clamp(24px, 5svh, 48px);
+  color: var(--ms-ink);
+  background: var(--ms-desk);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 180ms ease, color 180ms ease;
+
+  button,
+  a {
+    cursor: pointer;
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    background: none;
+    border: 0;
+
+    &:focus-visible {
+      outline: 2px solid var(--ms-accent);
+      outline-offset: 2px;
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.36;
+    }
+  }
+}
+
+.ms-container {
+  --board-max: 432px;
+  &.intermediate { --board-max: 504px; }
+  &.expert { --board-max: 576px; }
+  width: min(100%, var(--board-max));
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+
+.ms-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+
+  &__left,
+  &__right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  h1 {
+    margin: 0;
+    color: var(--ms-ink);
+    font-size: 19px;
+    font-weight: 760;
+    letter-spacing: -0.015em;
+  }
+}
+
+.ms-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--ms-muted);
+  text-decoration: none;
+  transition: color 150ms ease, background-color 150ms ease;
+
+  svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  &:not(:disabled):hover,
+  &.active {
+    color: var(--ms-ink);
+    background: var(--ms-subtle);
+  }
+}
+
+.ms-menu-anchor {
+  position: relative;
+}
+
+.ms-diff-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  border-radius: 9px;
+  padding: 0 10px;
+  color: var(--ms-ink);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 150ms ease;
+
+  svg {
+    width: 15px;
+    height: 15px;
+    color: var(--ms-muted);
+    transition: transform 160ms ease;
+
+    &.rotated {
+      transform: rotate(180deg);
+    }
+  }
+
+  &:hover {
+    background: var(--ms-subtle);
+  }
+}
+
+.ms-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 212px;
+  padding: 6px;
+  border: 1px solid var(--ms-border);
+  border-radius: 14px;
+  background: var(--ms-surface);
+  box-shadow: var(--ms-popover-shadow);
+  display: grid;
+  gap: 2px;
+
+  &--narrow {
+    min-width: 196px;
+  }
+
+  &__item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 38px;
+    border-radius: 9px;
+    padding: 6px 10px;
+    font-size: 13.5px;
+    font-weight: 550;
+    text-align: left;
+    transition: background-color 140ms ease, color 140ms ease;
+
+    &:hover {
+      background: var(--ms-subtle);
+    }
+
+    &.active {
+      color: var(--ms-accent);
+      background: color-mix(in srgb, var(--ms-accent) 10%, transparent);
+    }
+  }
+
+  &__title {
+    display: grid;
+    gap: 1px;
+
+    strong {
+      font-size: 13.5px;
+      font-weight: 650;
+    }
+
+    small {
+      color: var(--ms-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+  }
+
+  &__meta {
+    color: var(--ms-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  &__divider {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--ms-border);
+  }
+
+  &__stat {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 10px 2px;
+    color: var(--ms-muted);
+    font-size: 12.5px;
+
+    strong {
+      color: var(--ms-ink);
+      font-weight: 700;
+    }
+  }
+
+  &__tip {
+    margin: 2px 10px 6px;
+    color: var(--ms-muted);
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+}
+
+.ms-status-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 2px 0;
+}
+
+.ms-metrics {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.ms-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ms-muted);
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  strong {
+    color: var(--ms-ink);
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+}
+
+.ms-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ms-mode-dock {
+  display: flex;
+  justify-content: center;
+  padding-top: 8px;
+}
+
+.ms-mode-pill {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--ms-subtle);
+  width: min(100%, 208px);
+
+  &__thumb {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc(50% - 4px);
+    border-radius: 999px;
+    background: var(--btn-primary-bg, #409eff);
+    box-shadow: var(--btn-primary-shadow, 0 2px 8px rgba(64, 158, 255, 0.25));
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+
+    &.is-flag {
+      transform: translateX(100%);
+    }
+  }
+
+  button {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    min-height: 36px;
+    border-radius: 999px;
+    color: var(--ms-muted);
+    font-size: 13.5px;
+    font-weight: 650;
+    transition: color 160ms ease;
+
+    svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    &[aria-pressed="true"] {
+      color: var(--btn-primary-fg, #ffffff);
+    }
+  }
+}
+
+@media (max-width: 520px) {
+  .ms-studio {
+    padding: 18px 14px 28px;
+  }
+
+  .ms-container {
+    gap: 14px;
+  }
+
+  .ms-mode-pill {
+    width: min(100%, 228px);
+
+    button {
+      min-height: 40px;
+      font-size: 14px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-mode-pill__thumb,
+  .ms-diff-trigger svg {
+    transition: none;
+  }
+}
