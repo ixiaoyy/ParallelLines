@@ -149,18 +149,31 @@ def owned(cid, network, marker):
 def provision():
     """账户先锁定，核对授权、专用文件及连接限制后再解锁，失败仅清理有确切归属的本次新建项。"""
     require(not os.path.lexists(ROOT), "existing_catalog_directory")
-    cid, network = database()
-    require(mysql(cid, "SELECT COUNT(*) FROM mysql.user WHERE User='pl_catalog'") == "0",
-            "existing_catalog_account")
-    require(mysql(cid, "SELECT $version LIKE '8.4.%' AND $global.mandatory_roles = ''") == "1",
-            "mysql_baseline")
+    # 必须先确认账号空缺、MySQL 版本及强制角色；失败只记录阶段，不输出驱动错误。
+    phase = "network_check"
+    try:
+        cid, network = database()
+        phase = "account_check"
+        require(mysql(cid, "SELECT COUNT(*) FROM mysql.user WHERE User='pl_catalog'") == "0",
+                "existing_catalog_account")
+        phase = "mysql_check"
+        baseline = mysql(cid, "SELECT @@version LIKE '8.4.%', @@global.mandatory_roles = ''")
+        version_ok, roles_ok = baseline.split("\t")
+        require(version_ok == "1", "mysql_version")
+        require(roles_ok == "1", "mandatory_roles")
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        reason = "_timeout" if isinstance(exc, subprocess.TimeoutExpired) else "_failed"
+        raise Stop(phase + reason) from None
     account = "'pl_catalog'@'" + network + "'"
     marker = "catalog-" + secrets.token_hex(16)
     private = ROOT / "runtime.env"
     run_dir = ROOT / "run"
     phase = "create"
-    ROOT.mkdir(mode=0o700)
-    root_id = ROOT.stat()
+    try:
+        ROOT.mkdir(mode=0o700)
+        root_id = ROOT.stat()
+    except OSError:
+        raise Stop("directory_setup_failed") from None
     try:
         result = mysql(cid, f"CREATE USER {account} IDENTIFIED BY RANDOM PASSWORD "
                        f"WITH MAX_USER_CONNECTIONS 2 ACCOUNT LOCK COMMENT '{marker}'")
