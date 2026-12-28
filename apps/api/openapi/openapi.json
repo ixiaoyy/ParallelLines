@@ -2168,6 +2168,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_PerformanceReport_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_PhoneSignupSendResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -6119,6 +6123,64 @@
           "content"
         ],
         "title": "CloudTodo",
+        "type": "object"
+      },
+      "ContainerPoint": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "containers": {
+            "items": {
+              "$ref": "#/components/schemas/ContainerUsage"
+            },
+            "title": "Containers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "containers"
+        ],
+        "title": "ContainerPoint",
+        "type": "object"
+      },
+      "ContainerUsage": {
+        "properties": {
+          "cpu": {
+            "title": "Cpu",
+            "type": "number"
+          },
+          "memory_mb": {
+            "title": "Memory Mb",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project": {
+            "enum": [
+              "main",
+              "tools",
+              "chat",
+              "newapi",
+              "tavern",
+              "shared"
+            ],
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "name",
+          "cpu",
+          "memory_mb"
+        ],
+        "title": "ContainerUsage",
         "type": "object"
       },
       "DailyReportInput": {
@@ -10598,6 +10660,83 @@
         "title": "HideContentRequest",
         "type": "object"
       },
+      "HostPoint": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cpu": {
+            "title": "Cpu",
+            "type": "number"
+          },
+          "disk_pct": {
+            "title": "Disk Pct",
+            "type": "number"
+          },
+          "memory_pct": {
+            "title": "Memory Pct",
+            "type": "number"
+          },
+          "read_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Bps"
+          },
+          "received_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received Bps"
+          },
+          "sent_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent Bps"
+          },
+          "write_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Bps"
+          }
+        },
+        "required": [
+          "at",
+          "cpu",
+          "memory_pct",
+          "disk_pct",
+          "sent_bps",
+          "received_bps",
+          "read_bps",
+          "write_bps"
+        ],
+        "title": "HostPoint",
+        "type": "object"
+      },
       "HotListItem": {
         "description": "实时热榜单条记录，所有字段均为纯文本或经校验的 HTTP(S) 链接。",
         "properties": {
@@ -10984,6 +11123,61 @@
           "day"
         ],
         "title": "LifeResult",
+        "type": "object"
+      },
+      "LiveContainer": {
+        "properties": {
+          "cpu": {
+            "title": "Cpu",
+            "type": "number"
+          },
+          "memory_mb": {
+            "title": "Memory Mb",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project": {
+            "enum": [
+              "main",
+              "tools",
+              "chat",
+              "newapi",
+              "tavern",
+              "shared"
+            ],
+            "title": "Project",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "unhealthy",
+              "healthy",
+              "starting",
+              "running",
+              "unknown",
+              "stale"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "name",
+          "cpu",
+          "memory_mb",
+          "updated_at",
+          "state"
+        ],
+        "title": "LiveContainer",
         "type": "object"
       },
       "LoginRequest": {
@@ -12115,6 +12309,117 @@
           "expires_in_seconds"
         ],
         "title": "PasswordResetStartResponse",
+        "type": "object"
+      },
+      "PerformanceAlert": {
+        "properties": {
+          "min": {
+            "title": "Min",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "triggered": {
+            "title": "Triggered",
+            "type": "boolean"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "triggered",
+          "value",
+          "min"
+        ],
+        "title": "PerformanceAlert",
+        "type": "object"
+      },
+      "PerformanceReport": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/PerformanceAlert"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "container_trend": {
+            "items": {
+              "$ref": "#/components/schemas/ContainerPoint"
+            },
+            "title": "Container Trend",
+            "type": "array"
+          },
+          "containers": {
+            "items": {
+              "$ref": "#/components/schemas/LiveContainer"
+            },
+            "title": "Containers",
+            "type": "array"
+          },
+          "host_trend": {
+            "items": {
+              "$ref": "#/components/schemas/HostPoint"
+            },
+            "title": "Host Trend",
+            "type": "array"
+          },
+          "interval_minutes": {
+            "title": "Interval Minutes",
+            "type": "integer"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HostPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "up",
+              "down",
+              "pending",
+              "paused"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unmapped": {
+            "title": "Unmapped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked_at",
+          "status",
+          "stale",
+          "latest",
+          "containers",
+          "unmapped",
+          "alerts",
+          "interval_minutes",
+          "host_trend",
+          "container_trend"
+        ],
+        "title": "PerformanceReport",
         "type": "object"
       },
       "PhoneResetRequest": {
@@ -24659,6 +24964,62 @@
           }
         ],
         "summary": "Run Migration Import",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/performance": {
+      "get": {
+        "description": "仅管理员按预设时段查询，等待监控服务前释放主库连接。",
+        "operationId": "performance_api_v1_admin_performance_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "1h",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PerformanceReport_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Performance",
         "tags": [
           "admin"
         ]

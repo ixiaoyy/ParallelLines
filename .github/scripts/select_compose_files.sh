@@ -332,6 +332,19 @@ select_parallellines_compose_files() {
         COMPOSE_FILES="$COMPOSE_FILES -f deploy/umami/api.overlay.yaml"
     fi
 
+    # 仅在已登记的生产主机把 Beszel 只读账号交给 API。凭据失效不能静默丢掉覆盖层。
+    if test -e .deployment/beszel-enabled || test -L .deployment/beszel-enabled; then
+        if test -L .deployment/beszel-enabled || ! test -f .deployment/beszel-enabled ||
+           test "$(cat .deployment/beszel-enabled)" != '0.21.2' ||
+           test -L deploy/beszel/api.yml || ! test -s deploy/beszel/api.yml ||
+           sudo test -L /etc/pingx-monitor/reader.env || ! sudo test -f /etc/pingx-monitor/reader.env ||
+           ! sudo test -s /etc/pingx-monitor/reader.env; then
+            echo "[deploy] invalid Beszel reader configuration" >&2
+            return 1
+        fi
+        COMPOSE_FILES="$COMPOSE_FILES -f deploy/beszel/api.yml"
+    fi
+
     if test "$ADMIN_ENABLED" = true; then
         # sudo 不保证继承变量；显式读取经过严格校验的版本文件，不丢失已有 .env。
         if test -f .env; then

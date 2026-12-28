@@ -82,7 +82,7 @@ async function logout() {
       </button>
     </template>
     <RouterView v-slot="{ Component }">
-      <component v-if="route.name === 'admin-analytics'" :is="Component" :admin-id="user.id" />
+      <component v-if="route.name === 'admin-analytics' || route.name === 'admin-performance'" :is="Component" :admin-id="user.id" />
       <component v-else :is="Component" :key="route.path" />
     </RouterView>
   </AdminConsoleShell>

@@ -5,6 +5,7 @@ from app.api.v1 import (
     admin,
     admin_analytics,
     admin_automation,
+    admin_performance,
     afei,
     ai,
     api_docs,
@@ -78,6 +79,7 @@ api_router.include_router(uploads.router)
 api_router.include_router(admin.router)
 api_router.include_router(admin_analytics.router)
 api_router.include_router(admin_automation.router)
+api_router.include_router(admin_performance.router)
 api_router.include_router(ai.router)
 api_router.include_router(discussion.router)
 api_router.include_router(forum_answers.router)

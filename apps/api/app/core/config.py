@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # 报表只在管理员请求时使用；未部署 Umami 的环境仍能启动并正常访问其他模块。
     umami_report_website_id: str | None = None
     umami_report_api_key: SecretStr | None = None
+    # 可选监控只读账号，只交付给主 API，未接入不影响启动。
+    beszel_system_id: str | None = None
+    beszel_reader: str | None = None
+    beszel_password: SecretStr | None = None
 
     database_url: str = "mysql+asyncmy://root:root@localhost:3306/parallellines?charset=utf8mb4"
     redis_url: str = "redis://localhost:6379/0"

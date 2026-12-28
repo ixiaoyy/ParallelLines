@@ -1,0 +1,5 @@
+# 可选的主站覆盖层。只给 api 注入读取凭据；不放进与 worker 共用的 .env。
+services:
+  api:
+    env_file:
+      - /etc/pingx-monitor/reader.env

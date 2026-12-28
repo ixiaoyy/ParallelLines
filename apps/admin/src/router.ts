@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import type { RouteRecordRaw } from "vue-router";
 import {
-  AppstoreOutlined, BarChartOutlined, InboxOutlined, FolderOpenOutlined,
+  AppstoreOutlined, BarChartOutlined, InboxOutlined, FolderOpenOutlined, DashboardOutlined,
   UnorderedListOutlined, ToolOutlined, ScheduleOutlined, BranchesOutlined, DatabaseOutlined, AuditOutlined,
   HistoryOutlined, ReadOutlined, SafetyCertificateOutlined, UserOutlined, CommentOutlined, SettingOutlined,
 } from "@ant-design/icons-vue";
@@ -25,6 +25,7 @@ export const pages = [
   { name: "feedback", path: "/feedback", section: "用户与系统", label: "意见反馈", icon: CommentOutlined, load: () => import("./features/feedback/FeedbackInbox.vue") },
   { name: "maintenance", path: "/maintenance", section: "用户与系统", label: "项目维护", short: "维护", icon: ToolOutlined, load: () => import("./features/maintenance/Maintenance.vue") },
   { name: "admin-system", path: "/system", section: "用户与系统", label: "系统运行", short: "系统", icon: SettingOutlined, load: () => import("./features/system/AdminSystemPanel.vue") },
+  { name: "admin-performance", path: "/performance", section: "用户与系统", label: "性能监控", short: "性能", icon: DashboardOutlined, load: () => import("./features/performance/PerformancePage.vue") },
 ];
 
 const routes: RouteRecordRaw[] = pages.map(page => ({

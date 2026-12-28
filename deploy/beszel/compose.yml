@@ -1,0 +1,59 @@
+# 独立可选项目，不合并到主站 Compose。首次只开 Hub；账号和绑定准备完再启用采集。
+name: pingx-monitor
+services:
+  beszel:
+    image: henrygd/beszel:0.21.2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      APP_URL: http://127.0.0.1:8090
+      CHECK_UPDATES: "false"
+      CONTAINER_DETAILS: "false"
+      DISABLE_SSH: "true"
+    networks:
+      main:
+        aliases: [pingx-beszel]
+    volumes:
+      - hub-data:/beszel_data
+    healthcheck:
+      test: ["CMD", "/beszel", "health", "--url", "http://127.0.0.1:8090"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+  agent:
+    image: henrygd/beszel-agent:0.21.2
+    profiles: [collect]
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      beszel:
+        condition: service_healthy
+    environment:
+      HUB_URL: http://127.0.0.1:8090
+      DISABLE_SSH: "true"
+      TOKEN_FILE: /run/secrets/agent_token
+      KEY_FILE: /run/secrets/agent_key
+      DOCKER_IMAGE_CHECK: "false"
+      PACKAGE_UPDATES_INTERVAL: "0"
+      SKIP_SYSTEMD: "true"
+      SKIP_SYSTEMD_LOGS: "true"
+      SKIP_WIFI: "true"
+      SKIP_GPU: "true"
+    secrets: [agent_key, agent_token]
+    volumes:
+      - agent-data:/var/lib/beszel-agent
+      # 仅采集端；ro 不等于 Docker API 只读，启用前须审批此主机权限。
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+secrets:
+  agent_key:
+    file: /etc/pingx-monitor/agent-key
+  agent_token:
+    file: /etc/pingx-monitor/agent-token
+volumes:
+  hub-data:
+  agent-data:
+networks:
+  main:
+    external: true
+    name: parallellines_default

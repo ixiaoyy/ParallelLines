@@ -682,6 +682,9 @@ export interface components {
     ApiResponse_PasswordResetStartResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_PerformanceReport_: {
+      [key: string]: unknown;
+    };
     ApiResponse_PhoneSignupSendResponse_: {
       [key: string]: unknown;
     };
@@ -1415,6 +1418,16 @@ export interface components {
     };
       time?: string | null;
     };
+    ContainerPoint: {
+      at: string;
+      containers: Array<components["schemas"]["ContainerUsage"]>;
+    };
+    ContainerUsage: {
+      cpu: number;
+      memory_mb: number;
+      name: string;
+      project: "main" | "tools" | "chat" | "newapi" | "tavern" | "shared";
+    };
     DailyReportInput: {
       extra_work?: Array<string>;
       recurring_work?: Array<string>;
@@ -2112,6 +2125,16 @@ export interface components {
     HideContentRequest: {
       note?: string | null;
     };
+    HostPoint: {
+      at: string;
+      cpu: number;
+      disk_pct: number;
+      memory_pct: number;
+      read_bps: number | null;
+      received_bps: number | null;
+      sent_bps: number | null;
+      write_bps: number | null;
+    };
     HotListItem: {
       hot_value?: string;
       rank: number;
@@ -2183,6 +2206,14 @@ export interface components {
       card: components["schemas"]["LifeIdentity"] | null;
       day: string;
       image: string;
+    };
+    LiveContainer: {
+      cpu: number;
+      memory_mb: number;
+      name: string;
+      project: "main" | "tools" | "chat" | "newapi" | "tavern" | "shared";
+      state: "unhealthy" | "healthy" | "starting" | "running" | "unknown" | "stale";
+      updated_at: string;
     };
     LoginRequest: {
       account: string;
@@ -2361,6 +2392,24 @@ export interface components {
     PasswordResetStartResponse: {
       expires_in_seconds: number;
       ok?: boolean;
+    };
+    PerformanceAlert: {
+      min: number;
+      name: string;
+      triggered: boolean;
+      value: number;
+    };
+    PerformanceReport: {
+      alerts: Array<components["schemas"]["PerformanceAlert"]>;
+      checked_at: string;
+      container_trend: Array<components["schemas"]["ContainerPoint"]>;
+      containers: Array<components["schemas"]["LiveContainer"]>;
+      host_trend: Array<components["schemas"]["HostPoint"]>;
+      interval_minutes: number;
+      latest: components["schemas"]["HostPoint"] | null;
+      stale: boolean;
+      status: "up" | "down" | "pending" | "paused";
+      unmapped: number;
     };
     PhoneResetRequest: {
       challenge: string;
@@ -3929,6 +3978,9 @@ export interface paths {
     };
     "/api/v1/admin/migrations/import/run": {
       post: { response: components["schemas"]["ApiResponse_MigrationImportResponse_"]; operationId: "run_migration_import_api_v1_admin_migrations_import_run_post" };
+    };
+    "/api/v1/admin/performance": {
+      get: { response: components["schemas"]["ApiResponse_PerformanceReport_"]; operationId: "performance_api_v1_admin_performance_get" };
     };
     "/api/v1/admin/plugins": {
       get: { response: components["schemas"]["ApiResponse_list_PluginResponse__"]; operationId: "list_plugins_api_v1_admin_plugins_get" };
