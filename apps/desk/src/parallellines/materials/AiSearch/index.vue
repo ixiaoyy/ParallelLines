@@ -25,7 +25,7 @@
 
       <div class="search-composer-anchor" :data-floating-open="floatingPanelOpen ? 'true' : undefined">
       <!-- 附件和听写是草稿，不随粘贴触发识别或请求。 -->
-      <div class="search-composer">
+      <div class="search-composer" @dragover.prevent @drop="drop">
         <section v-if="screenshotFile" class="attachment-draft" aria-label="图片草稿">
           <div class="attachment-heading">
             <img v-if="imagePreview" :src="imagePreview" alt="已添加的图片预览" class="attachment-thumb">
@@ -110,7 +110,7 @@
           type="button"
           class="submit-btn"
           :class="{ 'is-ai': activeMode === 'ai' }"
-          :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt || documentPrompt) && (aiPending || ocrBusy))"
+          :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt || !!documentPrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
           {{ documentPrompt ? '转文档' : screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : miniIntent ? '创建小应用' : recommendationRequest ? '找入口' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
@@ -127,6 +127,11 @@
       </div>
 
         <div v-if="element?.i !== 'preview-only'" class="media-input-row">
+          <label v-if="activeMode === 'ai' && canUseDirectResult && voiceDraft === null"
+            class="media-btn add-files">
+            添加文件
+            <input type="file" aria-label="添加文件" multiple :disabled="aiPending || ocrBusy || preparingImage" @change="attach">
+          </label>
           <input ref="imagePicker" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden @change="onImageFile">
           <button type="button" class="media-btn" :disabled="aiPending || ocrBusy || listening"
             @click="imagePicker?.click()">添加图片</button>
@@ -365,6 +370,8 @@
     </easy-dialog>
 
     <Teleport to="body">
+      <ActionDialog v-if="conversation" :initial="conversation.goal" :owner="conversation.owner"
+        :files="conversation.files" :send="conversation.send" @close="conversation = undefined" />
       <MiniAppDialog v-if="miniAppRequest" :initial="miniAppRequest.text" :initial-owner="miniAppRequest.owner"
         @close="miniAppRequest = null" />
     </Teleport>

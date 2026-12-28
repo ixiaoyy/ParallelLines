@@ -1,0 +1,71 @@
+.dialogue {
+  box-sizing: border-box;
+  width: min(620px, 96vw);
+  height: fit-content;
+  max-height: min(780px, 86vh);
+  max-width: calc(100vw - 12px);
+  max-height: min(780px, 86dvh);
+  border: none;
+  border-radius: 20px;
+  margin: auto;
+  padding: 0;
+  color: #1d2b3b;
+  background: #fff;
+  box-shadow: 0 18px 80px #061c3961;
+  font: 15px/1.65 "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  text-align: left;
+  color-scheme: light;
+}
+.dialogue[open] { display: flex; flex-direction: column; }
+.dialogue::backdrop { background: rgb(11 26 46 / 52%); }
+header, .composer { display: flex; align-items: center; }
+header { padding: 10px 15px 10px 21px; justify-content: space-between; border-bottom: 1px solid #edf0f5; }
+h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .3px; }
+h2 img { width: 29px; height: 29px; }
+button, textarea { font: inherit; color: inherit; border: 0; background: transparent; }
+button, summary { cursor: pointer; }
+.icon { width: 40px; height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; color: #526783; }
+.icon:hover:enabled, .clip:hover { background: #f1f5fa; }
+button:disabled { opacity: .55; cursor: default; }
+svg { width: 21px; height: 21px; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.messages { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 22px 24px 19px; position: relative; }
+.messages > div + div { margin-top: 18px; }
+.mine, .reply { overflow-wrap: anywhere; }
+.mine { max-width: 90%; margin-left: auto; display: grid; gap: 7px; justify-items: end; }
+.mine > p { width: fit-content; max-width: 100%; box-sizing: border-box; padding: 9px 15px; border-radius: 16px 16px 4px 16px; background: #edf3fd; color: #14294b; }
+p { margin: 0; white-space: pre-wrap; }
+.intro { font-size: 19px; font-weight: 600; text-align: center; padding: 36px 0; }
+.reply { padding-right: 8px; }
+.reply > .file:not(:first-child) { margin-top: 13px; }
+.evidence { font-size: 14px; color: #465e74; margin-top: 8px; }
+summary { width: fit-content; color: #295783; }
+.evidence p { border-left: 2px solid #d4deeb; margin: 7px 0; padding-left: 10px; }
+.held { padding: 8px 20px; color: #1856a0; }
+form { margin: 6px 20px 20px; border-radius: 17px; border: 1px solid #e1e7ee; background: #f8f9fc; padding: 7px; }
+form:focus-within { border-color: #b6c9e1; background: #fcfdff; box-shadow: 0 2px 7px #1936650a; }
+.composer { align-items: flex-end; gap: 6px; }
+.clip { position: relative; overflow: hidden; }
+.clip input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+textarea { display: block; flex: 1; box-sizing: border-box; min-height: 40px; min-width: 0; max-height: 136px; line-height: 24px; padding: 8px 0; resize: none; outline: 0; }
+textarea::placeholder { color: #6c7f94; }
+.send, .stop { background: #236bca; color: #fff; }
+.stop svg { fill: currentColor; }
+.icon.send:hover:enabled, .icon.stop:hover:enabled { background: #1c579e; }
+.uploads { margin: 3px 3px 10px; max-height: 118px; overflow: auto; }
+.send:disabled { background: #e6eaf0; color: #697688; opacity: 1; }
+button:focus-visible, a:focus-visible, summary:focus-visible, .clip:focus-within { outline: 2px solid #2766b8; outline-offset: 1px; }
+.thinking { display: flex; gap: 5px; margin: 10px 0; }
+.thinking i { width: 6px; height: 6px; border-radius: 50%; background: #6386ad; animation: pulse 1s ease-in-out infinite alternate; }
+.thinking i:nth-child(2) { animation-delay: .2s; }
+.thinking i:nth-child(3) { animation-delay: .4s; }
+@keyframes pulse { to { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .thinking i { animation: none; } }
+@media (max-width: 520px) {
+  .dialogue { width: calc(100vw - 18px); max-height: 94dvh; border-radius: 17px; }
+  header { padding: max(6px,env(safe-area-inset-top)) 12px 6px 16px; }
+  form { margin: 6px 10px max(10px,env(safe-area-inset-bottom)); }
+  textarea { font-size: 16px; }
+  .messages { padding: 16px; }
+  .mine { max-width: 100%; }
+  .icon { width: 44px; height: 44px; }
+}

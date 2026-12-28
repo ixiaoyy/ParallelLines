@@ -73,7 +73,7 @@ export function planFor(date: string, item?: Todo): Plan {
   return {
     date, timing: item?.timing, content: item?.content ?? '', time: item?.time && clockPattern.test(item.time) ? item.time : '',
     repeat: item?.repeat && Object.hasOwn(repeats, item.repeat) ? item.repeat : 'none',
-    reminders: Array.isArray(item?.reminders) ? item.reminders.filter(validAlarm) : [],
+    reminders: item && Array.isArray(item.reminders) ? item.reminders.filter(validAlarm) : [],
     note: typeof item?.note === 'string' ? item.note : '',
   }
 }

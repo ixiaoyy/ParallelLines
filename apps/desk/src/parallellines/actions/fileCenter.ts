@@ -1,0 +1,112 @@
+import { toolboxUrl } from '../shortcutCatalog'
+import type { Interpretation, FileContext } from './fileInterpretation'
+
+const handshake = 'pingx-file-center:v1'
+const origin = new URL(toolboxUrl).origin
+const failed = '无法完成处理，请重新选择文件或重试。'
+type Check = { keys: [string,string][]; values: [string,string][]; trimKeys: boolean; literal: boolean; tolerance?: string }
+type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation }
+type FileAnswer = {
+  text: string; file?:File; pages?:number; details?:string[]; plan?: Interpretation; review?: FileContext
+}
+
+/** 模型只描述业务字段，列必须是成对的名称；未知条件须拒绝，不能按普通相等核对。 */
+export function readRules(input: unknown): Check | undefined {
+  if (!input || typeof input !== 'object' || Object.keys(input).length !== ('tolerance' in input ? 5 : 4) ||
+    !('keys' in input) || !('values' in input) || !('trimKeys' in input) || !('literal' in input) ||
+    typeof input.trimKeys !== 'boolean' || typeof input.literal !== 'boolean') return
+  const pairs = (value: unknown, max: number): value is [string, string][] =>
+    Array.isArray(value) && value.length > 0 && value.length <= max && value.every(pair =>
+      Array.isArray(pair) && pair.length === 2 && pair.every(name => typeof name === 'string' && name.trim()))
+  if (!pairs(input.keys, 3) || !pairs(input.values, 99)) return
+  const common = { keys: input.keys, values: input.values, trimKeys: input.trimKeys, literal: input.literal }
+  if (!('tolerance' in input)) return common
+  if (typeof input.tolerance !== 'string' || !/^\d{1,13}(?:\.\d{1,2})?$/.test(input.tolerance)) return
+  return { ...common, tolerance: input.tolerance }
+}
+
+/** 固定站点的专用静态执行页。在浏览器内复制 File，无文件上传、查询参数、凭据或页面跳转。 */
+function processHere(files: File[], operation: Message, signal: AbortSignal): Promise<unknown> {
+  signal.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const frame = document.createElement('iframe')
+    const { port1, port2 } = new MessageChannel()
+    frame.hidden = true
+    frame.referrerPolicy = 'no-referrer'
+    frame.src = origin + '/file-runtime.html'
+    let sent = false, finished = false
+    const end = () => {
+      finished = true
+      clearTimeout(timer)
+      signal.removeEventListener('abort', stop)
+      port1.close()
+      frame.remove()
+    }
+    function stop() {
+      if (finished) return
+      if (sent) port1.postMessage('cancel')
+      end()
+      reject(new Error('file_center_unavailable'))
+    }
+    let timer = window.setTimeout(stop, 12000)
+    signal.addEventListener('abort', stop, { once: true })
+    frame.onerror = port1.onmessageerror = stop
+    port1.onmessage = ({ data }) => {
+      if (finished) return
+      if (sent) {
+        end()
+        resolve(data)
+      } else if (data === handshake) {
+        sent = true
+        clearTimeout(timer)
+        timer = window.setTimeout(stop, 125000)
+        try { port1.postMessage({ ...operation, files }) } catch { stop() }
+      } else stop()
+    }
+    frame.onload = () => {
+      if (finished || sent || !frame.contentWindow) return stop()
+      frame.onload = null
+      try { frame.contentWindow.postMessage(handshake, origin, [port2]) } catch { stop() }
+    }
+    document.body.append(frame)
+  })
+}
+
+const pdfErrors: Record<string, string> = {
+  outside: '页码必须从 1 开始，且不能超过原件页数。',
+  timeout: '处理超过 2 分钟，已停止。请检查文件或减少本次内容后重试。',
+  encrypted: '文件受密码保护，请使用已获授权的未加密副本。',
+  restricted: '文件含表单、签名或权限限制。为避免丢失内容，请改用普通 PDF 副本。',
+  syntax: '页码格式不完整，请用正整数和范围，例如 1,5-8。',
+}
+
+function format(file: File) {
+  return /\.(csv|xlsx|png|jpe?g|webp|txt|docx|pdf)$/i.exec(file.name)?.[1].toLowerCase() ?? 'other'
+}
+
+/** 只接受当前处理窗口的结果。需要模型时从工作台自己构造最小上下文，不转发窗口返回的任意数据。 */
+export async function processFiles(files: File[], message: Omit<Message, 'op'>, signal: AbortSignal): Promise<FileAnswer> {
+  const data = await processHere(files, { op: 'conversation', ...message }, signal)
+  if (!data || typeof data !== 'object' || !('ok' in data)) return { text: failed }
+  if (data.ok !== true) {
+    const code = 'reason' in data && typeof data.reason === 'string' ? data.reason : ''
+    return { text: Object.hasOwn(pdfErrors, code) ? pdfErrors[code] : failed }
+  }
+  if ('review' in data && data.review && !message.decision) {
+    return { text: '', review: { messages: message.messages, formats: files.map(format), last: message.last ? format(message.last) : null } }
+  }
+  if (!('text' in data) || typeof data.text !== 'string') return { text: failed }
+  const details = 'details' in data && Array.isArray(data.details) && data.details.every(x => typeof x === 'string')
+    ? data.details : undefined
+  if (!('file' in data)) return { text: data.text || failed, details }
+  if (!(data.file instanceof File) || !data.file.size || !(
+    (data.file.type === 'application/pdf' && /\.pdf$/i.test(data.file.name)) ||
+    (data.file.type === 'text/plain' && /\.txt$/i.test(data.file.name)) ||
+    (data.file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && /\.xlsx$/i.test(data.file.name))
+  )) return { text: failed }
+  const pages = 'pages' in data && typeof data.pages === 'number' && Number.isSafeInteger(data.pages) && data.pages > 0
+    ? data.pages : undefined
+  const plan = 'plan' in data && data.plan && typeof data.plan === 'object' &&
+    'steps' in data.plan && Array.isArray(data.plan.steps) ? { steps: data.plan.steps } : undefined
+  return { text: data.text, file: data.file, pages, details, plan }
+}

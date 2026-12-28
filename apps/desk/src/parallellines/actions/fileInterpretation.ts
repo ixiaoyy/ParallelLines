@@ -1,0 +1,112 @@
+import { readable, recordStep } from './recordStep'
+import { readRules } from './fileCenter'
+import { continuesPdf } from './fileIntent'
+
+/** 唯一可送模型的文件上下文。不含文件名、实际列、样本值、下载地址或原件。 */
+export type FileContext = { messages: string[]; formats: string[]; last: string | null }
+export type Interpretation = { steps: unknown[] } | { question: string }
+
+/** 从本次文件和可达的中间类型展开能力。只给模型操作契约，不提供示例任务或替用户规定顺序。 */
+function fileCatalog(context: FileContext) {
+  const types = new Set(context.formats)
+  if (context.last) types.add(context.last)
+  const catalog = new Map<string, string>()
+  const rows = readable.some(type => types.has(type))
+  if (rows) {
+    catalog.set('collect', '按 from 顺序读 TXT 每行、DOCX 当前正文段落、PDF 文字层每行（列名为正文）、CSV/XLSX 首表每行，或合并中间记录集。同名列对齐，保留各自来源，输出记录集。不能读图片、扫描件或计算公式。')
+    catalog.set('filter', '一个记录集→记录集。field 为用户明确的列名，空串表示整行任一单元格；test 取 contains、equals、excludes、differs，对应包含、全等、不包含、不等于；value 必须是用户原话中的非空字面字符串。区分大小写，排除条件对整行取反，不支持数值大小比较或正则。')
+    catalog.set('unique', '一个记录集→记录集。只有用户要求整行去重时使用，保留首次顺序和所有来源，不按单列去重。')
+    catalog.set('export', '一个记录集→文件。as 为 xlsx（结果首表及来源表）或 txt（含来源的纯文本）。可继续引用该文件。')
+    types.add('txt')
+  }
+  if (['png','jpg','jpeg','webp','docx','txt'].some(type => types.has(type))) {
+    catalog.set('pdf', 'PNG/JPG/JPEG/WebP、TXT、DOCX 可夹已有 PDF，按 from 顺序输出 PDF；至少一个非 PDF。TXT、DOCX 仅排版正文，转换的正文无文字层。')
+    types.add('pdf')
+  }
+  if (types.has('pdf')) {
+    catalog.set('merge', '至少两份 PDF 按 from 顺序合并为一份 PDF。')
+    catalog.set('extract', '从一份 PDF 提取指定页，pages 为正整数或范围的逗号串，如 "2,4-6"，按原顺序去重，输出 PDF。')
+  }
+  if (types.has('csv') || types.has('xlsx')) {
+    catalog.set('check', '两份 CSV 或 XLSX 首表核对→多表 XLSX。rules 为 {"keys":[["左关联列","右关联列"]],"values":[["左对照列","右对照列"]],"trimKeys":false,"literal":false}。1至3个关联列，至少一对对照列。只用对话提供的列名。仅明确去除键边缘空格或允许数字和文本按字面一致时对应开关设为 true。明确金额绝对差容限才加 tolerance（最多两位小数的非负十进制字符串），严格大于该值才算异常。')
+  }
+  return catalog
+}
+
+/** 沿用单次确认和一次模型请求，计划可分支、汇合或追问。 */
+export function filePrompt(context: FileContext) {
+  const catalog = fileCatalog(context)
+  return [
+    '根据最新目标，从下列可用操作中自行选择、排序和组合。不要让用户选工具，不要猜数据或伪造成品。你没有读取原件。不能完整满足或缺少业务条件时只输出 {"question":"简短追问或说明真实边界"}，禁止静默省略条件或近似替代。',
+    '否则仅输出 {"steps":[...]}，1至8步。每步只有 op、from 和该操作列出的额外参数。from 是按使用顺序排列的引用字符串数组，f1 起为原件，last 为上一份成品，s1 起为本计划已完成步骤的结果。同一步不得重复引用。可以分别处理再汇合。所有步骤必须被用到，最后一步必须是文件。',
+    '只在用户明确指定时更改顺序或只处理部分材料。补件必须同时使用 last 与新附件，缺少上版或位置不明时追问。区分先选原件页和合成后再选页。条件和参数只取用户明确给出的值。',
+    ...Array.from(catalog, ([op, description]) => op + '：' + description),
+    JSON.stringify(context),
+  ].join('\n')
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+/** 只放行允许的操作、合法数据依赖和最小参数，接收端还须用真实文件重新验证。 */
+export function fileDecision(raw: string, context: FileContext): Interpretation {
+  const data: unknown = JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]+?)\s*\x60{3}$/i, '$1'))
+  function requireShape(ok: unknown): asserts ok {
+    if (!ok) throw new Error('invalid_file_action')
+  }
+  requireShape(isObject(data) && Object.keys(data).length === 1)
+  if ('question' in data) {
+    requireShape(typeof data.question === 'string' && data.question.trim() && data.question.length <= 360)
+    return { question: data.question }
+  }
+  requireShape(Array.isArray(data.steps) && data.steps.length && data.steps.length <= 8)
+  const sources = new Map(context.formats.map((format, index) => ['f' + (index + 1), format]))
+  if (context.last) sources.set('last', context.last)
+  const used = new Set<string>()
+  const catalog = fileCatalog(context)
+  const rawSteps = data.steps
+  const steps = rawSteps.map((step, index) => {
+    requireShape(isObject(step) && Array.isArray(step.from) && step.from.length && step.from.length <= 20 &&
+      new Set(step.from).size === step.from.length)
+    const from = step.from.map((ref: unknown) => {
+      requireShape(typeof ref === 'string' && sources.has(ref))
+      used.add(ref)
+      return ref
+    })
+    requireShape(typeof step.op === 'string' && catalog.has(step.op))
+    const formats = from.map(ref => sources.get(ref)!)
+    const record = recordStep(step, from, formats, context.messages)
+    if (record) {
+      const output = record.op === 'export' ? record.as : 'rows'
+      requireShape(output !== 'rows' || index < rawSteps.length - 1)
+      sources.set('s' + (index + 1), output)
+      return record
+    }
+    const count = Object.keys(step).length
+    sources.set('s' + (index + 1), step.op === 'check' ? 'xlsx' : 'pdf')
+    if (step.op === 'check') {
+      const rules = readRules(step.rules)
+      requireShape(count === 3 && rules && from.length === 2 && formats.every(f => f === 'csv' || f === 'xlsx'))
+      return { op: step.op, from, rules }
+    }
+    if (step.op === 'pdf') {
+      requireShape(count === 2 && formats.some(f => f !== 'pdf') &&
+        formats.every(f => f && ['txt','docx','png','jpg','jpeg','webp','pdf'].includes(f)))
+      return { op: step.op, from }
+    }
+    requireShape(formats.every(f => f === 'pdf'))
+    if (step.op === 'merge') {
+      requireShape(count === 2 && from.length >= 2)
+      return { op: step.op, from }
+    }
+    requireShape(step.op === 'extract' && count === 3 && from.length === 1 && typeof step.pages === 'string' &&
+      step.pages.length <= 512 && /^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/.test(step.pages))
+    return { op: step.op, from, pages: step.pages }
+  })
+  requireShape(steps.slice(1).every((_, i) => used.has('s' + (i + 1))))
+  // 追加不得退化为只重新下载上一版，或只输出新附件。
+  if (continuesPdf(context.messages.at(-1) ?? '')) {
+    requireShape(context.last === 'pdf' && used.has('last') && context.formats.every((_, i) => used.has('f' + (i + 1))))
+  }
+  return { steps }
+}

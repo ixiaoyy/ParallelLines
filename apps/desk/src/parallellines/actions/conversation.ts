@@ -1,0 +1,257 @@
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import dayjs from 'dayjs'
+import { useStore } from '@/store'
+import { cloudSyncState } from '../cloudSync'
+import { aiOwner, deskAccess } from '../deskAccess'
+import { currentToolOwner } from '../my-tools/workflowStorage'
+import { loadPublicSearchCatalog, publicSearchCatalog } from '../publicShortcutCatalog'
+import { bookmarkChoices } from '../components/smart-collection/collectionSources'
+import { executePlan, planningPrompt, type Available, type Execution, type WorkProduct } from './actionPlan'
+import { compareProducts } from './compareProducts'
+import { usePlanningRequest } from './usePlanningRequest'
+import { useConversationTodos } from './useConversationTodos'
+import { processFiles } from './fileCenter'
+import { fileDecision, filePrompt, type Interpretation } from './fileInterpretation'
+import { continuesPdf, expectsFiles } from './fileIntent'
+import { previousSteps, reapply } from './taskRevision'
+
+export type Turn = {
+  mine?: boolean; text: string; files?: File[]
+  attachment?: { url: string; name: string; size: number; pages?: number }
+  product?: WorkProduct; details?: string[]
+}
+type Decision = { answer: string } | { question: string } | { permit: () => void } | Execution
+const yes = /^(?:确认(?:保存|同步|添加)?|可以|好(?:的|呀|啊)?|同意|允许|是(?:的)?|没问题|行|继续|对|嗯|ok|yes)[。！!]*$/i
+const no = /^(?:不|算了|取消|停|不要|不用|不行|不用了|不需要|否|no)[。！!]*$/i
+
+/** 模型只能提议受支持的操作或给自然答复。拒绝半段指令、杂项字段及伪造成品。 */
+function decode(raw: string) {
+  const text = raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]+?)\s*\x60{3}$/i, '$1')
+  if (!text) throw new Error('invalid_response')
+  if (!text.startsWith('{')) return { answer: raw.trim() }
+  const record: unknown = JSON.parse(text)
+  if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('invalid_response')
+  if (Object.keys(record).length === 1) {
+    if ('answer' in record && typeof record.answer === 'string' && record.answer.trim()) return { answer: record.answer }
+    if ('question' in record && typeof record.question === 'string' && record.question.trim()) return { question: record.question }
+  }
+  return { record }
+}
+
+/** 每个对话只保留本会话的附件、成品与确认快照。对话结束、换号或组件卸载时全部撤销。 */
+export function useConversation(owner: string, close: () => void) {
+  const store = useStore()
+  const session = aiOwner()
+  const ai = usePlanningRequest()
+  const todos = useConversationTodos()
+  const turns = shallowRef<Turn[]>([])
+  const working = ref(false)
+  const busy = computed(() => working.value || todos.saving.value || ai.pending.value)
+  const { projects, tools } = publicSearchCatalog
+  const history: string[] = []
+  const fileHistory: string[] = []
+  let files: File[] = []
+  let previous: Execution | undefined
+  let filePlan: Interpretation | undefined
+  let lastResult: File | undefined
+  let controller: AbortController | undefined
+  let live = true
+  let needFiles = ''
+  let permission: (() => void | Promise<void>) | undefined
+  const owned = () => live && currentToolOwner() === owner && aiOwner() === session
+  function add(turn: Turn) {
+    if (owned()) turns.value = [...turns.value, turn]
+  }
+  function say(text: string) { add({ text }) }
+  function stop() {
+    controller?.abort()
+    ai.stop()
+    permission = undefined
+    todos.cancel()
+  }
+  function dispose() {
+    if (!live) return
+    live = false
+    stop()
+    for (const turn of turns.value) if (turn.attachment) URL.revokeObjectURL(turn.attachment.url)
+    turns.value = []
+    files = []
+    filePlan = lastResult = previous = undefined
+    history.length = fileHistory.length = 0
+  }
+  function changed() {
+    if (!owned()) { dispose(); close() }
+  }
+  watch([() => deskAccess.value?.owner, () => cloudSyncState.userId, () => cloudSyncState.status], changed)
+  window.addEventListener('storage', changed)
+  function leave() { dispose(); close() }
+  window.addEventListener('pagehide', leave)
+  onScopeDispose(() => {
+    dispose()
+    window.removeEventListener('storage', changed)
+    window.removeEventListener('pagehide', leave)
+  })
+
+  /** 接续时始终携带原件与上一版成品的不同引用。模型只见用户发言和类型枚举。 */
+  async function perform(text: string, signal: AbortSignal, decision?: Interpretation) {
+    const result = await processFiles(files, {
+      text, messages: fileHistory.slice(-6), previous: filePlan, last: lastResult, decision,
+    }, signal)
+    if (signal.aborted || !owned()) return
+    const context = result.review
+    if (context) {
+      if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
+      if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
+      permission = async () => {
+        const active = controller?.signal
+        if (!active || !owned()) return
+        const data = await ai.request(filePrompt(context), raw => fileDecision(raw, context),
+          () => owned() && !active.aborted)
+        if (!data || active.aborted || !owned()) return
+        if ('question' in data) answer(data, fileHistory)
+        else await perform(text, active, data)
+      }
+      say('我需要进一步理解这次要求。可以使用一次你的模型额度吗？只发送对话要求和文件类型，不发送文件内容。')
+      return
+    }
+    if (result.file) {
+      lastResult = result.file
+      filePlan = result.plan
+    }
+    const attachment = result.file ? {
+      url: URL.createObjectURL(result.file), name: result.file.name, size: result.file.size, pages: result.pages,
+    } : undefined
+    add({ text: result.text, details: result.details, attachment })
+  }
+
+  function show(execution: Execution) {
+    const { product } = execution
+    const difference = previous ? compareProducts(previous.product, product) : undefined
+    previous = execution
+    const details = difference && [
+      ...difference.added.map(row => '新增：' + row),
+      ...difference.removed.map(row => '移除：' + row),
+      ...difference.changed,
+    ]
+    add({ text: '', product, details })
+    if (product.todo) say(todos.prepare(product.todo))
+  }
+
+  function answer(reply: { answer: string } | { question: string }, trail: string[]) {
+    const text = 'question' in reply ? reply.question : reply.answer
+    say(text)
+    trail.push('助手：' + text)
+  }
+
+  /** 用户说的话才是新材料。文件内容、列名、书签、待办清单和实际查询结果绝不作为历史发给模型。 */
+  async function converse(text: string, signal: AbortSignal) {
+    if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
+    if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
+    loadPublicSearchCatalog()
+    const scope: Available = {
+      games: projects.status === 'ready', tools: tools.status === 'ready', bookmarks: true,
+      material: text.split(/\r?\n/), previous: previous?.product.sections,
+    }
+    const prior = previous && previousSteps(previous)
+    const valid = () => owned() && !signal.aborted
+    const input = { games: projects.entries, tools: tools.entries, bookmarks: () => bookmarkChoices(store) }
+    const goal = [...history.slice(-6), '用户：' + text].join('\n')
+    const prompt = planningPrompt(goal, scope, dayjs().format('YYYY-MM-DD dddd'), prior)
+    const reply = await ai.request<Decision>(prompt, raw => {
+      const result = decode(raw)
+      if (!('record' in result)) return result
+      const data = result.record
+      const body = JSON.stringify(data)
+      const execute = () => executePlan(body, scope, input)
+      if (data && 'steps' in data && Array.isArray(data.steps) &&
+          data.steps.some(step => Array.isArray(step) && step[0] === 'bookmarks')) {
+        // 先校验全计划；没有当前用户明确许可时连本机书签也不读取。
+        executePlan(body, scope, { ...input, bookmarks: () => [] })
+        return { permit: () => {
+          const current = execute()
+          if ('product' in current) show(current)
+        } }
+      }
+      return execute()
+    }, valid)
+    if (!reply || !valid()) return
+    history.push('用户：' + text)
+    if ('permit' in reply) {
+      permission = reply.permit
+      say('需要核对你工作台里的书签。允许读取本机的书签名称和链接吗？')
+    } else if ('product' in reply) show(reply)
+    else answer(reply, history)
+  }
+
+  /** 可以先说要求再附文件。附件换批后不再用上批成品或列名填补缺项。 */
+  async function withFiles(text: string, signal: AbortSignal) {
+    if (text) fileHistory.push('用户：' + text)
+    // 先提出追加要求时等新附件，不重复使用已处理过的原件。
+    if (lastResult?.type === 'application/pdf' && filePlan && continuesPdf(text)) {
+      needFiles = text
+      fileHistory.splice(0, fileHistory.length, '用户：' + text)
+      return say('把文件发来吧。多张图片会按顺序合成一份 PDF。')
+    }
+    if (!files.length) {
+      needFiles = text
+      return say(expectsFiles(text) === 'pdf' ? '把文件发来吧。多张图片会按顺序合成一份 PDF。' : '请把要核对的两份文件发来。')
+    }
+    const request = needFiles && text ? needFiles + '，' + text : needFiles || text
+    needFiles = ''
+    if (!request && !filePlan) return say('你想怎么处理这些文件？')
+    await perform(request, signal)
+  }
+
+  /** 同一时刻只处理一条用户消息；明确的同意只对最后一次待确认动作生效，其他回答按新要求处理。 */
+  async function send(text: string, incoming: File[] = []) {
+    text = text.trim()
+    if ((!text && !incoming.length) || busy.value || !owned()) return
+    const active = new AbortController()
+    controller = active
+    working.value = true
+    ai.status.value = ''
+    add({ mine: true, text, files: incoming })
+    const agreed = !incoming.length && yes.test(text)
+    const declined = !incoming.length && no.test(text)
+    const follow = permission
+    permission = undefined
+    try {
+      if (follow && agreed) return await follow()
+      if (todos.waiting.value && agreed) return say(await todos.confirm())
+      const wasWaiting = !!follow || todos.waiting.value
+      todos.cancel()
+      if (wasWaiting && declined) return say('已取消。')
+      if (!incoming.length && files.length) needFiles = ''
+      if (incoming.length) {
+        files = incoming
+        // 只给明确追加的请求传递上一版。旧计划引用的是上一批原件，不能拿来解释新附件。
+        if (lastResult?.type === 'application/pdf' && continuesPdf(needFiles + text)) filePlan = undefined
+        else lastResult = undefined
+        if (!needFiles) fileHistory.length = 0
+      }
+      // 对话已按行处理过一批材料时，直接发来另一份纯文本即可换件；旧摘录、书签和跨版引用均不可套用。
+      if (!text && !needFiles && previous && incoming.length === 1 && /\.txt$/i.test(incoming[0].name) &&
+          incoming[0].size <= 1024 * 1024 && previous.plan.steps.some(step => step[0] === 'lines')) {
+        const content = new TextDecoder('utf-8', { fatal: true }).decode(await incoming[0].arrayBuffer())
+        if (active.signal.aborted || !owned()) return
+        const result = reapply(previous.plan, {
+          games: projects.status === 'ready', tools: tools.status === 'ready', bookmarks: false,
+          material: content.trim() ? content.split(/\r\n?|\n/) : [], localOnly: true,
+        }, { games: projects.entries, tools: tools.entries, bookmarks: () => [] })
+        if (result) { files = []; show(result); return }
+      }
+      if (files.length || expectsFiles(text)) await withFiles(text, active.signal)
+      else await converse(text, active.signal)
+    } catch {
+      if (!active.signal.aborted) say('无法完成处理，请重新选择文件或重试。')
+    } finally {
+      if (active.signal.aborted) say('已停止')
+      else if (ai.status.value) say(ai.status.value)
+      if (controller === active) {
+        controller = undefined
+        working.value = false
+      }
+    }
+  }
+  return { turns, busy, send, stop, dispose, owned, held: ai.held, reviewed: ai.reviewed, saving: todos.saving }
+}

@@ -41,6 +41,7 @@
     <TabCarousel />
     <TodoNotices />
     <MonthlyReview v-if="reviewOpen" :kind="reviewOpen" @close="reviewOpen = null" />
+    <FileReview v-if="fileReviewOpen" @close="fileReviewOpen = false" />
     <SaveSheetToolDialog v-if="saveSheetToolOpen" @close="saveSheetToolOpen = false" />
     <MiniAppDialog v-if="incomingTemplate" :share-code="incomingTemplate" @close="incomingTemplate = ''" />
     <DeskPublicToolPin v-if="toolPinRequest" :request="toolPinRequest" @close="toolPinRequest = null" />
@@ -75,9 +76,12 @@ import { DEFAULT_DESK_PRESET, deskPalette, type DeskThemeSetting } from '@/paral
 
 // 提醒层独立于卡片挂载；时区计算和推送逻辑不并入首屏主包。
 const MonthlyReview = defineAsyncComponent(() => import('@/parallellines/components/MonthlyReview.vue'))
+const FileReview = defineAsyncComponent(() => import('@/parallellines/actions/FileReview.vue'))
 const SaveSheetToolDialog = defineAsyncComponent(() => import('@/parallellines/my-tools/SaveSheetToolDialog.vue'))
 // 只有工具箱主动打开的专用顶层窗口才准备确认，不改变普通首页或固定工具入口。
 const reviewHash = window.location.hash
+const fileReviewOpen = ref(window.top === window && !!window.opener &&
+  window.location.origin === 'https://pingxingxian.space' && reviewHash === '#file-review-v1')
 const MiniAppDialog = defineAsyncComponent(() => import('@/parallellines/mini-apps/MiniAppDialog.vue'))
 // 只读取专用片段中的标识，不把标识并入导航、登录回跳参数或本机保存记录。
 const incomingTemplate = ref(window.top === window ? /^#mini-template-v1=([0-9a-f]{32})$/.exec(reviewHash)?.[1] ?? '' : '')
