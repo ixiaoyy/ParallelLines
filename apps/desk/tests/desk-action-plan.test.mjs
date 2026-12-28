@@ -12,13 +12,13 @@ const { outputFiles } = buildSync({
     "export { executePlan, planningPrompt } from './parallellines/actions/actionPlan'",
     "export { reapply, previousSteps } from './parallellines/actions/taskRevision'",
     "export { compareProducts } from './parallellines/actions/compareProducts'",
-    "export { expectsFiles } from './parallellines/actions/fileIntent'",
+    "export { expectsFiles, continuesPdf } from './parallellines/actions/fileIntent'",
     "export { fileDecision } from './parallellines/actions/fileInterpretation'",
     "export { toolShortcuts } from './parallellines/shortcutCatalog'",
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, fileDecision } = await import(
+const { executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -131,6 +131,23 @@ test('只判断缺少附件，不抢答普通问题；执行规则由文件中�
   assert.equal(expectsFiles('按照项目编号核对总价是否一致'), 'tables')
   for (const value of ['如何把文件转pdf', '不要转 PDF', '转成两个 PDF']) {
     assert.equal(expectsFiles(value), undefined)
+  }
+})
+
+test('补件保留上一版且不可省略新附件，普通换批不携带旧件', () => {
+  assert.equal(expectsFiles('把这些文件合并成一份 PDF'), 'pdf')
+  for (const text of ['把这张图片追加到上一版末尾','把附件放在刚才的 PDF 前面','追加到末尾']) {
+    assert.equal(continuesPdf(text), true)
+  }
+  for (const text of ['不要追加到上一版','如何追加到上一版','把图片追加到这份PDF','这批也一样','合并成一份PDF']) {
+    assert.equal(continuesPdf(text), false)
+  }
+  const context = { messages:['用户：把新附件追加到上一版，附录只用第2页'], formats:['png','pdf'], last:'pdf' }
+  const read = steps => fileDecision(JSON.stringify({steps}), context)
+  const steps = [{op:'extract',from:['f2'],pages:'2'}, {op:'pdf',from:['last','f1','s1']}]
+  assert.deepEqual(read(steps), {steps})
+  for (const from of [['f1','f2'],['last','f1'],['last','f2']]) {
+    assert.throws(() => read([{op:'pdf',from}]))
   }
 })
 

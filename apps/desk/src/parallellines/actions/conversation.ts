@@ -12,7 +12,7 @@ import { usePlanningRequest } from './usePlanningRequest'
 import { useConversationTodos } from './useConversationTodos'
 import { processFiles } from './fileCenter'
 import { fileDecision, filePrompt, type Interpretation } from './fileInterpretation'
-import { expectsFiles } from './fileIntent'
+import { continuesPdf, expectsFiles } from './fileIntent'
 import { previousSteps, reapply } from './taskRevision'
 
 export type Turn = {
@@ -186,6 +186,12 @@ export function useConversation(owner: string, close: () => void) {
   /** 可以先说要求再附文件。附件换批后不再用上批成品或列名填补缺项。 */
   async function withFiles(text: string, signal: AbortSignal) {
     if (text) fileHistory.push('用户：' + text)
+    // 先提出追加要求时等新附件，不重复使用已处理过的原件。
+    if (lastResult?.type === 'application/pdf' && filePlan && continuesPdf(text)) {
+      needFiles = text
+      fileHistory.splice(0, fileHistory.length, '用户：' + text)
+      return say('把文件发来吧。多张图片会按顺序合成一份 PDF。')
+    }
     if (!files.length) {
       needFiles = text
       return say(expectsFiles(text) === 'pdf' ? '把文件发来吧。多张图片会按顺序合成一份 PDF。' : '请把要核对的两份文件发来。')
@@ -215,9 +221,12 @@ export function useConversation(owner: string, close: () => void) {
       const wasWaiting = !!follow || todos.waiting.value
       todos.cancel()
       if (wasWaiting && declined) return say('已取消。')
+      if (!incoming.length && files.length) needFiles = ''
       if (incoming.length) {
         files = incoming
-        lastResult = undefined
+        // 只给明确追加的请求传递上一版。旧计划引用的是上一批原件，不能拿来解释新附件。
+        if (lastResult?.type === 'application/pdf' && continuesPdf(needFiles + text)) filePlan = undefined
+        else lastResult = undefined
         if (!needFiles) fileHistory.length = 0
       }
       // 对话已按行处理过一批材料时，直接发来另一份纯文本即可换件；旧摘录、书签和跨版引用均不可套用。
