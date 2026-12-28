@@ -15,8 +15,15 @@ from sqlalchemy.orm import load_only, raiseload, undefer
 from app.core.exceptions import NotFoundError
 from app.models.catalog import CatalogSubmission
 from app.models.upload import Upload
-from app.services.uploads import LocalUploadStorage, S3UploadStorage, UploadService
+from app.services.uploads import (
+    LocalUploadStorage,
+    S3UploadStorage,
+    UploadService,
+    storage_unavailable_error,
+)
 from app.services.uploads import UploadContent as UploadContent
+from catalog_api.r2_access import CoverAccess
+from catalog_api.r2_transport import ScopedR2Storage
 
 if TYPE_CHECKING:
     from catalog_api.runtime_config import CatalogRuntime
@@ -135,11 +142,48 @@ class _S3Covers(S3UploadStorage):
         return super()._request(method, key, body=body, content_type=content_type)
 
 
+class _ScopedCovers:
+    """沿用数据库中原有 s3 后端值，访问动作取决于当前请求，不允许跨用途复用。"""
+
+    def __init__(self, access: CoverAccess) -> None:
+        """单独保存原图和失败清理的临时能力，不能与长期凭据互换。"""
+        self.access = access
+
+    def read(self, key: str) -> bytes:
+        """审核仅可读取通过归属检查的原图，拒绝使用投稿权限读取。"""
+        _check_key(key, thumbnail=False)
+        if self.access.cleanup is not None:
+            raise storage_unavailable_error()
+        return ScopedR2Storage(self.access.original).read(key)
+
+    def write(self, key: str, content: bytes, media_type: str) -> None:
+        """只落库前已压缩的原图，不可用审核凭据写入。"""
+        _check_key(key, thumbnail=False)
+        if self.access.cleanup is None or media_type != "image/webp":
+            raise storage_unavailable_error()
+        ScopedR2Storage(self.access.original).write(key, content, media_type)
+
+    def delete(self, key: str) -> None:
+        """投稿失败时原图和缩略图通过不同的受限令牌清理。"""
+        _check_key(key, thumbnail=True)
+        if self.access.cleanup is None:
+            raise storage_unavailable_error()
+        grant = self.access.cleanup if _THUMBNAIL.fullmatch(key) else self.access.original
+        ScopedR2Storage(grant).delete(key)
+
+
 class CatalogUploadService(UploadService):
     """复用主站封面校验、压缩、入库和失败清理，只收窄存储访问范围。"""
 
-    def _storage_for_backend(self, backend: str) -> LocalUploadStorage | S3UploadStorage:
+    def _storage_for_backend(
+        self, backend: str,
+    ) -> LocalUploadStorage | S3UploadStorage | _ScopedCovers:
         """按记录中实际存储后端选择受限适配器，历史封面不随默认后端切换。"""
+        if getattr(self.settings, "catalog_r2_scoped", False):
+            # 空授权、历史本地对象或错误后端都不能降级为进程环境中的通用存储。
+            if backend != "s3" or self.settings._cover_access is None:
+                raise storage_unavailable_error()
+            return _ScopedCovers(self.settings._cover_access)
         if backend == "local":
             return _LocalCovers(self.settings)
         if backend == "s3":
@@ -151,6 +195,12 @@ def require_catalog_storage(settings: CatalogRuntime) -> None:
     """仅独立进程启动时检查存储配置，不创建目录、写探针或访问对象存储。"""
     if "upload_storage_backend" not in settings.model_fields_set:
         raise RuntimeError("Catalog storage backend must be explicit")
+    if getattr(settings, "catalog_r2_scoped", False):
+        if settings.upload_storage_backend != "s3" or any(
+            key.startswith("upload_s3_") for key in settings.model_fields_set
+        ):
+            raise RuntimeError("unexpected_catalog_storage_credentials")
+        return
     if settings.upload_storage_backend == "s3":
         storage = _S3Covers(settings)
         if (

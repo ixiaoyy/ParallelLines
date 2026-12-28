@@ -5,7 +5,7 @@
 ## 入口和身份
 
 - 沿用目录的 6 个公开操作和 9 个后台操作。独立进程仅经 `/run/parallellines-catalog/api.sock` 接收主站请求，不监听公网端口。限制套接字和父目录访问者；不能把任何前端传入的身份、摘要头原样转发。
-- 主站仍核实会话、账号及权限，向目录传当前请求所需的账号 ID、角色、状态，或按原用途计算的评分、投稿最终摘要。目录仍执行管理员检查。不给目录用户表、会话表、原始令牌、Cookie、IP、JWT 密钥或评分密钥；不能为新进程重算另一套匿名身份。
+- 主站仍核实会话、账号及权限，向目录传当前请求所需的账号 ID、角色、状态，或按原用途计算的评分、投稿最终摘要。只有封面操作另带限时的 R2 会话。目录仍执行管理员检查。不给目录用户表、会话表、原始令牌、Cookie、IP、JWT 密钥或评分密钥；不能为新进程重算另一套匿名身份。
 - `apps/admin/src/features/catalog/SubmissionEvidence.vue` 请求 `GET /api/v1/admin/catalog/submissions/{id}/evidence`。后台网关仅放行该路径的 GET，投稿 ID 必须是 1–19 位不带前导零的十进制正整数。后端仍校验有符号 BIGINT 上限、管理员权限和待审状态。按 [单路由交接](../admin/evidence_release.py) 核对旧配置、运行挂载和原入口；响应保留 `private, no-store`；检查无凭据、非管理员、非待审及其他方法仍不可用。该接口只读站内查重依据，不访问投递网址，也不用 AI 原始证据。
 
 ## 数据库
@@ -31,7 +31,10 @@
 
 ## 封面存储与切换条件
 
-- `runtime.env` 只交给受控部署方配置，不随制品上传。除专属数据库连接，必须显式提供 `UPLOAD_STORAGE_BACKEND`。配方注入 `CATALOG_REVISION` 和容器内 `UPLOAD_STORAGE_PATH=/var/lib/parallellines/uploads`，不加载主站环境文件。
+- `r2-scoped` 是当前候选的预置方案。`runtime.env` 只保留 `CATALOG_DATABASE_URL`，**不要追加任何对象存储密钥**。主站保持原 R2 账号。主站桥接和目录实例都必须显式启用 `CATALOG_R2_SCOPED=true`；后者由操作器随 `UPLOAD_STORAGE_BACKEND=s3` 注入。独立进程不挂上传卷，不接受任何 `UPLOAD_S3_*` 环境字段。不使用自定义 CDN 域名做授权端点。
+- 主站按 [Cloudflare R2 临时凭据协议](https://developers.cloudflare.com/r2/examples/authenticate-r2-temp-credentials/) 对每次请求独立签发 120 秒授权。带图投稿只允许对 `catalog-submissions/` 的 PutObject、DeleteObject；另一个令牌只允许对 `_thumbnails/catalog-submissions/` 的 DeleteObject。已登录的活动管理员预览只允许对原图前缀的 GetObject，并须由目录核实投稿状态和图片归属。无图片投稿、审批、普通读取、匿名或未授权用户不获得令牌。无列桶、跨桶、授权管理或其他前缀权限。
+- 请求头只经过私有套接字，不转发客户端自带身份或 R2 头。目录不持有父密钥，按会话签名访问 R2，由 R2 验签和执行授权。过期或缺少能力时禁止回落到其他存储、自动重放或记录签名。单次存储传输最多 8 秒，连接最多 3 秒；只读既有压缩封面，响应上限 4 MiB。首切前另核实真实 R2 端点、授权、隐私和补偿。候选构建或空概览不能证明实际 R2 读写。
+- 以下 `local` / `s3` 仅用于原有独立配方的兼容与恢复，必须显式提供 `UPLOAD_STORAGE_BACKEND`。本轮预置入口拒绝这两种配方。
 - `local`：仅挂载 `catalog-submissions/`、`_thumbnails/catalog-submissions/` 两个预先存在的子目录到同名相对位置，进程 `10001:10001` 可读写，父目录不可写，不挂通用上传卷。检查宿主机路径及中间目录没有软链或其他跨目录别名。当前独立配方取 `/data/uploads/parallellines`，对应 `deploy/docker-compose.migration.yml`；基础 `docker-compose.yml` 取 `/opt/parallellines/var/uploads`。必须核实运行中的主站 API、清理 worker 与候选实际同源、双方能处理对方新建的子目录及文件，不能自动创建空目录顶替。
 - `s3`：不挂本地上传卷。只读配置提供 `UPLOAD_S3_BUCKET`、`UPLOAD_S3_ENDPOINT_URL`、`UPLOAD_S3_ACCESS_KEY_ID`、`UPLOAD_S3_SECRET_ACCESS_KEY`；可选 `UPLOAD_S3_REGION`、`UPLOAD_S3_REQUEST_TIMEOUT_SECONDS`（默认 10，须大于 0 且不超过 15 秒）。使用同一存储的 HTTPS 直达地址和独立凭据，只允许 `catalog-submissions/*` 的 GetObject、PutObject、DeleteObject 和 `_thumbnails/catalog-submissions/*` 的 DeleteObject。禁止列桶、其他对象、通用凭据；待审原图不能经公网桶或 CDN 绕过审核读取。启动配置核对不能证明供应商策略生效；若只能授权整个共享桶，禁止切换。
 - 切换前核实存量待审、已通过投稿的封面均在候选可访问的后端，原图键为 `catalog-submissions/YYYY/MM/<32 位小写十六进制>.webp`，缩略图键为 `_thumbnails/<原图键>.webp`。待审为匿名 `catalog_submission_cover`，通过后归原审核人，种类与状态均为 `catalog_icon`，不移动对象。跨后端混存（包括 S3 模式仍需本地历史封面）、旧键不符或归属无法对应时停止；不能当作文件丢失、改写记录或回退到根目录权限。

@@ -6,6 +6,7 @@ import sys
 
 OWNED = ("apps/api/catalog_api/", "deploy/catalog-api/")
 SUPPORT = {
+    ".github/workflows/catalog-stage.yml",
     "apps/api/Dockerfile.catalog", ".github/ops-domains.json", ".github/workflows/catalog-account.yml",
     ".github/scripts/frontend_images.py", ".github/scripts/deploy_artifacts.py",
     ".github/workflows/catalog-api.yml", ".github/workflows/read-capacity.yml",

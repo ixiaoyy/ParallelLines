@@ -57,6 +57,11 @@ def context_headers(name: str, request: Request, values: dict) -> dict[str, str]
         digest = submission_digest(values["settings"], request)
         if digest is not None:
             headers["x-catalog-submission-digest"] = digest
+    # 只由本机生成临时授权；客户端传入的所有 R2 头都不在转发白名单。
+    if os.environ.get("CATALOG_R2_SCOPED") == "true":
+        from catalog_api.r2_issuer import issue_headers
+
+        headers.update(issue_headers(name, values))
     return headers
 
 

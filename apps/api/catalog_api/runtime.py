@@ -16,6 +16,7 @@ from app.db.capacity import create_role_engine, verify_role_engine
 from app.schemas.common import ErrorPayload, ErrorResponse
 from catalog_api.access import verify_access
 from catalog_api.dependencies import is_trusted_socket, standalone_routers
+from catalog_api.r2_access import request_access
 from catalog_api.runtime_config import CatalogRuntime, runtime_settings
 from catalog_api.uploads import require_catalog_storage
 
@@ -60,9 +61,16 @@ def create_catalog_app() -> FastAPI:
         async with sessions() as session:
             yield session
 
-    def catalog_settings() -> CatalogRuntime:
-        """只给目录业务注入本实例启动时核准的固定配置。"""
-        return settings
+    def catalog_settings(request: Request) -> CatalogRuntime:
+        """只把本次私有请求的临时能力交给服务，不改共享配置，也不向下一请求继承。"""
+        if not settings.catalog_r2_scoped:
+            return settings
+        access = request_access(request)
+        if access is None:
+            return settings
+        scoped = settings.model_copy()
+        scoped._cover_access = access
+        return scoped
 
     @app.middleware("http")
     async def internal_only(request: Request, call_next) -> Response:

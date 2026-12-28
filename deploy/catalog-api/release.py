@@ -42,14 +42,14 @@ def check_regular(path, maximum):
 
 
 def receipt(sha, archive, operator):
-    """绑定精确提交标签、交接归档、操作器和两种许可配方；不包含任何运行环境。"""
+    """绑定精确提交标签、交接归档、操作器和全部许可配方；不包含任何运行环境。"""
     check_regular(archive, MAX_ARCHIVE)
     check_regular(operator, 1024 * 1024)
     identity = archive_identity(archive, sha, image=CATALOG_API, check_config=image_contract)
     return {
         "version": 1, "service": CATALOG_API, "revision": sha,
         "archive_sha256": checksum(archive), "operator_sha256": checksum(operator),
-        "recipes": {mode: digest(host.recipe(sha, mode)) for mode in ("local", "s3")},
+        "recipes": {mode: digest(host.recipe(sha, mode)) for mode in host.STORAGE_MODES},
         "identity": identity,
     }
 
@@ -113,7 +113,7 @@ def immutable(path, data):
 def runtime():
     """核验受控环境文件及存储路径；只保留本机的整体摘要，不导出账号或字段。"""
     data = private_file(host.ENV)
-    mode = host.environment(data)["UPLOAD_STORAGE_BACKEND"]
+    mode = host.storage_mode(host.environment(data))
     for item in host.mounts(mode):
         source = Path(item["source"])
         require(source.resolve(strict=True) == source and source.is_dir(), "unsafe_mount")

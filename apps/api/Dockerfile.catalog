@@ -29,9 +29,10 @@ COPY app/services/account_commands.py app/services/admin.py app/services/afei_ec
     app/services/catalog_ai_ratings.py app/services/catalog_destination.py app/services/email.py \
     app/services/growth.py app/services/space.py app/services/spam.py app/services/uploads.py ./app/services/
 COPY catalog_api/__init__.py catalog_api/access.py catalog_api/cache.py catalog_api/dependencies.py \
+    catalog_api/r2_access.py catalog_api/r2_transport.py \
     catalog_api/endpoints.py catalog_api/review.py catalog_api/runtime.py catalog_api/runtime_config.py \
     catalog_api/service.py catalog_api/submissions.py catalog_api/uploads.py catalog_api/visitor.py ./catalog_api/
 USER 10001:10001
 # 不获取生产配置、不启动应用。构建时拒绝隐式导入主站路由、连接池或签名模块。
-RUN python -B -c 'import sys, catalog_api.runtime, catalog_api.endpoints; assert not {"app.main","app.db.session","app.core.security","app.api.v1.dependencies"} & sys.modules.keys()'
+RUN python -B -c 'import sys, catalog_api.runtime, catalog_api.endpoints; assert not {"app.main","catalog_api.r2_issuer","catalog_api.bridge","app.db.session","app.core.security","app.api.v1.dependencies"} & sys.modules.keys()'
 CMD ["uvicorn", "catalog_api.runtime:create_catalog_app", "--factory", "--workers", "1", "--uds", "/run/parallellines-catalog/api.sock", "--no-proxy-headers", "--no-access-log"]

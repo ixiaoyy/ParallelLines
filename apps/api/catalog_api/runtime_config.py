@@ -3,9 +3,11 @@
 import os
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, PrivateAttr, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
+
+from catalog_api.r2_access import CoverAccess
 
 
 class CatalogRuntime(BaseSettings):
@@ -15,6 +17,9 @@ class CatalogRuntime(BaseSettings):
         env_file=None, extra="ignore", hide_input_in_errors=True, frozen=True
     )
 
+    catalog_r2_scoped: bool = False
+    # 只有当前请求副本可携带临时凭据，配置解析和序列化均不得包含它。
+    _cover_access: CoverAccess | None = PrivateAttr(default=None)
     catalog_revision: str = Field(pattern=r"^[a-f0-9]{40}$")
     catalog_database_url: SecretStr
     upload_storage_backend: Literal["local", "s3"]
@@ -42,7 +47,9 @@ def runtime_settings() -> CatalogRuntime:
             or dict(url.query) not in ({}, {"charset": "utf8mb4"})
         ):
             raise ValueError
-        if settings.upload_storage_backend == "local" and any(
+        if settings.catalog_r2_scoped and settings.upload_storage_backend != "s3":
+            raise ValueError
+        if (settings.catalog_r2_scoped or settings.upload_storage_backend == "local") and any(
             key.startswith("upload_s3_") for key in settings.model_fields_set
         ):
             raise ValueError

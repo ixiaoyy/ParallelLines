@@ -34,6 +34,7 @@ BASE_ENV = {"PATH", "LANG", "GPG_KEY", "PYTHON_VERSION", "PYTHON_SHA256",
 REQUIRED_S3 = {"UPLOAD_S3_BUCKET", "UPLOAD_S3_ENDPOINT_URL", "UPLOAD_S3_ACCESS_KEY_ID",
                "UPLOAD_S3_SECRET_ACCESS_KEY"}
 OPTIONAL_S3 = {"UPLOAD_S3_REGION", "UPLOAD_S3_REQUEST_TIMEOUT_SECONDS"}
+STORAGE_MODES = ("local", "s3", "r2-scoped")
 MAX_FILE = 65536
 
 
@@ -49,7 +50,7 @@ def digest(data):
 
 
 def encode(value):
-    """固定 JSON 编码使同一版本两种存储配方的摘要都可在交付前确定。"""
+    """固定 JSON 编码使同一版本各项存储配方的摘要都可在交付前确定。"""
     return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
 
 
@@ -95,6 +96,9 @@ def environment(data):
         r"mysql\+asyncmy://pl_catalog:(?:[A-Za-z0-9._~-]|%[a-fA-F0-9]{2})+"
         r"@db(?::3306)?/parallellines(?:\?charset=utf8mb4)?", url,
     ), "unexpected_database")
+    # 只有专属数据库单行配置才可委托主站临时签发；残缺的旧 S3 配置绝不降级。
+    if set(values) == {"CATALOG_DATABASE_URL"}:
+        return values
     keys = set(values) - {"CATALOG_DATABASE_URL", "UPLOAD_STORAGE_BACKEND"}
     mode = values.get("UPLOAD_STORAGE_BACKEND")
     if mode == "local":
@@ -110,9 +114,22 @@ def environment(data):
     return values
 
 
+def storage_mode(values):
+    """从已完整核对的私有配置识别配方，临时授权和常驻 S3 凭据不能共用回执。"""
+    return "r2-scoped" if set(values) == {"CATALOG_DATABASE_URL"} else values["UPLOAD_STORAGE_BACKEND"]
+
+
+def injected(sha, mode):
+    """固定容器内的版本和路径；临时授权只在每次请求中提供，不从环境传入。"""
+    values = {"CATALOG_REVISION": sha, "UPLOAD_STORAGE_PATH": STORAGE}
+    if mode == "r2-scoped":
+        values.update(UPLOAD_STORAGE_BACKEND="s3", CATALOG_R2_SCOPED="true")
+    return values
+
+
 def mounts(mode):
     """只挂目录套接字和两条私有文件子树，不能挂整个上传卷或平台根目录。"""
-    require(mode in ("local", "s3"), "unknown_storage")
+    require(mode in STORAGE_MODES, "unknown_storage")
     pairs = [(str(RUN), RUNTIME)]
     if mode == "local":
         pairs += [("/data/uploads/parallellines/" + sub, STORAGE + "/" + sub) for sub in PRIVATE]
@@ -126,7 +143,7 @@ def recipe(sha, mode):
         "image": CATALOG_API + ":" + revision(sha), "container_name": CATALOG_API,
         "pull_policy": "never", "restart": "unless-stopped", "user": USER,
         "env_file": [{"path": str(ENV), "format": "raw", "required": True}],
-        "environment": {"CATALOG_REVISION": sha, "UPLOAD_STORAGE_PATH": STORAGE},
+        "environment": injected(sha, mode),
         "command": CMD, "read_only": True, "security_opt": ["no-new-privileges:true"],
         "cap_drop": ["ALL"], "tmpfs": ["/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"],
         "volumes": mounts(mode), "networks": ["db"], "stop_grace_period": "60s",
@@ -192,7 +209,8 @@ def inspect_owned(cid, records):
     require(want == actual, "mount_drift")
     # 只在已核对归属的实例内比较环境；不能把额外配置或同名变量的不同值视为同一版本。
     expected = environment(private_file(ENV))
-    expected.update(CATALOG_REVISION=sha, UPLOAD_STORAGE_PATH=STORAGE)
+    require(storage_mode(expected) == owned["storage"], "storage_mode_changed")
+    expected.update(injected(sha, owned["storage"]))
     actual = {}
     for entry in conf.get("Env", []):
         key, sep, value = entry.partition("=")

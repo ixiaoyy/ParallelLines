@@ -24,6 +24,8 @@ TAG = images.CATALOG_API + ":" + SHA
 LOCAL = (b"CATALOG_DATABASE_URL=mysql+asyncmy://pl_catalog:fixture%20value@db:3306/"
          b"parallellines?charset=utf8mb4\nUPLOAD_STORAGE_BACKEND=local\n")
 
+SCOPED = LOCAL.split(b"UPLOAD_STORAGE_BACKEND=", 1)[0]
+
 
 class DeliveryTests(unittest.TestCase):
     def setUp(self):
@@ -41,6 +43,9 @@ class DeliveryTests(unittest.TestCase):
         """从只有三个文件的目录独立运行 pyz，不能依赖工作树、运行环境或已安装库。"""
         result = release.seal(SimpleNamespace(revision=SHA, archive=self.archive,
                                              operator=self.operator, output=self.receipt))
+        manifest = json.loads(self.receipt.read_bytes())
+        self.assertEqual(set(manifest["recipes"]), {"local", "s3", "r2-scoped"})
+        self.assertEqual(manifest["recipes"]["r2-scoped"], host.digest(host.recipe(SHA, "r2-scoped")))
         with ZipFile(self.operator) as archive:
             self.assertEqual(set(archive.namelist()), {
                 "__main__.py", "catalog_host.py", "deploy_artifacts.py", "frontend_images.py",
@@ -90,7 +95,13 @@ class DeliveryTests(unittest.TestCase):
             b"UPLOAD_S3_ACCESS_KEY_ID=fixture\nUPLOAD_S3_SECRET_ACCESS_KEY=fixture\n"
         )
         self.assertEqual(host.environment(s3)["UPLOAD_STORAGE_BACKEND"], "s3")
+        self.assertEqual(host.storage_mode(host.environment(SCOPED)), "r2-scoped")
         for data in (
+            SCOPED + b"UPLOAD_S3_BUCKET=fixture\n",
+            SCOPED + b"UPLOAD_STORAGE_BACKEND=s3\n",
+            SCOPED + b"UPLOAD_STORAGE_BACKEND=r2-scoped\n",
+            SCOPED + b"CATALOG_R2_SCOPED=true\n",
+            s3 + b"CATALOG_R2_SCOPED=true\n",
             LOCAL.replace(b"pl_catalog", b"another"), LOCAL.replace(b"db:", b"remote:"),
             LOCAL.replace(b"utf8mb4", b"utf8mb4#other"), LOCAL + b"JWT_SECRET_KEY=private\n",
             LOCAL + b"UPLOAD_STORAGE_BACKEND=s3\n", LOCAL + b"UPLOAD_S3_REGION=test\n",
@@ -98,7 +109,7 @@ class DeliveryTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 host.environment(data)
-        for mode in ("local", "s3"):
+        for mode in ("local", "s3", "r2-scoped"):
             recipe = json.loads(host.recipe(SHA, mode))
             self.assertEqual(list(recipe["services"]), ["catalog-api"])
             service = recipe["services"]["catalog-api"]
@@ -110,6 +121,42 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(len(service["volumes"]), 3 if mode == "local" else 1)
             self.assertTrue(all(not v["bind"]["create_host_path"] for v in service["volumes"]))
             self.assertNotIn("JWT_SECRET_KEY", json.dumps(recipe))
+
+            fixed = {"CATALOG_REVISION": SHA, "UPLOAD_STORAGE_PATH": host.STORAGE}
+            if mode == "r2-scoped":
+                fixed.update(UPLOAD_STORAGE_BACKEND="s3", CATALOG_R2_SCOPED="true")
+                self.assertEqual(service["volumes"][0]["target"], host.RUNTIME)
+            self.assertEqual(service["environment"], fixed)
+
+    def test_scoped_runtime_rejects_credential_or_recipe_drift(self):
+        """只接受数据库单行配置和配方注入的模式，禁止长期密钥、上传卷或旧凭据回执。"""
+        record = {"revision": SHA, "image": OTHER, "storage": "r2-scoped"}
+        env = [SCOPED.decode().strip(), "CATALOG_REVISION=" + SHA,
+               "UPLOAD_STORAGE_PATH=" + host.STORAGE, "UPLOAD_STORAGE_BACKEND=s3",
+               "CATALOG_R2_SCOPED=true"]
+        row = {
+            "Id": "cid", "Image": OTHER, "State": {"Status": "running"},
+            "Config": {"Labels": {host.REVISION_LABEL: SHA}, "Image": TAG, "User": host.USER,
+                       "Cmd": host.CMD, "Env": env},
+            "HostConfig": {"ReadonlyRootfs": True},
+            "NetworkSettings": {"Networks": {host.NETWORK: {}}},
+            "Mounts": [{"Type": "bind", "Source": str(host.RUN), "Destination": host.RUNTIME, "RW": True}],
+        }
+        with patch.object(host, "command", side_effect=lambda *args: host.encode([row])), \
+                patch.object(host, "private_file", return_value=SCOPED):
+            self.assertEqual(host.inspect_owned("cid", [record]), (record, "running"))
+            with self.assertRaisesRegex(ValueError, "storage_mode_changed"):
+                host.inspect_owned("cid", [dict(record, storage="s3")])
+            for changed in (env[:-1], env + ["UPLOAD_S3_SECRET_ACCESS_KEY=fixture"],
+                            env[:-1] + ["CATALOG_R2_SCOPED=false"]):
+                row["Config"]["Env"] = changed
+                with self.assertRaises(ValueError):
+                    host.inspect_owned("cid", [record])
+            row["Config"]["Env"] = env
+            row["Mounts"].append({"Type": "bind", "Source": "/fixture", "Destination": host.STORAGE,
+                                  "RW": True})
+            with self.assertRaisesRegex(ValueError, "mount_drift"):
+                host.inspect_owned("cid", [record])
 
     def test_ready_rejects_stale_version_or_missing_empty_hero(self):
         with patch.object(host, "container", return_value="fixture"), \
