@@ -10,8 +10,9 @@ import { executePlan, planningPrompt, type Available, type Execution, type WorkP
 import { compareProducts } from './compareProducts'
 import { usePlanningRequest } from './usePlanningRequest'
 import { useConversationTodos } from './useConversationTodos'
-import { isPair, inspectColumns, processFiles, readRules, type FileInstruction } from './fileCenter'
-import { filePrompt, localFileIntent } from './fileIntent'
+import { processFiles } from './fileCenter'
+import { fileDecision, filePrompt, type Interpretation } from './fileInterpretation'
+import { expectsFiles } from './fileIntent'
 import { previousSteps, reapply } from './taskRevision'
 
 export type Turn = {
@@ -37,20 +38,6 @@ function decode(raw: string) {
   return { record }
 }
 
-function fileDecision(raw: string): FileInstruction | { answer: string } | { question: string } {
-  const reply = decode(raw)
-  if (!('record' in reply)) return reply
-  const data = reply.record
-  if (data && 'op' in data) {
-    if (data.op === 'pdf' && Object.keys(data).length === 1) return { op: 'pdf' }
-    if (data.op === 'check' && 'rules' in data && Object.keys(data).length === 2) {
-      const rules = readRules(data.rules)
-      if (rules) return { op: 'check', rules }
-    }
-  }
-  throw new Error('invalid_file_action')
-}
-
 /** 每个对话只保留本会话的附件、成品与确认快照。对话结束、换号或组件卸载时全部撤销。 */
 export function useConversation(owner: string, close: () => void) {
   const store = useStore()
@@ -65,10 +52,11 @@ export function useConversation(owner: string, close: () => void) {
   const fileHistory: string[] = []
   let files: File[] = []
   let previous: Execution | undefined
-  let lastFileAction: FileInstruction | undefined
+  let filePlan: Interpretation | undefined
+  let lastResult: File | undefined
   let controller: AbortController | undefined
   let live = true
-  let needFiles = false
+  let needFiles = ''
   let permission: (() => void | Promise<void>) | undefined
   const owned = () => live && currentToolOwner() === owner && aiOwner() === session
   function add(turn: Turn) {
@@ -88,7 +76,7 @@ export function useConversation(owner: string, close: () => void) {
     for (const turn of turns.value) if (turn.attachment) URL.revokeObjectURL(turn.attachment.url)
     turns.value = []
     files = []
-    previous = undefined
+    filePlan = lastResult = previous = undefined
     history.length = fileHistory.length = 0
   }
   function changed() {
@@ -104,16 +92,34 @@ export function useConversation(owner: string, close: () => void) {
     window.removeEventListener('pagehide', leave)
   })
 
-  /** 只有本机生成的真实文件才给下载链接，不让模型用文字冒充核对结果。 */
-  async function perform(action: FileInstruction, signal: AbortSignal) {
-    lastFileAction = action
-    needFiles = !files.length || (action.op === 'check' && !isPair(files))
-    const result = await processFiles(files, action, signal)
+  /** 接续时始终携带原件与上一版成品的不同引用。模型只见用户发言和类型枚举。 */
+  async function perform(text: string, signal: AbortSignal, decision?: Interpretation) {
+    const result = await processFiles(files, {
+      text, messages: fileHistory.slice(-6), previous: filePlan, last: lastResult, decision,
+    }, signal)
     if (signal.aborted || !owned()) return
-    const images = action.op === 'pdf' && files.every(file => /\.(png|jpe?g|webp)$/i.test(file.name))
+    const context = result.review
+    if (context) {
+      if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
+      if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
+      permission = async () => {
+        const active = controller?.signal
+        if (!active || !owned()) return
+        const data = await ai.request(filePrompt(context), raw => fileDecision(raw, context),
+          () => owned() && !active.aborted)
+        if (!data || active.aborted || !owned()) return
+        if ('question' in data) answer(data, fileHistory)
+        else await perform(text, active, data)
+      }
+      say('我需要进一步理解这次要求。可以使用一次你的模型额度吗？只发送对话要求和文件类型，不发送文件内容。')
+      return
+    }
+    if (result.file) {
+      lastResult = result.file
+      filePlan = result.plan
+    }
     const attachment = result.file ? {
-      url: URL.createObjectURL(result.file), name: result.file.name, size: result.file.size,
-      pages: images ? files.length : undefined,
+      url: URL.createObjectURL(result.file), name: result.file.name, size: result.file.size, pages: result.pages,
     } : undefined
     add({ text: result.text, details: result.details, attachment })
   }
@@ -177,32 +183,17 @@ export function useConversation(owner: string, close: () => void) {
     else answer(reply, history)
   }
 
-  /** 能直接满足的要求不调模型。其余只就本轮对话中尚不明确的规则请求一次解释。 */
+  /** 可以先说要求再附文件。附件换批后不再用上批成品或列名填补缺项。 */
   async function withFiles(text: string, signal: AbortSignal) {
     if (text) fileHistory.push('用户：' + text)
-    const local = localFileIntent(text, files, lastFileAction)
-    if (local) return perform(local, signal)
-    if (!text && needFiles && lastFileAction) return perform(lastFileAction, signal)
-    if (!text) return say('你想怎么处理这些文件？')
-    if (isPair(files) && /查|核对|对比|一致|差异|比对/.test(text) && !/按|以|根据|规则|用/.test(text) && !lastFileAction) {
-      const headers = await inspectColumns(files, signal)
-      if (!signal.aborted) add(headers ? { text: '两份文件里，什么算同一条记录？你希望核对哪些内容？',
-        details: headers.map((cols, i) => files[i].name + '：' + cols.join('、')) } :
-        { text: '未能读取文件，请检查内容和格式后重试。' })
-      return
+    if (!files.length) {
+      needFiles = text
+      return say(expectsFiles(text) === 'pdf' ? '把文件发来吧。多张图片会按顺序合成一份 PDF。' : '请把要核对的两份文件发来。')
     }
-    if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
-    if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
-    const prompt = filePrompt(fileHistory.slice(-6), files)
-    permission = async () => {
-      const active = controller?.signal
-      if (!active || !owned()) return
-      const result = await ai.request(prompt, fileDecision, () => owned() && !active.aborted)
-      if (!result || active.aborted || !owned()) return
-      if ('op' in result) await perform(result, active)
-      else answer(result, fileHistory)
-    }
-    say('我需要进一步理解这次要求。可以使用一次你的模型额度吗？只发送对话要求和文件类型，不发送文件内容。')
+    const request = needFiles && text ? needFiles + '，' + text : needFiles || text
+    needFiles = ''
+    if (!request && !filePlan) return say('你想怎么处理这些文件？')
+    await perform(request, signal)
   }
 
   /** 同一时刻只处理一条用户消息；明确的同意只对最后一次待确认动作生效，其他回答按新要求处理。 */
@@ -226,6 +217,7 @@ export function useConversation(owner: string, close: () => void) {
       if (wasWaiting && declined) return say('已取消。')
       if (incoming.length) {
         files = incoming
+        lastResult = undefined
         if (!needFiles) fileHistory.length = 0
       }
       // 对话已按行处理过一批材料时，直接发来另一份纯文本即可换件；旧摘录、书签和跨版引用均不可套用。
@@ -239,7 +231,7 @@ export function useConversation(owner: string, close: () => void) {
         }, { games: projects.entries, tools: tools.entries, bookmarks: () => [] })
         if (result) { files = []; show(result); return }
       }
-      if (files.length || localFileIntent(text, [])) await withFiles(text, active.signal)
+      if (files.length || expectsFiles(text)) await withFiles(text, active.signal)
       else await converse(text, active.signal)
     } catch {
       if (!active.signal.aborted) say('无法完成处理，请重新选择文件或重试。')

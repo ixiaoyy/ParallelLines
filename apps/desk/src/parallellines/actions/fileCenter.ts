@@ -1,29 +1,28 @@
 import { toolboxUrl } from '../shortcutCatalog'
+import type { Interpretation, FileContext } from './fileInterpretation'
 
 const handshake = 'pingx-file-center:v1'
 const origin = new URL(toolboxUrl).origin
 const failed = '无法完成处理，请重新选择文件或重试。'
-const table = /\.(csv|xlsx)$/i
-export const pdfSource = /\.(png|jpe?g|webp|txt|docx)$/i
-export type Check = { keys: [string, string][]; values: [string, string][]; trimKeys: boolean; literal: boolean }
-export type FileAnswer = { text: string; details?: string[]; file?: File }
-export type FileInstruction = { op: 'pdf' } | { op: 'check'; rules: Check }
-type Message = FileInstruction | { op: 'headers' }
-
-export function isPair(files: File[]) {
-  return files.length === 2 && files.every(file => table.test(file.name))
+type Check = { keys: [string,string][]; values: [string,string][]; trimKeys: boolean; literal: boolean; tolerance?: string }
+type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation }
+type FileAnswer = {
+  text: string; file?:File; pages?:number; details?:string[]; plan?: Interpretation; review?: FileContext
 }
 
 /** 模型只描述业务字段，列必须是成对的名称；未知条件须拒绝，不能按普通相等核对。 */
 export function readRules(input: unknown): Check | undefined {
-  if (!input || typeof input !== 'object' || Object.keys(input).length !== 4 ||
+  if (!input || typeof input !== 'object' || Object.keys(input).length !== ('tolerance' in input ? 5 : 4) ||
     !('keys' in input) || !('values' in input) || !('trimKeys' in input) || !('literal' in input) ||
     typeof input.trimKeys !== 'boolean' || typeof input.literal !== 'boolean') return
   const pairs = (value: unknown, max: number): value is [string, string][] =>
     Array.isArray(value) && value.length > 0 && value.length <= max && value.every(pair =>
       Array.isArray(pair) && pair.length === 2 && pair.every(name => typeof name === 'string' && name.trim()))
   if (!pairs(input.keys, 3) || !pairs(input.values, 99)) return
-  return { keys: input.keys, values: input.values, trimKeys: input.trimKeys, literal: input.literal }
+  const common = { keys: input.keys, values: input.values, trimKeys: input.trimKeys, literal: input.literal }
+  if (!('tolerance' in input)) return common
+  if (typeof input.tolerance !== 'string' || !/^\d{1,13}(?:\.\d{1,2})?$/.test(input.tolerance)) return
+  return { ...common, tolerance: input.tolerance }
 }
 
 /** 固定站点的专用静态执行页。在浏览器内复制 File，无文件上传、查询参数、凭据或页面跳转。 */
@@ -73,42 +72,40 @@ function processHere(files: File[], operation: Message, signal: AbortSignal): Pr
   })
 }
 
-/** 只在本机核对是否真的有这些字段，表头和单元格不拼进模型提问。 */
-export async function inspectColumns(files: File[], signal: AbortSignal) {
-  if (!isPair(files)) return
-  const reply = await processHere(files, { op: 'headers' }, signal)
-  if (!reply || typeof reply !== 'object' || !('ok' in reply) || reply.ok !== true || !('headers' in reply)) return
-  const headers = reply.headers
-  if (Array.isArray(headers) && headers.length === 2 &&
-    headers.every(row => Array.isArray(row) && row.every(name => typeof name === 'string'))) {
-    return headers as [string[], string[]]
-  }
+const pdfErrors: Record<string, string> = {
+  outside: '页码必须从 1 开始，且不能超过原件页数。',
+  timeout: '处理超过 2 分钟，已停止。请检查文件或减少本次内容后重试。',
+  encrypted: '文件受密码保护，请使用已获授权的未加密副本。',
+  restricted: '文件含表单、签名或权限限制。为避免丢失内容，请改用普通 PDF 副本。',
+  syntax: '页码格式不完整，请用正整数和范围，例如 1,5-8。',
 }
 
-/** 按本次对话对象调用工具箱，成品只允许有对应扩展名的本机文件，空响应不能当作核验通过。 */
-export async function processFiles(files: File[], action: FileInstruction, signal: AbortSignal): Promise<FileAnswer> {
-  if (!files.length) return { text: action.op === 'pdf' ? '把文件发来吧。多张图片会按顺序合成一份 PDF。' : '请把要核对的两份文件发来。' }
-  if (action.op === 'pdf' && !files.every(file => pdfSource.test(file.name))) {
-    return { text: '可以直接转成 PDF 的有 PNG、JPG、WebP、TXT 和 DOCX。请发来这些格式的原件。' }
-  }
-  if (action.op === 'check' && !isPair(files)) return { text: '请把要对照的两份 XLSX 或 CSV 一起发来。' }
-  const data = await processHere(files, action, signal)
+function format(file: File) {
+  return /\.(csv|xlsx|png|jpe?g|webp|txt|docx|pdf)$/i.exec(file.name)?.[1].toLowerCase() ?? 'other'
+}
+
+/** 只接受当前处理窗口的结果。需要模型时从工作台自己构造最小上下文，不转发窗口返回的任意数据。 */
+export async function processFiles(files: File[], message: Omit<Message, 'op'>, signal: AbortSignal): Promise<FileAnswer> {
+  const data = await processHere(files, { op: 'conversation', ...message }, signal)
   if (!data || typeof data !== 'object' || !('ok' in data)) return { text: failed }
-  if (!data.ok && 'reason' in data && data.reason === 'mapping') {
-    const headers = await inspectColumns(files, signal)
-    return headers ? { text: '两份表中，哪些字段指的是同一件事？',
-      details: headers.map((cols, i) => files[i].name + '：' + cols.join('、')) } : { text: failed }
+  if (data.ok !== true) {
+    const code = 'reason' in data && typeof data.reason === 'string' ? data.reason : ''
+    return { text: Object.hasOwn(pdfErrors, code) ? pdfErrors[code] : failed }
   }
-  if (data.ok !== true || !('file' in data) || !(data.file instanceof File) || !data.file.size) return { text: failed }
-  const file = data.file
-  if (action.op === 'pdf' && /\.pdf$/i.test(file.name) && file.type === 'application/pdf') {
-    return { file, text: files.some(item => /\.(txt|docx)$/i.test(item.name))
-      ? '这是正文版 PDF，不含 Word 原版式和插图，文字不可选中。'
-      : '' }
+  if ('review' in data && data.review && !message.decision) {
+    return { text: '', review: { messages: message.messages, formats: files.map(format), last: message.last ? format(message.last) : null } }
   }
-  if (action.op === 'check' && /\.xlsx$/i.test(file.name) && 'summary' in data && typeof data.summary === 'string' &&
-    'details' in data && Array.isArray(data.details) && data.details.every(row => typeof row === 'string')) {
-    return { file, text: data.summary, details: data.details }
-  }
-  return { text: failed }
+  if (!('text' in data) || typeof data.text !== 'string') return { text: failed }
+  const details = 'details' in data && Array.isArray(data.details) && data.details.every(x => typeof x === 'string')
+    ? data.details : undefined
+  if (!('file' in data)) return { text: data.text || failed, details }
+  if (!(data.file instanceof File) || !data.file.size || !(
+    (data.file.type === 'application/pdf' && /\.pdf$/i.test(data.file.name)) ||
+    (data.file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && /\.xlsx$/i.test(data.file.name))
+  )) return { text: failed }
+  const pages = 'pages' in data && typeof data.pages === 'number' && Number.isSafeInteger(data.pages) && data.pages > 0
+    ? data.pages : undefined
+  const plan = 'plan' in data && data.plan && typeof data.plan === 'object' &&
+    'steps' in data.plan && Array.isArray(data.plan.steps) ? { steps: data.plan.steps } : undefined
+  return { text: data.text, file: data.file, pages, details, plan }
 }
