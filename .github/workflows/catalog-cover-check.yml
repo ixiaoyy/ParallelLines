@@ -1,0 +1,74 @@
+name: Catalog cover check
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact approved main commit for a single disposable cover
+        type: string
+        required: true
+      recipient:
+        description: 本次报告的 RSA 4096 公钥（DER SubjectPublicKeyInfo，标准 Base64）
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# 单个无个人数据的随机对象。禁止重跑，不与服务切换并发。
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  summary:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == github.repository_owner && inputs.revision == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Exercise temporary credentials and confirm cleanup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECIPIENT: ${{ inputs.recipient }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -f -- "$work/key" "$work/hosts" "$work/recipient" "$work/probe"; rmdir "$work"' EXIT
+          # 公共仓库不记录 R2 验证明细，临时私钥仅由派发方持有；不把工作流输入传给主机。
+          [[ "${#RECIPIENT}" = 736 && "$RECIPIENT" =~ ^[A-Za-z0-9+/]+==$ ]]
+          printf %s "$RECIPIENT" | base64 -d > "$work/recipient"
+          test "$(openssl pkey -pubin -inform DER -in "$work/recipient" -text -noout | head -n 1)" = 'Public-Key: (4096 bit)'
+          seal() {
+            openssl pkeyutl -encrypt -pubin -inkey "$work/recipient" -keyform DER \
+              -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
+          }
+          printf 'check' | seal > /dev/null
+          test "$(timeout 25 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          python3 -I -B deploy/catalog-api/probe_r2.py > "$work/probe"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key"
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$work/hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$work/hosts" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          # 仅执行受信提交中的固定探针；失败不重试，不输出远端环境或驱动报错。
+          report="$(timeout 145 ssh -T -p "$port" -i "$work/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o ConnectTimeout=12 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
+            -o UserKnownHostsFile="$work/hosts" "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -I -B -' \
+            < "$work/probe" 2>/dev/null | \
+            jq -ces '
+              if length == 1 and (.[0] | type == "object" and
+                  ((keys - ["phase","origin","img","cdn","cleanup","key","failed"]) | length == 0)
+                  and all(.[]; type == "boolean" or
+                    (type == "string" and test("^([a-z_]+|catalog-submissions/[0-9]{4}/[0-9]{2}/[0-9a-f]{32}[.]webp)$"))))
+              then .[0] else error("invalid report") end' | seal | base64 -w0)"
+          test "${#report}" -eq 684
+          printf 'cover-sealed:%s\n' "$report"

@@ -11,6 +11,7 @@
         "catalog-api.yml",
         "catalog-account.yml",
         "catalog-stage.yml",
+        "catalog-cover-check.yml",
         "forum-site.yml",
         "dongjing.yml",
         "parallel-life.yml",
