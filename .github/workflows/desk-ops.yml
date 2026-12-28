@@ -50,8 +50,8 @@ jobs:
       live: ${{ steps.live.outputs.revision }}
       operation: ${{ steps.resolve.outputs.operation }}
       needed: ${{ steps.scope.outputs.needed }}
-      staged: ${{ steps.seal.outputs.tag }}
-      archive_sha: ${{ steps.seal.outputs.archive_sha }}
+      # 仅传构建尝试次数；只重跑切换作业时仍引用原构建，不使用切换作业自己的尝试次数。
+      build_attempt: ${{ steps.seal.outputs.build_attempt }}
       marker: ${{ steps.scope.outputs.marker }}
     env:
       OPERATION: ${{ github.event_name == 'push' && 'deploy-desk' || inputs.operation }}
@@ -169,17 +169,25 @@ jobs:
           tag="staged-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           image="parallellines-desk-web:$tag"
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$REVISION"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           docker save "$image" | gzip -1 > "$RUNNER_TEMP/desk.tar.gz"
           digest=$(sha256sum "$RUNNER_TEMP/desk.tar.gz")
-          echo "archive_sha=${digest%% *}" >> "$GITHUB_OUTPUT"
+          # 标签和归档摘要可能被 GitHub 省略。只把公开构建身份和摘要写入独立清单。
+          printf '%s %s %s\n' "$tag" "$REVISION" "${digest%% *}" > "$RUNNER_TEMP/desk.release"
+          echo "build_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: steps.seal.outputs.tag != ''
+        if: steps.seal.outputs.build_attempt != ''
         with:
-          name: desk-${{ steps.seal.outputs.tag }}
+          name: desk-staged-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/desk.tar.gz
           if-no-files-found: error
           compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: steps.seal.outputs.build_attempt != ''
+        with:
+          name: desk-seal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desk.release
+          if-no-files-found: error
           retention-days: 1
 
       - name: Check /desk/ health (read-only)
@@ -226,8 +234,7 @@ jobs:
       EXPECTED: ${{ needs.prepare.outputs.live }}
       ROLLBACK_FROM: ${{ inputs.expected_revision }}
       MARKER_POLICY: ${{ needs.prepare.outputs.marker }}
-      STAGED: ${{ needs.prepare.outputs.staged }}
-      ARCHIVE_SHA: ${{ needs.prepare.outputs.archive_sha }}
+      BUILD_ATTEMPT: ${{ needs.prepare.outputs.build_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -236,8 +243,13 @@ jobs:
       - uses: actions/download-artifact@v4
         if: env.OPERATION == 'deploy-desk'
         with:
-          name: desk-${{ needs.prepare.outputs.staged }}
+          name: desk-staged-${{ github.run_id }}-${{ needs.prepare.outputs.build_attempt }}
           path: ${{ runner.temp }}
+      - uses: actions/download-artifact@v4
+        if: env.OPERATION == 'deploy-desk'
+        with:
+          name: desk-seal-${{ github.run_id }}-${{ needs.prepare.outputs.build_attempt }}
+          path: ${{ runner.temp }}/desk-seal
       - name: Measure anonymous homepage before Desk deployment
         if: env.OPERATION != 'rollback-desk'
         run: bash .github/scripts/measure_desk_home.sh before
@@ -251,6 +263,16 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
+          STAGED=
+          ARCHIVE_SHA=
+          if [ "$OPERATION" = deploy-desk ]; then
+            # 在连接服务器前绑定本次构建、获批版本和归档，清单只按数据比较，不执行其中的内容。
+            [[ "$BUILD_ATTEMPT" =~ ^[1-9][0-9]*$ && "$GITHUB_RUN_ID" =~ ^[0-9]+$ ]]
+            STAGED="staged-$GITHUB_RUN_ID-$BUILD_ATTEMPT"
+            digest=$(sha256sum "$RUNNER_TEMP/desk.tar.gz")
+            ARCHIVE_SHA=${digest%% *}
+            printf '%s %s %s\n' "$STAGED" "$TARGET_SHA" "$ARCHIVE_SHA" | cmp - "$RUNNER_TEMP/desk-seal/desk.release"
+          fi
           work="$(mktemp -d)"
           trap 'rm -f "$work/key" "$work/hosts" "$work/switch" "$work/error"; rmdir "$work"' EXIT
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key"
@@ -279,9 +301,7 @@ jobs:
               rm -f "$work/key" "$work/hosts" "$work/switch" "$work/error"
               rmdir "$work"
             }
-            # 传输前后均核对同一份归档。不同 Docker 存储引擎的 .Id 不可直接跨机比较。
-            digest=$(sha256sum "$RUNNER_TEMP/desk.tar.gz")
-            test "${digest%% *}" = "$ARCHIVE_SHA"
+            # 接收端再次核对已经与清单比对的归档摘要，再加载镜像。
             loader=$(cat <<'DESK_IMAGE'
           set -eu
           archive=$(mktemp /tmp/parallellines-desk-XXXXXXXX)
