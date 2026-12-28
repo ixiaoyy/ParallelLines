@@ -19,6 +19,11 @@ before=$(git rev-parse HEAD)
 test "$(git rev-parse FETCH_HEAD)" = "$target"
 test -z "$(git status --porcelain --untracked-files=no)"
 git merge-base --is-ancestor "$before" "$target"
+# 性能监控必须先发布 API 和后台，要求现场精确处于路由提交的父版本，不夹带旧发布。
+route_delta=$(git diff --unified=0 "$target^" "$target" -- deploy/nginx/admin.conf)
+if printf '%s\n' "$route_delta" | grep -Fq '/api/v1/admin/performance$'; then
+    test "$before" = "$(git rev-parse "$target^")"
+fi
 # 生产工作树可能落后一个仅含只读探针的提交。仅允许该探针及本次发布输入，拒绝累计发布。
 git diff --quiet --no-renames "$before" "$target" -- . \
     ':(exclude).github/workflows/read-capacity.yml' ':(exclude)deploy/catalog-api/check_covers.py' \
@@ -35,6 +40,6 @@ if ! git merge --quiet --ff-only "$target"; then
     exit 1
 fi
 test "$(git rev-parse HEAD)" = "$target"
-echo admin_evidence_release_complete
+echo admin_route_release_complete
 LOCKED
 REMOTE

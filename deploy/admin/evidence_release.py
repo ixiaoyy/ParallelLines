@@ -1,4 +1,4 @@
-"""后台投稿依据：在原 Deploy 的 TLS 锁内只允许一条 GET 规则的增减。"""
+"""后台单路由交接：在原 Deploy 的 TLS 锁内只允许一条已批准 GET 规则的增减。"""
 
 import json
 import os
@@ -13,6 +13,8 @@ import time
 CONFIG = "deploy/nginx/admin.conf"
 RULE = b'    "~^GET:/api/v1/admin/catalog/submissions/[1-9][0-9]{0,18}/evidence$" 1;\n'
 ANCHOR = b"    ~^GET:/api/v1/admin/catalog(?:/submissions(?:/[A-Za-z0-9_-]+/cover)?)?$ 1;\n"
+MONITOR = b"    ~^GET:/api/v1/admin/performance$ 1;\n"
+MONITOR_ANCHOR = b"    ~^GET:/api/v1/admin/(?:system|analytics/overview|badges|users)$ 1;\n"
 INPUTS = {
     CONFIG, ".github/workflows/deploy.yml", "deploy/admin/evidence_release.py",
     "deploy/admin/evidence_release.sh", "deploy/catalog-api/ACCESS.md",
@@ -40,12 +42,19 @@ def pair(target):
     require(re.fullmatch("[a-f0-9]{40}", target), "invalid_revision")
     previous = run("git", "rev-parse", target + "^").decode().strip()
     paths = run("git", "diff", "--name-only", "--no-renames", "-z", previous, target).decode()
-    require(set(paths.rstrip("\0").split("\0")) <= INPUTS, "mixed_release")
+    changed = set(paths.rstrip("\0").split("\0"))
+    require(changed <= INPUTS, "mixed_release")
     before, after = (run("git", "show", rev + ":" + CONFIG) for rev in (previous, target))
-    base, expanded = (before, after) if RULE not in before else (after, before)
-    require(base.count(ANCHOR) == 1 and RULE not in base
-            and expanded == base.replace(ANCHOR, ANCHOR + RULE), "unexpected_admin_rule")
-    return previous, before, after
+    # 哪一行变更决定验收路径；不接受两个端点一起切换或改动周边规则。
+    for rule, anchor in ((RULE, ANCHOR), (MONITOR, MONITOR_ANCHOR)):
+        base, expanded = (before, after) if rule not in before else (after, before)
+        if (base.count(anchor) == 1 and rule not in base
+                and expanded == base.replace(anchor, anchor + rule)):
+            if rule == MONITOR:
+                allowed = {CONFIG, "deploy/admin/evidence_release.py", "deploy/admin/evidence_release.sh"}
+                require(changed <= allowed, "mixed_release")
+            return rule, before, after
+    raise ValueError("unexpected_admin_rule")
 
 
 def select():
@@ -61,10 +70,7 @@ def select():
             target = os.environ["DEPLOY_SHA"]
             previous = run("git", "rev-parse", target + "^").decode().strip()
             if previous == plan["before"] and run("git", "diff", "--name-only", previous, target, "--", CONFIG):
-                # 只识别精确的审核依据规则；其他后台配方仍交给原平台预检拒绝。
-                old = run("git", "show", previous + ":" + CONFIG)
-                new = run("git", "show", target + ":" + CONFIG)
-                require((RULE in old) != (RULE in new), "separate_admin_approval_required")
+                # 仅接收已批准的单行差异，其他后台配方不得借用该通道。
                 pair(target)
                 sys.path.insert(0, str(Path.cwd() / ".github/scripts"))
                 from deploy_artifacts import validate_plan
@@ -113,27 +119,33 @@ def gateway():
     return cid
 
 
-def probe(identifier, *, head=False):
+def probe(path, *, head=False):
     """只发无凭据请求；不带用户令牌，不读取投稿内容，不跟随跳转。"""
     data = run("curl", "-q", "-sS", "--noproxy", "*", "--connect-timeout", "2",
                "--max-time", "5", "--resolve", HOST + ":443:127.0.0.1",
                "-o", "/dev/null", "-D", "-", *(["-I"] if head else []),
-               "https://" + HOST + PREFIX + identifier + "/evidence")
+               "https://" + HOST + path)
     return int(data.splitlines()[0].split()[1]), data.lower()
 
 
-def verify(enabled):
-    """等候旧进程退出；数字 ID 只能触达认证，非数字及非 GET 在边缘拒绝。"""
+def verify(rule, enabled):
+    """等候旧进程退出；只允许目标 GET 触达认证，相邻路径、HEAD 仍在边缘拒绝。"""
+    if rule == MONITOR:
+        path = "/api/v1/admin/performance"
+        invalid = path + "/other"
+    else:
+        path = PREFIX + "1/evidence"
+        invalid = PREFIX + "bad/evidence"
     for attempt in range(8):
-        code, headers = probe("1")
+        code, headers = probe(path)
         if code == (401 if enabled else 404):
             break
         if attempt == 7 or code not in (401, 404):
-            raise ValueError("unexpected_evidence_response")
+            raise ValueError("unexpected_admin_route_response")
         time.sleep(1)
     require(b"cache-control: private, no-store" in headers, "private_cache_missing")
-    require(probe("bad")[0] == 404 and probe("1", head=True)[0] == 404,
-            "unexpected_evidence_exposure")
+    require(probe(invalid)[0] == 404 and probe(path, head=True)[0] == 404,
+            "unexpected_admin_route_exposure")
 
 
 def replace(expected, content):
@@ -154,19 +166,19 @@ def replace(expected, content):
             temp.unlink(missing_ok=True)
 
 
-def activate(cid, data):
+def activate(cid, data, rule):
     """不重建容器。只在原网关看到同一份文件且语法通过后平滑重载。"""
     require(gateway() == cid and run("docker", "exec", cid, "cat", IN_CONTAINER) == data,
             "gateway_file_changed")
     run("docker", "exec", cid, "nginx", "-t")
     run("docker", "exec", cid, "nginx", "-s", "reload")
-    verify(RULE in data)
+    verify(rule, rule in data)
 
 
 def switch(target, *, undo):
     """在工作树快进前完成交接；异常恢复已核验前像，未确定状态不得继续。"""
     require(Path.cwd() == ROOT and os.geteuid() == 0, "wrong_host")
-    _, old, new = pair(target)
+    rule, old, new = pair(target)
     require(run("git", "show", "HEAD:" + CONFIG) == old == Path(CONFIG).read_bytes(),
             "source_recipe_changed")
     cid = gateway()
@@ -177,19 +189,20 @@ def switch(target, *, undo):
     if undo:
         if actual == new:
             replace(new, old)
-        activate(cid, old)
+        activate(cid, old, rule)
         return
     if actual == old:
-        verify(RULE in old)
+        verify(rule, rule in old)
         replace(old, new)
     try:
-        activate(cid, new)
+        activate(cid, new, rule)
     except Exception:
         replace(new, old)
-        activate(cid, old)
+        activate(cid, old, rule)
         print("admin_evidence_previous_restored", flush=True)
         raise
-    print("admin_evidence_verified enabled=" + str(RULE in new), flush=True)
+    route = "performance" if rule == MONITOR else "evidence"
+    print("admin_route_verified route=" + route + " enabled=" + str(rule in new), flush=True)
 
 
 if __name__ == "__main__":
