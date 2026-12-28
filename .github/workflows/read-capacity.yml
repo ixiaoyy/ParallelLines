@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: 仅读取所选项目，目录接入核对不查询数据库或重复取容量数据
+        description: 仅选一种：容量、目录接入或既有投稿封面汇总
         type: choice
-        options: [capacity, catalog]
+        options: [capacity, catalog, covers]
         default: capacity
         required: true
       recipient:
@@ -35,6 +35,7 @@ jobs:
           sparse-checkout: |
             .github/scripts/read_capacity.py
             deploy/catalog-api/check_access.py
+            deploy/catalog-api/check_covers.py
             deploy/nginx/default.conf
             deploy/nginx/games.conf
             deploy/nginx/forum.conf
@@ -63,6 +64,7 @@ jobs:
           }
           printf 'check' | seal > /dev/null
           case "$PROBE" in
+            covers) cp deploy/catalog-api/check_covers.py "$work/probe" ;;
             capacity) cp .github/scripts/read_capacity.py "$work/probe" ;;
             catalog) python3 -I -B deploy/catalog-api/check_access.py pack > "$work/probe" ;;
             *) exit 1 ;;
@@ -78,6 +80,8 @@ jobs:
             < "$work/probe" 2>/dev/null | \
             jq -ces --arg probe "$PROBE" '
               if length == 1 and (.[0] | type == "object" and (
+                ($probe == "covers" and keys == ["approved", "pending"] and
+                  all(.[]; type == "array" and length == 7 and all(.[]; type == "number" and . >= 0))) or
                 ($probe == "capacity" and length == 13 and all(.[]; type == "number")) or
                 ($probe == "catalog" and length == 17 and all(.[];
                   type == "boolean" or type == "number" or
