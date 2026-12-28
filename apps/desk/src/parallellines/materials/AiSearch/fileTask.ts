@@ -18,7 +18,7 @@ const mergeSource = /(?:这|那)?(?:(?:[二两三四五六七八九十多几]|[2
 const singleSource = /(?:这|那)?(?:[一1]?[份个])?pdf(?:文件|文档)?/
 
 /** 仅识别明确的 PDF 任务；问题、工具名称仍按旧入口处理。链接只包含固定地址和数字页码。 */
-function parsePdfTask(input: string) {
+export function parsePdfTask(input: string) {
   const text = input.normalize('NFKC').toLowerCase().trim()
   // 保留书签、画质等普通问法不属于页码提取。
   const selecting = extract.test(text) || (/保留|只留|只要|单独保存/.test(text) && /\d/.test(text) && /第|页/.test(text))
@@ -26,7 +26,7 @@ function parsePdfTask(input: string) {
   if (!text.includes('pdf') || (!merging && !selecting) ||
       /[?？]|如何|怎么|怎样|教程|工具|软件|推荐|能否|能不能|为什么|请问|查询|(?:合并|拆分)方法|吗[。!]*$/.test(text) ||
       /^(?:合并\s*pdf|拆分\s*pdf|pdf\s*(?:合并|拆分))$/.test(text) ||
-      !/^(?:请|帮|从|把|将|提取|抽取|抽出|拆|合|取出|导出|截取|按顺序|这|pdf|拼接|保留|只|仅|单独保存|不要|别|不用|无需)/.test(text)) return null
+      !/^(?:请|帮|先|从|把|将|提取|抽取|抽出|拆|合|取出|导出|截取|按顺序|这|pdf|拼接|保留|只|仅|单独保存|不要|别|不用|无需)/.test(text)) return null
 
   const title = merging ? '合并 PDF' : '拆分 PDF'
   const clarify = (message: string) => ({ tool: 'pdf', kind: 'clarify', title, message } as const)

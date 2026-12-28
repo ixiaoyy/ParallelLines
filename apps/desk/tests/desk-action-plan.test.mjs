@@ -134,6 +134,18 @@ test('只判断缺少附件，不抢答普通问题；执行规则由文件中�
   }
 })
 
+test('先描述文件目标也能进入对话，多步 PDF 不再被旧预填方案抢走', () => {
+  for (const text of ['把这两份 PDF 合并，然后只保留第 2 页', '请把第 2、4–6 页从 PDF 里拆出来',
+    '从 PDF 提取第 1 3 页', '请从PDF提取第1页，然后找出包含延期的段落整理成表格']) {
+    assert.equal(expectsFiles(text), 'pages')
+  }
+  assert.equal(expectsFiles('两表核对后只保留差异'), 'tables')
+  assert.equal(expectsFiles('按编号核对数量，再只保留差异'), 'tables')
+  for (const text of ['怎么提取PDF第1页','请问如何合并PDF','不要合并PDF','别再拆分PDF','推荐合并PDF的工具']) {
+    assert.equal(expectsFiles(text), undefined)
+  }
+})
+
 test('补件保留上一版且不可省略新附件，普通换批不携带旧件', () => {
   assert.equal(expectsFiles('把这些文件合并成一份 PDF'), 'pdf')
   for (const text of ['把这张图片追加到上一版末尾','把附件放在刚才的 PDF 前面','追加到末尾']) {
