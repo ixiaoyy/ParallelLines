@@ -101,6 +101,7 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
   if (!('file' in data)) return { text: data.text || failed, details }
   if (!(data.file instanceof File) || !data.file.size || !(
     (data.file.type === 'application/pdf' && /\.pdf$/i.test(data.file.name)) ||
+    (data.file.type === 'text/plain' && /\.txt$/i.test(data.file.name)) ||
     (data.file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && /\.xlsx$/i.test(data.file.name))
   )) return { text: failed }
   const pages = 'pages' in data && typeof data.pages === 'number' && Number.isSafeInteger(data.pages) && data.pages > 0

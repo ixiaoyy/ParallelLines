@@ -13,12 +13,12 @@ const { outputFiles } = buildSync({
     "export { reapply, previousSteps } from './parallellines/actions/taskRevision'",
     "export { compareProducts } from './parallellines/actions/compareProducts'",
     "export { expectsFiles, continuesPdf } from './parallellines/actions/fileIntent'",
-    "export { fileDecision } from './parallellines/actions/fileInterpretation'",
+    "export { fileDecision, filePrompt } from './parallellines/actions/fileInterpretation'",
     "export { toolShortcuts } from './parallellines/shortcutCatalog'",
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision } = await import(
+const { executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -182,4 +182,29 @@ test('追问可在前次成品中取一项，旧的私人结果不回传模型�
   assert.throws(() => executePlan(plan([['previous', 2]]), next, inputs))
   assert.throws(() => executePlan(plan([['previous', 1, 3]]), next, inputs))
   assert.equal(reapply(user.plan, next, inputs), undefined)
+})
+
+test('按当前材料和可达的结果提供工具，按引用验证计划，不按行业问法分派', () => {
+  const context = {formats:['png'],messages:['用户：只要蓝色'],last:null}
+  const photo = filePrompt(context)
+  assert.doesNotMatch(photo, /collect：|filter：|check：/)
+  assert.match(photo,/pdf：/)
+  const withDocument = {...context,formats:['docx','png']}
+  const prompt = filePrompt(withDocument)
+  assert.match(prompt,/collect：/)
+  assert.match(prompt,/filter：/)
+  assert.doesNotMatch(prompt,/check：/)
+  assert.match(filePrompt({...context,last:'xlsx'}),/check：/)
+  const steps = [
+    {op:'collect',from:['f1']},
+    {op:'filter',from:['s1'],field:'',test:'contains',value:'蓝色'},
+    {op:'export',from:['s2'],as:'txt'},
+    {op:'pdf',from:['f2','s3']}
+  ]
+  const parse = list => fileDecision(JSON.stringify({steps:list}),withDocument)
+  assert.deepEqual(parse(steps),{steps})
+  assert.throws(()=>parse(steps.slice(0,2)))
+  assert.throws(()=>parse([steps[0],{...steps[1],value:'绿色'},...steps.slice(2)]))
+  assert.throws(()=>parse([{...steps[0],from:['f2']},...steps.slice(1)]))
+  assert.throws(()=>parse([...steps.slice(0,3),{op:'pdf',from:['s2']}]))
 })
