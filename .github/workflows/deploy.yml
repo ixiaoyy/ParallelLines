@@ -45,6 +45,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.DEPLOY_SHA }}
+          fetch-depth: 2
       - name: Skip late CI for an older main commit
         id: current
         run: |
@@ -73,26 +74,18 @@ jobs:
           path: ${{ runner.temp }}/parallellines-plan
           github-token: ${{ github.token }}
           run-id: ${{ env.SOURCE_RUN_ID }}
-      - name: Keep a catalog-only candidate outside production
+      - name: Select platform, offline catalog or isolated admin evidence release
         id: target
         if: steps.current.outputs.ready == 'true'
-        run: |
-          set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = workflow_run ] &&
-             jq -e '.catalog_build_only == true' "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" >/dev/null; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Catalog API candidate only; no server access."
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 -I -B deploy/admin/evidence_release.py select
       - name: Prepare manual full-stack scope without a historical artifact
         env:
           VITE_ADMIN_SITE_ENABLED: ${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}
           VITE_UNIFIED_AUTH_ENABLED: ${{ vars.VITE_UNIFIED_AUTH_ENABLED || 'false' }}
         if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
         run: python3 .github/scripts/deploy_artifacts.py plan --platform-only --output "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" --github-output "$GITHUB_OUTPUT"
-      - name: Read the actual component release baseline
-        if: steps.target.outputs.ready == 'true'
+      - name: Read the platform baseline or switch only the approved admin route
+        if: steps.target.outputs.ready == 'true' || steps.target.outputs.evidence == 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -109,6 +102,10 @@ jobs:
           PORT="${DEPLOY_PORT:-22}"
           ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" > "$known_hosts" 2>/dev/null
           test "$(ssh-keygen -lf "$known_hosts" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
+          if [ "${{ steps.target.outputs.evidence }}" = true ]; then
+            bash deploy/admin/evidence_release.sh "$key" "$known_hosts" "$PORT"
+            exit 0
+          fi
           # 手动全栈恢复仍可没有旧主站回执；只确认独立后台是否已登记，不能顺手开站。
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             timeout 90 ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \

@@ -6,7 +6,7 @@
 
 - 沿用目录的 6 个公开操作和 9 个后台操作。独立进程仅经 `/run/parallellines-catalog/api.sock` 接收主站请求，不监听公网端口。限制套接字和父目录访问者；不能把任何前端传入的身份、摘要头原样转发。
 - 主站仍核实会话、账号及权限，向目录传当前请求所需的账号 ID、角色、状态，或按原用途计算的评分、投稿最终摘要。目录仍执行管理员检查。不给目录用户表、会话表、原始令牌、Cookie、IP、JWT 密钥或评分密钥；不能为新进程重算另一套匿名身份。
-- `apps/admin/src/features/catalog/SubmissionEvidence.vue` 请求 `GET /api/v1/admin/catalog/submissions/{id}/evidence`。基线 `0247fd26` 已有后端接口，但 `deploy/nginx/admin.conf` 的后台 GET 白名单没有此项，已有的 `/cover` 不包含它。主站内部接线不等于外部可达。真实切换前须单独确认仅开放数字投稿 ID 的上述 GET，保留管理员校验、仅待审可查和 `private, no-store`；检查无凭据、非管理员、非待审及其他方法仍不可用。该接口只读站内查重依据，不访问投递网址，也不用 AI 原始证据。
+- `apps/admin/src/features/catalog/SubmissionEvidence.vue` 请求 `GET /api/v1/admin/catalog/submissions/{id}/evidence`。后台网关仅放行该路径的 GET，投稿 ID 必须是 1–19 位不带前导零的十进制正整数。后端仍校验有符号 BIGINT 上限、管理员权限和待审状态。按 [单路由交接](../admin/evidence_release.py) 核对旧配置、运行挂载和原入口；响应保留 `private, no-store`；检查无凭据、非管理员、非待审及其他方法仍不可用。该接口只读站内查重依据，不访问投递网址，也不用 AI 原始证据。
 
 ## 数据库
 
