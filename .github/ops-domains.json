@@ -9,6 +9,7 @@
         "static-games.yml",
         "catalog-site.yml",
         "catalog-api.yml",
+        "catalog-account.yml",
         "forum-site.yml",
         "dongjing.yml",
         "parallel-life.yml",
