@@ -66,12 +66,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     outputs:
-      target: ${{ steps.resolve.outputs.sha }}
-      live: ${{ steps.live.outputs.revision }}
       operation: ${{ steps.resolve.outputs.operation }}
       needed: ${{ steps.scope.outputs.needed }}
       # 仅传构建尝试次数；只重跑切换作业时仍引用原构建，不使用切换作业自己的尝试次数。
-      build_attempt: ${{ steps.seal.outputs.build_attempt }}
+      build_attempt: ${{ steps.scope.outputs.attempt }}
       marker: ${{ steps.scope.outputs.marker }}
     env:
       OPERATION: ${{ github.event_name == 'push' && 'deploy-desk' || inputs.operation }}
@@ -144,6 +142,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I -B .github/scripts/plan_desk_release.py "$TARGET_SHA" "$LIVE_SHA" "$AUTOMATIC" >> "$GITHUB_OUTPUT"
+          # 提交号可能被 GitHub 误判为密钥。在用版随本次清单交接，回退也绑定同一前像。
+          printf '%s\n' "$LIVE_SHA" > "$RUNNER_TEMP/desk.live"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           if [ "$OPERATION" = rollback-version ]; then
             [[ "$LIVE_SHA" != disabled && "$EXPECTED_REVISION" != "$TARGET_SHA" ]]
             echo "marker=optional" >> "$GITHUB_OUTPUT"
@@ -204,9 +205,8 @@ jobs:
           digest=$(sha256sum "$RUNNER_TEMP/desk.tar.gz")
           # 标签和归档摘要可能被 GitHub 省略。只把公开构建身份和摘要写入独立清单。
           printf '%s %s %s\n' "$tag" "$REVISION" "${digest%% *}" > "$RUNNER_TEMP/desk.release"
-          echo "build_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: steps.seal.outputs.build_attempt != ''
+        if: steps.scope.outputs.needed == 'true' && env.OPERATION == 'deploy-desk'
         with:
           name: desk-staged-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/desk.tar.gz
@@ -214,10 +214,12 @@ jobs:
           compression-level: 0
           retention-days: 1
       - uses: actions/upload-artifact@v4
-        if: steps.seal.outputs.build_attempt != ''
+        if: steps.scope.outputs.needed == 'true'
         with:
           name: desk-seal-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/desk.release
+          path: |
+            ${{ runner.temp }}/desk.live
+            ${{ runner.temp }}/desk.release
           if-no-files-found: error
           retention-days: 1
 
@@ -260,9 +262,8 @@ jobs:
       cancel-in-progress: false
       queue: max
     env:
-      TARGET_SHA: ${{ needs.prepare.outputs.target }}
+      TARGET_SHA: ${{ inputs.source_revision || github.sha }}
       OPERATION: ${{ needs.prepare.outputs.operation }}
-      EXPECTED: ${{ needs.prepare.outputs.live }}
       ROLLBACK_FROM: ${{ inputs.expected_revision }}
       MARKER_POLICY: ${{ needs.prepare.outputs.marker }}
       BUILD_ATTEMPT: ${{ needs.prepare.outputs.build_attempt }}
@@ -277,7 +278,7 @@ jobs:
           name: desk-staged-${{ github.run_id }}-${{ needs.prepare.outputs.build_attempt }}
           path: ${{ runner.temp }}
       - uses: actions/download-artifact@v4
-        if: env.OPERATION == 'deploy-desk'
+        if: env.OPERATION != 'rollback-desk'
         with:
           name: desk-seal-${{ github.run_id }}-${{ needs.prepare.outputs.build_attempt }}
           path: ${{ runner.temp }}/desk-seal
@@ -294,6 +295,7 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
+          EXPECTED=$(cat "$RUNNER_TEMP/desk-seal/desk.live")
           STAGED=
           ARCHIVE_SHA=
           if [ "$OPERATION" = deploy-desk ]; then
