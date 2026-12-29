@@ -4,7 +4,7 @@ import { isFieldPath, readLayout } from './jsonLayout'
 import type { Finding } from './actionPlan'
 import { shortcutUrl, toolboxUrl } from '../shortcutCatalog'
 import type { Interpretation, FileContext } from './fileInterpretation'
-import { readSheetRecipe, type SheetRecipe } from '../my-tools/sheetRecipe'
+import { readFileRecipe, type FileRecipe } from '../my-tools/sheetRecipe'
 
 const handshake = 'pingx-file-center:v1'
 const origin = new URL(toolboxUrl).origin
@@ -15,7 +15,7 @@ type FileAnswer = {
   items?:Finding[]
   photos?: PhotoOutput[]
   reissued?: boolean
-  recipe?: SheetRecipe
+  recipe?: FileRecipe
   pending?: unknown
   text: string; file?:File; pages?:number; details?:string[]; plan?: Interpretation; review?: FileContext
 }
@@ -156,8 +156,11 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
   if ('photos' in data && !photos) return {text:failed}
   const pages = 'pages' in data && typeof data.pages === 'number' && Number.isSafeInteger(data.pages) && data.pages > 0
     ? data.pages : undefined
-  // 只接收已完成 Excel 成品对应的 v1 规则；调用方另行确认后才会写入本机。
-  const recipe = 'recipe' in data && /\.xlsx$/i.test(data.file.name) ? readSheetRecipe(data.recipe) : null
+  // 只接收与本次输入和最终交付类型一致的规则；调用方另行确认后才会写入本机。
+  const received='recipe' in data ? readFileRecipe(data.recipe) : null
+  const recipe=received?.type==='pingx-json-export-v1'
+    ? files.length===1 && format(files[0])==='json' && format(data.file)===received.as ? received : null
+    : /\.xlsx$/i.test(data.file.name) ? received : null
   // 重发只复用这个对话自己的原成品，不接受对端替换已保存的规则或原计划。
   if ('reissued' in data && data.reissued === true && message.last && /\.xlsx$/i.test(message.last.name) && !message.decision) {
     return {text:data.text,file:message.last,plan:message.previous,reissued:true}

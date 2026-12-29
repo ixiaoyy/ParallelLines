@@ -68,6 +68,8 @@ export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheet
     // 只有匹配依据时先等两份材料，由中心接着追问对照项；不能把半句指令发给普通问答。
     if (/^(?:请)?(?:帮我|给我|帮忙)?(?:按照?|用|根据|以).+(?:核对|比对|对比|比较)(?:一下)?[。!]*$/.test(text)) return 'tables'
     if (/json/.test(text) && /核对|比对|对比|对账/.test(text)) return 'tables'
+    // 明确从 JSON 导出文本时先等文件；已有正文、咨询和请求生成脚本仍走原路径。
+    if (!/[\r\n]/.test(value) && /json.*(?:导出|另存|转换?|生成|整理)(?:为|成|到)?(?:一份|一个)?(?:txt(?![a-z])|文本文件)/.test(text)) return 'sheets'
     if (/json/.test(text) && /excel|xlsx|表格|提取|抽取|整理成表|月报|按月/.test(text)) return 'sheets'
     // 用户只说了目标格式时也先等附件。不把提取请求当成无需材料的普通模型问答。
     if (/(?:导出|转换?|另存|整理|提取|抽取)(?:为|成|到)?(?:一份|一个)?(?:excel|xlsx)/.test(text) &&

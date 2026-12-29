@@ -1,6 +1,6 @@
 import { prepareProduct, pdfContinuation, listPdf, usesPublishedFile } from './wordProduct'
 import { executeStages, nextBatch, repeatsTask, type Work, type Replay } from './resultReplay'
-import { batchTurn } from './batchRevision'
+import { batchTurn, hasRevision, recordTurn } from './batchRevision'
 import { listIntent, listMessages, listQuery } from './listQuery'
 import { isResultAction, prepareResult, readResultPlan } from './resultPlan'
 import { folderText } from './folderSource'
@@ -11,7 +11,7 @@ import dayjs from 'dayjs'
 import { useStore } from '@/store'
 import { cloudSyncState } from '../cloudSync'
 import { aiOwner, deskAccess } from '../deskAccess'
-import type { SheetRecipe } from '../my-tools/sheetRecipe'
+import type { FileRecipe } from '../my-tools/sheetRecipe'
 import { addMyTool, currentToolOwner } from '../my-tools/workflowStorage'
 import { loadPublicSearchCatalog, publicSearchCatalog } from '../publicShortcutCatalog'
 import { bookmarkChoices } from '../components/smart-collection/collectionSources'
@@ -47,7 +47,8 @@ export function useConversation(owner: string, close: () => void) {
   const { projects, tools } = publicSearchCatalog
   const history: string[] = []
   const fileHistory: string[] = []
-  const versions = fileVersions<Interpretation,SheetRecipe>()
+  const fileBatch:{upcoming?:string}={}
+  const versions = fileVersions<Interpretation,FileRecipe>()
   let files: File[] = []
   let previous: Execution | undefined
   // 文件派生的清单与独立问答分开；列名来自用户本次要求，不从原件或成品反向填入提示词。
@@ -55,7 +56,7 @@ export function useConversation(owner: string, close: () => void) {
   let afterSheet:Replay|undefined
   let awaitingRepeat:Replay|undefined
   let filePlan: Interpretation | undefined
-  let savable: SheetRecipe | undefined
+  let savable: FileRecipe | undefined
   let naming = false
   let pendingMerge: unknown
   let publication:File|undefined
@@ -73,6 +74,7 @@ export function useConversation(owner: string, close: () => void) {
   const busy=computed(()=>working.value || todos.saving.value || ai.pending.value || handoff.opening.value)
   function stop() {
     afterSheet=awaitingRepeat=undefined
+    fileBatch.upcoming=undefined
     handoff.stop()
     controller?.abort()
     ai.stop()
@@ -134,7 +136,9 @@ export function useConversation(owner: string, close: () => void) {
         add({scope:context,text:'可以使用一次你的模型额度吗？只发送下方要求、文件类型和字段结构，不发送文件名、原件或记录值。'})
         return
       }
-      say('我需要进一步理解这次要求。可以使用一次你的模型额度吗？只发送对话要求和文件类型，不发送文件内容。')
+      // 局部改写也应让本人核实沿用了哪些要求，即使本批不包含 JSON 结构。
+      add({scope:hasRevision(context.messages)?context:undefined,
+        text:'我需要进一步理解这次要求。可以使用一次你的模型额度吗？只发送对话要求和文件类型，不发送文件内容。'})
       return
     }
     if (result.file) {
@@ -160,14 +164,22 @@ export function useConversation(owner: string, close: () => void) {
   /** 保存请求只针对当前成品。确认前后都核实归属，不把规则名称、表头或回答交给模型。 */
   function offerSave(name: string) {
     const recipe = savable
-    if (!recipe) return say('当前字段名或映射超出可保存的规则范围，成品仍可下载。')
+    if (!recipe) return say(files.some(file=>/\.json$/i.test(file.name))
+      ? '这次处理不能完整保存为规则，已保留成品。' : '当前字段名或映射超出可保存的规则范围，成品仍可下载。')
     if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name)) return say('请检查工具名称或规则格式。')
-    const fields = recipe.slots.map((slot, i) => '第 ' + (i + 1) + ' 份：' +
-      slot.from.map((field,j) => field === slot.to[j] ? field : field + ' → ' + slot.to[j]).join('、'))
-    const key = recipe.key ? '按「' + recipe.key + '」去重' : '不去重'
-    const trim = recipe.trim ? '去掉首尾空格' : '保留空格'
-    add({text:'把「' + name + '」保存到本机？' + key + '，' + trim +
-      '。只保存字段和规则，新冲突会重新询问。', details:fields})
+    if (recipe.type==='pingx-json-export-v1') {
+      if (!owner.startsWith('account:')) return say('请先登录并确认当前账号，再保存这条规则。')
+      add({text:'把「'+name+'」保存到本机？只保存记录层级、字段映射、列序和导出格式，不保存原件或数据行。',
+        details:['JSON → '+(recipe.as==='xlsx'?'Excel':'TXT')+' · '+recipe.each,
+          ...recipe.columns.map(([path,title])=>path+' → '+title)]})
+    } else {
+      const fields = recipe.slots.map((slot, i) => '第 ' + (i + 1) + ' 份：' +
+        slot.from.map((field,j) => field === slot.to[j] ? field : field + ' → ' + slot.to[j]).join('、'))
+      const key = recipe.key ? '按「' + recipe.key + '」去重' : '不去重'
+      const trim = recipe.trim ? '去掉首尾空格' : '保留空格'
+      add({text:'把「' + name + '」保存到本机？' + key + '，' + trim +
+        '。只保存字段和规则，新冲突会重新询问。', details:fields})
+    }
     permission = () => {
       if (!owned() || savable !== recipe) return
       try {
@@ -414,6 +426,7 @@ export function useConversation(owner: string, close: () => void) {
       const restored = !incoming.length && versions.restore(text)
       if (restored) {
         naming = false
+        fileBatch.upcoming=undefined
         if (!restored.item) return say(restored.text)
         const item = restored.item
         afterSheet=awaitingRepeat=resultWork=undefined
@@ -433,6 +446,25 @@ export function useConversation(owner: string, close: () => void) {
         }
         return
       }
+      // 普通文件的下一批先等待原件。只将旧计划交给本机执行器，不能把上批结果当作新附件。
+      if (!resultWork && !pendingMerge && !needFiles && !follow && !publication && lastResult && filePlan && 'steps' in filePlan) {
+        const turn=recordTurn(fileBatch,filePlan,files,incoming,text,fileHistory)
+        if (turn && 'wait' in turn) return say('把要处理的文件发来吧。')
+        if (turn && 'cancel' in turn) return say('已取消。')
+        if (turn && 'ask' in turn) {
+          files=incoming
+          lastResult=filePlan=savable=undefined
+          fileHistory.length=0
+          return say('你想怎么处理这些文件？')
+        }
+        if (turn && turn.reuse) {
+          files=incoming
+          lastResult=savable=undefined
+          fileHistory.splice(0,fileHistory.length,...turn.messages)
+          return await perform(turn.goal,active.signal)
+        }
+        if (turn) text=turn.goal
+      } else fileBatch.upcoming=undefined
       // 在改当前清单之前识别明确指向下一批的要求。只等附件，不读取旧文件、不提前申请额度。
       if (!pendingMerge && !awaitingRepeat && !resultWork?.asking && !resultWork?.resume &&
           !resultWork?.listTrail && resultWork?.stages.length) {
@@ -487,6 +519,8 @@ export function useConversation(owner: string, close: () => void) {
       const supplyingName = naming && !incoming.length
       naming = false
       if (supplyingName && declined) return say('已取消。')
+      if (!savable && !incoming.length && lastResult && files.some(file=>/\.json$/i.test(file.name)) &&
+          /^(?:请)?保存(?:这次|这套|本次)?规则[。!！]*$/.test(text)) return offerSave('')
       if (savable && !incoming.length && /^(?:请)?保存(?:这次|这套|本次)?(?:合并)?规则[。!！]?$/.test(text)) {
         naming = true
         return say('这条规则叫什么名字？')

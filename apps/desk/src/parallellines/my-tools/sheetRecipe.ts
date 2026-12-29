@@ -1,3 +1,5 @@
+import { isFieldPath } from '../actions/jsonLayout'
+
 /** 两站固定的 v1 规则合同。字段名是配置，不接收文件名、单元格、输出或任意执行描述。 */
 export type SheetRecipe = {
   type: 'pingx-excel-merge-v1';
@@ -34,4 +36,37 @@ export function readSheetRecipe(value: unknown): SheetRecipe | null {
     conflict: data.conflict as SheetRecipe['conflict']
   };
   return new TextEncoder().encode(JSON.stringify(recipe)).length <= 144 * 1024 ? recipe : null;
+}
+
+export type JsonRecipe={
+  type:'pingx-json-export-v1'
+  each:string
+  columns:[string,string][]
+  as:'xlsx'|'txt'
+}
+export type FileRecipe=SheetRecipe|JsonRecipe
+
+/** 新规则只含本机解析出的记录层级和有序映射。不接收行下标、额外属性、操作脚本或筛选值。 */
+export function readFileRecipe(value:unknown):FileRecipe|null {
+  if (!value || typeof value!=='object' || !('type' in value) || value.type!=='pingx-json-export-v1')
+    return readSheetRecipe(value)
+  if (Object.keys(value).length!==4 || !('each' in value) || !('as' in value) || !('columns' in value)) return null
+  const {each,columns,as}=value
+  if (!isFieldPath(each) || each!=='$' && !each.endsWith('[]') || (as!=='xlsx' && as!=='txt') ||
+      !Array.isArray(columns) || !columns.length || columns.length>100 || Object.keys(columns).length!==columns.length) return null
+  const result:JsonRecipe={type:'pingx-json-export-v1',each,columns:[],as}
+  const paths=new Set<string>(), labels=new Set<string>()
+  for (const pair of columns) {
+    if (!Array.isArray(pair) || pair.length!==2 || Object.keys(pair).length!==2) return null
+    const [path,label]=pair
+    if (!isFieldPath(path) || typeof label!=='string' || !label || label!==label.trim() || label.length>160 ||
+        /[\x00-\x1f\x7f]|\d{7}|https?:\/\/|@/i.test(label) || paths.has(path) || labels.has(label)) return null
+    // 只能选择当前记录或它的祖先字段，兄弟数组没有可用的行对应关系。
+    const array=path.lastIndexOf('[]')
+    if (array>=0 && !each.startsWith(path.slice(0,array+2))) return null
+    paths.add(path)
+    labels.add(label)
+    result.columns.push([path,label])
+  }
+  return result
 }

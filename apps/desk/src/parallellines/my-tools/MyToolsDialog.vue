@@ -15,13 +15,14 @@
     <p v-if="!owner" role="status">当前账号未确认，暂不打开私人工具。</p>
     <template v-else>
       <p>{{ owner === 'guest' ? '访客' : '当前账号' }} · 本机保存。每次重跑都重新选文件，先预览，再手动导出。</p>
-      <p v-if="!items.length && !invalid">还没有保存的表格规则。完成表格合并后，可在工作台对话里说「保存规则为」并写上名称，或在文件处理中心保存。</p>
+      <p v-if="!items.length && !invalid">还没有保存的文件规则。完成 JSON 提取或表格合并后，可在工作台对话里说「保存规则为」并写上名称，或在文件处理中心保存。</p>
       <p v-if="invalid" role="status">有 {{ invalid }} 条规则当前版本无法读取，未打开或删除它们。</p>
       <ol v-if="items.length" class="recipes">
         <li v-for="tool in items" :key="tool.id">
           <div class="tool-info">
             <h3>{{ tool.name }}</h3>
-            <p class="minor">Excel／CSV · {{ tool.recipe.slots.length }} 个文件槽位 · {{ tool.recipe.key ? '按「' + tool.recipe.key + '」去重' : '不去重' }}</p>
+            <p v-if="tool.recipe.type==='pingx-json-export-v1'" class="minor">JSON → {{ tool.recipe.as==='xlsx' ? 'Excel' : 'TXT' }} · {{ tool.recipe.columns.length }} 列</p>
+            <p v-else class="minor">Excel／CSV · {{ tool.recipe.slots.length }} 个文件槽位 · {{ tool.recipe.key ? '按「' + tool.recipe.key + '」去重' : '不去重' }}</p>
           </div>
           <div class="actions">
             <button type="button" class="primary" :aria-label="'重跑 ' + tool.name" :disabled="!!launching"
