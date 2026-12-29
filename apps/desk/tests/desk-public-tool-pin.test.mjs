@@ -3,14 +3,15 @@ import test from 'node:test'
 import { appendDeskBookmark, pinPublicTool, publicToolPinStatus, resolvePublicToolPin } from '../src/parallellines/publicToolPin.ts'
 
 const origin = 'https://pingxingxian.space/'
-const toolUrl = 'https://tools.pingxingxian.space/office/excel-merge'
+const toolUrl = 'https://tools.pingxingxian.space/?view=files'
 const parse = suffix => resolvePublicToolPin(new URL(origin + suffix))
 const request = parse('?pin-tool=excel-merge').request
 const widget = (...bookmark) => ({ i: 'main-bookmarks', material: 'Bookmark', position: 1, componentSetting: { bookmark } })
 
 test('only a single exact allowlisted slug can select a fixed name and URL', () => {
+  assert.deepEqual(parse('?pin-tool=file-center').request, request)
   assert.deepEqual(parse('?pin-tool=excel-merge&pin_url=https://example.test&view=small#card'), {
-    request: { title: 'Excel 按表头合并', url: toolUrl, icon: '表', color: '#15803d' },
+    request: { title: '文件处理中心', url: toolUrl, icon: '文', color: '#2763e9' },
     address: '/?view=small#card',
   })
   assert.equal(parse('?pin_title=legacy&pin_url=https://example.test'), null)
@@ -26,8 +27,8 @@ test('adds to existing bookmarks through the same immutable edit format and neve
   assert.equal(first.componentSetting.bookmark.length, 1)
   assert.equal(pinPublicTool(store, request, () => 'test'), 'added')
   assert.deepEqual(store.list[0].componentSetting.bookmark[1], {
-    id: 'pin-test', title: 'Excel 按表头合并', url: toolUrl, iconType: 'text',
-    iconText: '表', bgColor: '#15803d', iconPath: '#ffffff', type: 'icon',
+    id: 'pin-test', title: '文件处理中心', url: toolUrl, iconType: 'text',
+    iconText: '文', bgColor: '#2763e9', iconPath: '#ffffff', type: 'icon',
   })
   assert.equal(pinPublicTool(store, request, () => assert.fail('duplicate must not allocate')), 'duplicate')
   assert.equal(publicToolPinStatus({ list: [], affix: [] }, request), 'missing')
@@ -37,10 +38,14 @@ test('adds to existing bookmarks through the same immutable edit format and neve
 
 test('detects duplicate in nested folders or affixed bookmarks, independent of title, tracking or fragment', () => {
   const folder = { type: 'folder', children: [
-    { type: 'folder', children: [{ type: 'icon', title: '我的名称', url: toolUrl + '/?source=bookmark#top' }] },
+    { type: 'folder', children: [{ type: 'icon', title: '我的名称', url: toolUrl + '&source=bookmark#top' }] },
   ] }
   folder.children.push(folder)
   assert.equal(publicToolPinStatus({ list: [widget()], affix: [widget(folder)] }, request), 'duplicate')
+  const check = url => publicToolPinStatus({list:[widget({url:'https://tools.pingxingxian.space/'+url})],affix:[]},request)
+  assert.equal(check('office/excel-merge/?tracking=1'),'duplicate')
+  assert.equal(check(''),'ready')
+  assert.equal(check('?view=catalog'),'ready')
   assert.equal(publicToolPinStatus({ list: [widget({ url: toolUrl + '-another' })], affix: [] }, request), 'ready')
 })
 

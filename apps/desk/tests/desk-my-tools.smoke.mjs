@@ -17,14 +17,13 @@ const denied=[]
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'}
 const browser=await chromium.launch(process.env.DESK_BROWSER_EXE?{executablePath:process.env.DESK_BROWSER_EXE}:{channel:'chrome'})
 const btn=(page,name)=>page.getByRole('button',{name,exact:true})
-const combo=(page,name)=>page.getByRole('combobox',{name,exact:true})
 const csv=(name,lines)=>({name,mimeType:'text/csv',buffer:Buffer.from(lines.join('\n'),'utf8')})
 const filename='上一批私有文件名.csv'
 const workflow='每周订单清洗'
 const rootKey='pl-desk-private-tool-v1:'
 
 async function result(page) {
-  const [download]=await Promise.all([page.waitForEvent('download'),btn(page,'下载合并后的 Excel').click()])
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('.fc-download').click()])
   const workbook=read(await readFile(await download.path()))
   return utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]],{header:1,defval:null})
 }
@@ -58,23 +57,23 @@ try {
 
   const origin=await ctx.newPage()
   await origin.goto(toolbox+'/office/excel-merge')
-  const pick=page=>page.getByTestId('excel-merge-files')
-  const merge=page=>btn(page,'按表头合并')
+  await origin.waitForURL(toolbox+'/?view=files')
+  const pick=page=>page.locator('.file-center input[type=file]')
+  const draft=origin.getByRole('textbox',{name:'消息'})
+  assert.equal(await draft.inputValue(),'按表头合并')
   const exported=btn(origin,'保存为我的工具')
   await pick(origin).setInputFiles([
     csv(filename,['客户编号,金额,摘要',' A1,100,不能进入规则的样本','B2,200,保留项']),
     csv('上一批第二张.csv',['工号,金额,摘要','A1 ,500,上一批冲突值'])
   ])
-  await merge(origin).click()
-  await origin.getByText('核对列映射',{exact:true}).click()
-  await origin.getByRole('combobox',{name:'来源文件',exact:true}).selectOption({label:'上一批第二张.csv'})
-  await combo(origin,'输出列: 工号').selectOption('客户编号')
-  await combo(origin,'去重依据').selectOption({label:'客户编号'})
-  await origin.getByRole('checkbox',{name:'去掉文本首尾空格'}).check()
-  await combo(origin,'去重列相同、其他内容不同时').selectOption('last')
-  assert.equal(await exported.count(),0,'A preview is not a successful export')
+  await draft.fill('按表头合并，第2份的工号对应客户编号，去掉文本首尾空格，按客户编号去重')
+  await btn(origin,'发送').click()
+  await origin.getByText(/组「客户编号」相同/).waitFor()
+  assert.equal(await exported.count(),0,'A conflict is not a successful export')
+  await draft.fill('保留最后一条')
+  await btn(origin,'发送').click()
   const previous=await result(origin)
-  assert.deepEqual(previous,[['客户编号','金额','摘要','来源文件'],['B2','200','保留项',filename],['A1','500','上一批冲突值','上一批第二张.csv']])
+  assert.deepEqual(previous,[['客户编号','金额','摘要'],['B2','200','保留项'],['A1','500','上一批冲突值']])
   await exported.waitFor()
   const [workbench]=await Promise.all([ctx.waitForEvent('page'),exported.click()])
   assert.equal(workbench.url(),desk+'/desk/#save-sheet-recipe-v1')
@@ -89,13 +88,13 @@ try {
   await review.getByText(/已保存。下次从/).waitFor()
   await origin.getByText(/已保存。下次从工作台/).waitFor()
   const [key]=await savedKeys(workbench)
-  const raw=await workbench.evaluate(key=>localStorage.getItem(key),key)
+  let raw=await workbench.evaluate(key=>localStorage.getItem(key),key)
   const stored=JSON.parse(raw)
   assert.deepEqual(Object.keys(stored).sort(),['id','name','created','recipe'].sort())
   assert.deepEqual(Object.keys(stored.recipe).sort(),['type','slots','key','trim','conflict'].sort())
   assert.deepEqual(stored.recipe.slots[1],{from:['工号','金额','摘要'],to:['客户编号','金额','摘要']})
   assert.equal(stored.recipe.trim,true)
-  assert.equal(stored.recipe.conflict,'last')
+  assert.equal(stored.recipe.conflict,'ask')
   assert.doesNotMatch(raw,/上一批|上一批冲突值|不能进入规则的样本/)
 
   await btn(review,'关闭').click()
@@ -105,6 +104,12 @@ try {
   }
   await openLibrary()
   const library=workbench.getByRole('dialog',{name:'我的工具'})
+  // 兼容旧版本存下的末行策略，换批仍必须重新询问。
+  stored.recipe.conflict='last'
+  raw=JSON.stringify(stored)
+  await workbench.evaluate(([key,raw])=>localStorage.setItem(key,raw),[key,raw])
+  await workbench.reload()
+  await openLibrary()
   const [rerun]=await Promise.all([ctx.waitForEvent('page'),btn(library,'重跑 '+workflow).click()])
   await rerun.waitForURL(toolbox+'/?view=files#desk-sheet-recipe-v1')
   await rerun.getByText(/我的工具：每周订单清洗/).waitFor()

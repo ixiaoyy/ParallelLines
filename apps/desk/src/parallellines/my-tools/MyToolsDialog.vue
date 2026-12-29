@@ -35,7 +35,6 @@
           </div>
         </li>
       </ol>
-      <a href="https://tools.pingxingxian.space/office/excel-merge" target="_blank" rel="noopener noreferrer">打开 Excel 合并与清洗 ↗</a>
     </template>
     <p v-if="message" role="status">{{ message }}</p>
   </dialog>

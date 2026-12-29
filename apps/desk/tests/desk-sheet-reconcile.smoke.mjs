@@ -79,7 +79,7 @@ try {
   watch(tool)
   await tool.waitForURL(host + '/?view=files')
   assert.equal(await tool.getByRole('textbox', {name:'消息'}).inputValue(), '')
-  // 旧核对、PDF 收藏只在展示层合并；不改写原存储，也不迁移仍在使用的合并规则。
+  // 旧核对、PDF、表格收藏只在展示层合并，不改写原存储。
   const favorites = 'office/sheet-reconcile,pdf/split-pdf,office/excel-merge'
   await tool.evaluate(value => localStorage.setItem('bookmarkedTools', value), favorites)
   await tool.getByRole('link',{name:'我的收藏'}).click()
@@ -88,8 +88,8 @@ try {
   assert.equal(await center.count(),1)
   assert.equal(await tool.locator('main a[href="/office/sheet-reconcile"]').count(),0)
   const merge = tool.getByRole('link',{name:'Excel 按表头合并',exact:true})
-  assert.equal(await merge.count(),1)
-  assert.equal(await merge.getAttribute('href'),'/office/excel-merge')
+  assert.equal(await merge.count(),0)
+  assert.equal(await tool.locator('main a[href="/office/excel-merge"]').count(),0)
   assert.equal(await tool.evaluate(()=>localStorage.getItem('bookmarkedTools')),favorites)
   await button(templates, '关闭').click()
   const card = page.locator('.grid-item-AiSearch').first()
