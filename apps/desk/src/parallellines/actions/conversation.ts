@@ -3,6 +3,7 @@ import { executeStages, nextBatch, repeatsTask, type Work, type Replay } from '.
 import { batchTurn } from './batchRevision'
 import { listIntent, listMessages, listQuery } from './listQuery'
 import { isResultAction, prepareResult, readResultPlan } from './resultPlan'
+import { folderText } from './folderSource'
 import { useFileHandoff } from './fileHandoff'
 import { imageRepair } from './imageRepair'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
@@ -378,7 +379,7 @@ export function useConversation(owner: string, close: () => void) {
 
   /** 同一时刻只处理一条用户消息；明确的同意只对最后一次待确认动作生效，其他回答按新要求处理。 */
   async function send(text: string, incoming: File[] = []) {
-    text = text.trim()
+    text = folderText(text.trim(),incoming.length?incoming:files)
     if ((!text && !incoming.length) || busy.value || !owned()) return
     const active = new AbortController()
     controller = active
@@ -560,5 +561,14 @@ export function useConversation(owner: string, close: () => void) {
       }
     }
   }
-  return { turns, busy, send, stop, dispose, owned, openCenter:handoff.open, held: ai.held, reviewed: ai.reviewed, saving: todos.saving }
+  /** 先说要求再选文件夹：只有已核对的目录草稿可接管待补附件请求。 */
+  function folderGoal(accept=false) {
+    const pending=needFiles
+    if (accept && pending) {
+      needFiles=''
+      fileHistory.length=0
+    }
+    return pending
+  }
+  return { turns, busy, send, stop, dispose, owned, folderGoal, openCenter:handoff.open, held: ai.held, reviewed: ai.reviewed, saving: todos.saving }
 }

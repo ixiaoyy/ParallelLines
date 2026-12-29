@@ -23,7 +23,7 @@
         <ChatDownload v-if="turn.attachment" :file="turn.attachment" @click="allowDownload" />
         <button v-if="turn.transferable && turn.attachment" type="button" class="continue-file"
           :disabled="busy" :aria-label="'在文件处理中心继续第 '+turn.attachment.version+' 版'"
-          title="带入本批原件、要求和这版之前的关联成品" @click="openCenter(turn.attachment)">
+          title="带入本批原件、已选来源、要求和这版之前的关联成品" @click="openCenter(turn.attachment)">
           在文件处理中心继续
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
         </button>
@@ -33,15 +33,20 @@
     <div v-if="held && !busy" class="held">
       <button type="button" @click="reviewed">已核对钱包，允许新请求</button>
     </div>
+    <FolderPicker v-if="folder" :open="folder" @added="addFolder" @close="folder = undefined" />
+    <p v-if="folderNotice" class="held" role="alert">{{ folderNotice }}</p>
     <form @submit.prevent="submit">
       <div v-if="uploads.length" class="uploads">
-        <ChatFiles :files="uploads" draft @remove="i => uploads = uploads.filter((_, n) => n !== i)" />
+        <ChatFiles :files="uploads" draft :movable="!!ruleState" @move="move" @remove="i => uploads = uploads.filter((_, n) => n !== i)" />
       </div>
       <div class="composer">
         <label class="icon clip" title="添加文件">
           <svg viewBox="0 0 24 24"><path d="m20 11-8.5 8.5a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.5-7.5" /></svg>
           <input multiple type="file" aria-label="添加对话附件" :disabled="busy" @change="attach">
         </label>
+        <button type="button" class="icon" title="选择文件夹" aria-label="选择文件夹" :disabled="busy || checking" @click="openFolder(draft || folderGoal(), ruleState)">
+          <svg viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+        </button>
         <textarea ref="editor" v-model="draft" rows="1" aria-label="消息" :disabled="busy"
           :placeholder="turns.length ? '继续提问或添加文件' : '描述你想要的结果'"
           @input="resize" @keydown.enter="enter" @paste="paste" />
@@ -64,14 +69,33 @@ import ActionResult from './ActionResult.vue'
 import ChatFiles from './ChatFiles.vue'
 import ChatDownload from './ChatDownload.vue'
 import { useConversation } from './conversation'
+import { useFolderSource } from './useFolderSource'
+import { verifySources,batchLimit,type Added } from './folderSource'
+import FolderPicker from './FolderPicker.vue'
 
 const brand = import.meta.env.BASE_URL + 'desk-brand-app-192.png'
-const props = defineProps<{ owner: string; initial: string; files: File[]; send: boolean }>()
+const props = defineProps<{ owner: string; initial: string; rule?: string; files: File[]; send: boolean }>()
 const emit = defineEmits<{ (event: 'close'): void }>()
 const dialog = ref<HTMLDialogElement>(), body = ref<HTMLElement>(), editor = ref<HTMLTextAreaElement>()
 const draft = ref(props.initial), uploads = shallowRef(props.files), limits = ref<Record<number, number>>({})
-const { turns, busy, send, stop, dispose, owned, openCenter, held, reviewed, saving } = useConversation(props.owner, dismiss)
+const { turns, busy, send, stop, dispose, owned, folderGoal, openCenter, held, reviewed, saving } = useConversation(props.owner, dismiss)
 
+const {folder,openFolder}=useFolderSource()
+const ruleState=ref(props.rule??''), folderNotice=ref(''),checking=ref(false)
+function addFolder(result:Added) {
+  if (!owned() || busy.value || folder.value?.draft!==(draft.value||folderGoal())) return
+  if (!draft.value) folderGoal(true)
+  ruleState.value=result.rule
+  draft.value=result.goal
+  uploads.value=uploads.value.concat(result.files)
+  folderNotice.value=''
+  void nextTick(resize)
+}
+function move(i:number,delta:number) {
+  const list=uploads.value.slice()
+  list.splice(i+delta,0,...list.splice(i,1))
+  uploads.value=list
+}
 function dismiss() {
   dialog.value?.close()
   emit('close')
@@ -93,6 +117,24 @@ async function submit() {
   if (!owned()) return close()
   if (busy.value || (!draft.value.trim() && !uploads.value.length)) return
   const text = draft.value, files = uploads.value
+  if (checking.value||folder.value) return
+  const verification=verifySources(files)
+  if (verification) {
+    const limit=batchLimit(files,text)
+    if (limit) {
+      folderNotice.value='单批上限：'+limit+' · 请缩小范围或分批选择'
+      return
+    }
+    checking.value=true
+    const issue=await verification
+    checking.value=false
+    if (!owned()||busy.value||files!==uploads.value||text!==draft.value||folder.value) return
+    if (issue) {
+      folderNotice.value=(issue.reason==='denied'?'无法继续访问这个文件夹，请重新选择。':'部分文件已发生变化，请重新核对本次处理的文件。')+' '+issue.path
+      return
+    }
+  }
+  folderNotice.value=''
   draft.value = ''
   uploads.value = []
   void nextTick(resize)

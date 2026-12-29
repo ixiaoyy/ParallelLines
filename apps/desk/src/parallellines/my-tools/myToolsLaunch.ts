@@ -22,7 +22,7 @@ export function launchFileWindow(kind:'recipe'|'task',read:()=>object|null,resul
   try { handle=window.open(url,'_blank') } catch { return null }
   const popup=handle
   if (!popup) return null
-  let open=true,sent=false
+  let open=true,sent=false,supportsSources=false
   let port:MessagePort|undefined
   function finish(ok:boolean) {
     if(!open) return
@@ -37,11 +37,13 @@ export function launchFileWindow(kind:'recipe'|'task',read:()=>object|null,resul
     result(ok,sent)
   }
   function connect(event:MessageEvent) {
-    if(!open || port || event.origin!==toolsOrigin || event.source!==popup ||
-       event.data!==ready || event.ports.length!==1) return
+    if(!open || port || event.origin!==toolsOrigin || event.source!==popup) return
+    if (!recipe && event.data==='pingx-file-sources-v1') { supportsSources=true;return }
+    if (event.data!==ready || event.ports.length!==1) return
     port=event.ports[0]
     const snapshot=read()
-    if(!snapshot){finish(false);return}
+    // 带目录来源的任务不能交给不认识来源编号的旧页面。
+    if(!snapshot||!recipe && 'sources' in snapshot && !supportsSources){finish(false);return}
     port.onmessage=({data})=>{
       if (data==='received') finish(true)
       if (data==='close') finish(false)
