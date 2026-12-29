@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: 仅选一种：容量、目录接入或既有投稿封面汇总
+        description: 仅选一种：容量、目录接入、既有投稿封面汇总或私有上传卷
         type: choice
-        options: [capacity, catalog, covers]
+        options: [capacity, catalog, covers, uploads]
         default: capacity
         required: true
       recipient:
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   summary:
-    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.probe != 'uploads' || github.actor == github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -36,6 +36,7 @@ jobs:
             .github/scripts/read_capacity.py
             deploy/catalog-api/check_access.py
             deploy/catalog-api/check_covers.py
+            deploy/catalog-api/check_uploads.py
             deploy/nginx/default.conf
             deploy/nginx/games.conf
             deploy/nginx/forum.conf
@@ -64,6 +65,7 @@ jobs:
           }
           printf 'check' | seal > /dev/null
           case "$PROBE" in
+            uploads) python3 -I -B deploy/catalog-api/check_uploads.py pack > "$work/probe" ;;
             covers) cp deploy/catalog-api/check_covers.py "$work/probe" ;;
             capacity) cp .github/scripts/read_capacity.py "$work/probe" ;;
             catalog) python3 -I -B deploy/catalog-api/check_access.py pack > "$work/probe" ;;
@@ -80,6 +82,10 @@ jobs:
             < "$work/probe" 2>/dev/null | \
             jq -ces --arg probe "$PROBE" '
               if length == 1 and (.[0] | type == "object" and (
+                ($probe == "uploads" and keys == ["api","dirs","free_mib","fs_rw","same","web","worker"]
+                  and all([.api, .worker][]; type == "array" and length == 14 and all(.[]; . == 0 or . == 1))
+                  and (.dirs | length == 3 and all(.[]; type == "array" and length == 4))
+                  and (.web | length == 6) and all(.. | scalars; type == "number")) or
                 ($probe == "covers" and keys == ["approved", "pending"] and
                   all(.[]; type == "array" and length == 7 and all(.[]; type == "number" and . >= 0))) or
                 ($probe == "capacity" and length == 13 and all(.[]; type == "number")) or

@@ -65,6 +65,12 @@ def mounts(cid):
     return {item["Destination"]: item for item in items if item["Type"] == "bind"}
 
 
+def writable_upload_mount(item):
+    """主站 API 与清理任务都需要可写绑定；缺少 RW 字段不能推断为可写。"""
+    return (item.get("Type") == "bind" and item.get("Source") == str(UPLOADS)
+            and item.get("RW") is True)
+
+
 def gateway_state(cid, expected):
     """核对挂载类型、实际文件身份和本次审批版本内容，不以仓库文件代替生效文件。"""
     bound = mounts(cid)
@@ -132,7 +138,7 @@ def state(expected):
             flags["storage"] = values[1]
         if key != "content":
             upload = mounts(cid).get("/var/lib/parallellines/uploads", {})
-            flags[key + "_mount"] = upload.get("Source") == str(UPLOADS) and not upload.get("RW")
+            flags[key + "_mount"] = writable_upload_mount(upload)
     if ids != instances():
         raise ValueError
     return flags
