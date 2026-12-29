@@ -1,3 +1,5 @@
+import type { Execution } from './actionPlan'
+
 export type PhotoOutput = {file:File; width:number; height:number; source:string}
 export type PhotoLink = PhotoOutput & {original:File;url:string}
 
@@ -15,13 +17,53 @@ type Version<P,R> = Snapshot<P,R> & { attachment:VersionLink; parent:number }
 /** 只认明确回到某一版的动词，不把「追加到上一版」「不要恢复」或普通数字当成切换。 */
 function target(text:string, current:number, latest:number, parent:number) {
   const request=text.trim().replace(/[。!！]$/,'')
-  const match=/^(?:请)?(?:帮我)?(?:回到|恢复到?|还原到?|切回|退回到?|继续用|改用|还是用|用)\s*(?:(上一|前一|最新|最初|当前)(?:个)?版本?|第?\s*(\d+|[一二两三四五六七八九十])\s*版本?|[vV](\d+))(?:继续(?:处理)?)?(?:[，,；;]\s*(.+))?$/u.exec(request)
+  // 清单和文件共用版本指代语法，但编号互不占用。明确说清单时也支持直接接导出要求。
+  const start=/^(?:请)?(?:帮我)?(?:回到|恢复到?|还原到?|切回|退回到?|继续用|改用|还是用|用)\s*(?:(清单|列表)的?\s*)?/u.exec(request)
   const english=/^(?:restore|go back to|use)\s+(?:version\s*|v)(\d+)(?:,\s*(.+))?$/i.exec(request)
-  if (!match && !english) return
-  const digits=english?.[1] ?? match?.[3] ?? match?.[2] ?? ''
-  const index=match?.[1] ? ({上一:parent,前一:parent,最新:latest,最初:1,当前:current} as Record<string,number>)[match[1]] :
+  if (english) return {list:false,index:Number(english[1]),tail:(english[2] ?? '').trim()}
+  if (!start) return
+  const version=/^(?:(上一|前一|最新|最初|当前)(?:个)?版本?|第?\s*(\d+|[一二两三四五六七八九十])\s*版本?|[vV](\d+))\s*(?:的?(清单|列表))?(?:继续(?:处理)?)?/u.exec(request.slice(start[0].length))
+  if (!version) return
+  const [prefix,relative,numeral,v,suffix]=version
+  const list=!!(start[1] || suffix)
+  const rest=request.slice(start[0].length+prefix.length).trim()
+  if (rest && !/^[，,；;]\s*\S/.test(rest) && !(list && /^(?:再)?(?:导出|另存|转成|生成).+/.test(rest))) return
+  const digits=v ?? numeral
+  const index=relative ? ({上一:parent,前一:parent,最新:latest,最初:1,当前:current} as Record<string,number>)[relative] :
     /^\d+$/.test(digits) ? Number(digits) : '〇一二三四五六七八九十'.indexOf(digits.replace('两','二'))
-  return {index,tail:(english?.[2] ?? match?.[4] ?? '').trim()}
+  return {index,list,tail:rest.replace(/^[，,；;]\s*/,'')}
+}
+
+/** 清单只保留本次会话的已交付结果。条目和来源与只读展示共用，不带待办、文件或确认回调。 */
+export function listVersions() {
+  const versions:{item:Execution;parent:number}[]=[]
+  let current=0
+
+  /** 只在新清单交付时追加；切回后继续修改沿用选中的父版，不截掉原有分支。 */
+  function record({product,plan}:Execution) {
+    if (product.format!=='list') return
+    const item={product:{...product,todo:undefined},plan:{...plan,todo:null}}
+    current=versions.push({item,parent:current})
+    return current
+  }
+
+  /** 有文件版本时，未点名清单的指令仍归文件。未命中只说明现状，不能回落到模型。 */
+  function restore(text:string,implicit=false) {
+    const request=target(text,current,versions.length,versions[current-1]?.parent ?? 0)
+    if (!request || !request.list && (!implicit || !current)) return
+    if (!current) return {text:'这次对话还没有可恢复的清单。'}
+    const {index,tail}=request
+    const version=versions[index-1]
+    if (!version) return {text:'找不到这版清单。当前是第 '+current+' 版，共 '+versions.length+' 版。'}
+    current=index
+    return {index,item:version.item,tail}
+  }
+
+  return {
+    record,restore,clear(){versions.length=current=0},
+    // 只有显式切回时才把这一份只读快照设为当前结果，普通新清单仍走原对话流程。
+    get selected():Execution|undefined { return versions[current-1]?.item },
+  }
 }
 
 /** 版本只存在于本次对话。复用现有文件引用，不保存授权、未决问题、执行线程或模型请求。 */
@@ -57,7 +99,7 @@ export function fileVersions<P,R>() {
   function restore(text:string,english=false) {
     if (!current) return
     const request=target(text,current,versions.length,versions[current-1].parent)
-    if (!request) return
+    if (!request || request.list) return
     const {index,tail}=request
     const item=versions[index-1]
     if (!item) return {text:english ? 'Current version: '+current+' of '+versions.length+'.' :

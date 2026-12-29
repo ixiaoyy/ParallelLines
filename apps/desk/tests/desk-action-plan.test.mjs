@@ -119,6 +119,24 @@ test('版本对照区分同名异址的增减、原址改名和相对顺序变�
   assert.deepEqual([before, after], original)
 })
 
+test('单节清单改名并筛选时只对照实际增减，不用同名记录推断跨批次或跨节关系', () => {
+  const before=executePlan(plan([['lines']],{title:'原稿',sections:[['原稿',1]]}),
+    {...available,material:['确认场地','安排接驳','安排接驳']},inputs).product
+  const after=executePlan(plan([['previous',1],['take',1,1]],{title:'已结',sections:[['已结',2]]}),
+    {...available,previous:before.sections},inputs).product
+  const diff=compareProducts(before,after)
+  assert.deepEqual(diff.added,[])
+  assert.equal(diff.removed.length,2)
+  assert.ok(diff.removed.every(row=>row.includes('安排接驳')))
+  assert.deepEqual(diff.changed,['标题从「原稿」改为「已结」'])
+
+  const another=structuredClone(after)
+  another.sections[0].items[0].evidence=['第 5 行：确认场地']
+  assert.equal(compareProducts(before,another).added.length,1)
+  const multi={...after,sections:[...after.sections,{name:'另一个分节',items:[]}]}
+  assert.match(compareProducts(before,multi).added[0],/确认场地/)
+})
+
 test('未授权来源、非法步骤、引用或字段使整份计划失效', () => {
   const catalog = ['tools', [], [], []]
   for (const raw of [
