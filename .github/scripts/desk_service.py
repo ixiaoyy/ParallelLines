@@ -37,7 +37,7 @@ def validate(service, action, sha, expected, digest):
 
 
 def unpack(path, fingerprint, service, root):
-    """在锁内一次读完并核实名单，杜绝归档路径、链接、外部替换和跨项目加载。"""
+    """一次读完并核实名单，杜绝归档路径、链接、外部替换和跨项目加载。"""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as src:
         data = src.read(512 * 1024 + 1)
@@ -66,13 +66,8 @@ def apply(service, action, sha, expected, digest, fingerprint, path, archive):
         import release_preflight as pre
 
         if service == "api":
-            # 保留平台交接期间的互斥，但不依赖游戏目录进程在线才能恢复工作台。
             if pre.desk_mode() != "socket":
                 raise ValueError("desk_not_active")
-            if any(os.path.lexists(pre.ROOT / ".deployment" / flag) for flag in (
-                "catalog-handoff-pending.json", "catalog-api-upgrade-pending.json",
-            )):
-                raise ValueError("platform_handoff_pending")
         elif pre.reminders_mode() != "managed":
             raise ValueError("reminders_not_managed")
 
@@ -108,15 +103,12 @@ def receiver(service, action, sha, expected, output, digest):
         raise ValueError("oversized_desk_operator")
     Path(output).write_bytes(data)
     fingerprint = hashlib.sha256(data).hexdigest()
-    lock = "deploy/nginx/run-deploy-with-tls-lock.py"
-    lock_digest = hashlib.sha256(Path(lock).read_bytes()).hexdigest()
     entry = shlex.join(["sudo", "-n", "python3", "-I", "-B", "-c", Path(__file__).read_text(encoding="utf-8"),
                         service, action, sha, expected, digest, fingerprint])
     # 脚本从工作流传入，临时文件名由主机 mktemp 生成，业务输入不能解释为 shell。
     script = f"""set -eu
 cd /opt/parallellines
 umask 077
-printf '%s  %s\\n' '{lock_digest}' '{lock}' | sha256sum --check --status -
 op=$(mktemp /tmp/desk-operator.XXXXXXXXXXXX)
 archive=none
 trap 'rm -f -- "$op"; if [ "$archive" != none ]; then rm -f -- "$archive"; fi' EXIT
@@ -126,10 +118,8 @@ if [ '{action}' = publish ]; then
   cat > "$archive"
   printf '%s  %s\\n' '{digest}' "$archive" | sha256sum --check --status -
 fi
-{{
-  printf 'set -- %s %s\\n' "$op" "$archive"
-  printf '%s "$1" "$2"\\n' {shlex.quote(entry)}
-}} | sudo -n python3 -B -c "$(cat {lock})" '{sha}'
+# 固定参数由 shlex 编码，只进入所选服务的目录锁，不执行主站工作树中的脚本。
+{entry} "$op" "$archive"
 """
     return shlex.join(["sh", "-ec", script])
 

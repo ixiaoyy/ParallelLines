@@ -22,6 +22,9 @@ on:
       - 'apps/games/**'
       - 'apps/catalog/**'
       - 'apps/api/catalog_api/**'
+      - 'apps/project-api/**'
+      - 'deploy/project-api/**'
+      - '.github/workflows/project-api.yml'
       - 'apps/api/Dockerfile.catalog'
       - 'apps/api/Dockerfile.community'
       - 'apps/api/community_api/access.py'
@@ -321,8 +324,11 @@ jobs:
           node-version: '22'
       - name: Run one selected suite without building or publishing a release
         working-directory: apps/${{ inputs.suite }}
+        env:
+          SITE: ${{ inputs.suite }}
         run: |
           set -euo pipefail
+          (cd ../.. && bash apps/browser-site/fetch-inputs.sh "$SITE")
           pnpm install --frozen-lockfile
           export NODE_PATH="$PWD/node_modules"
           pnpm run test

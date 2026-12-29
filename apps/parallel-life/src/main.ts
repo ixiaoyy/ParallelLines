@@ -1,4 +1,4 @@
-import { mountPrivatePage } from "../../browser-site/mountPrivatePage";
+import { mountPrivatePage } from "../.pinned/browser-site/mountPrivatePage";
 
 // 同域保留原图鉴和故事存档；深链由页面原有的片段解析逻辑处理。
 mountPrivatePage("parallelLifeSite", {

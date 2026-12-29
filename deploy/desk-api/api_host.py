@@ -13,7 +13,7 @@ import subprocess
 import time
 import api_profile as profile
 
-from deploy_artifacts import revision, running_release_containers
+from deploy_artifacts import revision
 from frontend_images import REVISION_LABEL, verify_loaded
 
 ROOT = Path("/opt/parallellines/.deployment") / profile.SERVICE
@@ -148,6 +148,15 @@ def forwards_extended(values):
     return mode == "socket"
 
 
+def service_contract(record):
+    """只读工作台已安装镜像的协议；无标签仅代表首批七项旧版，不接受未知代次。"""
+    labels = json.loads(command("docker", "image", "inspect", "--format",
+                                "{{json .Config.Labels}}", record["image"]))
+    require(labels and labels.get(REVISION_LABEL) == record["revision"]
+            and labels.get(CONTRACT) in (None, VERSION), "desk_upgrade_required")
+    return labels.get(CONTRACT)
+
+
 def check_pair(platform_contract, platform_env, record):
     """旧主站仍自行处理分享和订阅；新主站只能接入同代协议且开关一致的工作台。"""
     if platform_contract is None:
@@ -155,10 +164,7 @@ def check_pair(platform_contract, platform_env, record):
     require(platform_contract == VERSION, "unknown_platform_contract")
     if not forwards_extended(platform_env):
         return
-    labels = json.loads(command("docker", "image", "inspect", "--format",
-                                "{{json .Config.Labels}}", record["image"]))
-    require(labels and labels.get(CONTRACT) == VERSION
-            and labels.get(REVISION_LABEL) == record["revision"], "desk_upgrade_required")
+    require(service_contract(record) == VERSION, "desk_upgrade_required")
     require(enabled_flags(platform_env) == enabled_flags(environment(private_file(ENV))),
             "desk_switch_mismatch")
 
@@ -184,13 +190,14 @@ def before_platform_switch(candidate, platform_env, current_api=None):
 
 
 def before_service_switch(record):
-    """工作台日常换版和回退都要兼容在用主 API；只读运行设置，不输出参数。"""
-    cid = running_release_containers()["api"]
-    item, = json.loads(command("docker", "inspect", "--type", "container", cid))
-    config = item["Config"]
-    require(item["Id"] == cid and item["State"]["Running"], "platform_changed")
-    values = dict(line.split("=", 1) for line in config["Env"] if "=" in line)
-    check_pair(config["Labels"].get(CONTRACT), values, record)
+    """普通换版只在本组件已接管的协议内进行；协议迁移不能夹带在日常发布里。"""
+    current = json.loads(private_file(ROOT / "state.json"))["current"]
+    require(current and current["binding"] == record["binding"], "runtime_settings_changed")
+    contract = service_contract(record)
+    if current != record:
+        require(contract == service_contract(current), "desk_protocol_change")
+    if enabled_flags(environment(private_file(ENV))).intersection(SWITCHES[1:]):
+        require(contract == VERSION, "desk_upgrade_required")
 
 
 def mounts():

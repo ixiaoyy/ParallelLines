@@ -1,0 +1,5 @@
+# 主站只负责 /desk 路由。工作台的版本和容器由独立发布入口维护。
+services:
+  nginx:
+    volumes:
+      - ./deploy/nginx/desk-main.conf:/etc/nginx/desk-main/desk.conf:ro

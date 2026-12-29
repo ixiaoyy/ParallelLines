@@ -4,9 +4,9 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig, type Plugin } from "vite";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
-const web = fileURLToPath(new URL("../web/src", import.meta.url));
-const mount = fileURLToPath(new URL("../browser-site", import.meta.url));
-const publicFiles = fileURLToPath(new URL("../web/public", import.meta.url));
+const web = fileURLToPath(new URL("./.pinned/web/src", import.meta.url));
+const mount = fileURLToPath(new URL("./.pinned/browser-site", import.meta.url));
+const publicFiles = fileURLToPath(new URL("./.pinned/web/public", import.meta.url));
 const target = process.env.VITE_DEV_API_PROXY_TARGET;
 const tsconfigRaw = JSON.stringify({
   compilerOptions: { target: "ES2022", useDefineForClassFields: true, jsx: "preserve" },
@@ -89,7 +89,11 @@ export default defineConfig(({ mode, command }) => {
     plugins: [vue({ template: { transformAssetUrls: { includeAbsolute: false } } }), forumBoundary(mode)],
     // 只使用本应用安装的依赖；共享组件的相对引用不应加载第二套 Vue 或查询客户端。
     resolve: {
-      alias: { "@": web },
+      alias: {
+        // 锁定的外壳沿用原导入名，优先解析圈子自己维护的通知模块。
+        "@/features/notifications": fileURLToPath(new URL("./src/features/notifications", import.meta.url)),
+        "@": web,
+      },
       dedupe: ["vue", "vue-router", "ant-design-vue", "@ant-design/icons-vue",
         "@tanstack/vue-query", "dompurify", "md-editor-v3"],
     },

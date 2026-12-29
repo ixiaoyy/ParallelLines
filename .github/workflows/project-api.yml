@@ -1,0 +1,154 @@
+name: Independent project API
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        type: choice
+        required: true
+        options: [community, admin, afei, wish-star, dongjing, parallel-life]
+      operation:
+        type: choice
+        required: true
+        options: [build, publish, verify, rollback, recover, connect, disconnect]
+      revision:
+        description: 构建和发布填目标提交（留空用当前主干）；回退填目标；中断填未决目标；其他填在用版本
+        type: string
+      expected:
+        description: 预期当前版本，首次安装填 none；中断恢复填原在用版本
+        type: string
+        default: none
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: project-api-${{ inputs.project }}
+  cancel-in-progress: false
+  queue: max
+
+env:
+  PROJECT: ${{ inputs.project }}
+  ACTION: ${{ inputs.operation }}
+  SHA: ${{ inputs.revision || github.sha }}
+  EXPECTED: ${{ inputs.expected }}
+
+jobs:
+  select:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      archive: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.seal.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Bind project and source
+        run: |
+          set -euo pipefail
+          [[ "$PROJECT" =~ ^(community|admin|afei|wish-star|dongjing|parallel-life)$ ]]
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ && "$EXPECTED" =~ ^(none|[a-f0-9]{40})$ ]]
+          case "$ACTION" in
+            build|publish)
+              git merge-base --is-ancestor "$SHA" "$GITHUB_SHA"
+              git diff --quiet --no-renames "$SHA" "$GITHUB_SHA" -- "apps/project-api/$PROJECT" apps/project-api/v1
+              ;;
+            verify|connect|disconnect) test "$SHA" = "$EXPECTED" ;;
+            rollback|recover) test "$SHA" != "$EXPECTED" ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/setup-python@v5
+        if: inputs.operation == 'build' || inputs.operation == 'publish'
+        with:
+          python-version: '3.12'
+      - name: Resolve only this project's locked imports
+        if: inputs.operation == 'build' || inputs.operation == 'publish'
+        run: python3 -I -B deploy/project-api/context.py "$PROJECT" --output "$RUNNER_TEMP/context"
+      - uses: docker/setup-buildx-action@v3
+        if: inputs.operation == 'build' || inputs.operation == 'publish'
+      - uses: docker/build-push-action@v6
+        if: inputs.operation == 'build' || inputs.operation == 'publish'
+        with:
+          context: ${{ runner.temp }}/context
+          platforms: linux/amd64
+          provenance: false
+          load: true
+          build-args: |
+            PROJECT_NAME=${{ env.PROJECT }}
+            PROJECT_REVISION=${{ env.SHA }}
+          tags: parallellines-project-${{ env.PROJECT }}:${{ env.SHA }}
+          cache-from: type=gha,scope=project-api-${{ env.PROJECT }}
+          cache-to: type=gha,scope=project-api-${{ env.PROJECT }},mode=max
+      - id: seal
+        if: inputs.operation == 'publish'
+        run: |
+          set -euo pipefail
+          docker save "parallellines-project-$PROJECT:$SHA" | gzip -1 > "$RUNNER_TEMP/project.tar.gz"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/project.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@v4
+        if: inputs.operation == 'publish'
+        with:
+          name: project-${{ env.PROJECT }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/project.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  release:
+    needs: select
+    if: inputs.operation != 'build' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/download-artifact@v4
+        if: inputs.operation == 'publish'
+        with:
+          artifact-ids: ${{ needs.select.outputs.archive }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - name: Recheck only the selected release inputs
+        run: |
+          set -euo pipefail
+          timeout 45 git fetch --no-tags --quiet origin refs/heads/main
+          extra=()
+          if [ "$ACTION" = publish ]; then extra=(--publish); fi
+          python3 -I -B deploy/project-api/context.py "$PROJECT" --latest "$(git rev-parse FETCH_HEAD)" "${extra[@]}"
+      - name: Switch only the selected project
+        env:
+          DIGEST: ${{ needs.select.outputs.digest }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          src=/dev/null
+          if [ "$ACTION" = publish ]; then
+            [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+            src="$RUNNER_TEMP/project.tar.gz"
+            printf '%s  %s\n' "$DIGEST" "$src" | sha256sum --check --status -
+          else
+            DIGEST=none
+          fi
+          operator=$(python3 -I -B deploy/project-api/release.py operator)
+          work=$(mktemp -d)
+          trap 'rm -f -- "$work/key" "$work/hosts"; rmdir "$work"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key"
+          unset DEPLOY_SSH_KEY
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$work/hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$work/hosts" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          timeout 770 ssh -T -p "$port" -i "$work/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$operator $ACTION $PROJECT $SHA $EXPECTED $DIGEST" < "$src"

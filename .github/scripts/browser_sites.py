@@ -227,10 +227,10 @@ class BrowserSite:
         if games:
             yield "games." + MAIN, "games", ["/"]
 
-    def verify(self, revision, files):
-        """在切换锁内核实入口、指针及每个公开资源，超时为自动恢复留出时间。"""
+    def verify_entrypoints(self):
+        """仅在 Web 外壳交接时核对页面加载器，日常换版不要求 SEO 和业务 API 在线。"""
         deadline = time.monotonic() + 90
-        for host, site, paths in self.targets():
+        for host, _, paths in self.targets():
             for path in paths:
                 # 允许 API 上一版首屏最多缓存 30 秒。
                 for attempt in range(12):
@@ -242,6 +242,13 @@ class BrowserSite:
                     if mime != b"text/html" or attempt == 11:
                         raise RuntimeError("browser loader unavailable: " + host + path)
                     time.sleep(3)
+
+    def verify(self, revision, files):
+        """独立发布和回退仍须核实本站指针、原域版本清单及每个静态文件。"""
+        if current(self.root) != revision:
+            raise RuntimeError("browser pointer mismatch")
+        deadline = time.monotonic() + 90
+        for host, site, _ in self.targets():
             info, mime = origin(host, self.prefix + "current.json")
             if mime != b"application/json" or info != files["current.json"]:
                 raise RuntimeError("browser version mismatch: " + host + self.prefix)
@@ -354,6 +361,7 @@ def handoff(site, check_origin, expected=None):
         raise ValueError("application handoff revision mismatch")
     files = site.load(site.root / "versions" / revision, revision)
     if check_origin:
+        site.verify_entrypoints()
         site.verify(revision, files)
     if current(site.root) != revision:
         raise RuntimeError("application revision changed during handoff")

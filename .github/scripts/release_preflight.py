@@ -98,7 +98,7 @@ def runtime_env(entries):
 
 API_COMMAND = ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 WORKER_COMMAND = ["python", "-m", "app.workers.background_jobs"]
-ROLE_POOLS = {"api": (5, 10), "worker": (1, 0)}
+ROLE_POOLS = {"api": (5, 7), "worker": (1, 0)}
 REVISION_LABEL = "org.opencontainers.image.revision"
 BRIDGE_LABEL = "io.parallellines.catalog-bridge"
 BRIDGE_VERSION = "r2-v1"
@@ -152,7 +152,11 @@ def catalog_mode(*, recovery=False):
         raise ValueError("catalog_handoff_registration_drift")
     if not enabled:
         return "embedded"
-    sock = (run_dir / "api.sock").lstat()
+    # 已登记的目录可以离线；存在的 socket 仍核实归属，不因缺失而退回组合写入。
+    try:
+        sock = (run_dir / "api.sock").lstat()
+    except FileNotFoundError:
+        return "socket"
     if not stat.S_ISSOCK(sock.st_mode) or sock.st_uid != 10001 or sock.st_nlink != 1:
         raise ValueError("invalid_catalog_socket")
     return "socket"
@@ -461,6 +465,11 @@ def candidate_image(target):
             or config["Labels"].get(REVISION_LABEL) != target
             or config.get("Entrypoint") or config.get("Cmd") != API_COMMAND):
         raise ValueError("backend_image_contract_invalid")
+    # 独立项目已预留连接后，不得回退到吞掉独立配额或不识别路由开关的旧主 API。
+    if (ROOT / ".deployment/project-routes").exists() and (
+        config["Labels"].get("io.parallellines.project-routing") != "v1-pool12"
+    ):
+        raise ValueError("project_routing_version_required")
     return image
 
 
@@ -618,7 +627,7 @@ def wait_for_api(container):
 
 
 def inspect_live(candidate=None):
-    """核对主站基线。仅推送前的全范围预览另读独立前端，普通主站增量不负责修复它们。"""
+    """核对主站基线。独立业务的可用性由各自发布入口核实。"""
     os.chdir(ROOT)
     ops = runpy.run_path(".github/scripts/deploy_artifacts.py")
     live = ops["running_release_containers"]()
@@ -632,8 +641,8 @@ def inspect_live(candidate=None):
         failures.append(str(exc))
         state = None
     for name, container in live.items():
-        # 管理中心的运行身份由自己的发布入口和全栈重建前的锁内检查核实。
-        if name == "admin-web":
+        # 独立站点只由各自的发布入口检查，主站不读取其健康。
+        if name in {"admin-web", "desk-web"}:
             continue
         status = run("docker", "inspect", "--format",
                      '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}',
@@ -648,11 +657,8 @@ def inspect_live(candidate=None):
         if not previous or previous["containers"].get("worker") != live["worker"]:
             failures.append("unverified_worker_transition")
     failures.extend(check_backend(live, compose, candidate and candidate["policy"]))
-    desk = None
-    if candidate and candidate["approved"] is not None:
-        desk = run("sh", ".github/scripts/read_desk_release.sh", seconds=30)
     current = migration_status(live["api"])
-    print(f"database={current}" + (f" desk={desk}" if desk else ""), file=sys.stderr)
+    print(f"database={current}", file=sys.stderr)
     if candidate:
         chain = candidate["chain"]
         if current not in chain:
@@ -667,7 +673,7 @@ def inspect_live(candidate=None):
     recipes = ops["admin_recipes"](ROOT, state["admin_redirects"]) if state.get("admin_revision") else {}
     return {"revisions": state["revisions"], "admin_revision": state.get("admin_revision"),
             "admin_recipes": recipes,
-            "desk": desk, "current": current}
+            "desk": None, "current": current}
 
 
 def pack(target, approved):
@@ -684,8 +690,7 @@ def pack(target, approved):
 
 def compare_scope(target, before, state):
     """推送前复用增量发布路径，比对生产累计差异与本次推送能交付的制品。"""
-    from deploy_artifacts import ADMIN_PATHS, RELEASE_PATHS, release_inputs_changed, revision
-    from plan_desk_release import DESK_INPUTS
+    from deploy_artifacts import RELEASE_PATHS, release_inputs_changed, revision
 
     def changes(base, paths):
         return release_inputs_changed(base, target, paths)
@@ -702,14 +707,6 @@ def compare_scope(target, before, state):
             raw = subprocess.check_output(["git", "show", revision(target) + ":" + path], timeout=15)
             if hashlib.sha256(raw).hexdigest() != deployed[path]:
                 raise ValueError("admin_recipe_update_requires_approval")
-    if state.get("admin_revision") and changes(state["admin_revision"], ADMIN_PATHS):
-        # 旧版后台未发完，由其独立入口续发；主站不再生产该制品。
-        active.append("admin" if changes(before, ADMIN_PATHS) else "admin-pending")
-    if state["desk"] != "disabled":
-        if state["desk"].startswith("pending:"):
-            active.append("desk-pending")
-        elif changes(state["desk"], DESK_INPUTS):
-            active.append("desk" if changes(before, DESK_INPUTS) else "desk-pending")
     print("release=" + (",".join(active) or "none"), file=sys.stderr)
     if "compose" in active and not changes(before, RELEASE_PATHS["compose"]):
         raise ValueError("pending_full_stack_review")
@@ -783,7 +780,7 @@ def main():
             current = running_release_containers()
             if any(current.get(role) != live[role] for role in ROLE_POOLS):
                 raise ValueError("backend_changed_during_verification")
-            print("backend_config_verified database_head_verified api_limit=15 worker_limit=1 catalog_reserved=2")
+            print("backend_config_verified database_head_verified api_limit=12 worker_limit=1 catalog_reserved=2 project_reserved=6")
 
 
 if __name__ == "__main__":

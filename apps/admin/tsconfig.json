@@ -1,13 +1,44 @@
 {
-  "extends": "../web/tsconfig.json",
+  "extends": "@tsconfig/node22/tsconfig.json",
   "compilerOptions": {
-    "typeRoots": ["../web/node_modules/@types"],
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "jsx": "preserve",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@management": ["management/index.ts"],
-      "@management/*": ["management/*"],
-      "*": ["node_modules/*"]
-    }
+      "@/*": [
+        ".pinned/web/src/*"
+      ],
+      "*": [
+        "node_modules/*"
+      ],
+      "@management": [
+        "src/management/index.ts"
+      ],
+      "@management/*": [
+        "src/management/*"
+      ]
+    },
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "../web/src/vite-env.d.ts", "../web/vite.admin.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.vue",
+    "vite.config.ts"
+  ]
 }

@@ -37,7 +37,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: deploy-production
+  group: catalog-api-release
   cancel-in-progress: false
   queue: max
 
@@ -61,7 +61,7 @@ jobs:
         with:
           persist-credentials: false
           # 只在正式更新时比较此前候选与受信主干的实际输入。
-          fetch-depth: ${{ inputs.operation == 'live-publish' && '0' || '1' }}
+          fetch-depth: 0
       - name: Check exact approval and producer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,7 +107,17 @@ jobs:
           port=${DEPLOY_PORT:-22}
           ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$work/hosts" 2>/dev/null
           test "$(ssh-keygen -lf "$work/hosts" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
-          test "$(timeout 25 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          head=$(timeout 25 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            [[ "$OPERATION" == live-* ]]
+            timeout 50 git -c credential.https://github.com.helper='!gh auth git-credential' fetch --no-tags origin "$head"
+            git merge-base --is-ancestor "$GITHUB_SHA" "$head"
+            git diff --quiet --no-renames "$GITHUB_SHA" "$head" -- deploy/catalog-api .github/workflows/catalog-stage.yml
+            if [[ "$OPERATION" == live-publish ]]; then
+              python3 -I -B deploy/catalog-api/stage.py newer "$head"
+            fi
+          fi
           # 命令只含本次 main 检出的受信脚本。所有参数和制品走 stdin，不从工作流输入拼命令。
           command=$(python3 -I -B deploy/catalog-api/stage.py command)
           if ! python3 -I -B deploy/catalog-api/stage.py stream |

@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 
-import { mountBrowserApp } from "../../browser-site/mount";
+import { mountBrowserApp } from "../.pinned/browser-site/mount";
 import { IS_GAMES_SITE } from "@/shared/site/links";
 import App from "./App.vue";
 import CatalogHomePage from "./pages/CatalogHomePage.vue";

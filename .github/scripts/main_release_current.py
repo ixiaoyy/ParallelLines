@@ -15,7 +15,7 @@ def require_ancestor(target: str, head: str) -> None:
 
 
 def browser_paths(target: str, app: str) -> list[str]:
-    """从本次候选读取独立站输入，不执行后来提交中的脚本或配置。"""
+    """按候选的项目目录和锁文件确定输入，不执行后来提交中的脚本。"""
     workflows = {
         "catalog": "catalog-site", "local-tools": "local-tools", "dongjing": "dongjing",
         "parallel-life": "parallel-life", "wish-star": "wish-star", "afei": "afei",
@@ -33,8 +33,14 @@ def browser_paths(target: str, app: str) -> list[str]:
         if not match:
             raise ValueError("invalid browser workflow input")
         paths.append(match[1])
-    if not paths:
-        raise ValueError("empty browser workflow inputs")
+    # 禁止将工作流文件或外部源码树重新登记为自动发布输入。
+    owned = {f"apps/{app}/**"}
+    if app == "legacy-tree":
+        owned = {"apps/tree-sites/legacy-tree/**", "apps/tree-sites/legacy-analytics.html"}
+    elif app == "christmas-tree":
+        owned = {"apps/tree-sites/christmas-tree/**", "apps/wish-tree/**"}
+    if set(paths) != owned:
+        raise ValueError("invalid browser project scope")
     return paths
 
 
@@ -50,18 +56,14 @@ def unchanged(target: str, head: str, paths: list[str]) -> bool:
 
 
 def browser_current(target: str, head: str, app: str) -> bool:
-    """源码、工作流、发布规则均可使前序候选过期。"""
+    """仅本项目源码、配置或锁定版本变化才淘汰候选。"""
     return unchanged(target, head, browser_paths(target, app))
 
 
 def publish_needed(before: str, target: str, app: str) -> bool:
-    """只改交付脚本会验证制品，但不自动替换没有业务或构建源变更的在用版本。"""
+    """在安装和构建前确认本项目有实际变化，与切换前的版本判定共用边界。"""
     require_ancestor(before, target)
-    inputs = [p for p in browser_paths(target, app) if p.startswith("apps/")]
-    source = f"apps/tree-sites/{app}" if app in ("christmas-tree", "legacy-tree") else f"apps/{app}"
-    if source + "/**" not in inputs:
-        raise ValueError("missing application source")
-    return not unchanged(before, target, inputs)
+    return not unchanged(before, target, browser_paths(target, app))
 
 
 def is_current(target: str, head: str, app: str | None = None) -> bool:

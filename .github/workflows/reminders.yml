@@ -41,7 +41,8 @@ jobs:
       github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' &&
       github.actor == github.repository_owner && github.run_attempt == 1 }}
     concurrency:
-      group: deploy-production
+      # 同组件的首次交接和日常换版互斥，跨平台交接仍保留主机端 TLS 锁。
+      group: desk-service-reminders
       cancel-in-progress: false
       queue: max
     runs-on: ubuntu-latest

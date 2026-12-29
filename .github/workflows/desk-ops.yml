@@ -5,11 +5,6 @@ on:
     branches: [main]
     paths:
       - 'apps/desk/**'
-      - '.dockerignore'
-      - 'apps/web/public/favicon.png'
-      - 'apps/web/public/apple-touch-icon.png'
-      - 'apps/web/public/app-icon-192.png'
-      - 'apps/web/public/logo-lines-mark.png'
   workflow_dispatch:
     inputs:
       component:
@@ -39,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  # 先按工作台串行，直到切换作业才申请全站写锁。撤站与普通发布不反向占锁。
+  # 工作台前端只按自己的版本排队；首次挂接和撤站才需要网关写锁。
   group: ${{ inputs.component && inputs.component != 'frontend' && format('desk-request-{0}', github.run_id) || inputs.operation == 'health' && 'desk-read-health' || 'desk-release' }}
   cancel-in-progress: false
   queue: max
@@ -155,10 +150,17 @@ jobs:
             exit 0
           fi
           # 旧提交只作为构建输入；发布逻辑与读取程序均取当前受信提交。
-          if [ "$TARGET_SHA" != "$GITHUB_SHA" ]; then
+          if git cat-file -e "$TARGET_SHA:apps/desk/brand/favicon.png" 2>/dev/null; then
+            mkdir "$RUNNER_TEMP/desk-source"
+            git archive "$TARGET_SHA" apps/desk | tar -xf - -C "$RUNNER_TEMP/desk-source"
+            echo "context=$RUNNER_TEMP/desk-source/apps/desk" >> "$GITHUB_OUTPUT"
+            echo "recipe=$RUNNER_TEMP/desk-source/apps/desk/Dockerfile" >> "$GITHUB_OUTPUT"
+          elif [ "$TARGET_SHA" != "$GITHUB_SHA" ]; then
+            # 保留显式指定历史版本的旧上下文，不从当前主干补品牌。
             mkdir "$RUNNER_TEMP/desk-source"
             git archive "$TARGET_SHA" apps/desk apps/web/public .dockerignore | tar -x -C "$RUNNER_TEMP/desk-source"
             echo "context=$RUNNER_TEMP/desk-source" >> "$GITHUB_OUTPUT"
+            echo "recipe=$RUNNER_TEMP/desk-source/apps/desk/Dockerfile" >> "$GITHUB_OUTPUT"
           fi
           if git grep -q -F desk-revision "$TARGET_SHA" -- apps/desk/Dockerfile; then
             echo "marker=required" >> "$GITHUB_OUTPUT"
@@ -174,8 +176,8 @@ jobs:
         if: steps.scope.outputs.needed == 'true' && env.OPERATION == 'deploy-desk'
         uses: docker/build-push-action@v6
         with:
-          context: ${{ steps.scope.outputs.context || '.' }}
-          file: ${{ steps.scope.outputs.context || '.' }}/apps/desk/Dockerfile
+          context: ${{ steps.scope.outputs.context }}
+          file: ${{ steps.scope.outputs.recipe }}
           build-args: |
             VITE_DESK_BASE=/desk/
             VITE_API_BASE_URL=/api/v1
@@ -254,7 +256,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: deploy-production
+      group: desk-web-switch
       cancel-in-progress: false
       queue: max
     env:
@@ -363,16 +365,18 @@ jobs:
             echo fi
             cat .github/scripts/desk_switch.sh
           } > "$work/switch"
-          # 只重试明确未取得 TLS 锁的结果；每次进入生产切换前核实最新主干输入。
+          # 日常换版只竞争工作台锁，首次新增网关挂载才使用共享入口。
+          runner='cd /opt/parallellines && flock -n .deployment/desk-web.lock sh -es --'
+          if [ "$EXPECTED" = disabled ]; then
+            runner='cd /opt/parallellines && runner=$(cat deploy/nginx/run-deploy-with-tls-lock.py) && test -n "$runner" && sudo -n python3 -B -c "$runner"'
+          fi
           for attempt in {1..12}; do
             timeout 90 git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
             state=$(python3 -I -B .github/scripts/plan_desk_release.py "$TARGET_SHA" "$EXPECTED" "$automatic")
             if [ "$state" = needed=false ]; then echo "::notice::Superseded Desk candidate."; exit 0; fi
             test "$state" = needed=true
             status=0
-            timeout 600 "${remote[@]}" \
-              'cd /opt/parallellines && runner=$(cat deploy/nginx/run-deploy-with-tls-lock.py) && test -n "$runner" && sudo -n python3 -B -c "$runner"' \
-              "$TARGET_SHA" < "$work/switch" 2> "$work/error" || status=$?
+            timeout 600 "${remote[@]}" "$runner" "$TARGET_SHA" < "$work/switch" 2> "$work/error" || status=$?
             cat "$work/error" >&2
             if [ "$status" != 75 ] || [ "$attempt" = 12 ] ||
                ! grep -Fxq 'gateway_tls_lock_busy: retry the Deploy after the current TLS operation' "$work/error"; then

@@ -76,8 +76,8 @@ def _trusted(request: Request) -> bool:
 def create_desk_app() -> FastAPI:
     """不运行主站生命周期、签发、迁移或提醒任务；仅注入经校验的服务配置。"""
     settings = runtime_settings()
-    # 主站、目录与任务仍用原预算；只在此进程额外预留两个连接，不修改其他角色的池。
-    validate_budget(30 - POOL_LIMIT)
+    # 工作台两条连接已纳入全站预算，不在入口重复扣减。
+    validate_budget(30)
     engine = create_async_engine(
         settings.desk_database_url.get_secret_value(),
         pool_size=POOL_LIMIT, max_overflow=0, pool_timeout=POOL_TIMEOUT, pool_pre_ping=True,

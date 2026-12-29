@@ -22,7 +22,7 @@ const deskBrandFiles = {
 
 function deskBranding(): Plugin {
   const readBrand = (name: keyof typeof deskBrandFiles) =>
-    readFileSync(fileURLToPath(new URL('../web/public/' + deskBrandFiles[name], import.meta.url)))
+    readFileSync(fileURLToPath(new URL('./brand/' + deskBrandFiles[name], import.meta.url)))
   return {
     name: 'desk-branding',
     configureServer(server) {

@@ -11,7 +11,7 @@ import {
   addSharedWishItem, createGuestWishTree, createWishAccess, createWishTree,
   fetchMyWishTree, localPublishId,
 } from "./shared-api";
-import { beginAnotherTree, invitationUrl, ownedTrees, previousTree, selectOwnedTree } from "../../wish-tree/utils/inviteIdentity";
+import { beginAnotherTree, invitationUrl, ownedTrees, previousTree, selectOwnedTree } from "../.pinned/wish-tree/utils/inviteIdentity";
 
 type LocalItem = Pick<SharedWishDraft,"kind"|"place"|"text"> & {id:string;photo?:string;targetId?:string};
 const props = defineProps<{ shareId?: string; treeTitle?: string; accepting?: boolean; localItems?: LocalItem[] }>();

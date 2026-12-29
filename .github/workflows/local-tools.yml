@@ -4,17 +4,6 @@ on:
     branches: [main]
     paths: &inputs
       - 'apps/local-tools/**'
-      - 'apps/browser-site/mount.ts'
-      - 'apps/web/src/shared/**'
-      - 'apps/web/src/features/auth/**'
-      - 'apps/web/src/features/feedback/**'
-      - 'apps/web/src/features/analytics/umami.ts'
-      - '.github/workflows/browser-site.yml'
-      - '.github/scripts/browser_sites.py'
-      - '.github/scripts/main_release_current.py'
-      - '.github/scripts/static_slots.py'
-      - 'apps/browser-site/vite.ts'
-      - '.github/workflows/local-tools.yml'
   pull_request:
     paths: *inputs
   workflow_dispatch:

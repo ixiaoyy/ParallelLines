@@ -1,5 +1,5 @@
 #!/bin/sh
-# 工作流在共享 TLS 锁内以部署账号执行本文件，read_live 由同一提交的只读脚本提供。
+# 日常换版只持工作台锁，首次挂载才持共享 TLS 锁，read_live 由同一提交的只读脚本提供。
 set -eu
 TARGET_SHA="$1"
 REPO=parallellines-desk-web
@@ -108,8 +108,8 @@ probe() {
 activate() {
   printf 'services:\n  desk-web:\n    extends:\n      file: %s/docker-compose.desk.yml\n      service: desk-web\n    image: %s\n' \
     "$PWD" "$1" > "$override"
-  $COMPOSE -p parallellines --project-directory "$PWD" -f "$override" up -d --no-deps --no-build --force-recreate desk-web
-  container=$($COMPOSE -p parallellines --project-directory "$PWD" -f "$override" ps -q desk-web)
+  $COMPOSE -p parallellines --project-directory "$PWD" --env-file /dev/null -f "$override" up -d --no-deps --no-build --force-recreate desk-web
+  container=$($COMPOSE -p parallellines --project-directory "$PWD" --env-file /dev/null -f "$override" ps -q desk-web)
   test -n "$container"
   test "$(sudo -n docker inspect --format '{{.Image}}' "$container")" = "$2"
   i=0

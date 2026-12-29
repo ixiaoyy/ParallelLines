@@ -1,0 +1,11 @@
+# 一次性平台入口。各项目只挂自己的 run 目录，不能写交接标记或读取其他项目配置。
+services:
+  api:
+    environment:
+      PROJECT_ROUTES: v1
+    volumes:
+      - type: bind
+        source: /opt/parallellines/.deployment/project-routes
+        target: /run/parallellines-projects
+        read_only: true
+        bind: {create_host_path: false}

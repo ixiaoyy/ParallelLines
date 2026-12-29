@@ -4,12 +4,7 @@ on:
     branches: [main]
     paths: &inputs
       - 'apps/tree-sites/legacy-tree/**'
-      - 'apps/web/standalone-analytics.ts'
-      - '.github/workflows/browser-site.yml'
-      - '.github/scripts/tree_site.py'
-      - '.github/scripts/main_release_current.py'
-      - '.github/scripts/static_slots.py'
-      - '.github/workflows/legacy-tree.yml'
+      - 'apps/tree-sites/legacy-analytics.html'
   pull_request:
     paths: *inputs
   workflow_dispatch:

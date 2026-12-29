@@ -19,7 +19,7 @@ permissions:
 
 # 只读任务也避开切换窗口；不取消任何已开始或排队的部署。
 concurrency:
-  group: deploy-production
+  group: capacity-read
   cancel-in-progress: false
   queue: max
 

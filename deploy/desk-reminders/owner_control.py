@@ -220,7 +220,7 @@ def capabilities(cid):
 
 
 def platform(*, managed=True):
-    """首装先核旧主任务；暂停、交接和换版都要求主任务明确支持 managed 及同一只读挂载。"""
+    """只在首次安装或跨进程交还调度权时核对主任务及只读挂载。"""
     cid = command("docker", "ps", "--no-trunc", "--format", "{{.ID}}",
                   "--filter", "label=com.docker.compose.project=parallellines",
                   "--filter", "label=com.docker.compose.service=worker",
@@ -236,12 +236,12 @@ def platform(*, managed=True):
 
 
 def wait_ack(cid, sha, desired, primary, *, managed=True):
-    """等真正的进程心跳：两端均须见到本代 owner，暂停回执需先取得锁并确认无在途再释放。"""
+    """本代暂停心跳已确认数据库锁和无在途；仅跨进程交接额外等主任务确认。"""
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         require(container() == cid and owner() == desired, "worker_or_owner_changed")
         try:
-            if managed:
+            if primary is not None and managed:
                 ack = command("docker", "exec", primary, "python", "-B", "-m", "app.workers.worker_state",
                               "ready", desired, seconds=35)
                 require(ack.strip() == b"worker_state_verified", "platform_heartbeat_missing")
@@ -254,36 +254,40 @@ def wait_ack(cid, sha, desired, primary, *, managed=True):
             time.sleep(2)
             continue
         require(data["revision"] == sha and data["owner"] == desired
-                and container() == cid and platform(managed=managed) == primary and owner() == desired,
+                and container() == cid and owner() == desired
+                and (primary is None or platform(managed=managed) == primary),
                 "wrong_heartbeat")
         return data
     raise ContractError("reminder_ack_timeout")
 
 
-def confirm(version, *, managed=True):
-    """只核对已实际运行的版本、原开关及投递能力，不派发任何测试任务。"""
+def confirm(version, *, managed=None):
+    """日常操作只核对本服务的版本、配置和心跳；显式交接时再对照两端的投递能力。"""
     cid = container()
     require(cid and check_instance(cid, [version]) == "running", "reminder_worker_stopped")
     before = owner()
-    primary = platform(managed=managed)
+    primary = platform(managed=managed) if managed is not None else None
     # 首次加载依赖时先等轻量心跳；不要让两个渠道探测和进程冷启动争用同一批资源。
     with step("heartbeat"):
         heartbeat = wait_ack(cid, version["revision"], before, primary, managed=managed)
-    with step("primary_channels"):
-        features = capabilities(primary)
     with step("reminder_channels"):
-        require(capabilities(cid) == features, "delivery_channels_changed")
-    require(platform(managed=managed) == primary and container() == cid and owner() == before, "owner_drift")
+        features = capabilities(cid)
+    if primary is not None:
+        with step("primary_channels"):
+            require(capabilities(primary) == features and platform(managed=managed) == primary,
+                    "delivery_channels_changed")
+    require(container() == cid and owner() == before, "owner_drift")
     require((heartbeat["enabled"], heartbeat["smtp"], heartbeat["push"])
             == (features[0], features[6], bool(features[7])), "delivery_heartbeat_changed")
     return cid
 
 
 def transfer(version, action):
-    """必须先取得新一代双方的暂停确认。结果不明只停在暂停态，不重发或擅自恢复投递。"""
+    """暂停和恢复本项目只等本代回执。首次交接、从主站收回或交还主站必须双方确认。"""
     current = owner()
     target = {"pause": "paused", "resume": "reminders", "return-platform": "platform"}[action]
-    primary = platform()
+    crossing = "platform" in (current, target) or os.path.lexists(ROOT.parent / "reminders-handoff-pending.json")
+    primary = platform() if crossing else None
     if action == "pause":
         require(current in ("reminders", "platform"), "owner_already_paused")
         cid = container()
@@ -292,8 +296,9 @@ def transfer(version, action):
         require(status in ("running", "exited", "created"), "unsafe_worker_state")
     else:
         require(current == "paused", "drain_before_transfer")
-        cid = confirm(version)
-    require(owner() == current and container() == cid and platform() == primary, "owner_or_container_changed")
+        cid = confirm(version, managed=True if crossing else None)
+    require(owner() == current and container() == cid and (not crossing or platform() == primary),
+            "owner_or_container_changed")
     try:
         atomic(OWNER, (target + "\n").encode("ascii"))
         if action == "pause" and status != "running":

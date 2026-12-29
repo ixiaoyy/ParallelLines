@@ -336,11 +336,8 @@ class OriginHTTPS(http.client.HTTPSConnection):
 def health(runner, *, include_community=True):
     """独立只读健康矩阵，不依赖部署进程；失败记录错误码，继续其余有限检查。"""
     checks = []
-    endpoints = [("main", "https://pingxingxian.space/healthz"),
-                 ("tools", "https://tools.pingxingxian.space/healthz"),
-                 ("chat", "https://chat.pingxingxian.space/health"),
-                 ("oidc", "https://pingxingxian.space/auth/oidc/.well-known/openid-configuration"),
-                 ("model_gateway", "https://api.pingxingxian.space/api/status")]
+    # 这是历史域名迁移入口，切换改变主 API 和圈子外壳，不需要工具、聊天或模型网关在线。
+    endpoints = [("main", "https://pingxingxian.space/healthz")]
     if include_community:
         endpoints.append(("community", "https://" + DOMAIN + "/"))
     for name, url in endpoints:

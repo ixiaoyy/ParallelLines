@@ -436,7 +436,18 @@ def main(operation, sha, *args):
 
 if __name__ == "__main__":
     try:
-        main(*sys.argv[1:])
+        # 只在两棵树的挂载、撤回期间独占目录。未决标记保护各阶段之间的间隔。
+        import fcntl
+
+        root = ROOT / "var" / GAMES
+        require(root.resolve(strict=True) == root, "unsafe_tree_directory")
+        fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            require(os.path.samestat(os.fstat(fd), root.lstat()), "tree_directory_changed")
+            main(*sys.argv[1:])
+        finally:
+            os.close(fd)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError) as exc:
         # 异常正文可能含主机参数或运行时输出；只报告脚本自身的受控阶段码。
         reason = str(exc) if type(exc) is ValueError else type(exc).__name__

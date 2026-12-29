@@ -5,11 +5,6 @@ on:
     paths: &inputs
       - 'apps/wish-tree/**'
       - 'apps/tree-sites/christmas-tree/**'
-      - '.github/workflows/browser-site.yml'
-      - '.github/scripts/tree_site.py'
-      - '.github/scripts/main_release_current.py'
-      - '.github/scripts/static_slots.py'
-      - '.github/workflows/christmas-tree.yml'
   pull_request:
     paths: *inputs
   workflow_dispatch:

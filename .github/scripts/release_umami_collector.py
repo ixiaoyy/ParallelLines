@@ -14,7 +14,7 @@ import tempfile
 HOST = "stats.pingxingxian.space"
 ASSET = Path("/opt/parallellines/nginx/sites.d/assets/pingx.js")
 PRIVATE = Path("/data/services/pingx-umami/private")
-LOCK = Path("/opt/parallellines-tools/ops/tls.lock")
+LOCK = PRIVATE / "collector.lock"
 MARKER = b"__PINGX_UMAMI_WEBSITE_ID__"
 WEBSITE = re.compile(
     rb"\bconst website = '([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})';", re.I
@@ -103,7 +103,7 @@ def release(args, template):
     if PRIVATE.resolve(strict=True) != PRIVATE or not PRIVATE.is_dir():
         raise ValueError("private collector backup parent is not available")
     record = PRIVATE / f"collector-{args.release}"
-    with os.fdopen(os.open(LOCK, os.O_RDWR | os.O_NOFOLLOW), "r+b") as lease:
+    with os.fdopen(os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+b") as lease:
         fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         current = read_script(ASSET)
         if args.operation == "publish":

@@ -7,6 +7,7 @@ FROM python:3.12-slim AS platform-base
 # 新版通用任务支持从控制挂载读取提醒调度归属。
 LABEL io.parallellines.reminders-owner=v1
 LABEL io.parallellines.desk-contract=shares-research-v1
+LABEL io.parallellines.project-routing=v1-pool12
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

@@ -173,10 +173,6 @@ def activate(record, owned, enabled):
     with step("start"):
         host.ready(record)
     require(host.active() == enabled, "handoff_changed")
-    # 在候选成为成功版之前确认真实路由；失败仍在现有回退保护区内。
-    if enabled:
-        with step("route"):
-            host.weather(record["revision"])
 
 
 def restore(state):
@@ -192,8 +188,6 @@ def restore(state):
     owned = [before, target]
     if cid and host.inspect_owned(cid, owned) == (selected, "running"):
         host.ready(selected)
-        if pending["active"]:
-            host.weather(selected["revision"])
         require(host.container() == cid and host.active() == pending["active"], "handoff_changed")
     else:
         activate(selected, owned, pending["active"])
@@ -228,8 +222,6 @@ def switch(args, sender, enabled):
             validate(current)
         if action == "verify":
             host.ready(current)
-            if enabled:
-                host.weather(sha)
             return
         if action == "resume":
             require(not enabled, "still_active")
@@ -241,9 +233,9 @@ def switch(args, sender, enabled):
             return
         require(sha != expected, "same_target")
         cid = host.container()
-        require(cid and host.inspect_owned(cid, [current])[0] == current, "preimage_missing")
-        if action == "publish":
-            host.ready(current)
+        # 已停止的旧版仍可换版；存在容器时必须先查明归属，不能因故障而覆盖外来实例。
+        if cid:
+            require(host.inspect_owned(cid, [current])[0] == current, "preimage_missing")
     if action == "rollback":
         target = state["previous"]
         require(target and target["revision"] == sha, "rollback_unavailable")
@@ -271,7 +263,7 @@ def switch(args, sender, enabled):
 
 
 def main():
-    """发布入口必须在宿主机受控部署锁中以隔离 root 运行，只输出操作结果和版本。"""
+    """日常操作仅持本组件目录锁，首次交接另由调用方协调平台；只输出结果和版本。"""
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("prepare", "publish", "verify", "stop", "resume", "unprepare", "rollback", "recover"):

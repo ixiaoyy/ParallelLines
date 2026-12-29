@@ -48,7 +48,7 @@ const siteDescription = computed(() => uiText(buildSeoSiteDescription("{siteName
 const seedOrder = new Map<string, number>(CATALOG_PRIORITY_SLUGS.map((slug, index) => [slug, index]));
 
 const currentUserQuery = useCurrentUser();
-const NotificationBell = defineAsyncComponent(() => import("@/features/notifications/components/NotificationBell.vue"));
+const NotificationBell = defineAsyncComponent(() => import("../features/notifications/components/NotificationBell.vue"));
 const viewMutation = useRecordCatalogProjectView();
 const searchInput = ref("");
 const search = ref("");

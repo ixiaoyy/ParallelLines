@@ -43,18 +43,44 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Select project before installing dependencies
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            [[ "$BEFORE" =~ ^[a-f0-9]{40}$ ]]
+            if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              timeout 120 git fetch --quiet --no-tags --filter=blob:none --unshallow origin "$GITHUB_SHA"
+            fi
+            scope="$(python3 -I -B .github/scripts/main_release_current.py --publish-needed "$BEFORE" "$GITHUB_SHA" "$SITE")"
+            if [ "$scope" = validate ]; then
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            test "$scope" = publish
+          fi
+          if [ "$VUE_BUILD" = true ]; then
+            bash apps/browser-site/fetch-inputs.sh "$SITE"
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@v4
-        if: env.VUE_BUILD == 'true'
+        if: steps.scope.outputs.build == 'true' && env.VUE_BUILD == 'true'
         with:
           version: 11.1.1
       - uses: actions/setup-node@v4
-        if: env.VUE_BUILD == 'true'
+        if: steps.scope.outputs.build == 'true' && env.VUE_BUILD == 'true'
         with:
           node-version: '22'
           cache: pnpm
           cache-dependency-path: apps/${{ inputs.app }}/pnpm-lock.yaml
       - name: Build only the selected application
-        if: env.VUE_BUILD == 'true'
+        if: steps.scope.outputs.build == 'true' && env.VUE_BUILD == 'true'
         working-directory: apps/${{ inputs.app }}
         env:
           VITE_API_BASE_URL: /api/v1
@@ -80,7 +106,7 @@ jobs:
           pnpm run build
       - name: Select the gift bundle
         id: gift
-        if: env.SITE == 'christmas-tree' && env.OPERATION != 'rollback'
+        if: steps.scope.outputs.build == 'true' && env.SITE == 'christmas-tree' && env.OPERATION != 'rollback'
         run: |
           set -euo pipefail
           # 首次交接采用迁出前正在使用的原件；应用的后续变更才从维护源构建。
@@ -104,6 +130,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then npm run check; fi
           npm run build -- --base=/christmas-tree/
       - name: Check bundle and bind application identity
+        if: steps.scope.outputs.build == 'true'
         env:
           GIFT_BUILD: ${{ steps.gift.outputs.build }}
           VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
@@ -122,28 +149,21 @@ jobs:
           python3 -B ".github/scripts/${pack[0]}" "${pack[@]:1}" "${args[@]}" --output "$RUNNER_TEMP/browser-release.py"
       - name: Refuse superseded inputs
         id: version
-        if: env.CAN_PUBLISH == 'true'
+        if: steps.scope.outputs.build == 'true' && env.CAN_PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            [[ "$BEFORE" =~ ^[a-f0-9]{40}$ ]]
-            if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-              timeout 120 git fetch --quiet --no-tags --filter=blob:none --unshallow origin "$GITHUB_SHA"
-            fi
-            scope="$(python3 -I -B .github/scripts/main_release_current.py --publish-needed "$BEFORE" "$GITHUB_SHA" "$SITE")"
-            if [ "$scope" = validate ]; then
-              echo "::notice::Validated delivery logic; $SITE sources unchanged."
-              exit 0
-            fi
-            test "$scope" = publish
+          if [ "$OPERATION" = rollback ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           head="$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
           [[ "$head" =~ ^[a-f0-9]{40}$ ]]
           if [ "$head" != "$GITHUB_SHA" ]; then
-            test "$GITHUB_EVENT_NAME" = push
             extra=()
             if [ "$(git rev-parse --is-shallow-repository)" = true ]; then extra=(--unshallow); fi
             timeout 120 git fetch --quiet --no-tags --filter=blob:none "${extra[@]}" origin "$head"

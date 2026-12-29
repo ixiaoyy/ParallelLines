@@ -17,10 +17,13 @@
     "baseUrl": ".",
     "paths": {
       "@/*": [
-        "../web/src/*"
+        ".pinned/web/src/*"
       ],
       "*": [
         "node_modules/*"
+      ],
+      "@/features/notifications/*": [
+        "src/features/notifications/*"
       ]
     },
     "types": [

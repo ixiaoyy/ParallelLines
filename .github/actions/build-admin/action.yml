@@ -10,17 +10,26 @@ runs:
       with:
         node-version: "22"
         cache: pnpm
+        cache-dependency-path: apps/admin/pnpm-lock.yaml
+    - name: Resolve locked management sources
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GIT_CONFIG_COUNT: '1'
+        GIT_CONFIG_KEY_0: credential.https://github.com.helper
+        GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+      run: bash apps/browser-site/fetch-inputs.sh admin
     - shell: bash
-      run: pnpm install --frozen-lockfile
+      run: pnpm --dir apps/admin install --frozen-lockfile
     - name: Check management center on pull requests
       if: github.event_name == 'pull_request'
       shell: bash
-      run: pnpm typecheck:admin
+      run: pnpm --dir apps/admin typecheck
     - name: Build management center
       shell: bash
       env:
         VITE_STATIC_ASSET_BASE_URL: https://img.pingxingxian.space/static/web
-      run: pnpm build:admin
+      run: pnpm --dir apps/admin build
     - name: Mark the verified admin revision
       if: github.event_name != 'pull_request'
       shell: bash
@@ -50,7 +59,7 @@ runs:
       uses: docker/build-push-action@v6
       with:
         context: ${{ runner.temp }}/parallellines-admin-context
-        file: apps/web/Dockerfile.prebuilt
+        file: apps/admin/Dockerfile.prebuilt
         platforms: linux/amd64
         provenance: false
         load: true

@@ -37,16 +37,16 @@ class AdminPlanTests(unittest.TestCase):
         for name in ("apps/admin/src/router.ts", "apps/admin/nginx.conf",
                      "apps/admin/src/features/console/AdminConsoleShell.vue",
                      "apps/admin/src/features/moderation/ModerationPage.vue",
-                     "apps/web/management/index.ts", "apps/web/vite.admin.config.ts",
-                     ".github/actions/build-admin/action.yml"):
+                     "apps/admin/src/management/index.ts", "apps/admin/vite.config.ts",
+                     "apps/admin/Dockerfile.prebuilt", "apps/admin/source-lock.json",
+                     "apps/admin/pnpm-lock.yaml", "apps/admin/src/features/notifications/components/NotificationBell.vue"):
             self.assertIn(name, admin)
             self.assertNotIn(name, public)
-        for name in ("apps/web/src/features/admin/queries.ts",
-                     "apps/web/src/features/auth/unified/session.ts", "apps/web/src/shared/api/client.ts",
-                     "apps/web/public/favicon.svg", "pnpm-lock.yaml", "apps/web/Dockerfile.prebuilt"):
-            self.assertIn(name, admin & public)
-        self.assertIn("apps/web/src/app/standalonePage.ts", public - admin)
-        self.assertIn("apps/web/src/features/catalog/covers.ts", public & admin)
+        for name in ("apps/web/src/features/admin/queries.ts", "apps/web/src/shared/api/client.ts",
+                     "apps/web/src/features/notifications/components/NotificationBell.vue",
+                     "apps/web/public/favicon.svg", "pnpm-lock.yaml", "apps/web/Dockerfile.prebuilt",
+                     "apps/web/src/app/standalonePage.ts", "apps/web/src/features/catalog/covers.ts"):
+            self.assertIn(name, public - admin)
         page = "apps/catalog/src/pages/CatalogHomePage.vue"
         self.assertTrue((ROOT / page).is_file())
         self.assertNotIn(page, public | admin)
@@ -130,11 +130,12 @@ class AdminPlanTests(unittest.TestCase):
         self.assertIn("uses: ./.github/actions/build-admin", workflow)
         self.assertIn("steps.plan.outputs.build == 'true'", workflow)
         self.assertIn("needs.candidate.outputs.build == 'true'", workflow)
-        self.assertEqual(build.count("run: pnpm build:admin"), 1)
+        self.assertEqual(build.count("run: pnpm --dir apps/admin build"), 1)
         self.assertIn("--dist apps/admin/dist", build)
-        self.assertIn("apps/web/Dockerfile.prebuilt", build)
+        self.assertIn("apps/admin/Dockerfile.prebuilt", build)
         self.assertNotIn(":latest", build)
-        self.assertIn("group: deploy-production", workflow.split("\n  release:", 1)[1])
+        self.assertNotIn("--platform-only", workflow)
+        self.assertIn("group: admin-web-release", workflow.split("\n  release:", 1)[1])
         for name in ("Download the exact admin image", "Verify admin artifact"):
             step = workflow.split("- name: " + name, 1)[1].split("- name:", 1)[0]
             self.assertIn("if: env.OPERATION == 'publish'", step)
@@ -143,11 +144,13 @@ class AdminPlanTests(unittest.TestCase):
         self.assertEqual(workflow.count("name: parallellines-admin-web-${{ github.sha }}"), 2)
         self.assertIn("SOURCE_RUN_ID: ${{ github.run_id }}", workflow)
         self.assertIn('--run-id "$SOURCE_RUN_ID"', workflow)
-        self.assertLess(workflow.index("verify-admin"), workflow.index("admin_release.py update"))
+        self.assertLess(workflow.index("verify-admin"), workflow.index("$operator update"))
         self.assertIn("--run-id $SOURCE_RUN_ID", publish)
-        self.assertIn("admin_release.py update --expected $ADMIN_BEFORE", publish)
+        self.assertIn("$operator update --expected $ADMIN_BEFORE", publish)
         self.assertIn("rollback|recover)", workflow)
         self.assertNotIn("admin_release.py register", workflow)
+        self.assertIn("admin_release.py operator", workflow)
+        self.assertNotIn("run-deploy-with-tls-lock", workflow)
 
 
 class PlatformPlanTests(unittest.TestCase):
@@ -321,25 +324,21 @@ class IndependentAdminPlanTests(unittest.TestCase):
             diff.return_value = False
             self.assertEqual(standalone.release_input(state, SHA, "", SHA), "unchanged")
 
-    def test_approval_waits_only_for_changed_backend_or_compose_receipts(self):
+    def test_approval_only_reads_admin_inputs(self):
+        """主站版本变化不能成为管理中心发布前置条件。"""
         state = {"admin_revision": BEFORE, "admin_redirects": False,
                  "admin_recipes": artifacts.admin_recipes(ROOT, False)}
-        for dependency in ("backend", "compose", None):
-            def changed(component, start, target):
-                return component in {"admin", dependency} and start != target
 
-            with (
-                self.subTest(dependency=dependency), mock.patch.object(Path, "cwd", return_value=ROOT),
-                mock.patch.object(standalone.subprocess, "run"),
-                mock.patch.object(standalone, "changed_since_release", side_effect=changed),
-            ):
-                pending = standalone.readiness(state, SHA, "", SHA, None)
-                self.assertEqual(pending, "pending" if dependency else BEFORE)
-                if dependency:
-                    for live in (None, BEFORE, SHA):
-                        platform = {"revisions": {dependency: live}}
-                        self.assertEqual(standalone.readiness(state, SHA, "", SHA, platform),
-                                         BEFORE if live == SHA else "pending")
+        def changed(component, start, target):
+            self.assertEqual(component, "admin")
+            return start != target
+
+        with (
+            mock.patch.object(Path, "cwd", return_value=ROOT),
+            mock.patch.object(standalone.subprocess, "run"),
+            mock.patch.object(standalone, "changed_since_release", side_effect=changed),
+        ):
+            self.assertEqual(standalone.release_input(state, SHA, "", SHA), BEFORE)
 
 
 class AdminReleaseTests(unittest.TestCase):
@@ -518,9 +517,10 @@ printf '%s' "$COMPOSE_FILES"
             self.assertIn("--env-file .deployment/admin-enabled -f docker-compose.admin.yml", result.stdout)
             self.assertEqual("docker-compose.admin-redirects.yml" in result.stdout, redirects)
         env["IMAGE"] = self.old["IMAGE_ID"]
-        bad = subprocess.run([SHELL, "-c", script], env=env, cwd=self.repo, capture_output=True, timeout=15)
-        self.assertNotEqual(bad.returncode, 0)
-        self.assertIn(b"pinned admin image", bad.stderr)
+        # 平台不再替管理中心验证镜像，也不能在全栈恢复中选中 admin-web。
+        isolated = subprocess.run([SHELL, "-c", script], env=env, cwd=self.repo, capture_output=True, timeout=15)
+        self.assertEqual(isolated.returncode, 0, isolated.stderr)
+        self.assertIn(b"deploy/docker-compose.admin-owner.yml", isolated.stdout)
 
 
 if __name__ == "__main__":

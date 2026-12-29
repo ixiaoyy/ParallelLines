@@ -15,26 +15,9 @@ import tempfile
 import time
 
 
-# CI 和累计补发使用同一份后台输入清单；不把论坛帖子、前台游戏及文档当成后台资源。
+# 管理中心使用自己的构建工具、业务源码和源锁，不再比较 Web 工作树或根依赖清单。
 ADMIN_PATHS = (
-    "apps/admin/src", "apps/admin/index.html", "apps/admin/nginx.conf", "apps/admin/package.json",
-    "apps/admin/tsconfig.json", ".github/actions/build-admin",
-    "apps/web/management", "apps/web/vite.admin.config.ts",
-    "apps/web/package.json", "apps/web/tsconfig.json", "apps/web/Dockerfile.prebuilt",
-    "apps/web/public/logo-lines-mark.png", "apps/web/public/favicon.svg",
-    "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore",
-    "apps/web/src/shared", "apps/web/src/entities/user",
-    "apps/web/src/pages/auth/UnifiedCallbackPage.vue",
-    "apps/web/src/pages/auth/ChatEntryLoading.vue",
-    *("apps/web/src/features/" + name for name in (
-        "admin", "analytics", "auth", "badges", "catalog/adminApi.ts", "catalog/adminModel.ts",
-        "catalog/submissionsApi.ts", "catalog/submissionsModel.ts", "catalog/covers.ts",
-        "catalog/model.ts", "catalog/coverManifest.ts", "catalog/coverAspectManifest.ts", "dongjing/api.ts",
-        "dongjing/dongjing.scss", "feedback", "moderation", "notifications", "uploads",
-        "users/components/OperatorIdentityBadge.vue", "users/model.ts", "users/operatorIdentity.ts",
-    )),
-    ":(exclude,glob)apps/web/**/*.test.*", ":(exclude,glob)apps/admin/**/*.test.*",
-    ":(exclude,glob)apps/web/**/*.md", ":(exclude,glob)apps/admin/**/*.md",
+    "apps/admin", ":(exclude,glob)apps/admin/**/*.test.*", ":(exclude,glob)apps/admin/**/*.md",
 )
 # 保持旧版四组件私有回执的结构；可选后台由独立的版本文件控制，不能从目录存在推断已上线。
 # 身份来源、挂载与路由不是镜像发布可以修改的内容；需先完成单独核准的配置交接。
@@ -490,7 +473,7 @@ def release_snapshot(repo: Path, *, platform_only: bool = False) -> dict:
                     and entries["backend"]["revision"] == selected["worker_before"]["revision"]):
                 revisions["backend"] = revision(selected["platform"])
     if platform_only:
-        # 增量交接允许后台独立换版；全栈重建前在锁内另用 --admin-only 校验实际身份。
+        # 主站只需要后台登记与跳转标志，不拥有后台镜像或运行状态。
         current, _ = read_admin_state(repo)
         if not current and live.get("admin-web"):
             raise ValueError("deploy_baseline_drift:admin")
@@ -666,6 +649,7 @@ def main() -> None:
     snapshot.add_argument("--repo", type=Path, required=True)
     mode = snapshot.add_mutually_exclusive_group()
     mode.add_argument("--admin-only", action="store_true")
+    mode.add_argument("--registration-only", action="store_true")
     mode.add_argument("--platform-only", action="store_true")
     for entry in (plan, resolve):
         entry.add_argument("--platform-only", action="store_true")
@@ -777,6 +761,12 @@ def main() -> None:
             except (OSError, ValueError):
                 parser.exit(1, "deploy_release_state_invalid_or_unreadable: preserve the receipt and see "
                                "docs/PERFORMANCE.md#累计发布与补发 before retrying.\n")
+        elif args.registration_only:
+            # 仅提供主站路由所需的登记前像，后台不可用不妨碍主站恢复。
+            registered, _ = read_admin_state(args.repo)
+            redirects = (args.repo / ADMIN_REDIRECTS).is_file()
+            print(json.dumps(dict(admin_revision=registered["IMAGE_TAG"] if registered else None,
+                                  admin_redirects=redirects, admin_recipes=admin_recipes(args.repo, redirects))))
         else:
             state = admin_snapshot(args.repo) if args.admin_only else release_snapshot(
                 args.repo, platform_only=args.platform_only

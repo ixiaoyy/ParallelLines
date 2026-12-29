@@ -116,7 +116,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             timeout 90 ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
               -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
-              "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - release-state --admin-only --repo /opt/parallellines' \
+              "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - release-state --registration-only --repo /opt/parallellines' \
               < .github/scripts/deploy_artifacts.py > "$RUNNER_TEMP/parallellines-release-state.json"
             exit 0
           fi
@@ -341,13 +341,6 @@ jobs:
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known" \
             "$DEPLOY_USER@$DEPLOY_HOST" "set -eu; a=\$(mktemp); trap 'rm -f \"\$a\"' EXIT; cat > \"\$a\"; \
             echo '$sha  '\"\$a\" | sha256sum -c -; sudo -n docker load -i \"\$a\"" < "$RUNNER_TEMP/backend.tar.gz"
-      - name: Measure anonymous homepage before main deployment
-        if: >-
-          steps.target.outputs.ready == 'true' &&
-          (steps.plan.outputs.backend == 'true' || steps.plan.outputs.frontend == 'true' ||
-           steps.plan.outputs.nginx == 'true' || steps.plan.outputs.compose == 'true')
-        run: bash .github/scripts/measure_desk_home.sh before
-
       - name: Deploy selected backend roles
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.backend == 'true' && steps.plan.outputs.compose != 'true'
         uses: appleboy/ssh-action@v1.0.3
@@ -449,20 +442,6 @@ jobs:
             RECHECK_LIVE
             fi
 
-            # 全栈入口会让 Compose 读取全部覆盖文件，必须保留已核实的两个独立版本。
-            if [ "$DEPLOY_JOB" = deploy-full-stack ]; then
-              sudo -n python3 -B - release-state --admin-only --repo "$PWD" >/dev/null <<ADMIN_GUARD
-            $RELEASE_HELPER
-            ADMIN_GUARD
-              if test -e .deployment/desk-release-pending || test -L .deployment/desk-release-pending; then
-                echo "::error::Resume the interrupted Desk switch before a full-stack release."
-                exit 1
-              fi
-              if test -e .deployment/desk-enabled || test -L .deployment/desk-enabled; then
-                sh .github/scripts/read_desk_release.sh "$PWD" >/dev/null
-              fi
-            fi
-
             STEP_STARTED_AT=$(date +%s)
             git reset --hard "$DEPLOY_REVISION"
             test "$(git rev-parse HEAD)" = "$DEPLOY_REVISION"
@@ -488,18 +467,18 @@ jobs:
               else
                 LOAD_PHASE="image load"
               fi
-              # Web 交出旧入口前并发核实所有独立预置包；任一失败即中止。
-              pids=""
-              sudo -n python3 -B .github/scripts/static_games.py handoff & pids="$pids $!"
-              for site in catalog local-tools dongjing parallel-life wish-star afei; do
-                sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --handoff & pids="$pids $!"
-              done
-              if [ "${{ steps.plan.outputs.forum_handoff }}" = true ]; then
-                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff --revision "$DEPLOY_REVISION" & pids="$pids $!"
-              else
-                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff & pids="$pids $!"
+              # 仅首次让出旧入口时要求预置包齐备；日常发布只校验平台自己的 Web 外壳。
+              if [ ! -f .deployment/tree-web-enabled ]; then
+                sudo -n python3 -B .github/scripts/static_games.py handoff
+                for site in catalog local-tools dongjing parallel-life wish-star afei; do
+                  sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --handoff
+                done
               fi
-              for p in $pids; do wait "$p"; done
+              FORUM_HANDOFF="${{ steps.plan.outputs.forum_handoff }}"
+              if [ ! -e .deployment/forum-assets-enabled ]; then FORUM_HANDOFF=true; fi
+              if [ "$FORUM_HANDOFF" = true ]; then
+                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff --revision "$DEPLOY_REVISION"
+              fi
               . .github/scripts/web_handoff.sh
               FORUM_SHELL="${{ steps.plan.outputs.forum_shell }}"
               WEB_SOURCE_RUN_ID="${{ env.SOURCE_RUN_ID }}"
@@ -594,7 +573,11 @@ jobs:
             case "$DEPLOY_JOB" in
               deploy-full-stack)
                 $COMPOSE $COMPOSE_FILES build nginx
-                $COMPOSE $COMPOSE_FILES up -d --no-build
+                # 明确排除已交接站点，即便宿主误设 COMPOSE_PROFILES 也不能替换它们。
+                owned=$($COMPOSE $COMPOSE_FILES config --services)
+                selected=$(printf '%s\n' "$owned" | grep -Ev '^(admin-web|desk-web)$')
+                test -n "$selected"
+                $COMPOSE $COMPOSE_FILES up -d --no-build $selected
                 PHASE="compose full deploy"
                 ;;
               deploy-backend)
@@ -655,14 +638,16 @@ jobs:
               sudo -n python3 -B .github/scripts/release_preflight.py verify --target "$DEPLOY_REVISION"
             fi
             if [ "$DEPLOY_JOB" = deploy-frontend ] || [ "$DEPLOY_JOB" = deploy-full-stack ]; then
-              # 并发只读核验全部独立子站；任一失败不写成功记录。
-              verify_pids=""
-              (sudo -n python3 -B .github/scripts/static_games.py verify || { sleep 4; sudo -n python3 -B .github/scripts/static_games.py verify; }) & verify_pids="$verify_pids $!"
-              for site in catalog local-tools dongjing parallel-life wish-star afei forum; do
-                sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --verify & verify_pids="$verify_pids $!"
-              done
-              check_tree_sites --verify & verify_pids="$verify_pids $!"
-              for p in $verify_pids; do wait "$p"; done
+              if [ "$TREE_HANDOFF" = true ]; then
+                sudo -n python3 -B .github/scripts/static_games.py verify
+                for site in catalog local-tools dongjing parallel-life wish-star afei; do
+                  sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --verify
+                done
+                check_tree_sites --verify
+              fi
+              if [ "$FORUM_HANDOFF" = true ]; then
+                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --verify
+              fi
               marker=.deployment/forum-assets-enabled
               test ! -L "$marker"
               if test -e "$marker"; then
@@ -676,12 +661,7 @@ jobs:
               fi
             fi
             record_release --revision "$DEPLOY_REVISION" "$@"
-            if [ "$DEPLOY_JOB" = deploy-full-stack ]; then
-              sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --repo "$PWD" >/dev/null
-              sh .github/scripts/read_desk_release.sh "$PWD" >/dev/null
-            else
-              sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --platform-only --repo "$PWD" >/dev/null
-            fi
+            sudo -n python3 -B .github/scripts/deploy_artifacts.py release-state --platform-only --repo "$PWD" >/dev/null
             if [ "$DEPLOY_JOB" = deploy-backend ]; then trap - EXIT HUP TERM; fi
             if [ "${TREE_HANDOFF:-false}" = true ]; then
               tree_guard finish
@@ -743,13 +723,6 @@ jobs:
         env:
           MAIN_DEPLOY_MODE: deploy-nginx
         with: *apply_main_release
-
-      - name: Measure anonymous homepage after main deployment
-        if: >-
-          steps.target.outputs.ready == 'true' &&
-          (steps.plan.outputs.backend == 'true' || steps.plan.outputs.frontend == 'true' ||
-           steps.plan.outputs.nginx == 'true' || steps.plan.outputs.compose == 'true')
-        run: bash .github/scripts/measure_desk_home.sh after
 
       - name: Update the managed account runner only when changed
         if: >-

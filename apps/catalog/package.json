@@ -5,11 +5,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --mode main",
-    "dev:games": "vite --mode games",
-    "build": "vite build --mode main && vite build --mode games",
-    "typecheck": "vue-tsc --noEmit",
-    "test": "vitest run"
+    "dev": "node ../browser-site/prepare.mjs && vite --mode main",
+    "dev:games": "node ../browser-site/prepare.mjs && vite --mode games",
+    "build": "node ../browser-site/prepare.mjs && vite build --mode main && vite build --mode games",
+    "typecheck": "node ../browser-site/prepare.mjs && vue-tsc --noEmit",
+    "test": "node ../browser-site/prepare.mjs && vitest run"
   },
   "dependencies": {
     "@ant-design/icons-vue": "^7.0.1",

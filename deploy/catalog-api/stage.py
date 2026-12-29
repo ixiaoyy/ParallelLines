@@ -1,5 +1,6 @@
 """目录服务交付。显式区分待命预置和已接管的日常换版；不修改主站或流量标记。"""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -73,8 +74,7 @@ def guard(live=False):
         info = path.lstat()
         require(stat.S_ISDIR(info.st_mode) and info.st_uid == info.st_gid == uid
                 and stat.S_IMODE(info.st_mode) == 0o700, "directory")
-    for marker in ("catalog-handoff-pending.json", "catalog-api-upgrade-pending.json",
-                   "desk-handoff-pending.json"):
+    for marker in ("catalog-handoff-pending.json", "catalog-api-upgrade-pending.json"):
         require(not os.path.lexists(ROOT.parent / marker), "platform_handoff")
     active = ROOT / "run/active"
     enabled = ROOT.parent / "catalog-handoff-enabled"
@@ -243,8 +243,24 @@ def retained_operator(folder, approval, *, install):
     return operator
 
 
+@contextlib.contextmanager
+def catalog_lease():
+    """串行化目录预检、安装和回执提交；不占用网关证书锁。"""
+    import fcntl
+
+    fd = os.open(ROOT.parent / "catalog-release.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                and not info.st_mode & 0o077, "unsafe_catalog_lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
 def receive(lock, lock_path):
-    """在主机私有临时目录接收，通过原 TLS 锁与主站部署互斥；操作器另持目录锁。"""
+    """在主机私有临时目录接收，已接管时只锁目录服务，首切仍与平台互斥。"""
     require(os.geteuid() == 0 and sys.flags.isolated and sys.dont_write_bytecode, "root_required")
     os.umask(0o077)
     os.environ.clear()
@@ -260,7 +276,7 @@ def receive(lock, lock_path):
             copy_bundle(folder)
             args = bundle_args(folder, approval)
         require(not sys.stdin.buffer.read(1), "trailing_input")
-        with lock(lock_path):
+        with catalog_lease() if live else lock(lock_path):
             guard(live)
             command, selected, extra = match_state(action, approval, expected)
             sha = selected["REVISION"]
@@ -323,12 +339,21 @@ def current_inputs(sha, expected):
         ".github/workflows/catalog-api.yml", ".github/workflows/catalog-stage.yml")
 
 
-def main(mode):
+def main(mode, latest=None):
     """在 Runner 上校验三件套；核验、回退、恢复只发送原审批身份和前像。"""
     action = os.environ["OPERATION"]
     approval = {key: os.environ[key] for key in FIELDS}
     expected = os.environ.get("EXPECTED", "")
     validate(action, approval, expected)
+    if mode == "newer":
+        # 排队后只比较同一份 Dockerfile 实际输入，不能只比目录私有文件而漏掉共享合同。
+        require(action == "live-publish" and re.fullmatch(FIELDS["REVISION"], latest), "latest")
+        here = Path(__file__).resolve().parent
+        sys.path[:0] = [str(here), str(here.parents[1] / ".github/scripts")]
+        from handoff_host import catalog_inputs
+
+        catalog_inputs(latest, approval["REVISION"])
+        return
     if mode == "validate":
         if action == "live-publish":
             current_inputs(approval["REVISION"], expected)

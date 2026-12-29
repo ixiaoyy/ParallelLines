@@ -1,4 +1,4 @@
-import { mountBrowserApp } from "../../browser-site/mount";
+import { mountBrowserApp } from "../.pinned/browser-site/mount";
 import App from "@/app/App.vue";
 import { createSiteRouter } from "@/app/router";
 import { IS_FORUM_SITE } from "@/shared/site/links";

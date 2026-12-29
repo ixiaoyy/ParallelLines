@@ -1,4 +1,4 @@
-"""管理中心按独立输入构建；交付前仅等待与该版本有关的 API 和 Compose 回执。"""
+"""管理中心仅核对自身输入、在用版本和安装配方，日常换版不等待其他项目。"""
 
 import argparse
 import json
@@ -46,23 +46,6 @@ def release_input(state: dict, target: str, expected: str, latest: str) -> str:
     return base
 
 
-def readiness(state: dict, target: str, expected: str, latest: str, platform: dict | None) -> str:
-    """累计比较在用后台到目标的依赖，缺失或尚未到位的依赖只允许等待，不授权发布。"""
-    base = release_input(state, target, expected, latest)
-    if base in {"disabled", "superseded", "unchanged"}:
-        return base
-    # 与主站实际交付范围一致；CI 脚本和测试变动不能让后台等待不存在的后端发布。
-    for component in ("backend", "compose"):
-        if not changed_since_release(component, base, target):
-            continue
-        if platform is None:
-            return "pending"
-        live = platform["revisions"][component]
-        if live is None or changed_since_release(component, revision(live), target):
-            return "pending"
-    return base
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", required=True)
@@ -70,12 +53,10 @@ if __name__ == "__main__":
     parser.add_argument("--expected", default="")
     parser.add_argument("--latest")
     parser.add_argument("--state", type=Path)
-    parser.add_argument("--platform", type=Path)
     args = parser.parse_args()
     if args.state:
-        print(readiness(
+        print(release_input(
             json.loads(args.state.read_bytes()), args.target, args.expected, args.latest,
-            json.loads(args.platform.read_bytes()) if args.platform else None,
         ))
     else:
         print("build=" + str(build_required(args.before, args.target)).lower())

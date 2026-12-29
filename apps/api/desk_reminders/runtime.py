@@ -6,8 +6,8 @@ import signal
 from pathlib import Path
 
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, create_async_engine
 
 from app.core.config import Settings, get_settings
@@ -85,10 +85,12 @@ async def _check_access(engine: AsyncEngine) -> None:
     try:
         async with asyncio.timeout(15), engine.connect() as connection:
             stage = "identity"
-            user, role = (await connection.execute(text("SELECT CURRENT_USER(),CURRENT_ROLE()"))).one()
+            query = text("SELECT CURRENT_USER(),CURRENT_ROLE()")
+            user, role = (await connection.execute(query)).one()
             if not user.startswith("pl_reminders@") or role != "NONE":
                 raise RuntimeError("reminder_identity_invalid")
-            for stage, sql in queries.items():
+            for name, sql in queries.items():
+                stage = name
                 await connection.exec_driver_sql(sql)
     except DBAPIError as exc:
         # 只保留失败的固定接口和数据库错误号；原异常可能带有连接配置。
@@ -178,8 +180,8 @@ async def run() -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
-    # 主站旧角色预算不变，另给已接管的工作台 API 留 2，专用提醒的物理连接上限为 1。
-    validate_budget(30 - 2 - 1)
+    # 统一预算已包含工作台 API 和提醒，禁止在入口重复扣减。
+    validate_budget(30)
     engine = create_async_engine(
         settings.database_url, pool_size=1, max_overflow=0, pool_pre_ping=True,
         pool_timeout=POOL_TIMEOUT, execution_options={"parallellines_db_role": ROLE},

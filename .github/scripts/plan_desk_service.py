@@ -14,7 +14,7 @@ from plan_desk_release import MAIN, REVISION, changed, git
 CONTROL = (
     ".github/workflows/desk-ops.yml", ".github/workflows/desk-service.yml",
     ".github/scripts/plan_desk_release.py", ".github/scripts/plan_desk_service.py",
-    ".github/scripts/desk_service.py", "deploy/nginx/run-deploy-with-tls-lock.py",
+    ".github/scripts/desk_service.py",
 )
 WORKFLOWS = {"api": ".github/workflows/desk-api.yml", "reminders": ".github/workflows/reminders.yml"}
 # 与工作台首切 scope 的专属实现一致。路由、端点声明和包入口同时被 platform 加载。

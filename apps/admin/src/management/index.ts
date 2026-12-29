@@ -34,7 +34,7 @@ export type { AdminSystemOverviewResponse } from "@/features/admin/model";
 
 // 单独加载统一登录回调和通知组件，不抓取圈子或前台应用入口。
 export const loadUnifiedCallback = () => import("@/pages/auth/UnifiedCallbackPage.vue");
-export const loadNotificationBell = () => import("@/features/notifications/components/NotificationBell.vue");
+export const loadNotificationBell = () => import("../features/notifications/components/NotificationBell.vue");
 export { default as zhCN } from "ant-design-vue/es/locale/zh_CN";
 export { default as enUS } from "ant-design-vue/es/locale/en_US";
 

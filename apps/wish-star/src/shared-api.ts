@@ -2,7 +2,7 @@ import { apiBlob, apiGet, apiPatch, apiPost, apiRequest } from "@/shared/api/cli
 import type {
   SharedWishDraft, SharedWishItem, SharedWishTree, WishAccess,
 } from "@/features/wish-tree/shared-api";
-import { creatorVisitor, rememberCreatedTree } from "../../wish-tree/utils/inviteIdentity";
+import { creatorVisitor, rememberCreatedTree } from "../.pinned/wish-tree/utils/inviteIdentity";
 
 interface MyWishTree {
   title: string;

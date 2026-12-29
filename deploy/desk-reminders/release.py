@@ -1,4 +1,4 @@
-"""工作台提醒单独预置、换版、恢复与归属交接。由平台 TLS 排他锁内的固定入口调用。"""
+"""工作台提醒独立换版和恢复。只有首次预置和归属交接需要协同平台。"""
 
 import argparse
 import hashlib
@@ -224,7 +224,8 @@ def activate(target, versions, expected):
     """升级和恢复均只允许待命态，不能把版本切换当作恢复投递。"""
     require(owner() == expected and expected != "reminders", "handoff_changed")
     # 首装先等待专属实例待命。只有原 worker 已切到受控模式才允许转移所有权。
-    platform(managed=expected != "platform")
+    if expected == "platform":
+        platform(managed=False)
     retire(versions, expected)
     require(owner() == expected and digest(read_file(ENV)) == target["environment"],
             "handoff_changed")
@@ -244,7 +245,7 @@ def activate(target, versions, expected):
             require(status == b"running starting" and time.monotonic() < deadline, "no_heartbeat")
             time.sleep(2)
     with step("heartbeat"):
-        confirm(target, managed=expected != "platform")
+        confirm(target, managed=False if expected == "platform" else None)
     require(owner() == expected, "handoff_changed")
 
 
@@ -287,7 +288,7 @@ def operate(args, sender):
         if args.action != "pause":
             validate(current)
         if args.action == "verify":
-            confirm(current, managed=prior != "platform")
+            confirm(current)
         else:
             transfer(current, args.action)
         return
@@ -300,7 +301,9 @@ def operate(args, sender):
         require(current and current["revision"] == args.expected and prior == "paused"
                 and args.revision != args.expected, "pause_or_revision_required")
         validate(current)
-        confirm(current)
+        # 暂停态的旧实例可能已经退出。新实例仍须取得本代排空回执，换版不直接恢复投递。
+        if args.action == "publish":
+            confirm(current)
         if args.action == "rollback":
             target = data["previous"]
             require(target and target["revision"] == args.revision, "previous_worker_missing")
@@ -327,7 +330,7 @@ def operate(args, sender):
 
 
 def main():
-    """操作器只接受明确动作和版本；绑定原网关锁与本服务目录锁，不执行用户命令。"""
+    """操作器只接受明确动作和版本；只锁本服务目录，不执行用户命令。"""
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
     for name in OPS:
@@ -347,7 +350,7 @@ def main():
     os.environ.clear()
     os.environ.update(PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", HOME="/root")
     validate_root()
-    # 外层工作流已持网关 TLS 锁；本服务目录锁还覆盖单独恢复和归属切换。
+    # 两个派发入口必须竞争同一把目录锁，覆盖本服务换版、恢复及调度权切换。
     fd = os.open(ROOT, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

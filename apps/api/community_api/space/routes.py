@@ -12,7 +12,7 @@ from app.db.session import get_session
 from app.models.user import User
 from app.schemas.space import SpaceJournalCommentCreateRequest
 from app.services.spam import SpamPreventionService
-from community_api import SOCKET_PATH
+from community_api import PROJECT_MODE, SOCKET_PATH
 from community_api.bridge import PrivateBridge, handoff_refusal, send_private
 from community_api.space.endpoints import build_router
 
@@ -62,6 +62,10 @@ class SpaceBridgeRoute(PrivateBridge, APIRoute):
 def select_route() -> type[APIRoute]:
     """缺省仍由组合入口执行，配置错误时禁止猜测或者切换后重放。"""
     mode = os.environ.get("COMMUNITY_TRANSPORT", "embedded")
+    if PROJECT_MODE:
+        if mode != "embedded":
+            raise RuntimeError("overlapping_community_handoffs")
+        return SpaceBridgeRoute
     if mode == "embedded":
         return APIRoute
     if mode == "socket":

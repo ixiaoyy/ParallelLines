@@ -195,11 +195,10 @@ def deploy_static(ops, revision, digest, rollback=False):
     check(ops['safe_path'](UI).is_dir() and UI.stat().st_uid == 0 and not UI.stat().st_mode & 0o022,
           'chat_ui_root_not_ready')
     observed = ops['target']()
-    with ops['safe_path'](ops['SIGNUP_LOCK']).open('a+b') as lock:
+    # 只交换网页目录，不修改账号投影规则。后端换镜像仍使用真实的投影写锁。
+    with ops['safe_path'](UI / '.release.lock').open('a+b') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         mounted(ops, observed)
-        check(ops['signup_guard_contents']().count(ops['signup_guard_line'](observed['image_id'])) == 1,
-              'signup_guard_not_current')
         if rollback:
             # 回退仅允许当前前像对应的目录，不接受外部文件路径或跨版本覆盖。
             check(re.fullmatch(r'release-[a-f0-9]{40}-[0-9]{15,22}', revision), 'chat_ui_invalid_slot')

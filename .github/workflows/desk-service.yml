@@ -23,7 +23,7 @@ on:
 permissions:
   contents: read
 
-# 每次只交付所选服务。前端、API、提醒可以同时准备，只有最终操作占用现有生产写锁。
+# 同一组件的两个派发入口共用下方队列；主机另持该组件目录锁。
 concurrency:
   group: desk-service-${{ inputs.service }}
   cancel-in-progress: false
@@ -95,10 +95,6 @@ jobs:
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-      queue: max
     steps:
       - uses: actions/checkout@v4
         with:

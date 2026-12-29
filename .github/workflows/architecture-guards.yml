@@ -49,15 +49,23 @@ jobs:
           for name in $WORKFLOWS; do
             file=".github/workflows/$name.yml"
             echo "Checking $file"
-            # 独立构建不占用生产队列；只在真正写入的任务上要求同一把锁。
+            # 逐项目核对自己的队列。跨项目入口只有操作同一资源时才共用互斥。
+            guard=.concurrency
+            expected=deploy-production
             case "$name" in
-              desk-ops) guard=.jobs.switch.concurrency ;;
-              admin-web) guard=.jobs.release.concurrency ;;
-              *) guard=.concurrency ;;
+              desk-ops) guard=.jobs.switch.concurrency; expected=desk-web-switch ;;
+              admin-web) guard=.jobs.release.concurrency; expected=admin-web-release ;;
+              content-pool) expected=community-worker ;;
+              community-ops) expected=community-release ;;
+              chat-ops) expected=chat-release ;;
+              entertainment-ops|tavern-deploy) expected=tavern-release ;;
+              gateway-web) expected=new-api-release ;;
+              unified-login-ops) expected=identity-bridge-release ;;
+              tools-ops) expected=tools-site-release ;;
             esac
-            yq -o=json "$guard" "$file" | jq -e --arg write_group "'deploy-production'" '
+            yq -o=json "$guard" "$file" | jq -e --arg group "$expected" --arg write_group "'$expected'" '
               .queue == "max" and .["cancel-in-progress"] == false and
-              (.group == "deploy-production" or (.group | contains($write_group)))
+              (.group == $group or (.group | contains($write_group)))
             ' >/dev/null
           done
 

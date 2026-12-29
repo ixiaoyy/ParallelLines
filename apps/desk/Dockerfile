@@ -4,13 +4,12 @@ FROM node:22-alpine AS build
 WORKDIR /desk
 RUN corepack enable && corepack prepare pnpm@11.1.1 --activate
 
-COPY apps/desk/package.json apps/desk/pnpm-workspace.yaml ./
+COPY package.json pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=parallellines-desk-pnpm-11,target=/pnpm/store \
     pnpm install --store-dir=/pnpm/store
 
-COPY apps/desk ./
-# 工作台引用已有的主站品牌资源；独立镜像仍不复制主站代码或其他静态文件。
-COPY apps/web/public/favicon.png apps/web/public/apple-touch-icon.png apps/web/public/app-icon-192.png apps/web/public/logo-lines-mark.png /web/public/
+# 工作台独立构建上下文只含本应用，品牌原件随本应用确认更新。
+COPY . ./
 ARG VITE_DESK_BASE=/desk/
 ARG VITE_UMAMI_ANALYTICS_ENABLED=false
 ARG VITE_API_BASE_URL=/api/v1
@@ -32,7 +31,7 @@ ARG SOURCE_REVISION
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 
 # 静态容器不持有证书、账号或数据库；通过共享网关挂载至 pingxingxian.space/desk 或根首页。
-COPY apps/desk/nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /desk/dist-desk /usr/share/nginx/html
 # 生产版本标记随 HTML 交付，供网关回读；无源码版本的普通构建保持原样。
 RUN if [ -n "$SOURCE_REVISION" ]; then \

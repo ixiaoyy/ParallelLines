@@ -38,22 +38,27 @@ def _wish_redis(url: str) -> Redis:
     )
 
 
+def guest_source(settings: Settings, request: Request) -> str:
+    """平台按原地址规则生成访客限频标识；交接前后继续使用同一 Redis 窗口。"""
+    raw = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
+    addr = ip_address(raw)
+    if isinstance(addr, IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    source = str(ip_network((addr, 64), strict=False)) if addr.version == 6 else addr.compressed
+    return hmac.new(
+        settings.jwt_secret_key.encode(),
+        f"wish-tree:guest-source:{source}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 async def limit_wish_guest_write(
     settings: Settings, request: Request, *, photo: bool = False
 ) -> None:
     """给共享写入按来源限频；只把带命名空间的摘要写入现有 Redis，故障时保留只读。"""
     # 与目录游客投稿一样，由部署的 Nginx 覆盖 X-Real-IP；API 直接端口只绑定回环。
-    raw = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
     try:
-        addr = ip_address(raw)
-        if isinstance(addr, IPv6Address) and addr.ipv4_mapped is not None:
-            addr = addr.ipv4_mapped
-        source = str(ip_network((addr, 64), strict=False)) if addr.version == 6 else addr.compressed
-        digest = hmac.new(
-            settings.jwt_secret_key.encode(),
-            f"wish-tree:guest-source:{source}".encode(),
-            hashlib.sha256,
-        ).hexdigest()
+        digest = guest_source(settings, request)
         scope = "photo" if photo else "write"
         async with asyncio.timeout(2):
             allowed = await _wish_redis(settings.redis_url).eval(

@@ -31,7 +31,7 @@ export default defineConfig(({ mode, command }) => {
           const name = req.url?.split("?")[0].slice(1) ?? "";
           const type = brand.get(name);
           if (!type || (req.method !== "GET" && req.method !== "HEAD")) return next();
-          const file = fileURLToPath(new URL("../web/public/" + name, import.meta.url));
+          const file = fileURLToPath(new URL("./.pinned/web/public/" + name, import.meta.url));
           const bytes = readFileSync(file);
           res.setHeader("Content-Type", type);
           res.setHeader("Content-Length", bytes.length);

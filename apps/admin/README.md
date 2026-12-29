@@ -7,6 +7,7 @@
 从仓库根目录运行：
 
 ```powershell
+pnpm --dir apps/admin install --frozen-lockfile
 pnpm dev:admin
 ```
 
@@ -62,7 +63,7 @@ API 需在已准备好的本机测试环境运行于 `127.0.0.1:8000`。沿用�
 ## 独立应用和旧书签
 
 - [路由与权限声明](src/router.ts)是新站菜单和可访问页面清单；[Workspace](src/Workspace.vue)复核身份、切换页面和处理失权。服务端仍使用原 FastAPI 权限、事务和存储，不因客户端名称授予管理员权限。
-- 管理外壳、页面、操作逻辑和页面样式由 [apps/admin/src/features](src/features) 持有。复用已锁定的 Web 工具链，通过 [management 入口](../web/management/index.ts)及同目录分业务适配文件使用现有账号、主题、业务查询和组件。前台不再注册管理页面或预加载后台代码。原有投稿、反馈、申诉和原帖操作仍在原端。
+- 管理外壳、页面、操作逻辑和页面样式由 [apps/admin/src/features](src/features) 持有。使用本站的 pnpm 锁文件和 [源码版本清单](source-lock.json)，通过 [管理适配器](src/management/index.ts) 使用锁定版本的账号、主题和查询代码。通知组件、样式及请求封装在本站维护。前台不再注册管理页面或预加载后台代码。原有投稿、反馈、申诉和原帖操作仍在原端。
 - 固定客户端 `parallellines-admin` 使用主站现有授权码与 S256 校验，回调路径 `/auth/unified/callback`。票据 60 秒，短令牌最长 300 秒，只存本标签内存。写入前不足 10 秒先续原身份，身份变化停止提交；已发出的写请求收到 401 不自动重发。后台通用业务请求单次超时 30 秒，保留原有更短的限制和取消信号。
 - 旧主域和游戏域 `/admin` 对应投稿审核；圈子 `/admin` 和 `/admin/forum` 对应工作台。其他已登记入口按[旧地址表](../web/src/shared/site/adminLinks.ts)跳到对应功能。旧实现已从现行前台移除。回退时先恢复可独立运行旧入口的对应前端版本，再撤跳转标记和网关挂载，不回滚数据。
 

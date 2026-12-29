@@ -26,8 +26,8 @@ def create_private_api(
     db_url: str, revision: str, trusted: Callable[[Request], bool],
 ) -> tuple[FastAPI, Callable[[], AsyncIterator[AsyncSession]]]:
     """创建圈子唯一的私有应用和会话依赖；只接受校验后的专户配置及固定套接字检查。"""
-    # 主站预算表外另有工作台两个、提醒一个，圈子合计一个，不按路由单独建池。
-    validate_budget(30 - 2 - 1 - 1)
+    # 预算表已计入圈子一条连接，空间候选与圈子整体服务不得并行接管。
+    validate_budget(30)
     engine = create_async_engine(
         db_url, pool_size=1, max_overflow=0, pool_pre_ping=True, pool_timeout=POOL_TIMEOUT,
         execution_options={"parallellines_db_role": ROLE},

@@ -18,7 +18,7 @@ permissions:
 
 # 与主站切换互斥；主机另持内容执行器原管理锁。等待中的操作不能替换其他线上任务。
 concurrency:
-  group: deploy-production
+  group: community-worker
   cancel-in-progress: false
   queue: max
 

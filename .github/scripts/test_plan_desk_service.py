@@ -174,6 +174,9 @@ class DeskServicePlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "operator_changed"):
             self.check(action="recover-service")
         self.diffs[OPERATOR, plan.MAIN] = {"deploy/nginx/run-deploy-with-tls-lock.py"}
+        self.check("reminders", "pause")
+        self.check(action="rollback-service")
+        self.diffs[OPERATOR, plan.MAIN] = {"deploy/desk-reminders/owner_control.py"}
         with self.assertRaisesRegex(ValueError, "operator_changed"):
             self.check("reminders", "pause")
 
@@ -228,7 +231,7 @@ class DeskSwitchTests(unittest.TestCase):
         with patch.object(host, "check_root", side_effect=AssertionError("unrelated check")):
             host.before_platform_switch(platform, flags, current)
 
-    def test_public_route_failure_restores_previous_api(self):
+    def test_private_readiness_failure_restores_previous_api_without_platform(self):
         with patch.object(sys, "path", sys.path.copy()):
             entry = runpy.run_path(str(ROOT / "deploy/desk-api/release.py"))
         switch = entry["switch"]
@@ -243,20 +246,22 @@ class DeskSwitchTests(unittest.TestCase):
             self.assertIn("--no-deps", args)
             running[0] = new if running[0] == old else old
 
-        def route(sha):
+        def ready(record):
+            sha = record["revision"]
             probed.append(sha)
             if sha == TARGET:
-                raise host.ContractError("desk_weather_route")
+                raise host.ContractError("not_ready")
 
         with patch.dict(switch.__globals__, {
             "validate": lambda _: None, "read_state": lambda: state.copy(),
             "install": lambda *_: new, "command": start,
             "atomic": lambda _, data: state.update(json.loads(data)),
         }), patch.multiple(host, active=lambda: True, container=lambda: "only-api",
-                          ready=lambda _: None, retire=lambda _: None, weather=route,
+                          ready=ready, retire=lambda _: None,
+                          weather=lambda _: self.fail("independent update probed the platform"),
                           before_service_switch=lambda _: None,
                           inspect_owned=lambda *_: (running[0], "running")):
-            with self.assertRaisesRegex(host.ContractError, "previous_restored_route"):
+            with self.assertRaisesRegex(host.ContractError, "previous_restored_start_not_ready"):
                 switch(SimpleNamespace(action="publish", revision=TARGET, expected=LIVE), 1, True)
             self.assertEqual(probed, [TARGET, LIVE])
             self.assertEqual(state, {"current": old, "previous": None, "pending": None})

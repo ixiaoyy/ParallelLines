@@ -1,4 +1,4 @@
-import { mountPrivatePage } from "../../browser-site/mountPrivatePage";
+import { mountPrivatePage } from "../.pinned/browser-site/mountPrivatePage";
 
 const NOINDEX_ROBOTS = "noindex,nofollow";
 mountPrivatePage("wishStarSite",

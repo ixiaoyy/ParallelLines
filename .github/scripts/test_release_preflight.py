@@ -171,7 +171,7 @@ class BackendRoleTests(unittest.TestCase):
             self.probes.append(role)
             return json.dumps({
                 "role": role, "pool_size": 5 if role == "api" else 1,
-                "max_overflow": 10 if role == "api" else 0, "limit": 15 if role == "api" else 1,
+                "max_overflow": 7 if role == "api" else 0, "limit": 12 if role == "api" else 1,
                 "pool_timeout": 30, "pre_ping": True,
             })
         self.fail("unexpected operation")

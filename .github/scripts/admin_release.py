@@ -1,6 +1,12 @@
 """只切换已启用的管理中心。首次登记和人工回退不接受自动发布入口的隐式触发。"""
 
 import argparse
+import base64
+import contextlib
+import io
+import shlex
+import stat
+import zipfile
 import json
 import os
 from pathlib import Path
@@ -54,12 +60,56 @@ def output(*args: str, timeout: int = 20) -> str:
                                    stderr=subprocess.DEVNULL).strip()
 
 
-def compose_files() -> list[str]:
-    """沿用当前有效的 Compose 选择器；不重置仓库、不另拼主站配置。"""
-    files = output("sh", "-ec",
-                   'COMPOSE="docker compose"; . .github/scripts/select_compose_files.sh; '
-                   'test "$ADMIN_ENABLED" = true; printf "%s" "$COMPOSE_FILES"', timeout=60)
-    return ["docker", "compose", *files.split()]
+@contextlib.contextmanager
+def admin_lock():
+    """只锁管理中心的回执与容器，拒绝符号链接和外部替换的锁。"""
+    import fcntl
+
+    directory = ROOT / ".deployment"
+    if directory.resolve(strict=True) != directory:
+        raise ValueError("invalid_admin_directory")
+    path = directory / "admin-web.lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or info.st_mode & 0o077:
+            raise ValueError("unsafe_admin_lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not os.path.samestat(info, path.lstat()):
+            raise ValueError("admin_lock_changed")
+        yield
+    finally:
+        os.close(fd)
+
+
+def compose_files(*, register_site=False) -> list[str]:
+    """只继承原项目内的 admin-web，保持容器名、网络和挂载；不解析其他站点的运行状态。"""
+    if register_site:
+        output("sh", "-ec", 'COMPOSE="docker compose"; . .github/scripts/select_compose_files.sh; '
+               'test "$ADMIN_ENABLED" = true', timeout=60)
+    return ["docker", "compose", "--project-name", "parallellines", "--project-directory", str(ROOT),
+            "--env-file", "/dev/null", "-f", "-"]
+
+
+def operator():
+    """从受信提交封装固定操作器，镜像走 stdin；不执行服务器主站工作树中的旧脚本。"""
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in ("admin_release.py", "deploy_artifacts.py", "frontend_images.py"):
+            archive.writestr(name, Path(__file__).with_name(name).read_bytes())
+    payload = base64.b64encode(package.getvalue()).decode("ascii")
+    if len(payload) > 90000:
+        raise ValueError("admin_operator_too_large")
+    program = f"""import sys, os, tempfile, base64, pathlib
+os.umask(0o077)
+with tempfile.TemporaryDirectory(prefix="admin-op-") as folder:
+    path = pathlib.Path(folder) / "operator.zip"
+    path.write_bytes(base64.b64decode({payload!r},validate=True))
+    sys.path.insert(0,str(path))
+    import admin_release
+    sys.exit(admin_release.main())
+"""
+    return shlex.join(["sudo", "-n", "python3", "-I", "-B", "-c", program])
 
 
 def require_image(version: dict) -> None:
@@ -118,6 +168,7 @@ def activate(compose: list[str], version: dict) -> None:
     env = {**os.environ, "ADMIN_IMAGE_TAG": version["IMAGE_TAG"]}
     subprocess.run([*compose, "up", "-d", "--no-deps", "--no-build", "--pull", "never",
                     "--wait", "--wait-timeout", "90", "admin-web"],
+                   input=b"services:\n  admin-web:\n    extends: {file: docker-compose.admin.yml, service: admin-web}\n",
                    env=env, timeout=130, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     check_site(version)
 
@@ -202,7 +253,7 @@ def register(repo: Path, directory: Path, tag: str, run: str) -> str:
     # 首次登记也要验证真实选择器能接续。失败只撤本次新建的启用文件，不移除任何业务资源。
     write_state(repo, version, None)
     try:
-        compose_files()
+        compose_files(register_site=True)
     except (ValueError, OSError, subprocess.SubprocessError):
         (repo / ADMIN_STATE).unlink()
         raise
@@ -227,32 +278,38 @@ def main() -> int:
     if args.operation in {"register", "update"} and not re.fullmatch("[1-9][0-9]{0,19}", args.run_id):
         parser.error("invalid_admin_source_run")
     os.chdir(ROOT)
-    lock = runpy.run_path(LOCK_PROGRAM)
+    if args.operation == "register":
+        # 仅首次安装会改变共享网关可见的站点登记，仍需要和网关写操作互斥。
+        lock = runpy.run_path(LOCK_PROGRAM)
+        with lock["existing_tls_lock"](lock["LOCK_FILE"]), admin_lock():
+            result = register(ROOT, args.directory, args.revision, args.run_id)
+        print(json.dumps({"operation": args.operation, "revision": result}))
+        return 0
     try:
-        # 网络传输在锁外。所有版本状态、镜像加载和服务切换都在已有 TLS 锁内重核。
+        # 网络传输在锁外。镜像装载、当前版本复核、切换和恢复只占用本站锁。
         if args.operation == "update":
             with tempfile.TemporaryDirectory(prefix="pl-admin-") as directory:
                 path = Path(directory) / "admin.tar.gz"
                 identity = receive_archive(sys.stdin.buffer, path, args.archive_sha256,
                                            args.revision, args.config_digest)
-                with lock["existing_tls_lock"](lock["LOCK_FILE"]):
+                with admin_lock():
                     current, _ = read_admin_state(ROOT)
                     if not current or current["IMAGE_TAG"] != args.expected:
                         raise ValueError("admin_baseline_changed")
                     target = install_image(path, args.revision, identity, args.run_id)
                     result = switch(ROOT, args.expected, target)
         else:
-            with lock["existing_tls_lock"](lock["LOCK_FILE"]):
-                if args.operation == "register":
-                    result = register(ROOT, args.directory, args.revision, args.run_id)
-                else:
-                    result = switch(ROOT, args.expected, None, recover=args.operation == "recover")
-    except lock["TLSLockBusy"]:
-        print("gateway_tls_lock_busy", file=sys.stderr)
-        return lock["LOCK_BUSY"]
+            with admin_lock():
+                result = switch(ROOT, args.expected, None, recover=args.operation == "recover")
+    except BlockingIOError:
+        print("admin_release_busy", file=sys.stderr)
+        return 75
     print(json.dumps({"operation": args.operation, "revision": result}))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:] == ["operator"]:
+        print(operator())
+    else:
+        sys.exit(main())

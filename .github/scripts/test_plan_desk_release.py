@@ -57,12 +57,12 @@ class DeskReleasePlanTests(unittest.TestCase):
         self.assertTrue(plan.needs_deploy(desk, self.live, True))
         brand = self.commit("apps/web/public/favicon.png", "shared input")
         self.git("update-ref", "refs/remotes/origin/main", brand)
-        self.assertFalse(plan.needs_deploy(desk, self.live, True))
-        self.assertTrue(plan.needs_deploy(brand, desk, True))
+        self.assertTrue(plan.needs_deploy(desk, self.live, True))
+        self.assertFalse(plan.needs_deploy(brand, desk, True))
         self.assertFalse(main_release_current.is_current(api, brand))
 
     def test_docker_context_changes_are_released(self):
-        target = self.commit(".dockerignore", "tmp/")
+        target = self.commit("apps/desk/.dockerignore", "tmp/")
         self.git("update-ref", "refs/remotes/origin/main", target)
         self.assertTrue(plan.needs_deploy(target, self.live, True))
 
@@ -92,9 +92,12 @@ class DeskReleasePlanTests(unittest.TestCase):
             plan.check_operator(self.backend)
         plan.check_operator(newer)
 
-    def test_each_brand_file_and_cross_boundary_moves_are_desk_inputs(self):
+    def test_owned_brand_files_and_cross_boundary_moves_are_desk_inputs(self):
         for name in ("favicon.png", "apple-touch-icon.png", "app-icon-192.png", "logo-lines-mark.png"):
-            target = self.commit("apps/web/public/" + name, name)
+            external = self.commit("apps/web/public/" + name, name)
+            self.git("update-ref", "refs/remotes/origin/main", external)
+            self.assertFalse(plan.needs_deploy(external, self.backend, True))
+            target = self.commit("apps/desk/brand/" + name, name)
             self.git("update-ref", "refs/remotes/origin/main", target)
             self.assertTrue(plan.needs_deploy(target, self.backend, True))
             self.assertFalse(plan.needs_deploy(self.backend, self.live, True))

@@ -5,9 +5,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "typecheck": "vue-tsc --noEmit"
+    "dev": "node ../browser-site/prepare.mjs && vite",
+    "build": "node ../browser-site/prepare.mjs && vite build",
+    "typecheck": "node ../browser-site/prepare.mjs && vue-tsc --noEmit"
   },
   "dependencies": {
     "@ant-design/icons-vue": "^7.0.1",

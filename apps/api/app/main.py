@@ -1,3 +1,4 @@
+import os
 from collections.abc import Awaitable, Callable
 from secrets import token_hex
 from time import perf_counter
@@ -36,6 +37,20 @@ def create_app() -> FastAPI:
         openapi_tags=PUBLIC_OPENAPI_TAGS,
         swagger_ui_parameters={"persistAuthorization": True},
     )
+
+    mode = os.environ.get("PROJECT_ROUTES", "embedded")
+    if mode not in {"v1", "embedded"}:
+        raise RuntimeError("unknown_project_routes")
+    if mode == "v1":
+        from app.core.project_bridge import project_response
+
+        # 已配置私有目录的主 API 才注册；CORS 与请求统计继续包住全部响应。
+        @app.middleware("http")
+        async def project_dispatch(request: Request, call_next):
+            response = await project_response(request, settings)
+            if response is not None:
+                return response
+            return await call_next(request)
 
     app.add_middleware(
         CORSMiddleware,

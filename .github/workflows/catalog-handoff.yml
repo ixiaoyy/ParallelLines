@@ -27,7 +27,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: deploy-production
+  group: catalog-api-release
   cancel-in-progress: false
   queue: max
 

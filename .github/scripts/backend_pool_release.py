@@ -49,19 +49,12 @@ def before_file(target: str) -> Path:
 
 
 def independent_readiness() -> None:
-    """从本机正式 HTTPS 入口检查非缓存健康页和真实目录读取，拒绝 HTML、重定向和错误页。"""
+    """原域只核主 API 的非缓存健康页，独立目录不参与平台换版和回退。"""
     for attempt in range(5):
         try:
-            for url in ("/healthz", "/api/v1/catalog/overview"):
-                raw, mime = origin("pingxingxian.space", url)
-                if mime != b"application/json":
-                    raise ValueError("backend_pool_probe_type")
-                data = json.loads(raw)
-                if url == "/healthz":
-                    if data["status"] != "ok":
-                        raise ValueError("backend_pool_probe_health")
-                elif not isinstance(data["data"]["categories"], list):
-                    raise ValueError("backend_pool_probe_catalog")
+            raw, mime = origin("pingxingxian.space", "/healthz")
+            if mime != b"application/json" or json.loads(raw).get("status") != "ok":
+                raise ValueError("backend_pool_probe_health")
             return
         except (RuntimeError, OSError, subprocess.SubprocessError):
             # 仅重试 GET；旧网关进程的上游解析最长可保留十秒。
@@ -283,10 +276,13 @@ def recover(target: str) -> None:
         for n in SERVICES
     ):
         raise ValueError("backend_pool_image_drift")
-    if "api" in roles and catalog_mode() == "socket":
-        labels = candidate_image(versions["api"])["Config"].get("Labels") or {}
-        if labels.get(BRIDGE_LABEL) != BRIDGE_VERSION:
-            raise ValueError("backend_pool_requires_catalog_bridge")
+    if "api" in roles:
+        # 仅已接管的目录或项目需要校验相应主站能力，不改变旧组合版恢复条件。
+        catalog = catalog_mode() == "socket"
+        if catalog or (ROOT / ".deployment/project-routes").exists():
+            labels = candidate_image(versions["api"])["Config"].get("Labels") or {}
+            if catalog and labels.get(BRIDGE_LABEL) != BRIDGE_VERSION:
+                raise ValueError("backend_pool_requires_catalog_bridge")
     compose = compose_args()
     if not legacy and any(run(*compose, "config", "--hash", n).split()[-1] != saved["config"][n]
                           for n in SERVICES):

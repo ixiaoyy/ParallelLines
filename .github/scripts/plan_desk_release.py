@@ -6,15 +6,11 @@ import subprocess
 import sys
 
 REVISION = re.compile(r"[0-9a-f]{40}")
-DESK_INPUTS = (
-    "apps/desk/", ".dockerignore", "apps/web/public/favicon.png",
-    "apps/web/public/apple-touch-icon.png", "apps/web/public/app-icon-192.png",
-    "apps/web/public/logo-lines-mark.png",
-)
+DESK_INPUTS = ("apps/desk/",)
 DESK_CONTROL = (
     ".github/workflows/desk-ops.yml", ".github/scripts/plan_desk_release.py",
     ".github/scripts/read_desk_release.sh", ".github/scripts/desk_switch.sh",
-    "deploy/nginx/run-deploy-with-tls-lock.py", "docker-compose.desk.yml",
+    "docker-compose.desk.yml",
     "deploy/nginx/desk-main.conf", "docker-compose.desk-root.yml",
     "deploy/nginx/desk-root-switch.conf",
 )

@@ -9,6 +9,7 @@
         "static-games.yml",
         "catalog-site.yml",
         "catalog-api.yml",
+        "project-api.yml",
         "catalog-account.yml",
         "catalog-volume.yml",
         "catalog-stage.yml",

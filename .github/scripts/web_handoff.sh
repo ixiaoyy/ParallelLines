@@ -40,8 +40,8 @@ prepare_web() {
         test "$DEPLOY_JOB" = deploy-frontend && test "$FORUM_SHELL" = true || exit 1
         TREE_HANDOFF=true
     fi
-    check_tree_sites --handoff
     if [ "$TREE_HANDOFF" = true ]; then
+        check_tree_sites --handoff
         tree_guard prepare
         trap restore_tree_web EXIT
         trap 'exit 1' HUP TERM

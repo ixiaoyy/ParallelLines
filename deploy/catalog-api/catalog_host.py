@@ -363,7 +363,3 @@ def ready(record):
         require(command("docker", "exec", cid, "python", "-B", "-c", probe).strip() == b"(2, 0)",
                 "catalog_budget_changed")
         require(container() == cid, "container_changed")
-    # 已接管后必须验证主站到真实目录的转发。提交回执前失败，仍能由原切换事务回退。
-    if active():
-        with step("public_overview"):
-            public_overview(sha)

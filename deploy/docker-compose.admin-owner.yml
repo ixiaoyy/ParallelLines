@@ -1,0 +1,4 @@
+# 平台保留账号、网关与任务设置，不再把后台站点纳入默认 up。
+services:
+  admin-web:
+    profiles: [admin-release]

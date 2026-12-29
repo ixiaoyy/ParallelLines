@@ -17,7 +17,7 @@ permissions:
 
 # 单个无个人数据的随机对象。禁止重跑，不与服务切换并发。
 concurrency:
-  group: deploy-production
+  group: catalog-read
   cancel-in-progress: false
   queue: max
 

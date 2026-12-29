@@ -16,7 +16,6 @@ from static_slots import MEDIA_TYPES, SHA, current, origin, read_tree, switch_ve
 DOMAIN = "pingxingxian.space"
 MARKERS = Path("/opt/parallellines/.deployment")
 ROOT = Path("/opt/parallellines/var/standalone-games")
-TLS_LOCK = Path("/opt/parallellines-tools/ops/tls.lock")
 WEB_ENABLED = MARKERS / "tree-web-enabled"
 WEB_PENDING = MARKERS / "tree-web-pending.json"
 PREFIX = {"christmas-tree": "/christmas-tree/", "legacy-tree": "/games/wish-tree/"}
@@ -225,26 +224,17 @@ class TreeSite:
 
 
 @contextmanager
-def shared_tls_lock():
-    """按主站 TLS 锁的前置规则打开原 inode；两树可并行，不能与 Web 首次交接并行。"""
+def tree_handoff_lock():
+    """两站各写自己的槽位，共享读锁仅与两棵树的首次挂载及撤回互斥。"""
     import fcntl
 
-    if TLS_LOCK.parent.resolve(strict=True) != TLS_LOCK.parent:
-        raise ValueError("unexpected TLS lock directory")
-    fd = os.open(TLS_LOCK, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    if ROOT.resolve(strict=True) != ROOT:
+        raise ValueError("unexpected tree directory")
+    fd = os.open(ROOT, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-            raise ValueError("unsafe TLS lock")
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            # 仅未获得锁时可由工作流有限等待；站点写入一旦开始，任何失败均不能重放。
-            print("tree TLS lock busy", file=sys.stderr)
-            raise SystemExit(75) from None
-        locked = TLS_LOCK.lstat()
-        if (info.st_dev, info.st_ino) != (locked.st_dev, locked.st_ino):
-            raise ValueError("TLS lock changed")
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        if not os.path.samestat(os.fstat(fd), ROOT.lstat()):
+            raise ValueError("tree directory changed")
         yield
     finally:
         os.close(fd)
@@ -292,7 +282,7 @@ def receive(payload, binding):
         files = {name: base64.b64decode(value, validate=True) for name, value in payload.items()}
         site.check(files, revision)
 
-    with shared_tls_lock():
+    with tree_handoff_lock():
         active = web_active()
         if action == "auto":
             action = "publish" if active else "prepare"
@@ -315,16 +305,15 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def legacy_shell(html):
-    """只在历史站开关启用时复用旧 Web 的统计标签，不把它注入礼盒 iframe。"""
+    """历史站独立持有自己的统计标签，不从当前 Web 构建插件取值。"""
     if os.environ.get("VITE_UMAMI_ANALYTICS_ENABLED") != "true":
         return html
-    plugin = (REPO / "apps/web/standalone-analytics.ts").read_text(encoding="utf-8")
-    match = re.search(r"^const tag = '([^']+)';$", plugin, re.MULTILINE)
+    tag = (REPO / "apps/tree-sites/legacy-analytics.html").read_text(encoding="utf-8").strip()
     text = html.decode("utf-8")
-    if not match or ANALYTICS not in match[1] or "</head>" not in text:
+    if ANALYTICS not in tag or "</head>" not in text:
         raise ValueError("missing standalone analytics tag or head")
     if ANALYTICS not in text:
-        text = text.replace("</head>", match[1] + "</head>", 1)
+        text = text.replace("</head>", tag + "</head>", 1)
     return text.encode("utf-8")
 
 

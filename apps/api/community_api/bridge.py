@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 from fastapi import Request, Response
 
-from community_api import REVISION_HEADER, SOCKET_PATH
+from community_api import PROJECT_MODE, REVISION_HEADER, SOCKET_PATH
 
 LOG = logging.getLogger(__name__)
 
@@ -22,7 +22,9 @@ def handoff_active(socket_path: str) -> bool:
     """验证主站受控的交接标记；不能由业务进程自行创建、替换成链接或放宽权限。"""
     if not hasattr(os, "O_NOFOLLOW"):
         return False
-    fd = os.open(Path(socket_path).with_name("active"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    marker = (Path("/run/parallellines-projects/community.active") if PROJECT_MODE
+              else Path(socket_path).with_name("active"))
+    fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         return (
@@ -96,6 +98,11 @@ def _remote_endpoint(endpoint: Callable, forward: Callable) -> Callable:
 
     @wraps(endpoint)
     async def dispatch(**values):
+        # 只有尚未接管时才走原处理器；已交接请求失败绝不切回本地执行。
+        if PROJECT_MODE and not getattr(values["request"].state, "private_space", False):
+            if "request" not in signature.parameters:
+                values.pop("request")
+            return await endpoint(**values)
         return await forward(values.pop("request"), values)
 
     dispatch.__signature__ = signature.replace(parameters=params)

@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-production
+  group: umami-release
   cancel-in-progress: false
   queue: max
 

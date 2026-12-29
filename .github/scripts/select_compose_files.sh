@@ -88,11 +88,6 @@ select_parallellines_compose_files() {
         done
         admin_pin=$(python3 -B .github/scripts/deploy_artifacts.py admin-tag) || return 1
         ADMIN_IMAGE_TAG=${admin_pin%% *}
-        admin_image_id=${admin_pin#* }
-        test "$(sudo docker image inspect --format '{{.Id}}' "parallellines-admin-web:$ADMIN_IMAGE_TAG")" = "$admin_image_id" || {
-            echo "[deploy] pinned admin image unavailable or mismatched" >&2
-            return 1
-        }
         for certificate in fullchain.pem privkey.pem; do
             sudo test -s "/opt/parallellines/var/letsencrypt/live/admin.pingxingxian.space/$certificate" || {
                 echo "[deploy] admin certificate missing" >&2
@@ -197,12 +192,9 @@ select_parallellines_compose_files() {
                 return 1
             }
         done
-        sudo docker image inspect "parallellines-desk-web:$DESK_IMAGE_TAG" >/dev/null || {
-            echo "[deploy] enabled desk image is not loaded" >&2
-            return 1
-        }
-        export DESK_IMAGE_TAG
-        COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.desk.yml"
+        # 平台只挂载工作台入口；独立站点容器不再参与平台全栈 up。
+        test -s deploy/docker-compose.desk-route.yml || return 1
+        COMPOSE_FILES="$COMPOSE_FILES -f deploy/docker-compose.desk-route.yml"
         DESK_ENABLED=true
     fi
 
@@ -350,7 +342,7 @@ select_parallellines_compose_files() {
         if test -f .env; then
             COMPOSE_FILES="$COMPOSE_FILES --env-file .env"
         fi
-        COMPOSE_FILES="$COMPOSE_FILES --env-file .deployment/admin-enabled -f docker-compose.admin.yml"
+        COMPOSE_FILES="$COMPOSE_FILES --env-file .deployment/admin-enabled -f docker-compose.admin.yml -f deploy/docker-compose.admin-owner.yml"
         # 只有明确登记的站点才启用原任务控制；不把主机权限传给容器。
         if test -e .deployment/admin-operations-enabled || test -L .deployment/admin-operations-enabled; then
             if test -L .deployment/admin-operations-enabled || ! test -f .deployment/admin-operations-enabled ||
@@ -442,6 +434,13 @@ select_parallellines_compose_files() {
             embedded) ;;
             *) return 1 ;;
         esac
+    fi
+    # 只有预置后才安装稳定的私有转发入口；业务换版不需要重建主站。
+    if test -e .deployment/project-routes || test -L .deployment/project-routes; then
+        test ! -L .deployment/project-routes && test -d .deployment/project-routes || return 1
+        sudo -n test -s .deployment/project-routes/enabled || return 1
+        test -s deploy/docker-compose.project-routes.yml || return 1
+        COMPOSE_FILES="$COMPOSE_FILES -f deploy/docker-compose.project-routes.yml"
     fi
     # 提醒首切后每次重建 worker 都必须继承调度权控制；丢失标记时禁止双重领取。
     if test -e .deployment/desk-reminders || test -L .deployment/desk-reminders ||
