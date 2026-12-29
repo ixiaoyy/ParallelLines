@@ -1,5 +1,6 @@
 import { prepareProduct, pdfContinuation, listPdf, usesPublishedFile } from './wordProduct'
 import { executeStages, nextBatch, repeatsTask, type Work, type Replay } from './resultReplay'
+import { listIntent, listMessages, listQuery } from './listQuery'
 import { isResultAction, prepareResult, readResultPlan } from './resultPlan'
 import { useFileHandoff } from './fileHandoff'
 import { imageRepair } from './imageRepair'
@@ -283,6 +284,37 @@ export function useConversation(owner: string, close: () => void) {
     }
   }
 
+  /** 只改已交付清单时，无需从原件重新取数。旧批只参与本次明确要求的比较。 */
+  function reviseList(work:Work,text:string) {
+    const prior=work.prior!
+    const messages=listMessages(text,prior.product.sections,work.listTrail)
+    const both=messages.some(line=>line.startsWith('用户：') && listIntent(line)==='both') && !!work.earlier
+    const sections=(source:Execution,label:string)=>source.product.sections.map(part=>({
+      ...part,items:part.items.map(row=>({...row,reference:label+(row.reference?' · '+row.reference:''),
+        evidence:row.evidence.map(line=>label+' · '+line)})),
+    }))
+    const query=listQuery(messages,both ? sections(prior,'本批') : prior.product.sections,
+      both ? sections(work.earlier!,'上批') : undefined,dayjs().format('YYYY-MM-DD dddd'))
+    if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
+    if (new TextEncoder().encode(query.prompt).length>8192) return say('发送内容超过一次请求上限，请减少片段。')
+    add({scope:{messages,formats:[],last:null},text:'可以使用一次你的模型额度吗？只发送下方追问和清单分节数，不发送条目或原件。'})
+    permission=async()=>{
+      const current=()=>owned() && resultWork===work && work.prior===prior && !controller?.signal.aborted
+      const result=await ai.request(query.prompt,query.run,current)
+      if (!result || !current()) return
+      if ('question' in result) {
+        work.listTrail=messages
+        return answer(result,work.listTrail)
+      }
+      await show(result,work)
+      if (work.prior!==result) return
+      work.listTrail=undefined
+      // 两批运算不可被下一次补传误作单批规则；同批调整可循已有顺序重做。
+      if (both) { work.stages=[];work.earlier=undefined }
+      else if (work.stages.length) work.stages.push({plan:result.plan,request:text,instructions:text})
+    }
+  }
+
   /** 每次执行都在当前账号和材料上取数。重跑不复用书签内容或许可，只在最终交付时展示差异和待办。 */
   function taskSession(work:Work,messages:string[],before?:Execution,post?:Interpretation) {
     const activeVersion=versions.current
@@ -309,7 +341,7 @@ export function useConversation(owner: string, close: () => void) {
 
   /** 新件从头重算；曾显式要求先交付工作簿的，等新工作簿真正完成再执行下游任务。 */
   async function replayTask(replay:Replay,text:string,signal:AbortSignal) {
-    const work:Work={files,file:replay.sheet ? lastResult : undefined,trail:[],stages:[]}
+    const work:Work={files,earlier:replay.before,file:replay.sheet ? lastResult : undefined,trail:[],stages:[]}
     resultWork=work
     await executeStages(taskSession(work,[],replay.before,replay.pdf),replay.stages,text,signal)
   }
@@ -405,6 +437,9 @@ export function useConversation(owner: string, close: () => void) {
           return
         }
       }
+      if (resultWork?.listTrail && declined) { resultWork.listTrail=undefined;return say('已取消。') }
+      if (!incoming.length && !pendingMerge && !repeatsTask(text) && !resultWork?.asking && resultWork?.prior &&
+          (resultWork.listTrail || listIntent(text))) return reviseList(resultWork,text)
       if (publication && !pendingMerge && usesPublishedFile(publication,text,!!incoming.length,continuesPdf(text))) {
         usePublication(publication)
         if (!incoming.length) return await withFiles(text,active.signal)

@@ -6,7 +6,8 @@
         @send="send" @done="deliver" @failed="failed" @cancel="close" />
       <template v-else>
       <template v-if="context">
-        <p v-if="repeat">按上次的要求处理新文件，结果会返回文件处理中心。</p>
+        <p v-if="lists">模型只接收下方追问和清单分节数。确认后，本机工作台会用清单中的标题和链接计算结果，不重新读取文件。</p>
+        <p v-else-if="repeat">按上次的要求处理新文件，结果会返回文件处理中心。</p>
         <p v-else-if="workspace">模型只接收下方内容，不接收文件或记录值。文件留在文件中心，本机工作台会使用所需条目完成处理。</p>
         <p v-else-if="context.layout">只发送下面的要求、文件类型和字段结构，不发送文件名、原件或记录值。</p>
         <p v-else>只发送下面的对话要求和文件类型，不发送原件、文件名或表格内容。</p>
@@ -37,6 +38,7 @@ import dayjs from 'dayjs'
 import WorkspaceReview from './WorkspaceReview.vue'
 import { publicSearchCatalog, loadPublicSearchCatalog } from '../publicShortcutCatalog'
 import type { Plan, Available, Inputs } from './actionPlan'
+import { windowLists } from './listQuery'
 import { wantsWorkspace } from './fileIntent'
 import { readResultPlan, repeatResult, resultRequest } from './resultPlan'
 import { readLayout } from './jsonLayout'
@@ -71,6 +73,7 @@ const dialog = ref<HTMLDialogElement>()
 const context = shallowRef<FileContext>()
 const session = aiOwner()
 const workspace=ref(false)
+const lists=ref(false)
 const repeat=shallowRef<{plan:unknown}>()
 const runner=ref<InstanceType<typeof WorkspaceReview>>()
 const job=shallowRef<{plan:Plan;decision?:Interpretation;scope:Available;input:Inputs}>()
@@ -152,7 +155,7 @@ function failed() {
 }
 
 /** 只有本次请求能触发一次规划。文件操作单独返回判断，联合操作在同一窗口继续处理。 */
-async function interpret() {
+async function interpret(payload?:unknown) {
   checkOwner()
   const snapshot = context.value
   if (!port || !snapshot || phase.value !== 'confirming') return
@@ -162,6 +165,18 @@ async function interpret() {
   const current=()=>phase.value==='submitted' && context.value===snapshot && session===aiOwner() &&
     verified.value && owner===currentToolOwner()
   let result:Interpretation|undefined
+  if (lists.value) {
+    // 只接收用户确认后本次端口传入的清单，不向普通文件规划降级。
+    let query:ReturnType<typeof windowLists>
+    try { query=windowLists(payload,snapshot.messages,dayjs().format('YYYY-MM-DD dddd')) }
+    catch { return disconnect('not-sent',unavailable) }
+    const answer=await request(query.prompt,query.run,current)
+    if (!current() || !port) return
+    if (!answer) return disconnect(held.value ? 'close' : 'not-sent',status.value || unavailable)
+    phase.value='returning'
+    port.postMessage({type:'list-result',...answer})
+    return
+  }
   if (workspace.value) {
     const {projects,tools}=publicSearchCatalog
     const input={games:projects.entries,tools:tools.entries,bookmarks:()=>[]}
@@ -203,16 +218,21 @@ onMounted(() => {
   port.onmessage = ({ data }) => {
     if (!port) return
     if (data === 'close' || (data === 'received' && phase.value === 'returning')) return close()
-    if (data === 'continue' && phase.value === 'confirming') return void interpret()
+    if (phase.value==='confirming' && (lists.value ? data?.type==='continue-lists' : data==='continue'))
+      return void interpret(data)
     if (phase.value==='working') return void runner.value?.receive(data)
     if (phase.value !== 'opening') return
     const supported=data?.type==='workspace-v1' && typeof data.sheet==='boolean' && Object.keys(data).length===3
     const rerun=data?.type==='workspace-repeat-v1' && Object.keys(data).length===3 && 'plan' in data
-    let input = readContext(supported || rerun ? data.context : data)
+    const query=data?.type==='workspace-lists-v1' && Object.keys(data).length===2
+    let input = readContext(supported || rerun || query ? data.context : data)
     if (!input) return disconnect('not-sent', unavailable)
     if (!session || session !== aiOwner()) return disconnect('not-sent', login)
     const latest=input.messages.at(-1)?.replace(/^用户：/,'') ?? ''
-    if (rerun) {
+    if (query) {
+      if (input.last || input.layout || input.formats.length) return disconnect('not-sent',unavailable)
+      lists.value=true
+    } else if (rerun) {
       if (input.last || input.layout || !input.formats.length || !wantsWorkspace(latest) ||
           !input.formats.every(type=>['json','csv','xlsx','docx','txt','pdf'].includes(type)))
         return disconnect('not-sent',unavailable)
@@ -226,7 +246,7 @@ onMounted(() => {
       if (data.sheet) input={messages:[input.messages.at(-1)!],formats:[],last:'xlsx'}
       if (/游戏|工具目录|工具箱/.test(latest)) loadPublicSearchCatalog()
     }
-    if (!workspace.value && new TextEncoder().encode(filePrompt(input)).length > 8192) {
+    if (!lists.value && !workspace.value && new TextEncoder().encode(filePrompt(input)).length > 8192) {
       return disconnect('not-sent', '发送内容超过一次请求上限，请减少片段。')
     }
     context.value = input
@@ -234,6 +254,7 @@ onMounted(() => {
     message.value = ''
   }
   // 新旧客户端共用原确认入口；只有明确协商后才启用条目交接。
+  window.opener?.postMessage('file-review-lists-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-repeat-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-workspace-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-ready-v1', 'https://tools.pingxingxian.space', [channel.port2])

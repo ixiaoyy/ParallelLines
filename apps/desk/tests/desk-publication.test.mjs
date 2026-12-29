@@ -8,6 +8,7 @@ const src=fileURLToPath(new URL('../src/',import.meta.url))
 const {outputFiles}=buildSync({
   stdin:{resolveDir:src,contents:[
     "export {resultRequest,repeatResult,readResultPlan} from './parallellines/actions/resultPlan'",
+    "export {windowLists,listQuery} from './parallellines/actions/listQuery'",
     "export {reviewItems} from './parallellines/actions/fileCenter'",
     "export {executePlan,planningPrompt} from './parallellines/actions/actionPlan'",
     "export {listPdf,pdfContinuation} from './parallellines/actions/wordProduct'",
@@ -15,7 +16,7 @@ const {outputFiles}=buildSync({
   ].join('\n')},
   alias:{'@':src},bundle:true,platform:'node',format:'esm',write:false,
 })
-const {resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
+const {windowLists,listQuery,resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 
 test('区分最终交付、输入文件和原样处理；有独立材料时才等附件',()=>{
@@ -94,4 +95,28 @@ test('换批预检不用旧结果或真实书签，拒绝变更取数范围、�
       {steps:[['previous',1],...plan.steps.slice(1)]},{steps:[...plan.steps.slice(0,2),['combine',1,2,'title','union']]}])
     assert.throws(()=>repeatResult({...plan,...change},scope,input))
   assert.throws(()=>repeatResult({question:'跳过'},scope,input))
+})
+
+test('清单追问只暴露分节数，按出现次数比较，保留重复项的实际位置',()=>{
+  const a=['同名甲','https://example.org/first'],b=['同名甲','https://example.org/second']
+  const data={type:'continue-lists',current:[[a,b,a,a]],earlier:[[a,a,['私人乙','https://example.org/last']]]}
+  const query=windowLists(data,['用户：比较两批的增减'],'2026-12-29')
+  for(const text of ['同名甲','私人乙','example.org','result：','bookmarks：']) assert.ok(!query.prompt.includes(text))
+  const plan={steps:[['previous',1],['earlier',1],['subtract',1,2,'url'],['subtract',2,1,'url']],
+    title:'变化',format:'list',sections:[['新增',3],['减少',4]],todo:null,end:true}
+  const run=p=>query.run(JSON.stringify(p))
+  assert.deepEqual(run(plan).groups.map(g=>g.rows),[[1,3],[6]])
+  assert.deepEqual(run({...plan,steps:plan.steps.map(s=>s[0]==='subtract'?['combine',s[1],s[2],'url','except']:s)}).groups.map(g=>g.rows),[[1],[6]])
+  assert.throws(()=>run({...plan,steps:[['previous',1]],sections:[['新增',1]]}))
+  assert.throws(()=>windowLists(data,['只看清单'],'2026-12-29'))
+  assert.throws(()=>windowLists({...data,current:[[['假','javascript:alert(1)']]]},['用户：比较两批'],'2026-12-29'))
+})
+test('单批可继续排序和筛选，不能取原件、写入或使用不存在的历史',()=>{
+  const query=listQuery(['只保留上次结果中带新字的项'],[{name:'不外发',items:input.delivered}],undefined,'2026-12-29')
+  const plan={steps:[['previous',1],['filter',1,'title','include',['新']],['sort',2,'title','desc']],
+    title:'条目',sections:[['命中',3]],format:'list',todo:null,end:true}
+  assert.deepEqual(query.run(JSON.stringify(plan)).product.sections[0].items,input.delivered)
+  assert.ok(!query.prompt.includes('不外发'))
+  for(const op of [['result',[],''],['earlier',1],['bookmarks'],['previous',1,2]])
+    assert.throws(()=>query.run(JSON.stringify({...plan,steps:[op,...plan.steps.slice(1)]})))
 })

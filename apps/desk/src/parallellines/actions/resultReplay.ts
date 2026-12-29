@@ -5,6 +5,7 @@ import { deliveredItems, processFiles } from './fileCenter'
 /** 仅在当前对话内沿用操作和原指令约束，不存上批内容、授权范围、冲突取舍或待办回执。 */
 export type Stage={plan:Plan;read?:Interpretation;request:string;instructions:string}
 export type Work={
+  earlier?:Execution;listTrail?:string[]
   document?:{source:File;sheetPlan?:Interpretation;pdf?:Interpretation}
   files:File[];file?:File;trail:string[];prior?:Execution;stages:Stage[];asking?:boolean
   resume?:(text:string,signal:AbortSignal)=>Promise<void>
@@ -18,7 +19,7 @@ export function repeatsTask(goal:string) { return explicit.test(goal.trim()) }
 
 /** 没有文字时只重做不删行的任务。与新目标同送的材料、未完成的规划和旧版引用不跨批。 */
 export function nextBatch(work:Work|undefined,goal:string,input:File[],sheetPlan?:Interpretation) {
-  if (!work?.prior || work.asking || work.resume || !work.stages.length || goal && !repeatsTask(goal)) return
+  if (!work?.prior || work.listTrail || work.asking || work.resume || !work.stages.length || goal && !repeatsTask(goal)) return
   // 文档后接的文件任务只允许重算已经完整执行的转换；原表步骤与 PDF 步骤不能互相替代。
   if (work.document) {
     if (!work.document.pdf) return 'ask'
