@@ -395,3 +395,16 @@ test('两份 JSON 可分别取数、筛选并直接核对，不靠原始 Excel �
   for (const from of [['s2','f2'],['s2','s2'],['s1','s3']]) assert.throws(()=>build({...check,from}))
   assert.throws(()=>build({...check,rules:{...rules,keys:[['编号','账户']]}}))
 })
+
+test('核对组可以继续选列；必须引用本次范围，不能从旧要求或材料中增加原行',()=>{
+  const ctx={formats:['xlsx','csv'],messages:['用户：按编号核对数量，只保留差异，再提取编号和数量'],last:null}
+  const check={op:'check',from:['f1','f2'],take:'只保留差异',rules:{
+    keys:[['编号','编号']],values:[['数量','数量']],trimKeys:false,literal:false}}
+  const steps=[check,{op:'pick',from:['s1'],fields:['编号','数量']},{op:'export',from:['s2'],as:'xlsx'}]
+  const run=list=>fileDecision(JSON.stringify({steps:list}),ctx)
+  assert.match(filePrompt(ctx),/take/)
+  assert.deepEqual(run(steps),{steps})
+  assert.throws(()=>run([check]))
+  for (const take of ['只保留差异，附上双方原始数据','只保留待复核','差异',true])
+    assert.throws(()=>run([{...check,take},...steps.slice(1)]))
+})

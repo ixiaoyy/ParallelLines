@@ -1,3 +1,4 @@
+import { readSelection } from './caseSelection'
 import { imageInputs, imageStep } from './imageSpec'
 import type { JsonLayout } from './jsonLayout'
 import { allowsDedup, readable, recordStep } from './recordStep'
@@ -48,7 +49,7 @@ function fileCatalog(context: FileContext) {
   // 可达性按读取后的记录类型判断。无需用户转换文件，也无需模型先把记录写出为 Excel。
   if (types.has('csv') || types.has('xlsx') || types.has('json')) {
     catalog.set('monthly', '一个来自表格或 JSON 的记录集→最终月报 Excel，含自然月汇总、分组、环比、图表、原行与排除项。字段 date、amount、group 只用本人明确说出的列名，没指定日期或金额填空串交给本机核实，不分组时 group 为空串。需要合并、筛选、去重则先做。仅同单位金额求和，不支持预测、同比、换汇、平均或按百分比排名。')
-    catalog.set('check', '两个输入逐项核对→多表 XLSX。每边可直接引用 CSV、XLSX 首表或任一记录集；JSON 先分别读取。可以在核对前按要求筛选、合并不同来源，无需中途 export。左右顺序与字段对应必须一致，不要先合并待核对的两边。rules 为 {"keys":[["左关联列","右关联列"]],"values":[["左对照列","右对照列"]],"trimKeys":false,"literal":false}。1至3个关联列，至少一对对照列。只用对话提供的列名。仅明确去除键边缘空格或允许数字和文本按字面一致时对应开关设为 true。明确金额绝对差容限才加 tolerance（最多两位小数的非负十进制字符串），严格大于该值才算异常。')
+    catalog.set('check', '两个输入逐项核对→多表 XLSX。每边可直接引用 CSV、XLSX 首表或任一记录集；JSON 先分别读取。可以在核对前按要求筛选、合并不同来源，无需中途 export。左右顺序与字段对应必须一致，不要先合并待核对的两边。rules 为 {"keys":[["左关联列","右关联列"]],"values":[["左对照列","右对照列"]],"trimKeys":false,"literal":false}。1至3个关联列，至少一对对照列。只用对话提供的列名。仅明确去除键边缘空格或允许数字和文本按字面一致时对应开关设为 true。明确金额绝对差容限才加 tolerance（最多两位小数的非负十进制字符串），严格大于该值才算异常。只有用户要单独拿某类结果时，额外加 take 逐字引用本轮要求里的完整范围短语（差异、单边、待复核、一致、有问题等，含是否要原始数据）。此时输出改为记录集，每条来源记录一行，含核对编号、核对状态、来源侧、核对说明、键和对照字段；若明确要原始数据则含两边输入的其他列。可再筛选或选列，最后 export。')
   }
   return catalog
 }
@@ -114,11 +115,17 @@ export function fileDecision(raw: string, context: FileContext): Interpretation 
     sources.set('s' + (index + 1), step.op === 'check' ? 'xlsx' : 'pdf')
     if (step.op === 'check') {
       const rules = readRules(step.rules)
-      requireShape(count === 3 && rules && from.length === 2 && formats.every(f => f === 'csv' || f === 'xlsx' || f === 'rows'))
+      const taking='take' in step
+      requireShape(count === (taking?4:3) && rules && from.length === 2 && formats.every(f => f === 'csv' || f === 'xlsx' || f === 'rows'))
       // 材料结构只能用于提取，不能代替用户指定关联键或对照范围。
       if (formats.includes('rows')) {
         const names=[...rules.keys,...rules.values].flat()
         requireShape(names.every(name=>context.messages.some(line=>!line.startsWith('助手：') && line.replace(/^用户：/,'').includes(name))))
+      }
+      if (taking) {
+        requireShape(readSelection(step.take,context.messages) && index < rawSteps.length-1)
+        sources.set('s'+(index+1),'rows')
+        return {op:step.op,from,rules,take:step.take}
       }
       return { op: step.op, from, rules }
     }
