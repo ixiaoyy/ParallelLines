@@ -30,13 +30,13 @@ const plan = (steps, options = {}) => JSON.stringify({
 })
 
 test('工具目录先排除已收藏链接，再按域名去重、排序和限量；不受推荐卡四条上限影响', () => {
-  const tools = ['合并 PDF', '图片压缩', 'JSON 格式化', '拆分 PDF', 'Excel 公式速查']
+  const tools = ['文件处理中心', '图片压缩', 'JSON 格式化', '二维码生成', 'Excel 公式速查']
     .map(name => toolShortcuts.find(tool => tool.title === name))
   const bookmarks = mock.fn(() => [{ title: '私人别名', url: tools[0].url }])
   const access = { ...available, bookmarks: true }
   const prompt = planningPrompt('排除收藏，按域名各取一个工具', access, today)
   assert.match(prompt, /^bookmarks：/m)
-  assert.doesNotMatch(prompt, /私人别名|合并 PDF|pingxingxian\.space|^games：|^extract：/m)
+  assert.doesNotMatch(prompt, /私人别名|文件处理中心|合并 PDF|pingxingxian\.space|^games：|^extract：/m)
   const { product } = executePlan(plan([
     ['tools', [], [], ['onsite']], ['bookmarks'], ['combine', 1, 2, 'url', 'except'],
     ['unique', 3, 'domain'], ['sort', 4, 'domain', 'asc'], ['take', 5, 1],
@@ -131,6 +131,18 @@ test('只判断缺少附件，不抢答普通问题；执行规则由文件中�
   assert.equal(expectsFiles('按照项目编号核对总价是否一致'), 'tables')
   for (const value of ['如何把文件转pdf', '不要转 PDF', '转成两个 PDF']) {
     assert.equal(expectsFiles(value), undefined)
+  }
+})
+
+test('先描述文件目标也能进入对话，多步 PDF 不再被旧预填方案抢走', () => {
+  for (const text of ['把这两份 PDF 合并，然后只保留第 2 页', '请把第 2、4–6 页从 PDF 里拆出来',
+    '从 PDF 提取第 1 3 页', '请从PDF提取第1页，然后找出包含延期的段落整理成表格']) {
+    assert.equal(expectsFiles(text), 'pages')
+  }
+  assert.equal(expectsFiles('两表核对后只保留差异'), 'tables')
+  assert.equal(expectsFiles('按编号核对数量，再只保留差异'), 'tables')
+  for (const text of ['怎么提取PDF第1页','请问如何合并PDF','不要合并PDF','别再拆分PDF','推荐合并PDF的工具']) {
+    assert.equal(expectsFiles(text), undefined)
   }
 })
 

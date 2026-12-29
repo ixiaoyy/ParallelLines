@@ -1,4 +1,4 @@
-import { toolboxUrl } from '../../shortcutCatalog'
+import { fileCenterUrl, toolboxUrl } from '../../shortcutCatalog'
 import { parseImageCompressionTask } from './imageCompressionTask'
 import { parseSheetTask } from './sheetTask'
 import { parseListTask } from './listTask'
@@ -18,7 +18,7 @@ const mergeSource = /(?:这|那)?(?:(?:[二两三四五六七八九十多几]|[2
 const singleSource = /(?:这|那)?(?:[一1]?[份个])?pdf(?:文件|文档)?/
 
 /** 仅识别明确的 PDF 任务；问题、工具名称仍按旧入口处理。链接只包含固定地址和数字页码。 */
-function parsePdfTask(input: string) {
+export function parsePdfTask(input: string) {
   const text = input.normalize('NFKC').toLowerCase().trim()
   // 保留书签、画质等普通问法不属于页码提取。
   const selecting = extract.test(text) || (/保留|只留|只要|单独保存/.test(text) && /\d/.test(text) && /第|页/.test(text))
@@ -26,7 +26,7 @@ function parsePdfTask(input: string) {
   if (!text.includes('pdf') || (!merging && !selecting) ||
       /[?？]|如何|怎么|怎样|教程|工具|软件|推荐|能否|能不能|为什么|请问|查询|(?:合并|拆分)方法|吗[。!]*$/.test(text) ||
       /^(?:合并\s*pdf|拆分\s*pdf|pdf\s*(?:合并|拆分))$/.test(text) ||
-      !/^(?:请|帮|从|把|将|提取|抽取|抽出|拆|合|取出|导出|截取|按顺序|这|pdf|拼接|保留|只|仅|单独保存|不要|别|不用|无需)/.test(text)) return null
+      !/^(?:请|帮|先|从|把|将|提取|抽取|抽出|拆|合|取出|导出|截取|按顺序|这|pdf|拼接|保留|只|仅|单独保存|不要|别|不用|无需)/.test(text)) return null
 
   const title = merging ? '合并 PDF' : '拆分 PDF'
   const clarify = (message: string) => ({ tool: 'pdf', kind: 'clarify', title, message } as const)
@@ -46,7 +46,7 @@ function parsePdfTask(input: string) {
         !/^(?:按顺序|按文件顺序)?(?:合在一起|(?:合并|合成|拼接)(?:在一起|(?:成|为|到)?(?:[一1][份个]|一起)?(?:pdf(?:文件|文档)?)?))$/.test(action)) {
       return clarify('请在工具箱选择文件并调整顺序，例如「帮我合并这几份 PDF」。')
     }
-    return { tool: 'pdf', kind: 'ready', title, pages: '', href: new URL('pdf/merge-pdf', toolboxUrl).href } as const
+    return { tool: 'pdf', kind: 'ready', title, pages: '', href: fileCenterUrl + '#desk-merge-v1' } as const
   }
 
   // 拆分一次只选一份文件。多份文件的量词不能像合并时一样被消掉。
@@ -65,7 +65,7 @@ function parsePdfTask(input: string) {
       pages.split(/[,-]/).some(n => !Number.isSafeInteger(Number(n)) || Number(n) < 1)) {
     return clarify('请写明完整的起止页或单页，例如「提取 PDF 第 3 到 8 页」或「提取 PDF 第 1、5-8 页」。')
   }
-  const url = new URL('pdf/split-pdf', toolboxUrl)
+  const url = new URL(fileCenterUrl)
   url.hash = 'desk-pdf-v1?' + new URLSearchParams({ pages })
   return { tool: 'pdf', kind: 'ready', title, pages, href: url.href } as const
 }
@@ -119,7 +119,7 @@ const labels = {
   image: { button: '查看压缩方案', label: '图片压缩方案', link: '打开工具箱选图' },
   pdf: { button: '查看 PDF 方案', label: 'PDF 处理方案', link: '打开工具箱选文件' },
   sheet: { button: '查看表格方案', label: '表格处理方案', link: '打开工具箱选文件' },
-  sheetReconcile: { button: '查看数据核对方案', label: '数据核对方案', link: '打开工具箱核对两份表格' },
+  sheetReconcile: { button: '查看数据核对方案', label: '数据核对方案', link: '打开文件处理中心' },
   resumeFit: { button: '查看岗位自查方案', label: '简历岗位自查方案', link: '打开工具箱核对简历' },
   study: { button: '查看阅读方案', label: '文档阅读方案', link: '打开工具箱选文档' },
   translation: { button: '查看翻译方案', label: '文档翻译方案', link: '打开工具箱选文档' },

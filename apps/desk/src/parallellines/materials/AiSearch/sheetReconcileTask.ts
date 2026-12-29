@@ -1,4 +1,4 @@
-import { sheetReconcileUrl } from '../../shortcutCatalog'
+import { fileCenterUrl } from '../../shortcutCatalog'
 
 const action = /核对|比对|对比|对账|比较/
 const sheets = /(?:这|那)?(?:两边|两|2|一对)(?:份|张|个|组)?(?:(?:Excel|XLSX|CSV)(?:表格|数据表|账单|表|文件)?|表格|数据表|账单|表)/i
@@ -48,6 +48,6 @@ export function parseSheetReconcileTask(input: string) {
     return { tool: 'sheetReconcile', kind: 'clarify', title,
       message: '数据核对只比较两份表，不合并、改写或发送原件。请分开操作，例如「按订单号核对两份 Excel」。' } as const
   }
-  return { tool: 'sheetReconcile', kind: 'ready', title, href: sheetReconcileUrl,
-    detail: '选择表 A 和表 B，手动确认关联键及核对字段。差异和待复核项都保留原表行号。' } as const
+  return { tool: 'sheetReconcile', kind: 'ready', title, href: fileCenterUrl + '#desk-check-v1',
+    detail: '发来两份表格，说清哪些列是同一条记录、要核对什么。差异和待复核项都保留原表行号。' } as const
 }

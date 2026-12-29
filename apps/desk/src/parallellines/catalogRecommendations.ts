@@ -1,4 +1,4 @@
-import { shortcutUrl, type ShortcutEntry } from './shortcutCatalog'
+import { fileCenterUrl, shortcutUrl, type ShortcutEntry } from './shortcutCatalog'
 
 type Scope = 'games' | 'tools'
 type Topic = { label: string; request: RegExp; evidence: RegExp; scope: Scope }
@@ -12,7 +12,7 @@ const topics: Topic[] = [
   {scope:'tools',label:'缩放',request:/缩放|改尺寸|调整尺寸|统一尺寸|\bresize\b/gi,evidence:/缩放|尺寸|\bresize\b/i},
   {scope:'tools',label:'抠图',request:/抠图|去背|去除背景|清除背景|去掉背景|\bremove background\b/gi,evidence:/抠图|去背|去除背景|清除背景|删除背景|\bbackground removal\b|remove.{0,12}background/i},
   {scope:'tools',label:'表格',request:/表格|\bexcel\b|\bcsv\b/gi,evidence:/表格|\b(?:excel|csv|xlsx)\b/i},
-  {scope:'tools',label:'对比',request:/对比|比对|核对差异|\bcompare\b/gi,evidence:/对比|比对|\bcompare\b/i},
+  {scope:'tools',label:'对比',request:/对比|比对|核对差异|(?:数据|两表)?核对|对账|\bcompare\b/gi,evidence:/对比|比对|核对|对账|\bcompare\b/i},
   {scope:'tools',label:'二维码',request:/二维码|\bqr(?: code)?\b/gi,evidence:/二维码|\bqr\b/i},
   {scope:'games',label:'解谜',request:/解谜|谜题|益智|\bpuzzle\b/gi,evidence:/解谜|谜题|益智|智力|\bpuzzles?\b/i},
   {scope:'games',label:'休闲',request:/休闲|轻松|解压|\bcasual\b/gi,evidence:/休闲|轻松|解压|\bcasual\b/i},
@@ -185,6 +185,12 @@ function rankedCatalog(intent: Criteria, sources: readonly ShortcutEntry[], acti
     const categoryTopics = intent.topics.filter(topic => topic.scope === entry.category)
     // 通用标签不证明工具会执行某个动作；例如只标了 compression 的格式转换器不当作压缩工具。
     const actions = ['合并','拆分','压缩','缩放','抠图','对比']
+    // 中心同时承接多种材料。格式与操作必须由同一条能力说明支持，不能拼出不存在的组合。
+    if (url === fileCenterUrl && categoryTopics.length > 1 && categoryTopics.some(t => actions.includes(t.label))) {
+      const descriptions = normalize(entry.catalogFacts?.description ?? entry.desc).split(';')
+      if (!descriptions.some(part => categoryTopics.every(({ evidence }) =>
+        typeof evidence === 'string' ? part.includes(evidence) : evidence.test(part)))) continue
+    }
     const matches = categoryTopics.map(topic => locate(entry,topic.evidence,!actions.includes(topic.label),action))
     if (matches.some(hit => !hit)) continue
     const extra = intent.terms.map(term => locate(entry,term))

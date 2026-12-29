@@ -77,7 +77,7 @@ try {
   const input = page.locator('.grid-item-AiSearch .search-input').first()
   await input.fill('帮我按订单号核对两份 Excel')
   await input.press('Enter')
-  await page.getByRole('region',{name:'数据核对方案'}).waitFor()
+  await button(page.getByRole('dialog',{name:'工作台对话'}),'关闭对话').click()
   await input.fill('给我们做一个旅行费用分摊器，有人中途加入，有的支出只算两个人')
   await input.press('Enter')
   const panel = dialog(page)

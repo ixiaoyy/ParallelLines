@@ -25,6 +25,7 @@ import { miniAppIntent } from '../../mini-apps/intent'
 import { currentToolOwner } from '../../my-tools/workflowStorage'
 import { useCatalogRecommendations } from './useCatalogRecommendations'
 import { useConversationEntry } from '../../actions/useConversationEntry'
+import { expectsFiles } from '../../actions/fileIntent'
 
 import { DEFAULT_SHORTCUTS, useShortcutEditor, type AiShortcutItem } from './useShortcutEditor'
 
@@ -325,10 +326,16 @@ export default defineComponent({
     const activeResultIndex = ref(-1)
     const explicitAi = ref(false)
     // 只接默认操作栏里的本机文本指令，保留显式引擎、附件、追问和已有快捷指令的提交行为。
-    const fileIntent = computed(() =>
-      activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value &&
-      !aiPending.value && !voiceDraft.value && !ocrBusy.value
-        ? parseFileTask(queryText.value) : null)
+    const fileIntent = computed(() => {
+      if (activeMode.value !== 'ai' || !canUseDirectResult.value || explicitAi.value ||
+          aiPending.value || voiceDraft.value || ocrBusy.value) return null
+      const task = parseFileTask(queryText.value)
+      // 回车和点击都由 directFile 接管的任务，不再承诺打开旧的单项工具方案。
+      if (task && expectsFiles(queryText.value)) {
+        return { ...task, labels: { ...task.labels, button: '处理文件' } }
+      }
+      return task
+    })
     const filePlanVisible = ref(false)
     const miniAppRequest = ref<{ text: string; owner: string | null } | null>(null)
     const miniIntent = computed(() => activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value &&

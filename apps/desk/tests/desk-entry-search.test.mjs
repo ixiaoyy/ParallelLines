@@ -99,6 +99,10 @@ test('short ASCII greetings and arbitrary numbers do not match mid-word substrin
   assert.equal(searchDeskEntries('2048', state, catalog)[0]?.title, '2048')
   assert.equal(searchDeskEntries('12306', state, catalog)[0]?.title, '铁路12306')
   assert.equal(searchDeskEntries('qr', state, catalog)[0]?.title, '二维码生成')
-  assert.equal(searchDeskEntries('pdf', state, catalog)[0]?.title, '合并 PDF')
+  for (const keyword of ['pdf', '合并 PDF', 'PDF拆分']) {
+    const first = searchDeskEntries(keyword, state, catalog)[0]
+    assert.equal(first?.title, '文件处理中心')
+    assert.equal(first?.url, 'https://tools.pingxingxian.space/?view=files')
+  }
   assert.equal(searchDeskEntries('gpt', state, catalog)[0]?.title, 'ChatGPT')
 })
