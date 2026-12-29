@@ -9,6 +9,7 @@ const failed = '无法完成处理，请重新选择文件或重试。'
 type Check = { keys: [string,string][]; values: [string,string][]; trimKeys: boolean; literal: boolean; tolerance?: string }
 type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation; approvedLayout?:FileContext['layout']; pending?:unknown }
 type FileAnswer = {
+  reissued?: boolean
   recipe?: SheetRecipe
   pending?: unknown
   text: string; file?:File; pages?:number; details?:string[]; plan?: Interpretation; review?: FileContext
@@ -121,5 +122,9 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
     'steps' in data.plan && Array.isArray(data.plan.steps) ? { steps: data.plan.steps } : undefined
   // 只接收已完成 Excel 成品对应的 v1 规则；调用方另行确认后才会写入本机。
   const recipe = 'recipe' in data && /\.xlsx$/i.test(data.file.name) ? readSheetRecipe(data.recipe) : null
+  // 重发只复用这个对话自己的原成品，不接受对端替换已保存的规则或原计划。
+  if ('reissued' in data && data.reissued === true && message.last && /\.xlsx$/i.test(message.last.name) && !message.decision) {
+    return {text:data.text,file:message.last,plan:message.previous,reissued:true}
+  }
   return { text: data.text, file: data.file, pages, details, plan, recipe: recipe ?? undefined }
 }

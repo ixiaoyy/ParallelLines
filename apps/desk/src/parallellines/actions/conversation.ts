@@ -107,6 +107,7 @@ export function useConversation(owner: string, close: () => void) {
     }, signal)
     if (signal.aborted || !owned()) return
     pendingMerge = result.pending
+    if (!result.reissued) savable = result.recipe
     const context = result.review
     if (context) {
       if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
@@ -133,7 +134,6 @@ export function useConversation(owner: string, close: () => void) {
     if (result.file) {
       lastResult = result.file
       filePlan = result.plan
-      savable = result.recipe
     }
     const attachment = result.file ? {
       url: URL.createObjectURL(result.file), name: result.file.name, size: result.file.size, pages: result.pages,
@@ -281,7 +281,7 @@ export function useConversation(owner: string, close: () => void) {
         return say('这条规则叫什么名字？')
       }
       if (save || supplyingName) return offerSave(save ? save[1] : text)
-      savable = undefined
+      if (incoming.length) savable = undefined
       if (!incoming.length && files.length) needFiles = ''
       if (incoming.length) {
         // 冲突授权只属于这一批，换件后不能按上次的取舍覆盖原行。

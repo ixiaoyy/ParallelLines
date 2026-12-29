@@ -40,3 +40,8 @@ export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheet
   if (/(?:按|按照|用|根据|以).+(?:核对|比对|对比|检查|查看|比较).+/.test(text) &&
       /文件|两表|表格|表中|匹配|关联|对齐|一致|核对|差异|有没有问题/.test(text)) return 'tables'
 }
+
+/** 明确限定在成品内的追问不能悄悄切回原表；与文件执行端使用相同的范围判断。 */
+export function withinWorkbook(text:string) {
+  return /^(?:请)?(?:帮我)?(?:在|从|只在|仅在|仅从)(?:刚才的?|这份|当前|上一版的?|上次的?)(?:结果|成品|表格|excel|明细)(?:中|里|上|内|的基础上)/i.test(text.replace(/\s/g,''))
+}

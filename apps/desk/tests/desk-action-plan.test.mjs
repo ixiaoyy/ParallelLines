@@ -325,3 +325,14 @@ test('结构只授权同一附件的已展示读取路径，不充当输出列�
   }
   assert.throws(()=>run(read,[{op:'filter',from:['s1'],field:'编号',test:'equals',value:paths[1]}]))
 })
+
+test('只在上一版工作簿里追问不能再次打开原件，也不能把原件和成品混合',()=>{
+  const ctx={formats:['json','xlsx'],last:'xlsx',messages:['用户：在刚才的结果里只留地区为北区的行']}
+  const read=from=>fileDecision(JSON.stringify({steps:[
+    {op:'collect',from},{op:'filter',from:['s1'],field:'地区',test:'equals',value:'北区'},{op:'export',from:['s2'],as:'xlsx'}
+  ]}),ctx)
+  assert.doesNotMatch(filePrompt(ctx),/json：/)
+  assert.equal(read(['last']).steps.length,3)
+  assert.throws(()=>read(['f2']))
+  assert.throws(()=>read(['last','f2']))
+})
