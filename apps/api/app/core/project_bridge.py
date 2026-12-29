@@ -93,6 +93,9 @@ def owner(path: str, prefix: str) -> str | None:
     route = path[len(prefix) + 1 :].rstrip("/")
     if route == "users/messages":
         return "community"
+    # 全站导出跨越所有业务表。只由原平台处理并执行原管理员校验，不能扩大后台专户读权。
+    if route == "admin/exports/site":
+        return None
     if route == "admin/catalog" or route.startswith("admin/catalog/"):
         return None
     if route == "admin/dongjing" or route.startswith("admin/dongjing/"):

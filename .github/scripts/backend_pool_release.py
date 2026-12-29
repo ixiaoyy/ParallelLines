@@ -283,6 +283,14 @@ def recover(target: str) -> None:
             labels = candidate_image(versions["api"])["Config"].get("Labels") or {}
             if catalog and labels.get(BRIDGE_LABEL) != BRIDGE_VERSION:
                 raise ValueError("backend_pool_requires_catalog_bridge")
+    if "first_mount" in saved:
+        # 仅带本次交接前像的恢复才撤回新增挂载，已分配独立名额后禁止回退旧平台。
+        sys.path.insert(0, str(ROOT / "deploy/project-api"))
+        try:
+            from attach import restore_mount
+            restore_mount(saved)
+        finally:
+            sys.path.pop(0)
     compose = compose_args()
     if not legacy and any(run(*compose, "config", "--hash", n).split()[-1] != saved["config"][n]
                           for n in SERVICES):
