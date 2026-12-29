@@ -5,10 +5,11 @@ import { deliveredItems, processFiles } from './fileCenter'
 /** 仅在当前对话内沿用操作和原指令约束，不存上批内容、授权范围、冲突取舍或待办回执。 */
 export type Stage={plan:Plan;read?:Interpretation;request:string;instructions:string}
 export type Work={
+  document?:{word:File;sheetPlan?:Interpretation;pdf?:Interpretation}
   files:File[];file?:File;trail:string[];prior?:Execution;stages:Stage[];asking?:boolean
   resume?:(text:string,signal:AbortSignal)=>Promise<void>
 }
-export type Replay={stages:Stage[];before:Execution;sheet:boolean;confirm:boolean}
+export type Replay={pdf?:Interpretation;sheetPlan?:Interpretation;stages:Stage[];before:Execution;sheet:boolean;confirm:boolean}
 
 const explicit=/^(?:这(?:批|两份|些)也一样|这(?:批|些)也按刚才的来|照刚才的做|同样处理|这批也这么做|换一批照旧)[。！!]*$/
 
@@ -18,6 +19,11 @@ export function repeatsTask(goal:string) { return explicit.test(goal.trim()) }
 /** 没有文字时只重做不删行的任务。与新目标同送的材料、未完成的规划和旧版引用不跨批。 */
 export function nextBatch(work:Work|undefined,goal:string,input:File[],sheetPlan?:Interpretation) {
   if (!work?.prior || work.asking || work.resume || !work.stages.length || goal && !repeatsTask(goal)) return
+  // Word 后接的文件任务只允许重算已经完整执行的转换；原表步骤与 PDF 步骤不能互相替代。
+  if (work.document) {
+    if (!work.document.pdf) return 'ask'
+    sheetPlan=work.document.sheetPlan
+  }
   const sheet=!!work.file
   const reads=work.stages.flatMap(stage=>stage.read && 'steps' in stage.read ? stage.read.steps : [])
   if (sheet && sheetPlan && 'steps' in sheetPlan) reads.push(...sheetPlan.steps)
@@ -30,13 +36,13 @@ export function nextBatch(work:Work|undefined,goal:string,input:File[],sheetPlan
   const removes=reads.some(step=>step && typeof step==='object' && 'op' in step &&
     (step.op==='unique' || step.op==='tidy' && 'key' in step && step.key)) ||
     work.stages.some(({plan})=>plan.steps.some(([op,,,,mode])=>op==='unique' || op==='combine' && mode==='union'))
-  return {sheet,stages:work.stages,before:work.prior,confirm:!goal && removes} satisfies Replay
+  return {sheet,sheetPlan,pdf:work.document?.pdf,stages:work.stages,before:work.prior,confirm:!goal && removes} satisfies Replay
 }
 
 type Session={
   work:Work;version:number;current:()=>boolean;source:()=>{available:Available;input:Inputs}
-  ask:(text:string,details?:string[])=>void;permit:(finish:()=>void)=>void
-  deliver:(result:Execution)=>void
+  ask:(text:string,details?:string[])=>void;permit:(finish:()=>Promise<void>)=>void
+  deliver:(result:Execution)=>Promise<void>
 }
 
 /** 新规划首次执行可用本次授权过的路径。重跑从第一份新材料开始，previous 只引用本批新算出的上一步。 */
@@ -48,7 +54,7 @@ export async function executeStages(session:Session,steps:Stage[],text:string,si
   const repeat=text?'同样处理':''
   let reusable=true
   // 只在全部材料读完后允许使用书签；每批重新取得许可和实时快照，旧执行结果不参与取数。
-  function finish() {
+  async function finish() {
     if (!current()) return
     const {available,input}=session.source()
     let prior=replay ? undefined : work.prior
@@ -64,7 +70,7 @@ export async function executeStages(session:Session,steps:Stage[],text:string,si
     const fromPrevious=stages[0].plan.steps.some(([op])=>op==='previous')
     work.stages=!reusable || (!replay && fromPrevious && !work.stages.length) ? [] :
       !replay && fromPrevious ? [...work.stages,...stages] : stages
-    session.deliver(prior)
+    await session.deliver(prior)
   }
   async function run(index:number,reply:string,active:AbortSignal,pending?:unknown):Promise<void> {
     if (!current() || active.aborted) return
@@ -96,7 +102,7 @@ export async function executeStages(session:Session,steps:Stage[],text:string,si
       }
     }
     if (stages.some(stage=>stage.plan.steps.some(([op])=>op==='bookmarks'))) session.permit(finish)
-    else finish()
+    else await finish()
   }
   await run(0,text,signal)
 }

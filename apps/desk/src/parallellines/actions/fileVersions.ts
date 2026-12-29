@@ -32,7 +32,14 @@ export function fileVersions<P,R>() {
   /** 只有新成品占用新序号；再次下载复用原地址，不会改变回退关系。 */
   function record(input:Snapshot<P,R>,pages?:number,reissued?:boolean,photos?:PhotoOutput[]) {
     const prior=versions[current-1]
-    if (reissued && prior?.last===input.last) return prior.attachment
+    // 清单另存 Word 后，仍可索取先前工作簿本身，不把重发当成新一版。
+    if (reissued) {
+      const existing=versions.find(item=>item.last===input.last)
+      if (existing) {
+        current=existing.attachment.version
+        return existing.attachment
+      }
+    }
     const {last}=input
     const attachment:VersionLink={version:versions.length+1,name:last.name,size:last.size,pages,url:URL.createObjectURL(last)}
     // 单图沿用下载地址，多图保留打包前同一份字节；原图只保留文件引用，打开对照时才建地址。
@@ -106,5 +113,7 @@ export function fileVersions<P,R>() {
     }
     versions.length=current=0
   }
-  return {record,restore,takePhoto,branch,clear,get current(){return current}}
+  return {record,restore,takePhoto,branch,clear,
+    numberOf:(file:File)=>versions.find(item=>item.last===file)?.attachment.version,
+    get current(){return current}}
 }

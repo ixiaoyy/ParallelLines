@@ -9,7 +9,8 @@ const { buildSync } = createRequire(createRequire(import.meta.url).resolve('vite
 const src = fileURLToPath(new URL('../src/', import.meta.url))
 const { outputFiles } = buildSync({
   stdin: { resolveDir: src, contents: [
-    "export { executePlan, planningPrompt } from './parallellines/actions/actionPlan'",
+    "export { pdfContinuation, refersToWord } from './parallellines/actions/wordProduct'",
+    "export { executePlan, planningPrompt, conversationDecision } from './parallellines/actions/actionPlan'",
     "export { reapply, previousSteps } from './parallellines/actions/taskRevision'",
     "export { compareProducts } from './parallellines/actions/compareProducts'",
     "export { parseImageCompressionTask } from './parallellines/materials/AiSearch/imageCompressionTask'",
@@ -22,7 +23,7 @@ const { outputFiles } = buildSync({
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt, materialPrompt, readResultPlan, nextBatch, repeatsTask } = await import(
+const { parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt, materialPrompt, readResultPlan, nextBatch, repeatsTask, pdfContinuation, refersToWord, conversationDecision } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -482,4 +483,28 @@ test('换批只接完整的已交付步骤，不把旧材料、补答或上次�
   const changed={...work,stages:[{...stage,read:{steps:[...read.steps,{op:'tidy',key:'工号',from:['s1']}]}}]}
   assert.equal(nextBatch(changed,'',files).confirm,true)
   assert.equal(nextBatch({...work,file:{}},'',files,{steps:[{op:'collect',from:['last']}]}),'ask')
+})
+
+test('生成 Word 后按本次成品转 PDF；再次选页只引用本批前序，不能将旧成品偷带进新批',()=>{
+  const root={op:'pdf',from:['f1']}
+  const prior={steps:[root]}
+  const extract={op:'extract',from:['last'],pages:'2'}
+  assert.equal(refersToWord('把刚才那份转成 PDF'),true)
+  for (const text of ['原件转 PDF','不要转 PDF','刚才的清单做成待办','怎么转 PDF？']) assert.equal(refersToWord(text),false)
+  const next=pdfContinuation(prior,{steps:[extract]})
+  assert.deepEqual(next,{steps:[root,{...extract,from:['s1']}]})
+  assert.equal(pdfContinuation(undefined,{steps:[extract]}),undefined)
+  assert.equal(pdfContinuation(prior,{steps:[{...extract,op:'merge'}]}),undefined)
+  assert.equal(pdfContinuation(prior,{steps:[{...root,from:['f1','last']}]}),undefined)
+  assert.equal(pdfContinuation({steps:Array(8).fill(root)},{steps:[extract]}),undefined)
+})
+
+test('非附件对话保留普通回答和独立的书签授权，不提前读数',()=>{
+  const read=mock.fn(()=>[{title:'示例',url:'https://example.org/'}])
+  const parse=raw=>conversationDecision(raw,{...available,bookmarks:true},{...inputs,bookmarks:read})
+  assert.deepEqual(parse('已收到'),{answer:'已收到'})
+  const reply=parse(plan([['bookmarks']],{format:'word'}))
+  assert.equal(read.mock.callCount(),0)
+  assert.equal(reply.permit().product.sections[0].items[0].title,'示例')
+  assert.equal(read.mock.callCount(),1)
 })

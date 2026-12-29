@@ -335,3 +335,33 @@ export function executePlan(raw: string, available: Available, input: Inputs): A
     plan: { steps: data.steps, format: data.format, title, sections: refs, todo: schedule, end: true },
   }
 }
+
+/** 模型只能提议受支持的操作或给自然答复。拒绝半段指令、杂项字段及伪造成品。 */
+function decode(raw: string) {
+  const text = raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]+?)\s*\x60{3}$/i, '$1')
+  if (!text) throw new Error('invalid_response')
+  if (!text.startsWith('{')) return { answer: raw.trim() }
+  const record: unknown = JSON.parse(text)
+  if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('invalid_response')
+  if (Object.keys(record).length === 1) {
+    if ('answer' in record && typeof record.answer === 'string' && record.answer.trim()) return { answer: record.answer }
+    if ('question' in record && typeof record.question === 'string' && record.question.trim()) return { question: record.question }
+  }
+  return { record }
+}
+
+/** 有书签依赖时先以空集验参，调用者确认权限后才允许取数并异步交付。 */
+export function conversationDecision(raw:string,scope:Available,input:Inputs):Answer|{answer:string}|{permit:()=>Answer} {
+  const result = decode(raw)
+  if (!('record' in result)) return result
+  const data = result.record
+  const body = JSON.stringify(data)
+  const execute = () => executePlan(body, scope, input)
+  if (data && 'steps' in data && Array.isArray(data.steps) &&
+      data.steps.some(step => Array.isArray(step) && step[0] === 'bookmarks')) {
+    // 先校验全计划；没有当前用户明确许可时连本机书签也不读取。
+    executePlan(body, scope, { ...input, bookmarks: () => [] })
+    return { permit:execute }
+  }
+  return execute()
+}
