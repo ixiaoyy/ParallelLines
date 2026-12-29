@@ -37,12 +37,16 @@ DESK_PRIVATE = ("access runtime runtime_config config weather todos devices iden
 RELEASE_PATHS = {
     # 目录单独构建。圈子尚未交接，只排除私有进程文件；接口和空间实现仍须更新主站。
     "backend": ("apps/api", *(":(exclude)apps/api/" + path for path in (
+        # 在线接口文档由 app.openapi() 生成，仓库快照只供开发时生成类型。
+        "openapi/openapi.json",
         "tests/", "catalog_api/", "desk_reminders/", "app/weather_data/", "community_api/README.md",
         "Dockerfile.catalog", "Dockerfile.desk", "Dockerfile.reminders", "Dockerfile.community",
         *("community_api/" + f + ".py" for f in ("access", "application", "grants", "runtime")),
         *("desk_api/" + f + ".py" for f in DESK_PRIVATE),
     )), "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
+                 # 与推送过滤一致，避免混合提交或累计补发时重建未变化的外壳。
+                 ":(exclude)apps/web/tests/", ":(exclude)apps/web/src/shared/api/generated.ts",
                  ":(exclude,glob)apps/web/scripts/*.test.mjs",
                  *(":(exclude)" + page for page in FORUM_PAGES),
                  "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".dockerignore"),
@@ -54,7 +58,7 @@ RELEASE_PATHS = {
 FORUM_SHELL_PATHS = RELEASE_PATHS["frontend"] + (
     ":(exclude)apps/web/public/games", ":(exclude)apps/web/public/tools",
     ":(exclude)apps/web/src/features/play", ":(exclude)apps/web/src/pages/play",
-    ":(exclude)apps/web/src/pages/tools", ":(exclude)apps/web/tests",
+    ":(exclude)apps/web/src/pages/tools",
 )
 RELEASE_SERVICES = {
     "backend": ("api", "worker"),

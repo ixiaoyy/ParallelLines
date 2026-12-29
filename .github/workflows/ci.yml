@@ -14,9 +14,11 @@ on:
     branches: [main]
     # 独立应用的专属输入不能取消主站构建；图标、共享依赖和编排文件仍参与主站判定。
     # 业务实现和接口在首次接管前仍属于组合版，不能整体忽略 community_api/。
+    # 纯测试、接口快照和生成类型不交付到运行环境；PR 仍按原范围做静态检查。
     paths-ignore:
       - '.github/workflows/ci.yml'
       - '.github/workflows/deploy.yml'
+      - '.github/scripts/deploy_artifacts.py'
       - '.github/scripts/browser_sites.py'
       - '.github/scripts/frontend_images.py'
       - '.github/scripts/release_preflight.py'
@@ -60,6 +62,9 @@ on:
       - '.github/scripts/tree_site.py'
       - 'apps/browser-site/**'
       - 'apps/desk/**'
+      - 'apps/web/tests/**'
+      - 'apps/web/src/shared/api/generated.ts'
+      - 'apps/api/openapi/openapi.json'
       - 'apps/api/Dockerfile.desk'
       - 'apps/api/Dockerfile.reminders'
       - 'apps/api/desk_reminders/**'
