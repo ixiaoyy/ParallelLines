@@ -33,7 +33,6 @@ from app.api.v1 import (
     posts,
     search,
     site,
-    space,
     tags,
     topics,
     uploads,
@@ -44,6 +43,7 @@ from app.api.v1 import (
     workspace_research,
 )
 from catalog_api import routes as catalog
+from community_api.space import routes as space
 from desk_api import routes as workspace
 
 api_router = APIRouter()

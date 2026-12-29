@@ -26,6 +26,13 @@ function walkPythonFiles(dir) {
 export function apiSources(appRoot) {
 	const files = walkPythonFiles(appRoot);
 	if (path.basename(appRoot) !== 'app') return files;
+	// 圈子按项目根扫描，不能只查入口或只列出第一批迁出的个人空间文件。
+	const community = path.resolve(appRoot, '..', 'community_api');
+	const exists = fs.lstatSync(community, { throwIfNoEntry: false });
+	if (exists || fs.existsSync(path.join(appRoot, 'api/v1/router.py'))) {
+		if (!exists?.isDirectory()) throw new Error(`community_api_root_missing:${community}`);
+		files.push(...walkPythonFiles(community));
+	}
 
 	// 目录必须按真实文件树检查，不能依赖 __init__.py 或已知文件名来推断范围。
 	const catalog = path.resolve(appRoot, '..', 'catalog_api');
@@ -38,6 +45,8 @@ export function apiSources(appRoot) {
 // 常规导入、别名和同一条 import 的多模块写法都不能令业务包成为主站其他模块的依赖。
 const CATALOG_IMPORT = /(?:^|;)[ \t]*(?:from\s+catalog_api\b|import\s+(?:[^\n#;]*,\s*)?catalog_api\b)/m;
 
+const COMMUNITY_IMPORT = /(?:^|;)[ \t]*(?:from\s+community_api\b|import\s+(?:[^\n#;]*,\s*)?community_api\b)/m;
+
 export function verifySharedFacilitiesBoundaries(repoRoot) {
 	const root = path.resolve(repoRoot);
 	const apiAppRoot = path.join(root, 'apps', 'api', 'app');
@@ -47,8 +56,11 @@ export function verifySharedFacilitiesBoundaries(repoRoot) {
 	for (const filePath of files) {
 		const rel = path.relative(apiAppRoot, filePath).replace(/\\/g, '/');
 		const text = fs.readFileSync(filePath, 'utf8');
-		// 仅主站 v1 路由表可以组装目录；目录内部互引允许，但没有主站的写入豁免。
-		if (!rel.startsWith('../') && rel !== 'api/v1/router.py' && CATALOG_IMPORT.test(text)) {
+		if (!rel.startsWith('../community_api/') && rel !== 'api/v1/router.py' && COMMUNITY_IMPORT.test(text)) {
+			violations.push('unauthorized_community_import:' + rel);
+		}
+		// 主站仅由 v1 路由表组装业务包；各包内部可互引，但不继承主站的写入权限。
+		if (!rel.startsWith('../catalog_api/') && rel !== 'api/v1/router.py' && CATALOG_IMPORT.test(text)) {
 			violations.push('unauthorized_catalog_import:' + rel);
 		}
 		if (rel.startsWith('models/')) continue;

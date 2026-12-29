@@ -12,12 +12,12 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import get_optional_current_user
-from app.api.v1.space import router
 from app.core.exceptions import AuthenticationError, ValidationError
 from app.db.session import get_session
 from app.models.space import SpaceJournalEntry
 from app.models.user import User
-from app.services.space import SpaceService
+from community_api.space.routes import router
+from community_api.space.service import SpaceWorkspaceService
 
 PATH = "/api/v1/space/feed"
 STAMP = datetime(2026, 12, 10, 23, 1, 2, 123456)
@@ -73,6 +73,7 @@ async def test_guest_feed_and_unauthorized_following(feed):
     assert response.json()["meta"] == {"next_cursor": None, "following_author_ids": []}
     query = sql(session.scalars.await_args.args[0])
     assert "users.status = 'active'" in query
+    assert "users.bio" not in query and "users.hashed_password" not in query
     assert "space_journal_entries.unlock_at IS NULL OR space_journal_entries.unlock_at <=" in query
     assert "visibility = 'public'" in query
     assert "friends" not in query and "user_relationships" not in query
@@ -169,4 +170,4 @@ async def test_empty_feed_differs_from_failed_query(feed):
     session.execute.assert_not_awaited()
     session.scalars.side_effect = OperationalError("feed", {}, Exception("offline"))
     with pytest.raises(OperationalError):
-        await SpaceService(session).list_public_feed()
+        await SpaceWorkspaceService(session).list_public_feed()

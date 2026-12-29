@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+# 圈子后端与主站共用依赖锁。运行层不带迁移、通用任务进程、令牌签发或主站转发入口。
+FROM python:3.12-slim AS dependencies
+WORKDIR /app
+RUN pip install --no-cache-dir uv
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,id=parallellines-uv-py312,target=/root/.cache/uv \
+    UV_LINK_MODE=copy uv sync --frozen --no-dev
+
+FROM python:3.12-slim
+WORKDIR /app
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY --from=dependencies /app/.venv /app/.venv
+COPY app/__init__.py ./app/
+COPY app/core/exceptions.py app/core/growth.py app/core/permissions.py \
+    app/core/personas.py app/core/trust.py ./app/core/
+COPY app/db/base.py app/db/capacity.py app/db/schema_comments.py ./app/db/
+COPY app/models/ ./app/models/
+COPY app/schemas/common.py app/schemas/space.py ./app/schemas/
+COPY app/services/content_safety.py app/services/space.py ./app/services/
+COPY community_api/__init__.py community_api/access.py community_api/application.py \
+    community_api/grants.py community_api/runtime.py ./community_api/
+COPY community_api/space/__init__.py community_api/space/comments.py \
+    community_api/space/endpoints.py community_api/space/images.py \
+    community_api/space/projections.py community_api/space/service.py ./community_api/space/
+USER 10003:10003
+# 检查实际装配边界，不启动服务、不取密钥、不打开数据库连接。
+RUN python -B -c 'import sys, community_api.runtime, community_api.space.comments, community_api.space.service; assert not {"app.main","app.db.session","app.core.security","app.api.v1.dependencies","app.services.spam","app.services.uploads","community_api.space.routes"} & sys.modules.keys()'
+CMD ["uvicorn", "community_api.runtime:create_community_app", "--factory", "--workers", "1", "--uds", "/run/parallellines-community-api/api.sock", "--no-proxy-headers", "--no-access-log"]

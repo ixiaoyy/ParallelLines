@@ -1,9 +1,11 @@
 """圈子动态评论；不写入论坛楼层、通知、积分或手账正文。"""
 
+from collections.abc import Awaitable, Callable
+
 from fastapi import Request
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute, load_only, noload
+from sqlalchemy.orm import InstrumentedAttribute, load_only, raiseload
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationError
@@ -19,9 +21,11 @@ from app.schemas.space import (
 )
 from app.services.content_safety import moderate_text_fields
 from app.services.space import SpaceService, _today_date_str
-from app.services.spam import SpamPreventionService
 
 COMMENT_PAGE_SIZE = 20
+ReplyCheck = Callable[
+    [AsyncSession, Request, User, SpaceJournalCommentCreateRequest], Awaitable[None]
+]
 
 
 def _visible_author(author: InstrumentedAttribute[str], viewer: User) -> ColumnElement[bool]:
@@ -65,9 +69,10 @@ def _serialize_comment(
 
 
 class SpaceCommentService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, check_reply: ReplyCheck) -> None:
         """使用请求级会话，评论与原动态的授权检查在同一事务内进行。"""
         self.session = session
+        self.check_reply = check_reply
 
     async def _require_entry(
         self, entry_id: str, viewer: User | None, *, for_write: bool = False
@@ -77,11 +82,12 @@ class SpaceCommentService:
             select(SpaceJournalEntry)
             .join(User, User.id == SpaceJournalEntry.user_id)
             .options(
-                noload(SpaceJournalEntry.user),
+                raiseload("*"),
                 load_only(
                     SpaceJournalEntry.user_id,
                     SpaceJournalEntry.visibility,
                     SpaceJournalEntry.unlock_at,
+                    raiseload=True,
                 ),
             )
             .where(SpaceJournalEntry.id == entry_id, User.status == "active")
@@ -119,7 +125,9 @@ class SpaceCommentService:
                     User.level,
                     User.is_persona,
                     User.persona_kind,
-                )
+                    raiseload=True,
+                ),
+                raiseload("*"),
             )
             .where(SpaceJournalComment.entry_id == entry_id, User.status == "active")
             .order_by(SpaceJournalComment.id.desc())
@@ -148,9 +156,7 @@ class SpaceCommentService:
     ) -> SpaceJournalCommentResponse:
         """为当前登录者发表一条纯文本评论；返回实际写入的文本和作者身份。"""
         # 频控会独立提交，所以在持有动态锁之前执行；未获查看权限不写评论。
-        await SpamPreventionService(self.session).enforce_reply(
-            request, current_user=current_user, raw_md=payload.content
-        )
+        await self.check_reply(self.session, request, current_user, payload)
         result = moderate_text_fields({"content": payload.content})
         # 动态没有论坛的版块审核对象，不把需审核内容直接发布或误报为已经入队。
         if result.blocked_fields or result.review_fields:

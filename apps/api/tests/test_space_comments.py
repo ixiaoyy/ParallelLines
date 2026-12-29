@@ -10,7 +10,6 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import get_current_user, get_optional_current_user
-from app.api.v1.space import router
 from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationError
 from app.db.session import get_session
 from app.models.space import SpaceJournalComment, SpaceJournalEntry
@@ -21,8 +20,9 @@ from app.services.content_safety import (
     MASK_POLICY_TEST_TOKEN,
     REVIEW_POLICY_TEST_TOKEN,
 )
-from app.services.space_comments import SpaceCommentService
 from app.services.spam import SpamPreventionService
+from community_api.space.comments import SpaceCommentService
+from community_api.space.routes import check_reply, router
 
 PATH = "/space/journals/7/comments"
 STAMP = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
@@ -156,7 +156,8 @@ async def test_list_filters_and_cursor(session):
 async def test_unavailable_entries_hide_comments(session, visibility, unlock_at, who, count):
     session.scalar.side_effect = [entry(visibility, unlock_at), count]
     with pytest.raises(NotFoundError):
-        await SpaceCommentService(session).list_comments("7", author(who) if who else None)
+        service = SpaceCommentService(session, check_reply=check_reply)
+        await service.list_comments("7", author(who) if who else None)
     session.execute.assert_not_called()
 
 
@@ -190,12 +191,13 @@ async def test_moderation_rejects_without_pretending_to_queue(session, bad_text,
     monkeypatch.setattr(SpamPreventionService, "enforce_reply", AsyncMock())
     payload = SpaceJournalCommentCreateRequest(content=bad_text)
     with pytest.raises(ValidationError, match="评论暂不能发布"):
-        await SpaceCommentService(session).create_comment("7", payload, author(), Mock())
+        service = SpaceCommentService(session, check_reply=check_reply)
+        await service.create_comment("7", payload, author(), Mock())
     session.add.assert_not_called()
 
 
 async def test_delete_checks_entry_and_ownership(session):
-    service = SpaceCommentService(session)
+    service = SpaceCommentService(session, check_reply=check_reply)
     session.scalar.side_effect = [entry(), None, entry(), comment(5), entry(), comment(5)]
     with pytest.raises(NotFoundError):
         await service.delete_comment("7", "9", author("1"))
