@@ -15,6 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import account_sql as sql
 from account_sql import Stop, database, docker, mysql, require
 
+sys.path.insert(0, str(sql.REPO / ".github/scripts"))
+from deploy_artifacts import read_release_state, running_release_containers
+
 HOME = Path("/opt/parallellines/.deployment")
 ROOT = HOME / "desk-api"
 RUN = ROOT / "run"
@@ -27,6 +30,16 @@ ACTIONS = ("provision", "verify", "cleanup", "restore-cache")
 
 def service(name):
     """按主站项目、服务名和健康状态锁定单个容器；不接收外部容器名。"""
+    if name == "api":
+        # 账号准备沿用发布回执和交接前像，不能误选相同服务名的临时容器。
+        record = read_release_state(sql.REPO)["backend"]
+        require(record is not None, "missing_api_receipt")
+        cid = record["containers"]["api"]
+        require(running_release_containers().get("api") == cid, "api_receipt_drift")
+        status = docker("inspect", "--type", "container", "--format",
+                        "{{.Id}} {{.State.Status}} {{.State.Health.Status}}", cid)
+        require(status == cid + " running healthy", "api_not_healthy")
+        return cid
     cid = docker("ps", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project=parallellines",
                  "--filter", "label=com.docker.compose.service=" + name, "--filter", "health=healthy")
     require(re.fullmatch("[0-9a-f]{64}", cid), "missing_" + name)

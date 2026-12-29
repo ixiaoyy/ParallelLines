@@ -27,6 +27,10 @@ def mode(changes, initial):
     if changes and changes <= SERVICE:
         return "service"
     if not initial:
+        # 已恢复的交接重试只允许修正本服务的操作器，不接受业务变更或普通平台更新。
+        if changes and all(p.startswith("deploy/desk-api/") or p == ".github/workflows/desk-api.yml"
+                           for p in changes):
+            return "handoff"
         return "platform"
     if not {CONTROL, "apps/api/app/api/v1/router.py", "apps/api/Dockerfile.desk"} <= changes:
         raise ValueError("incomplete_desk_activation")

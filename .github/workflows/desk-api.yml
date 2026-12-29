@@ -50,8 +50,8 @@ jobs:
             *) exit 1 ;;
           esac
           if [ "$ACTION" = activate ]; then
-            test "$(git rev-parse HEAD^)" = "$BEFORE"
-            test "$(python3 -I -B deploy/desk-api/scope.py "$BEFORE" "$SHA")" = handoff
+            # expected 是在用主 API，而非失败后已经快进的服务器工作树。
+            test "$(python3 -I -B deploy/desk-api/scope.py "$(git rev-parse HEAD^)" "$SHA")" = handoff
           fi
       - uses: docker/setup-buildx-action@v3
         if: inputs.operation == 'activate' || inputs.operation == 'publish'

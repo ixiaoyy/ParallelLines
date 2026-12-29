@@ -44,9 +44,10 @@ test -z "$(git status --porcelain --untracked-files=no)"
 if [ "$1" = activate ] || [ "$1" = publish ]; then
   test "$(git rev-parse FETCH_HEAD)" = "$2"
   if [ "$1" = activate ]; then
-    test "$(git rev-parse HEAD)" = "$3"
-    test "$(git rev-parse "$2^")" = "$3"
-    test "$(git show "$2:deploy/desk-api/scope.py" | python3 -I -B - "$3" "$2")" = handoff
+    # 主机工作树必须是此次提交的直接前版；在用的主 API 由锁内回执另行绑定。
+    before=$(git rev-parse HEAD)
+    test "$(git rev-parse "$2^")" = "$before"
+    test "$(git show "$2:deploy/desk-api/scope.py" | python3 -I -B - "$before" "$2")" = handoff
   else
     # 后续更新不得把其他站点的配置或新主站接线顺带加载到当前工作树。
     test "$(git show "$2:deploy/desk-api/scope.py" | python3 -I -B - HEAD "$2")" = service

@@ -93,7 +93,7 @@ def prepare(sha, previous, archive, digest):
     """核对在用主 API、原目录和恢复镜像；新镜像通过离线导入后才可开始预置。"""
     phase("original")
     require(hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"), "no_drain")
-    require(not any(os.path.lexists(p) for p in (DONE, RESTORED, PENDING, ACCOUNT, pre.DESK_ROOT)),
+    require(not any(os.path.lexists(p) for p in (DONE, PENDING, ACCOUNT, pre.DESK_ROOT)),
             "existing_desk")
     require(sha != previous and pre.desk_mode() == "embedded", "invalid_baseline")
     run("git", "merge-base", "--is-ancestor", previous, sha)
@@ -101,6 +101,17 @@ def prepare(sha, previous, archive, digest):
     prior = platform.load(platform.RECEIPT, {"platform": previous})
     require(prior["api"] == host.api_id() and platform.common_receipt(prior)["containers"]["api"]
             == prior["api"], "unexpected_api")
+    parent = run("git", "rev-parse", sha + "^")
+    if parent != previous:
+        # 仅接续已完整撤回且从未进入主站排空阶段的操作。工作树可快进，主站版本和实例不变。
+        restored = platform.load(RESTORED, {"platform": parent, "previous": previous,
+                                            "restored": prior["api"], "worker": prior["worker"]})
+        require(not restored.get("draining") and not restored.get("opening")
+                and restored["original"]["cid"] == prior["api"], "not_untouched")
+        run("git", "diff", "--quiet", "--no-renames", parent, sha, "--", ".",
+            ":(exclude)deploy/desk-api/", ":(exclude).github/workflows/desk-api.yml")
+    else:
+        require(not os.path.lexists(RESTORED), "unexpected_restore")
     old = pre.candidate_image(previous)
     require(old["Id"] == prior["bridge"]["image"] == image_id(API_TAG, previous), "original_image")
     base = compose_base()
@@ -122,6 +133,10 @@ def prepare(sha, previous, archive, digest):
     pre.desk_recipe(json.loads(run(*target, "config", "--format", "json"))["services"], True, candidate)
     state["bridge"] = {"image": candidate["Id"], "config": host.recipe(target, candidate, enabled=True)}
     require(state["bridge"]["config"] != state["original"]["config"], "missing_overlay")
+    if parent != previous:
+        # 先封存且不覆盖同名历史。保留原恢复记录到本轮结果落盘，以免中断丢失对照。
+        history = DEPLOYMENT / ("desk-handoff-" + parent + ".restored.json")
+        platform.write(history, platform.host.encode(restored))
     return state, target
 
 
