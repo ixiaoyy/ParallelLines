@@ -14,7 +14,8 @@
         <p v-if="turn.text">{{ turn.text }}</p>
         <FileScope v-if="turn.scope" :context="turn.scope" />
         <ActionResult v-if="turn.product" :product="turn.product" :owner="owner" />
-        <details v-if="turn.details?.length" class="evidence" :open="turn.pendingMerge || (!!turn.attachment && turn.details.length <= 4)">
+        <PhotoProof v-if="turn.attachment?.photos" :photos="turn.attachment.photos" :owned="owned" />
+        <details v-if="turn.details?.length" class="evidence" :open="turn.pendingMerge || (!!turn.attachment && !turn.attachment.photos && turn.details.length <= 4)">
           <summary>{{ turn.product ? '与上次对照' : '查看明细' }}</summary>
           <p v-for="(row,j) in turn.details.slice(0, limits[i] || 20)" :key="j">{{ row }}</p>
           <button v-if="turn.details.length > (limits[i] || 20)" type="button" @click="limits[i] = (limits[i] || 20) + 20">显示更多</button>
@@ -51,6 +52,7 @@
 
 <script setup lang="ts">
 import { nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import PhotoProof from './PhotoProof.vue'
 import FileScope from './FileScope.vue'
 import ActionResult from './ActionResult.vue'
 import ChatFiles from './ChatFiles.vue'

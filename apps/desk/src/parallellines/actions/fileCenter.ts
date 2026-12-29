@@ -1,3 +1,4 @@
+import type { PhotoOutput } from './fileVersions'
 import { readLayout } from './jsonLayout'
 import { toolboxUrl } from '../shortcutCatalog'
 import type { Interpretation, FileContext } from './fileInterpretation'
@@ -9,6 +10,7 @@ const failed = '无法完成处理，请重新选择文件或重试。'
 type Check = { keys: [string,string][]; values: [string,string][]; trimKeys: boolean; literal: boolean; tolerance?: string }
 type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation; approvedLayout?:FileContext['layout']; pending?:unknown }
 type FileAnswer = {
+  photos?: PhotoOutput[]
   reissued?: boolean
   recipe?: SheetRecipe
   pending?: unknown
@@ -89,6 +91,28 @@ function format(file: File) {
   return /\.(json|csv|xlsx|png|jpe?g|webp|txt|docx|pdf)$/i.exec(file.name)?.[1].toLowerCase() ?? 'other'
 }
 
+/** 只接收本批次的 JPEG、PNG、WebP 成品。原件按当前任务的引用取回，不从返回包接收预览地址。 */
+function photoBatch(raw:unknown,files:File[],last:File|undefined,delivery:File):PhotoOutput[]|undefined {
+  if (!Array.isArray(raw) || !raw.length || raw.length>20 ||
+      (raw.length>1 ? delivery.type!=='application/zip' : !delivery.type.startsWith('image/'))) return
+  const photos:PhotoOutput[]=[]
+  for(const part of raw) {
+    if (!part || typeof part!=='object' || Object.keys(part).length!==4) return
+    const {file,source,width,height}=part
+    if (typeof source!=='string' || !/^(?:f[1-9]\d?|last)$/.test(source)) return
+    const input=source==='last' ? last : files[Number(source.slice(1))-1]
+    if (!input || !/^image\/(?:jpeg|png|webp)$/.test(input.type) ||
+        !(file instanceof File) || !file.size || !(
+          file.type==='image/jpeg' && /\.jpe?g$/i.test(file.name) ||
+          file.type==='image/png' && /\.png$/i.test(file.name) ||
+          file.type==='image/webp' && /\.webp$/i.test(file.name)) ||
+        ![width,height].every(n=>Number.isInteger(n) && n>0 && n<=16384) || width*height>24000000) return
+    if (raw.length===1 && (file.size!==delivery.size || file.type!==delivery.type || file.name!==delivery.name)) return
+    photos.push({source,width,height,file:raw.length===1 ? delivery : file})
+  }
+  return photos
+}
+
 /** 只接受当前处理窗口的结果。需要模型时从工作台自己构造最小上下文，不转发窗口返回的任意数据。 */
 export async function processFiles(files: File[], message: Omit<Message, 'op'>, signal: AbortSignal): Promise<FileAnswer> {
   const data = await processHere(files, { op: 'conversation', ...message }, signal)
@@ -120,6 +144,8 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
     (data.file.type === 'text/plain' && /\.txt$/i.test(data.file.name)) ||
     (data.file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && /\.xlsx$/i.test(data.file.name))
   )) return { text: failed }
+  const photos='photos' in data ? photoBatch(data.photos,files,message.last,data.file) : undefined
+  if ('photos' in data && !photos) return {text:failed}
   const pages = 'pages' in data && typeof data.pages === 'number' && Number.isSafeInteger(data.pages) && data.pages > 0
     ? data.pages : undefined
   const plan = 'plan' in data && data.plan && typeof data.plan === 'object' &&
@@ -130,5 +156,5 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
   if ('reissued' in data && data.reissued === true && message.last && /\.xlsx$/i.test(message.last.name) && !message.decision) {
     return {text:data.text,file:message.last,plan:message.previous,reissued:true}
   }
-  return { text: data.text, file: data.file, pages, details, plan, recipe: recipe ?? undefined }
+  return { text: data.text, file: data.file, pages, details, plan, photos, recipe: recipe ?? undefined }
 }

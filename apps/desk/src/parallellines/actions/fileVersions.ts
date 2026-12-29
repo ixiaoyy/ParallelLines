@@ -1,4 +1,8 @@
+export type PhotoOutput = {file:File; width:number; height:number; source:string}
+export type PhotoLink = PhotoOutput & {original:File;url:string}
+
 export type VersionLink = {
+  photos?: PhotoLink[]
   version: number; url: string; name: string; size: number; pages?: number
 }
 
@@ -26,11 +30,17 @@ export function fileVersions<P,R>() {
   let current=0
 
   /** 只有新成品占用新序号；再次下载复用原地址，不会改变回退关系。 */
-  function record(input:Snapshot<P,R>,pages?:number,reissued?:boolean) {
+  function record(input:Snapshot<P,R>,pages?:number,reissued?:boolean,photos?:PhotoOutput[]) {
     const prior=versions[current-1]
     if (reissued && prior?.last===input.last) return prior.attachment
     const {last}=input
-    const attachment={version:versions.length+1,name:last.name,size:last.size,pages,url:URL.createObjectURL(last)}
+    const attachment:VersionLink={version:versions.length+1,name:last.name,size:last.size,pages,url:URL.createObjectURL(last)}
+    // 单图沿用下载地址，多图保留打包前同一份字节；原图只保留文件引用，打开对照时才建地址。
+    if (photos?.length) attachment.photos=photos.map(photo=>{
+      const original=photo.source==='last' ? prior?.last : input.files[Number(photo.source.slice(1))-1]
+      if (!original) throw new Error('invalid_file_action')
+      return {...photo,original,url:photos.length===1 ? attachment.url : URL.createObjectURL(photo.file)}
+    })
     versions.push({...input,files:input.files.slice(),messages:input.messages.slice(-6),attachment,parent:current})
     current=attachment.version
     return attachment
@@ -52,9 +62,32 @@ export function fileVersions<P,R>() {
     }
   }
 
+  /** 只交付当前成品的一张，不改变下一句所指的整批，不调用模型或编码器。 */
+  function takePhoto(text:string,last?:File,english=false) {
+    const version=versions[current-1]
+    const group=version?.attachment.photos
+    if (!group?.length || version.last!==last) return
+    // 取回和再次加工是不同要求。仅接受整句的单张交付，不截断后面的编辑条件。
+    const request=text.normalize('NFKC').trim().replace(/[。!！]$/,'')
+      .replace(/^(?:请)?(?:把)?((?:第(?:\d+|[一二三四五六七八九十]+)|最后一)张)(?:成品|图片|照片)?(?:单独)?(?:给我|下载|导出|发我)$/,(_,which)=>'给我'+which)
+    const match=/^(?:请)?(?:再)?(?:帮我)?(?:单独|只)?(?:给我|发我|要|下载|导出|保存|取出|拿出)(?:一下)?(?:其中的?)?(?:第(\d+|十[一二三四五六七八九]?|二十|[一二三四五六七八九])|(最后一))张(?:成品|照片|图片|图)?(?:就好)?$/u.exec(request)
+    const number=match?.[1] ?? match?.[2] ?? /^(?:download|save|give me) (?:image|photo) (\d+)$/i.exec(request)?.[1]
+    if (!number) return
+    const digit=(s:string)=>'〇一二三四五六七八九'.indexOf(s)
+    const index=number==='最后一' ? group.length : /^\d+$/.test(number) ? Number(number) :
+      number==='二十' ? 20 : number.startsWith('十') ? 10+(number[1] ? digit(number[1]) : 0) : digit(number)
+    const photo=group[index-1]
+    if (!photo) return {text:english ? 'This version has '+group.length+' images.' : '这一版共有 '+group.length+' 张图片。'}
+    return {text:(english ? 'Image '+index : '第 '+index+' 张')+' · '+photo.width+' × '+photo.height+' px',
+      attachment:{version:current,name:photo.file.name,url:photo.url,size:photo.file.size}}
+  }
+
   function clear() {
-    for (const version of versions) URL.revokeObjectURL(version.attachment.url)
+    for (const {attachment} of versions) {
+      for (const photo of attachment.photos ?? []) if (photo.url!==attachment.url) URL.revokeObjectURL(photo.url)
+      URL.revokeObjectURL(attachment.url)
+    }
     versions.length=current=0
   }
-  return {record,restore,clear}
+  return {record,restore,takePhoto,clear}
 }

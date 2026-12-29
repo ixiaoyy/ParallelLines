@@ -139,7 +139,7 @@ export function useConversation(owner: string, close: () => void) {
     }
     const attachment = result.file ? versions.record({
       files:result.plan ? files : [result.file], last:result.file, plan:result.plan, messages:fileHistory, recipe:savable
-    }, result.pages, result.reissued) : undefined
+    }, result.pages, result.reissued, result.photos) : undefined
     add({ text: result.text, details: result.details, attachment, pendingMerge:!!result.pending })
   }
 
@@ -286,7 +286,17 @@ export function useConversation(owner: string, close: () => void) {
         needFiles = ''
         fileHistory.splice(0,fileHistory.length,...item.messages)
         add({text:restored.text,attachment:item.attachment})
-        if (restored.tail) await withFiles(restored.tail, active.signal)
+        if (restored.tail) {
+          const photo=versions.takePhoto(restored.tail,lastResult)
+          if (photo) add(photo)
+          else await withFiles(restored.tail,active.signal)
+        }
+        return
+      }
+      const photo = !incoming.length && versions.takePhoto(text,lastResult)
+      if (photo) {
+        pendingMerge = undefined
+        add(photo)
         return
       }
       // 只有明确的保存指令才准备本地写入；未决冲突、新一批文件和其他任务均使上一版授权失效。
