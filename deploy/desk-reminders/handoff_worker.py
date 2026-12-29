@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 
+import catalog_host
 import handoff_host as host
 import release_preflight as pre
 from backend_pool_release import image_id
@@ -45,10 +46,12 @@ def worker_id():
 def other_services():
     """切换前后必须是同一组主服务和两项已接管的独立 API。"""
     others = [line for line in host.members() if not line.endswith(" worker")]
-    for name in ("catalog-api", "desk-api"):
+    # 目录的 Compose 项目名不含 -api，不能用服务名推导项目名。
+    for name, project in ((catalog_host.SERVICE, catalog_host.PROJECT), ("desk-api", "parallellines-desk-api")):
         cid = run("docker", "ps", "-q", "--no-trunc", "--filter",
-                  "label=com.docker.compose.project=parallellines-" + name)
-        require(re.fullmatch("[a-f0-9]{64}", cid), "private_api_not_unique")
+                  "label=com.docker.compose.project=" + project, "--filter",
+                  "label=com.docker.compose.service=" + name, "--filter", "label=com.docker.compose.oneoff=False")
+        require(re.fullmatch("[a-f0-9]{64}", cid), name.replace("-", "_") + "_not_unique")
         others.append(cid + " " + name)
     return others
 
