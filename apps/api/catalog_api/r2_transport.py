@@ -11,11 +11,11 @@ import httpx
 
 from app.core.exceptions import NotFoundError
 from app.services.uploads import S3UploadStorage, storage_unavailable_error
-from catalog_api.r2_access import BUCKET, ENDPOINT, Credential
+from catalog_api.r2_access import BUCKET, COVER_KEY, ENDPOINT, Credential
 
 
 class ScopedR2Storage(S3UploadStorage):
-    """复用 S3 对象地址、密钥派生和读写接口，只在实际传输时使用当前会话。"""
+    """复用 S3 对象地址、密钥派生和只读接口，只在实际传输时使用当前会话。"""
 
     def __init__(self, credential: Credential) -> None:
         """凭据由内网请求解析并按操作选定；不接受自定义主机、路径或非 HTTPS 地址。"""
@@ -71,22 +71,22 @@ class ScopedR2Storage(S3UploadStorage):
         self, method: str, key: str, *, body: bytes = b"", content_type: str | None = None,
     ) -> bytes:
         """沿用 UploadService 在线程中的同步调用；不透出含令牌或对象路径的底层异常。"""
+        if method != "GET" or not COVER_KEY.fullmatch(key) or body or content_type:
+            raise storage_unavailable_error()
         try:
-            return asyncio.run(self._send(method, self._object_url(key), body, content_type))
+            return asyncio.run(self._send(self._object_url(key)))
         except (OSError, httpx.HTTPError, ValueError):
             raise storage_unavailable_error() from None
 
-    async def _send(
-        self, method: str, url: str, body: bytes, content_type: str | None,
-    ) -> bytes:
+    async def _send(self, url: str) -> bytes:
         """投递一次，禁止跳转或重试；从连接到收完响应都不能超出本次凭据有效期。"""
         budget = min(self.timeout, self.expires_at - time.time())
         if budget <= 0:
             raise storage_unavailable_error()
-        headers = self._signed_headers(method, url, body, content_type=content_type)
+        headers = self._signed_headers("GET", url, b"", content_type=None)
         timeout = httpx.Timeout(budget, connect=min(3, budget))
         request = httpx.Request(
-            method, url, headers=headers, content=body, extensions={"timeout": timeout.as_dict()},
+            "GET", url, headers=headers, extensions={"timeout": timeout.as_dict()},
         )
         # 直接调用传输层，不跟随 Location，也不落入客户端的 URL 访问日志。
         async with asyncio.timeout(budget), httpx.AsyncHTTPTransport(
@@ -95,13 +95,9 @@ class ScopedR2Storage(S3UploadStorage):
             response = await transport.handle_async_request(request)
             try:
                 if response.status_code == 404:
-                    if method == "DELETE":
-                        return b""
                     raise NotFoundError("upload_not_found", "Upload not found")
                 if not response.is_success:
                     raise storage_unavailable_error({"status_code": response.status_code})
-                if method != "GET":
-                    return b""
                 # 仅接收压缩后的 1200×800 封面，预留超过整张 RGBA 原始大小的空间。
                 data = bytearray()
                 async for chunk in response.aiter_raw():

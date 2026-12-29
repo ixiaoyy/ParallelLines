@@ -57,11 +57,6 @@ def context_headers(name: str, request: Request, values: dict) -> dict[str, str]
         digest = submission_digest(values["settings"], request)
         if digest is not None:
             headers["x-catalog-submission-digest"] = digest
-    # 只由本机生成临时授权；客户端传入的所有 R2 头都不在转发白名单。
-    if os.environ.get("CATALOG_R2_SCOPED") == "true":
-        from catalog_api.r2_issuer import issue_headers
-
-        headers.update(issue_headers(name, values))
     return headers
 
 
@@ -84,6 +79,11 @@ def unavailable() -> Response:
 async def forward(name: str, request: Request, values: dict) -> Response:
     """在平台完成权限与参数校验后转交一次；保留请求实体、重复查询键及 304 等原状态。"""
     headers = context_headers(name, request, values)
+    if name == "get_catalog_submission_cover" and os.environ.get("CATALOG_R2_SCOPED") == "true":
+        # 预览只对库中确认为旧 R2 的原图签发只读授权，本地投稿不依赖云端凭据。
+        from catalog_api.r2_issuer import issue_headers
+
+        headers.update(await issue_headers(name, values))
     # 身份已投影为普通字符串。发出内部请求前释放主站鉴权查询的只读连接。
     await values["session"].close()
     path = request.scope["path"]

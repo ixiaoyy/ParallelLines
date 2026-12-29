@@ -141,9 +141,8 @@ def inspect_once_uploads():
 
 
 # RUNNER_ONLY
-if __name__ == "__main__":
-    if sys.argv[1:] != ["pack"]:
-        raise SystemExit(2)
+def probe_source():
+    """供两个受控操作共用同一套只读卷检查，不隐式执行任何探针。"""
     import ast
 
     shared = Path(__file__).with_name("check_access.py").read_text(encoding="utf8")
@@ -163,5 +162,10 @@ if __name__ == "__main__":
             names.remove(name)
     if names:
         raise SystemExit("incomplete_mount_checker")
-    program = "\n".join([source, "import subprocess", *parts, "inspect_once_uploads()"])
-    sys.stdout.buffer.write((program + "\n").encode("utf8"))
+    return "\n".join([source, "import subprocess", *parts])
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["pack"]:
+        raise SystemExit(2)
+    sys.stdout.buffer.write((probe_source() + "\ninspect_once_uploads()\n").encode("utf8"))

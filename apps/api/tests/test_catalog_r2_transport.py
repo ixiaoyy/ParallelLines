@@ -25,7 +25,7 @@ def credential():
     )
 
 
-def test_session_token_is_part_of_put_signature(credential):
+def test_session_token_is_part_of_get_signature(credential):
     """固定签名样本同时约束区域、路径、临时令牌、正文及媒体类型。"""
     requests = []
 
@@ -37,14 +37,14 @@ def test_session_token_is_part_of_put_signature(credential):
         "httpx.AsyncHTTPTransport", return_value=httpx.MockTransport(send)
     ) as transport:
         clock.now.return_value = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
-        ScopedR2Storage(credential).write(KEY, b"fixture", "image/webp")
+        ScopedR2Storage(credential).read(KEY)
     transport.assert_called_once_with(retries=0, trust_env=False)
     request, = requests
     assert request.headers["x-amz-security-token"] == credential.session_token
     assert request.headers["authorization"] == (
         f"AWS4-HMAC-SHA256 Credential={credential.access_key_id}/20260102/auto/s3/aws4_request, "
-        "SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token, "
-        "Signature=7367ffb0f5bfc27298f0e611dd36d72a828bd99482c65e56266eb10bc940b9c9"
+        "SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token, "
+        "Signature=830951a6703d6552f5e0afcae94beef46bdd7f40de47155cdec066fa5808d306"
     )
     assert request.extensions["timeout"]["connect"] == 3
 
@@ -61,9 +61,9 @@ def test_expiry_and_foreign_endpoint_prevent_sending(credential):
         transport.assert_not_called()
 
 
-def test_reads_redirects_and_compensation(credential):
-    """读取缺失与删除缺失沿用不同结果；不能把会话发送至重定向地址。"""
-    statuses = iter([200, 404, 404, 307])
+def test_reads_only_and_reject_redirects(credential):
+    """历史原图只读，不允许写、删、越界或跟随重定向。"""
+    statuses = iter([200, 404, 307])
     calls = []
 
     def send(request):
@@ -78,11 +78,16 @@ def test_reads_redirects_and_compensation(credential):
         assert storage.read(KEY) == b"stored"
         with pytest.raises(NotFoundError):
             storage.read(KEY)
-        storage.delete(KEY)
+        with pytest.raises(AppError):
+            storage.delete(KEY)
+        with pytest.raises(AppError):
+            storage.write(KEY, b"x", "image/webp")
+        with pytest.raises(AppError):
+            storage.read("avatars/other")
         with pytest.raises(AppError) as rejected:
             storage.read(KEY)
     assert rejected.value.details == {"status_code": 307}
-    assert calls == ["GET", "GET", "DELETE", "GET"]
+    assert calls == ["GET", "GET", "GET"]
 
 
 def test_total_timeout_is_bounded(credential):

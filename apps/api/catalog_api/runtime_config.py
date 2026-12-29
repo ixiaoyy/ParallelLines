@@ -7,7 +7,7 @@ from pydantic import Field, PrivateAttr, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
-from catalog_api.r2_access import CoverAccess
+from catalog_api.r2_access import Credential
 
 
 class CatalogRuntime(BaseSettings):
@@ -19,23 +19,20 @@ class CatalogRuntime(BaseSettings):
 
     catalog_r2_scoped: bool = False
     # 只有当前请求副本可携带临时凭据，配置解析和序列化均不得包含它。
-    _cover_access: CoverAccess | None = PrivateAttr(default=None)
+    _cover_access: Credential | None = PrivateAttr(default=None)
     catalog_revision: str = Field(pattern=r"^[a-f0-9]{40}$")
     catalog_database_url: SecretStr
-    upload_storage_backend: Literal["local", "s3"]
+    upload_storage_backend: Literal["local"]
     upload_storage_path: Literal["/var/lib/parallellines/uploads"]
-    upload_s3_bucket: str | None = None
-    upload_s3_region: str | None = None
-    upload_s3_endpoint_url: str | None = None
-    upload_s3_access_key_id: str | None = Field(default=None, repr=False)
-    upload_s3_secret_access_key: str | None = Field(default=None, repr=False)
-    upload_s3_request_timeout_seconds: float = Field(default=10, gt=0, le=15)
 
 
 def runtime_settings() -> CatalogRuntime:
     """仅用于独立入口；不改变原主站或本地开发加载设置的方式。"""
     forbidden = {"DATABASE_URL", "JWT_SECRET_KEY", "CATALOG_RATING_IP_SECRET"}
-    if any(name.upper() in forbidden for name in os.environ):
+    # 目录写入只允许使用私有卷；历史 R2 预览授权仅存在于请求内。
+    if any(
+        name.upper() in forbidden or name.upper().startswith("UPLOAD_S3_") for name in os.environ
+    ):
         raise RuntimeError("catalog_unexpected_platform_environment")
     try:
         settings = CatalogRuntime()
@@ -45,12 +42,6 @@ def runtime_settings() -> CatalogRuntime:
             or url.port not in (None, 3306) or url.database != "parallellines"
             or url.username != "pl_catalog" or not url.password
             or dict(url.query) not in ({}, {"charset": "utf8mb4"})
-        ):
-            raise ValueError
-        if settings.catalog_r2_scoped and settings.upload_storage_backend != "s3":
-            raise ValueError
-        if (settings.catalog_r2_scoped or settings.upload_storage_backend == "local") and any(
-            key.startswith("upload_s3_") for key in settings.model_fields_set
         ):
             raise ValueError
     except Exception:

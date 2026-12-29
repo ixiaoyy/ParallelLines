@@ -80,7 +80,7 @@ class CatalogSubmissionService:
 
         try:
             if cover is not None:
-                # 先做无锁预检并存储封面，避免在分类行锁期间等待对象存储网络。
+                # 先做无锁预检并存储封面，避免在分类行锁期间等待图片处理与私有卷写入。
                 await self._check_quota_and_duplicate(digest, url, url_digest)
                 cover_upload = await upload_service.create_submission_cover(cover)
 

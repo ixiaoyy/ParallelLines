@@ -7,18 +7,26 @@ import jwt
 
 from app.core.permissions import is_admin
 from app.services.uploads import storage_unavailable_error
-from catalog_api.r2_access import BUCKET, ENDPOINT, HEADER, KEY_ID, ORIGINAL, THUMBNAIL, TTL_SECONDS
+from catalog_api.r2_access import BUCKET, ENDPOINT, HEADER, KEY_ID, TTL_SECONDS
+from catalog_api.submissions import CatalogSubmissionError, CatalogSubmissionService
+from catalog_api.uploads import legacy_review_key
 
 
-def issue_headers(name: str, values: dict) -> dict[str, str]:
-    """仅向含图投稿和已认证管理员的封面读取签发会话。域名、动作和前缀不能来自用户输入。"""
-    submit = name == "submit_catalog_project" and values.get("cover") is not None
+async def issue_headers(name: str, values: dict) -> dict[str, str]:
+    """主站仅向已认证管理员签发对应投稿的历史原图读取权限。"""
     actor = values.get("current_user")
-    read = (
-        name == "get_catalog_submission_cover" and actor is not None
-        and actor.status == "active" and is_admin(actor)
-    )
-    if not submit and not read:
+    if (
+        name != "get_catalog_submission_cover" or actor is None
+        or actor.status != "active" or not is_admin(actor)
+    ):
+        return {}
+    # 无效 ID、无权预览或非历史图片不取凭据，仍由目录接口返回原业务状态。
+    try:
+        submission_id = CatalogSubmissionService._numeric_id(values["submission_id"])
+    except CatalogSubmissionError:
+        return {}
+    key = await legacy_review_key(values["session"], submission_id)
+    if key is None:
         return {}
     settings = values["settings"]
     endpoint = (settings.upload_s3_endpoint_url or "").rstrip("/")
@@ -34,24 +42,15 @@ def issue_headers(name: str, values: dict) -> dict[str, str]:
     issued = int(time.time())
     expires = issued + TTL_SECONDS
 
-    def sign(prefix: str, actions: list[str]) -> str:
-        """按 Cloudflare R2 本地签发协议绑定账号、桶、有效期和单个前缀；禁止列举对象。"""
-        return jwt.encode(
-            {
-                "iss": key_id, "sub": provider[1], "aud": urlsplit(endpoint).hostname,
-                "iat": issued, "exp": expires, "bucket": bucket, "actions": actions,
-                "paths": {"prefixPaths": [prefix], "objectPaths": []},
-            },
-            secret, algorithm="HS256",
-        )
-
-    headers = {
+    token = jwt.encode(
+        {
+            "iss": key_id, "sub": provider[1], "aud": urlsplit(endpoint).hostname,
+            "iat": issued, "exp": expires, "bucket": bucket, "actions": ["GetObject"],
+            "paths": {"prefixPaths": [], "objectPaths": [key]},
+        },
+        secret, algorithm="HS256",
+    )
+    return {
         HEADER + "endpoint": endpoint, HEADER + "bucket": bucket, HEADER + "key": key_id,
-        HEADER + "expires": str(expires),
-        HEADER + "original": sign(
-            ORIGINAL, ["PutObject", "DeleteObject"] if submit else ["GetObject"]
-        ),
+        HEADER + "expires": str(expires), HEADER + "original": token,
     }
-    if submit:
-        headers[HEADER + "cleanup"] = sign(THUMBNAIL, ["DeleteObject"])
-    return headers

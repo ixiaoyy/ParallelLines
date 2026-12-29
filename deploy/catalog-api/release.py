@@ -110,19 +110,24 @@ def immutable(path, data):
         atomic(path, data)
 
 
-def runtime():
+def runtime(*, installed=None):
     """核验受控环境文件及存储路径；只保留本机的整体摘要，不导出账号或字段。"""
     data = private_file(host.ENV)
-    mode = host.storage_mode(host.environment(data))
+    mode = host.storage_mode(host.environment(data), installed=installed)
     for item in host.mounts(mode):
         source = Path(item["source"])
         require(source.resolve(strict=True) == source and source.is_dir(), "unsafe_mount")
+        if mode == "private-covers" and source != host.RUN:
+            info = source.stat()
+            require(info.st_uid == info.st_gid == 10001 and stat.S_IMODE(info.st_mode) == 0o700,
+                    "unsafe_cover_mount")
     return mode, digest(data)
 
 
 def install(args):
     """验收后才允许加载镜像；已存在的版本标签必须与批准的交付身份一致。"""
     mode, binding = runtime()
+    require(mode == "private-covers", "private_cover_storage_required")
     sha = args.revision
     check_regular(args.archive, MAX_ARCHIVE)
     with tempfile.TemporaryDirectory(dir=host.ROOT) as temp:
@@ -142,7 +147,7 @@ def install(args):
 def validate(record):
     """切换或恢复之前，原版和目标都必须能以原有配方、环境和镜像重新启动。"""
     sha = revision(record["revision"])
-    mode, binding = runtime()
+    mode, binding = runtime(installed=record["storage"])
     require(mode == record["storage"] and binding == record["binding"], "runtime_settings_changed")
     data = private_file(host.ROOT / (sha + ".receipt.json"))
     require(digest(data) == record["receipt"], "installed_receipt_changed")
@@ -167,6 +172,8 @@ def read_state():
 def activate(record, owned, enabled):
     """停止前复核对端标记，确认旧实例完全退出才创建唯一实例，成功后再核对标记。"""
     validate(record)
+    # 旧版只可恢复为私有待命，不能让它接收新投稿。
+    require(not enabled or record["storage"] == "private-covers", "unsafe_live_storage")
     require(host.active() == enabled, "handoff_changed")
     host.retire(owned)
     require(host.active() == enabled, "handoff_changed")
@@ -219,6 +226,9 @@ def switch(args):
             host.ready(current)
             target = install(args)
 
+    if enabled:
+        require(current and current["storage"] == target["storage"] == "private-covers",
+                "unsafe_live_storage")
     # 先确认目标制品可用，才允许保存切换意图并停旧实例。
     validate(target)
     state["pending"] = {"target": target, "active": enabled}

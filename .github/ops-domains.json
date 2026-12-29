@@ -10,6 +10,7 @@
         "catalog-site.yml",
         "catalog-api.yml",
         "catalog-account.yml",
+        "catalog-volume.yml",
         "catalog-stage.yml",
         "catalog-cover-check.yml",
         "forum-site.yml",

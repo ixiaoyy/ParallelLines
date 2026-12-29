@@ -44,7 +44,7 @@ class DeliveryTests(unittest.TestCase):
         result = release.seal(SimpleNamespace(revision=SHA, archive=self.archive,
                                              operator=self.operator, output=self.receipt))
         manifest = json.loads(self.receipt.read_bytes())
-        self.assertEqual(set(manifest["recipes"]), {"local", "s3", "r2-scoped"})
+        self.assertEqual(set(manifest["recipes"]), {"local", "s3", "r2-scoped", "private-covers"})
         self.assertEqual(manifest["recipes"]["r2-scoped"], host.digest(host.recipe(SHA, "r2-scoped")))
         with ZipFile(self.operator) as archive:
             self.assertEqual(set(archive.namelist()), {
@@ -95,7 +95,8 @@ class DeliveryTests(unittest.TestCase):
             b"UPLOAD_S3_ACCESS_KEY_ID=fixture\nUPLOAD_S3_SECRET_ACCESS_KEY=fixture\n"
         )
         self.assertEqual(host.environment(s3)["UPLOAD_STORAGE_BACKEND"], "s3")
-        self.assertEqual(host.storage_mode(host.environment(SCOPED)), "r2-scoped")
+        self.assertEqual(host.storage_mode(host.environment(SCOPED)), "private-covers")
+        self.assertEqual(host.storage_mode(host.environment(SCOPED), installed="r2-scoped"), "r2-scoped")
         for data in (
             SCOPED + b"UPLOAD_S3_BUCKET=fixture\n",
             SCOPED + b"UPLOAD_STORAGE_BACKEND=s3\n",
@@ -109,7 +110,7 @@ class DeliveryTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 host.environment(data)
-        for mode in ("local", "s3", "r2-scoped"):
+        for mode in ("local", "s3", "r2-scoped", "private-covers"):
             recipe = json.loads(host.recipe(SHA, mode))
             self.assertEqual(list(recipe["services"]), ["catalog-api"])
             service = recipe["services"]["catalog-api"]
@@ -118,11 +119,15 @@ class DeliveryTests(unittest.TestCase):
             self.assertNotIn("ports", service)
             self.assertEqual(service["command"][service["command"].index("--uds") + 1],
                              "/run/parallellines-catalog/api.sock")
-            self.assertEqual(len(service["volumes"]), 3 if mode == "local" else 1)
+            self.assertEqual(len(service["volumes"]), 3 if mode in ("local", "private-covers") else 1)
             self.assertTrue(all(not v["bind"]["create_host_path"] for v in service["volumes"]))
             self.assertNotIn("JWT_SECRET_KEY", json.dumps(recipe))
 
             fixed = {"CATALOG_REVISION": SHA, "UPLOAD_STORAGE_PATH": host.STORAGE}
+            if mode == "private-covers":
+                fixed.update(UPLOAD_STORAGE_BACKEND="local", CATALOG_R2_SCOPED="true")
+                self.assertEqual([v["target"] for v in service["volumes"]],
+                                 [host.RUNTIME, *(host.STORAGE + "/" + d for d in host.PRIVATE)])
             if mode == "r2-scoped":
                 fixed.update(UPLOAD_STORAGE_BACKEND="s3", CATALOG_R2_SCOPED="true")
                 self.assertEqual(service["volumes"][0]["target"], host.RUNTIME)
@@ -187,7 +192,7 @@ class HandoffTests(unittest.TestCase):
         self.events = []
         for module, name, callback in (
             (release, "validate", lambda record: None),
-            (release, "install", lambda args: {"revision": args.revision}),
+            (release, "install", lambda args: {"revision": args.revision, "storage": "private-covers"}),
             (release, "atomic", self.store),
             (release, "read_state", lambda: deepcopy(self.state)),
             (host, "active", lambda: self.enabled),
@@ -239,6 +244,20 @@ class HandoffTests(unittest.TestCase):
             ("started", SHA), ("stopped", SHA), ("started", NEXT), ("stopped", NEXT), ("started", SHA),
         ])
         self.assertTrue(self.enabled)
+
+    def test_legacy_rollback_is_standby_only(self):
+        """新配方接管后不能回到 R2 写入；未切流时仍可恢复精确的私有待命实例。"""
+        self.apply("prepare", SHA)
+        self.state["current"]["storage"] = "r2-scoped"
+        self.apply("publish", NEXT, SHA)
+        self.enabled = True
+        with self.assertRaisesRegex(ValueError, "unsafe_live_storage"):
+            self.apply("rollback", SHA, NEXT)
+        self.assertEqual(self.running, NEXT)
+        self.assertIsNone(self.state["pending"])
+        self.enabled = False
+        self.apply("rollback", SHA, NEXT)
+        self.assertEqual(self.running, SHA)
 
     def test_failed_candidate_restores_old_and_preserves_receipt(self):
         self.apply("prepare", SHA)

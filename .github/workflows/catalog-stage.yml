@@ -4,13 +4,17 @@ on:
     inputs:
       operation:
         type: choice
-        options: [verify, prepare, recover]
-        description: 仅限尚未接管的目录实例；recover 仅恢复中断的首次预置
+        options: [verify, prepare, replace, recover, rollback]
+        description: 未接管的首装、R2 待命版换到私有卷、核验、回退或恢复
         required: true
       revision:
         type: string
-        description: 已批准的目录提交全号，首次预置必须是当前 main
+        description: 换版和回退时始终填新私有卷版本；verify 填在用版本；首装及换版需当前 main
         required: true
+      expected:
+        type: string
+        description: 原 R2 待命版完整提交号（replace、rollback 及其 recover 必填，首装与 verify 留空）
+        required: false
       run_id:
         type: string
         description: 成功的 Catalog API 构建运行编号
@@ -47,6 +51,7 @@ jobs:
     env:
       OPERATION: ${{ inputs.operation }}
       REVISION: ${{ inputs.revision }}
+      EXPECTED: ${{ inputs.expected }}
       SOURCE_RUN: ${{ inputs.run_id }}
       SOURCE_ATTEMPT: ${{ inputs.attempt }}
       RECEIPT_SHA256: ${{ inputs.receipt_sha256 }}
@@ -62,7 +67,7 @@ jobs:
           set -euo pipefail
           python3 -I -B deploy/catalog-api/stage.py validate
           # 恢复和核验仅使用首次安装时封存的操作器及审批记录，不依赖在线制品的保留期。
-          if [ "$OPERATION" = prepare ]; then
+          if [[ "$OPERATION" = prepare || "$OPERATION" = replace ]]; then
             test "$GITHUB_SHA" = "$REVISION"
             timeout 30 gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/attempts/$SOURCE_ATTEMPT" |
               jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$REVISION" \
@@ -74,14 +79,14 @@ jobs:
                   .status == "completed" and .conclusion == "success"' >/dev/null
           fi
       - uses: actions/download-artifact@v4
-        if: inputs.operation == 'prepare'
+        if: inputs.operation == 'prepare' || inputs.operation == 'replace'
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.run_id }}
           name: catalog-api-${{ inputs.revision }}-${{ inputs.attempt }}
           path: ${{ runner.temp }}/catalog-stage
       - name: Verify approved operator and reopen the exact image bundle
-        if: inputs.operation == 'prepare'
+        if: inputs.operation == 'prepare' || inputs.operation == 'replace'
         run: python3 -I -B deploy/catalog-api/stage.py check
       - name: Use the private catalog slot only
         env:
@@ -111,4 +116,10 @@ jobs:
             grep -Ex 'catalog_stage_failed:[a-z_]+' "$work/result" || echo "::error::catalog_stage_unconfirmed"
             exit 1
           fi
-          grep -Fx "catalog_stage_verified operation=$OPERATION revision=$REVISION active=0" "$work/result"
+          # recover 只可能落到这次批准的一对版本之一，主机已按 pending 方向核实准确结果。
+          case "$OPERATION" in
+            rollback) targets=$EXPECTED ;;
+            recover) targets="$REVISION${EXPECTED:+|$EXPECTED}" ;;
+            *) targets=$REVISION ;;
+          esac
+          grep -Ex "catalog_stage_verified operation=$OPERATION revision=($targets) active=0" "$work/result"

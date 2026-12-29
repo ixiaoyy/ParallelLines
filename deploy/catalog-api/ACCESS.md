@@ -31,12 +31,9 @@
 
 ## 封面存储与切换条件
 
-- `r2-scoped` 是当前候选的预置方案。`runtime.env` 只保留 `CATALOG_DATABASE_URL`，**不要追加任何对象存储密钥**。主站保持原 R2 账号。主站桥接和目录实例都必须显式启用 `CATALOG_R2_SCOPED=true`；后者由操作器随 `UPLOAD_STORAGE_BACKEND=s3` 注入。独立进程不挂上传卷，不接受任何 `UPLOAD_S3_*` 环境字段。不使用自定义 CDN 域名做授权端点。
-- 主站按 [Cloudflare R2 临时凭据协议](https://developers.cloudflare.com/r2/examples/authenticate-r2-temp-credentials/) 对每次请求独立签发 120 秒授权。带图投稿只允许对 `catalog-submissions/` 的 PutObject、DeleteObject；另一个令牌只允许对 `_thumbnails/catalog-submissions/` 的 DeleteObject。已登录的活动管理员预览只允许对原图前缀的 GetObject，并须由目录核实投稿状态和图片归属。无图片投稿、审批、普通读取、匿名或未授权用户不获得令牌。无列桶、跨桶、授权管理或其他前缀权限。
-- 请求头只经过私有套接字，不转发客户端自带身份或 R2 头。目录不持有父密钥，按会话签名访问 R2，由 R2 验签和执行授权。过期或缺少能力时禁止回落到其他存储、自动重放或记录签名。单次存储传输最多 8 秒，连接最多 3 秒；只读既有压缩封面，响应上限 4 MiB。首切前另核实真实 R2 端点、授权、隐私和补偿。候选构建或空概览不能证明实际 R2 读写。
-- 以下 `local` / `s3` 仅用于原有独立配方的兼容与恢复，必须显式提供 `UPLOAD_STORAGE_BACKEND`。本轮预置入口拒绝这两种配方。
-- `local`：仅挂载 `catalog-submissions/`、`_thumbnails/catalog-submissions/` 两个预先存在的子目录到同名相对位置，进程 `10001:10001` 可读写，父目录不可写，不挂通用上传卷。检查宿主机路径及中间目录没有软链或其他跨目录别名。当前独立配方取 `/data/uploads/parallellines`，对应 `deploy/docker-compose.migration.yml`；基础 `docker-compose.yml` 取 `/opt/parallellines/var/uploads`。必须核实运行中的主站 API、清理 worker 与候选实际同源、双方能处理对方新建的子目录及文件，不能自动创建空目录顶替。
-- `s3`：不挂本地上传卷。只读配置提供 `UPLOAD_S3_BUCKET`、`UPLOAD_S3_ENDPOINT_URL`、`UPLOAD_S3_ACCESS_KEY_ID`、`UPLOAD_S3_SECRET_ACCESS_KEY`；可选 `UPLOAD_S3_REGION`、`UPLOAD_S3_REQUEST_TIMEOUT_SECONDS`（默认 10，须大于 0 且不超过 15 秒）。使用同一存储的 HTTPS 直达地址和独立凭据，只允许 `catalog-submissions/*` 的 GetObject、PutObject、DeleteObject 和 `_thumbnails/catalog-submissions/*` 的 DeleteObject。禁止列桶、其他对象、通用凭据；待审原图不能经公网桶或 CDN 绕过审核读取。启动配置核对不能证明供应商策略生效；若只能授权整个共享桶，禁止切换。
-- 切换前核实存量待审、已通过投稿的封面均在候选可访问的后端，原图键为 `catalog-submissions/YYYY/MM/<32 位小写十六进制>.webp`，缩略图键为 `_thumbnails/<原图键>.webp`。待审为匿名 `catalog_submission_cover`，通过后归原审核人，种类与状态均为 `catalog_icon`，不移动对象。跨后端混存（包括 S3 模式仍需本地历史封面）、旧键不符或归属无法对应时停止；不能当作文件丢失、改写记录或回退到根目录权限。
-- 游客封面仍由主站上传组件识别、压缩为 WebP 并在投稿事务内登记；提交失败沿用原对象补偿，拒稿交原清理任务。普通后台图标仍由主站 `POST /api/v1/uploads` 接收，目录只绑定当前管理员的临时或已绑定图标。公开图片、缩略图及可见性判断仍由主站交付。
-- 新旧进程不能同时接收目录写入。恢复先让原入口接管并核准唯一写入方，保留已提交记录、封面与清理队列；不回滚数据库或删除文件。
+- 新建投稿封面必须选择 `private-covers`。组合版与独立版均将投稿压缩为 WebP 后按 `local` 登记；不改变全站的默认后端及普通管理员上传、公开静态资源或历史记录。任何存储异常都不回落到公开桶。主站的回退基线也须包含这一限制。
+- 专用实例以 `10001:10001` 运行，只挂载运行目录和现有上传根 `/data/uploads/parallellines` 下的 `catalog-submissions/`、`_thumbnails/catalog-submissions/`。两个子目录须由该身份持有、模式 `0700`、无跳转。与主 API 和清理进程的卷必须同源，Web 与网关不得直接挂载。不创建空宿主路径顶替缺失的挂载。备份计划须确认包含上传文件。
+- 宿主 `runtime.env` 仅允许 `CATALOG_DATABASE_URL`。镜像配方注入 `UPLOAD_STORAGE_BACKEND=local`、`CATALOG_R2_SCOPED=true`、`CATALOG_REVISION` 和 `UPLOAD_STORAGE_PATH=/var/lib/parallellines/uploads`。不挂主站环境，不接收长期对象存储密钥。
+- 待审图片仅管理员可按原审核接口预览。批准时仍在原事务内变更为审核员所属的 `catalog_icon`，不移动原图；主站按可见性通过原内容与缩略图接口交付，本地记录不跳到公共 CDN。失败按原流程清理，拒稿仍由原清理任务回收。不要回灌或移除其他投稿数据。
+- 历史 R2 预览仍需核实记录、管理员及原图键；仅委托对应单个对象的 GetObject。此前的 R2 直读检查已发现匿名可读，不能据此认定任何存量对象私有。旧写入探针锁定过往源码，严禁重派。交接窗口前需确认没有新增且待处理的旧公开封面。旧 `r2-scoped`、`local`、`s3` 配方保留用于核验已有记录，不作为新的写入方案。
+- 新旧进程不能同时接收目录写入。撤回已接管版本前必须先排空独立服务并确认组合版同样保护新稿。旧 R2 实例只能作为未接管的历史候选恢复。
