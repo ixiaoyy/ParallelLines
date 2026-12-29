@@ -1,9 +1,13 @@
 <template>
   <Teleport to="body">
     <dialog ref="dialog" aria-labelledby="file-confirmation" @cancel.prevent="close" @keydown.stop>
-      <h2 id="file-confirmation">确认文件处理请求</h2>
+      <h2 id="file-confirmation">{{ job ? '文件处理中心' : '确认文件处理请求' }}</h2>
+      <WorkspaceReview v-if="job" ref="runner" :job="job" :current="running"
+        @send="send" @done="deliver" @failed="failed" @cancel="close" />
+      <template v-else>
       <template v-if="context">
-        <p v-if="context.layout">只发送下面的要求、文件类型和字段结构，不发送文件名、原件或记录值。</p>
+        <p v-if="workspace">模型只接收下方内容，不接收文件或记录值。文件留在文件中心，本机工作台会使用所需条目完成处理。</p>
+        <p v-else-if="context.layout">只发送下面的要求、文件类型和字段结构，不发送文件名、原件或记录值。</p>
         <p v-else>只发送下面的对话要求和文件类型，不发送原件、文件名或表格内容。</p>
         <FileScope :context="context" />
         <p v-if="verified" class="cost">使用当前主站账号（{{ cloudSyncState.username || '已登录' }}）的额度，按实际用量扣费。结果将返回原来的文件对话。</p>
@@ -16,6 +20,7 @@
           确认使用本人额度生成一次
         </button>
       </footer>
+      </template>
     </dialog>
   </Teleport>
 </template>
@@ -26,8 +31,14 @@ import { aiOwner, deskAccess, SESSION_KEYS } from '../deskAccess'
 import { currentToolOwner } from '../my-tools/workflowStorage'
 import { cloudSyncState } from '../cloudSync'
 import FileScope from './FileScope.vue'
+import dayjs from 'dayjs'
+import WorkspaceReview from './WorkspaceReview.vue'
+import { publicSearchCatalog, loadPublicSearchCatalog } from '../publicShortcutCatalog'
+import type { Plan, Available, Inputs } from './actionPlan'
+import { wantsWorkspace } from './fileIntent'
+import { readResultPlan, resultRequest } from './resultPlan'
 import { readLayout } from './jsonLayout'
-import { fileDecision, filePrompt, type FileContext } from './fileInterpretation'
+import { fileDecision, filePrompt, type FileContext, type Interpretation } from './fileInterpretation'
 import { usePlanningRequest } from './usePlanningRequest'
 
 const formats = new Set(['png', 'jpg', 'jpeg', 'webp', 'txt', 'docx', 'pdf', 'csv', 'xlsx', 'json', 'other'])
@@ -57,8 +68,12 @@ const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const context = shallowRef<FileContext>()
 const session = aiOwner()
+const workspace=ref(false)
+const runner=ref<InstanceType<typeof WorkspaceReview>>()
+const job=shallowRef<{plan:Plan;decision?:Interpretation;scope:Available;input:Inputs}>()
+let owner:string|null=null
 const { pending, held, status, request, reviewed, stop } = usePlanningRequest()
-const phase = ref<'opening' | 'review' | 'confirming' | 'submitted' | 'returning' | 'closed'>('opening')
+const phase = ref<'opening' | 'review' | 'confirming' | 'submitted' | 'working' | 'returning' | 'closed'>('opening')
 const message = ref('正在连接工具箱…')
 const login = '请先在主站登录并确认当前账号，再从工具箱打开。尚未提交。'
 const unavailable = '未能准备本次请求，尚未发送。'
@@ -67,7 +82,7 @@ let port: MessagePort | undefined
 let timeout: number | undefined
 
 const verified = computed(() => !!session && deskAccess.value?.owner === session && !!deskAccess.value.subject &&
-  !!cloudSyncState.userId && currentToolOwner()?.startsWith('account:'))
+  !!cloudSyncState.userId && currentToolOwner()?.startsWith('account:')===true)
 const canConfirm = computed(() => phase.value === 'review' && verified.value && !held.value && !pending.value)
 const notice = computed(() => {
   if (message.value || !context.value) return message.value
@@ -81,6 +96,7 @@ function disconnect(reason: 'close' | 'not-sent' = 'close', text = '') {
   phase.value = 'closed'
   window.clearTimeout(timeout)
   stop()
+  job.value=undefined
   context.value = undefined
   message.value = text
   port?.postMessage(reason)
@@ -89,6 +105,7 @@ function disconnect(reason: 'close' | 'not-sent' = 'close', text = '') {
 }
 
 function close() {
+  if (runner.value?.saving) return
   disconnect()
   dialog.value?.close()
   emit('close')
@@ -96,7 +113,7 @@ function close() {
 }
 
 function checkOwner() {
-  if (port && session !== aiOwner()) disconnect('close', '当前账号已变化，未继续本次操作。')
+  if (port && (session !== aiOwner() || (owner && currentToolOwner()!==owner))) disconnect('close', '当前账号已变化，未继续本次操作。')
 }
 
 function storage(event: StorageEvent) {
@@ -112,15 +129,49 @@ function approve() {
   port.postMessage('confirm')
 }
 
-/** 仅将受控判断回传，不发送凭据、模型原始响应、聊天记录或本地附件。 */
+/** 只在同一账号、会话和专用端口仍有效时继续本机执行。 */
+function running() {
+  return !!port && phase.value==='working' && verified.value && session===aiOwner() && owner===currentToolOwner()
+}
+function send(message:unknown) {
+  if (running()) port?.postMessage(message)
+}
+function deliver(result:object) {
+  if (!running()) return
+  phase.value='returning'
+  port?.postMessage({type:'delivery',...result})
+}
+function failed() {
+  if (!running()) return
+  phase.value='returning'
+  port?.postMessage({type:'failed'})
+}
+
+/** 只有本次请求能触发一次规划。文件操作单独返回判断，联合操作在同一窗口继续处理。 */
 async function interpret() {
   checkOwner()
   const snapshot = context.value
   if (!port || !snapshot || phase.value !== 'confirming') return
   if (!verified.value || held.value) return disconnect('not-sent', notice.value || login)
   phase.value = 'submitted'
-  const current = () => phase.value === 'submitted' && context.value === snapshot && session === aiOwner()
-  const result = await request(filePrompt(snapshot), raw => fileDecision(raw, snapshot), current)
+  owner=currentToolOwner()
+  const current=()=>phase.value==='submitted' && context.value===snapshot && session===aiOwner() &&
+    verified.value && owner===currentToolOwner()
+  let result:Interpretation|undefined
+  if (workspace.value) {
+    const {projects,tools}=publicSearchCatalog
+    const input={games:projects.entries,tools:tools.entries,bookmarks:()=>[]}
+    const {scope,prompt}=resultRequest(snapshot,dayjs().format('YYYY-MM-DD dddd'),
+      {games:projects.status==='ready',tools:tools.status==='ready'})
+    const proposal=await request(prompt,raw=>readResultPlan(raw,scope,input,snapshot),current)
+    if (!current() || !port) return
+    if (proposal && 'plan' in proposal) {
+      phase.value='working'
+      job.value={...proposal,scope,input}
+      return
+    }
+    result=proposal
+  } else result=await request(filePrompt(snapshot),raw=>fileDecision(raw,snapshot),current)
   if (!current() || !port) return
   if (!result) return disconnect(held.value ? 'close' : 'not-sent', status.value || unavailable)
   // 等接收方确认已收到再关窗，避免关窗轮询先于结果到达而误报中断。
@@ -140,20 +191,32 @@ onMounted(() => {
     if (!port) return
     if (data === 'close' || (data === 'received' && phase.value === 'returning')) return close()
     if (data === 'continue' && phase.value === 'confirming') return void interpret()
+    if (phase.value==='working') return void runner.value?.receive(data)
     if (phase.value !== 'opening') return
-    const input = readContext(data)
+    const supported=data?.type==='workspace-v1' && typeof data.sheet==='boolean' && Object.keys(data).length===3
+    let input = readContext(supported ? data.context : data)
     if (!input) return disconnect('not-sent', unavailable)
     if (!session || session !== aiOwner()) return disconnect('not-sent', login)
-    if (new TextEncoder().encode(filePrompt(input)).length > 8192) {
+    const latest=input.messages.at(-1)?.replace(/^用户：/,'') ?? ''
+    if (supported && wantsWorkspace(latest) && (data.sheet && input.last==='xlsx' ||
+        !input.last && input.formats.length && input.formats.every(type=>['json','csv','xlsx','docx','txt','pdf'].includes(type)))) {
+      workspace.value=true
+      // 只针对上次交付的表格时，不向模型发送更早 JSON 的字段结构或原材料上下文。
+      if (data.sheet) input={messages:[input.messages.at(-1)!],formats:[],last:'xlsx'}
+      if (/游戏|工具目录|工具箱/.test(latest)) loadPublicSearchCatalog()
+    }
+    if (!workspace.value && new TextEncoder().encode(filePrompt(input)).length > 8192) {
       return disconnect('not-sent', '发送内容超过一次请求上限，请减少片段。')
     }
     context.value = input
     phase.value = 'review'
     message.value = ''
   }
+  // 新旧客户端共用原确认入口；只有明确协商后才启用条目交接。
+  window.opener?.postMessage('file-review-workspace-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-ready-v1', 'https://tools.pingxingxian.space', [channel.port2])
   window.opener = null
-  timeout = window.setTimeout(() => disconnect('close', expired), 300000)
+  timeout = window.setTimeout(() => disconnect('close',phase.value==='working'?'已停止':expired), 300000)
 })
 onUnmounted(() => {
   disconnect()
@@ -173,11 +236,11 @@ dialog::backdrop { background: rgb(11 26 46 / 52%); }
 h2 { margin: 0; font-size: 19px; font-weight: 600; }
 p { margin: 8px 0 0; overflow-wrap: anywhere; }
 p:not(.cost) { color: #526783; font-size: 14px; }
-footer { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 18px; }
-button { min-height: 42px; font: inherit; font-size: 14px; padding: 7px 14px; cursor: pointer;
+footer, :deep(.workspace footer) { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 18px; }
+button, :deep(.workspace button) { min-height: 42px; font: inherit; font-size: 14px; padding: 7px 14px; cursor: pointer;
   color: #32475e; border: 1px solid #cad6e5; border-radius: 9px; background: white; }
 button:hover:enabled { background: #f1f5fa; }
-.primary { color: #fff; background: #409eff; border-color: transparent; font-weight: 600; }
+.primary, :deep(.workspace .primary) { color: #fff; background: #409eff; border-color: transparent; font-weight: 600; }
 .primary:hover:enabled { background: #66b1ff; }
 .primary:active:enabled { background: #3a8ee6; }
 button:disabled { opacity: .6; cursor: default; }

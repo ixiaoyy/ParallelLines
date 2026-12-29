@@ -7,13 +7,15 @@ const {buildSync}=createRequire(createRequire(import.meta.url).resolve('vite'))(
 const src=fileURLToPath(new URL('../src/',import.meta.url))
 const {outputFiles}=buildSync({
   stdin:{resolveDir:src,contents:[
+    "export {resultRequest,readResultPlan} from './parallellines/actions/resultPlan'",
+    "export {reviewItems} from './parallellines/actions/fileCenter'",
     "export {executePlan,planningPrompt} from './parallellines/actions/actionPlan'",
     "export {listPdf,pdfContinuation} from './parallellines/actions/wordProduct'",
     "export {expectsFiles,wantsWorkspace,wantsProductPdf} from './parallellines/actions/fileIntent'",
   ].join('\n')},
   alias:{'@':src},bundle:true,platform:'node',format:'esm',write:false,
 })
-const {executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
+const {resultRequest,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 
 test('区分最终交付、输入文件和原样处理；有独立材料时才等附件',()=>{
@@ -51,4 +53,31 @@ test('现有清单可直接另存，不重做待办，也不吞掉新条件；�
   const pages={steps:[{op:'extract',from:['last'],pages:'2'}]}
   assert.deepEqual(pdfContinuation(undefined,pages,true),{steps:[{op:'extract',from:['f1'],pages:'2'}]})
   assert.equal(pdfContinuation(undefined,pages),undefined)
+})
+
+test('文件中心联合规划与工作台共享输入约束，先校验计划再读书签和记录',()=>{
+  const context={messages:['用户：按网址排除已收藏的项目，生成 PDF'],formats:['csv'],last:null}
+  const {scope,prompt}=resultRequest(context,'2026-12-29',{tools:false,games:false})
+  assert.match(prompt,/read\.collect：/)
+  assert.match(prompt,/bookmarks：/)
+  const reply=JSON.stringify({
+    read:[{op:'collect',from:['f1']}],steps:[['result',['项目'],'网址'],['bookmarks'],['combine',1,2,'url','except']],
+    title:'项目',sections:[['项目',3]],format:'pdf',todo:null,end:true
+  })
+  const data=readResultPlan(reply,scope,input,context)
+  assert.equal(data.decision.steps.at(-1).op,'items')
+  const delivered=reviewItems([['甲','https://example.org/a','第 1 份 · $.items[0]'],['乙','https://example.org/b','']],'网址')
+  assert.equal(delivered[0].reference,'第 1 份 · $.items[0]')
+  assert.equal(delivered[1].reference,undefined)
+  const {product}=executePlan(JSON.stringify(data.plan),scope,{...input,delivered,bookmarks:()=>[delivered[1]]})
+  assert.deepEqual(product.sections[0].items,[delivered[0]])
+  assert.doesNotMatch(prompt,/example.org|甲|乙/)
+})
+
+test('工作台拒收附带原件路径或伪造地址的跨页条目',()=>{
+  for(const rows of [[['标题','https://example.org/','原始路径']],[['标题','javascript:alert(1)','']],
+    [['标题','https://name@example.org/','']],[['标题','','']],[['','https://example.org/','']]]) {
+    assert.throws(()=>reviewItems(rows,'网址'))
+  }
+  assert.throws(()=>reviewItems([['标题','https://example.org/','']],''))
 })

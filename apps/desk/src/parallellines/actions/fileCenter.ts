@@ -201,6 +201,22 @@ function findings(items:unknown[],link:string,source:number|File[]):Finding[] {
   })
 }
 
+/** 工作台仅接收所需标题、地址和去除文件名的定位标记，不接收文件或任意附加内容。 */
+export function reviewItems(items:unknown,link:string) {
+  if (!Array.isArray(items) || items.length>25000) throw new Error('invalid_file_action')
+  const rows=Array.from(items,item=>{
+    if (!Array.isArray(item) || item.length!==3 || typeof item[2]!=='string') throw new Error('invalid_file_action')
+    const label=item[2]
+    if (label && !/^结果第 [1-9]\d* 行$/.test(label)) {
+      const ref=/^第 ([1-9]\d?) 份 · (.+)$/.exec(label)
+      if (!ref || (!/^(?:第 \d+ 页 · )?第 \d+ (?:行|段)$/.test(ref[2]) &&
+          !isFieldPath(ref[2].replace(/\[\d+\]/g,'[]')))) throw new Error('invalid_file_action')
+    }
+    return {title:item[0],url:item[1],origins:[label || '多处来源']}
+  })
+  return findings(rows,link,[]).map((row,i)=>({...row,reference:items[i][2] || undefined}))
+}
+
 /** 文件中心只接收经过最终筛选的可见段落，不把原件、书签全集、模型输出或历史版本交给排版器。 */
 export async function publishPdf(paragraphs:DeskWordParagraph[],name:string,signal:AbortSignal) {
   const data=await processHere([],{op:'publish-pdf',paragraphs},signal)

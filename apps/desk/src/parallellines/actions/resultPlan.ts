@@ -16,11 +16,6 @@ export function isResultAction(text:string,plan:Interpretation|undefined,continu
 export async function prepareResult(work:Work,request:string,active:AbortSignal,today:string,available:Pick<Available,'games'|'tools'>) {
   const {file,files}=work
   const messages=[...work.trail,'用户：'+request].slice(-6)
-  const instructions=messages.filter(line=>line.startsWith('用户：')).map(line=>line.slice(3)).join('\n')
-  // 补答日期等澄清只接上本次未完成的要求，不把更早已完成的待办授权套到新清单。
-  let first=messages.length-1
-  while (first>=2 && messages[first-1].startsWith('助手：') && messages[first-2].startsWith('用户：')) first-=2
-  const goal=messages.slice(first).filter(line=>line.startsWith('用户：')).map(line=>line.slice(3)).join('\n')
   // 已经交付的清单可继续使用；只针对它的追问不需要再暴露原始 JSON 结构。
   const previousOnly=!file && !!work.prior && /刚才的清单|上次清单|这份清单|上一份清单|刚才的结果/.test(request)
   let context:FileContext={messages,formats:[],last:file?'xlsx':null}
@@ -29,13 +24,25 @@ export async function prepareResult(work:Work,request:string,active:AbortSignal,
     if (!preview.review) return preview.text
     context=preview.review
   }
+  return resultRequest(context,today,available,work.prior,previousOnly)
+}
+
+/** 两站共用同一份受控规划说明。只从已预览的请求和材料类型展开可用操作。 */
+export function resultRequest(context:FileContext,today:string,available:Pick<Available,'games'|'tools'>,
+  prior?:Work['prior'],previousOnly=false) {
+  const {messages}=context
+  const instructions=messages.filter(line=>line.startsWith('用户：')).map(line=>line.slice(3)).join('\n')
+  // 补答日期等澄清只接上本次未完成的要求，不把更早已完成的待办授权套到新清单。
+  let first=messages.length-1
+  while (first>=2 && messages[first-1].startsWith('助手：') && messages[first-2].startsWith('用户：')) first-=2
+  const goal=messages.slice(first).filter(line=>line.startsWith('用户：')).map(line=>line.slice(3)).join('\n')
   const reading=context.formats.length ? materialPrompt(context) : undefined
   const scope:Available={
     games:available.games && (!reading || /游戏/.test(instructions)),
     tools:available.tools && (!reading || /工具目录|工具箱/.test(instructions)),bookmarks:/书签|收藏/.test(instructions),
-    material:[],localOnly:true,previous:work.prior?.product.sections,delivery:{request:goal,instructions,reading,previousOnly},
+    material:[],localOnly:true,previous:prior?.product.sections,delivery:{request:goal,instructions,reading,previousOnly},
   }
-  const prompt=planningPrompt(messages.join('\n'),scope,today,work.prior && previousSteps(work.prior))
+  const prompt=planningPrompt(messages.join('\n'),scope,today,prior && previousSteps(prior))
   return {context,scope,prompt,messages,goal,instructions}
 }
 
