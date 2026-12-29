@@ -4,7 +4,7 @@ import asyncio
 import html
 import json
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from app.core.exceptions import AppError
@@ -129,6 +129,11 @@ def render_seo_head(
             '    <meta name="baidu-site-verification" '
             f'content="{html.escape(baidu_site_verification, quote=True)}" />'
         )
+    og_image_url = ""
+    if document.site.logo_url:
+        resolved_image = urljoin(meta.og_url, document.site.logo_url)
+        if urlsplit(resolved_image).scheme in {"http", "https"}:
+            og_image_url = resolved_image
     lines.extend(
         [
             f'    <link rel="canonical" href="{html.escape(meta.canonical_url, quote=True)}" />',
@@ -139,6 +144,13 @@ def render_seo_head(
             f'    <meta property="og:url" content="{html.escape(meta.og_url, quote=True)}" />',
             f'    <meta property="og:site_name" content="{site_title}" />',
             '    <meta property="og:locale" content="zh_CN" />',
+        ]
+    )
+    if og_image_url:
+        escaped_image = html.escape(og_image_url, quote=True)
+        lines.append(f'    <meta property="og:image" content="{escaped_image}" />')
+    lines.extend(
+        [
             '    <meta name="twitter:card" '
             f'content="{html.escape(meta.twitter_card, quote=True)}" />',
             f'    <meta name="twitter:title" content="{html.escape(meta.og_title, quote=True)}" />',
@@ -146,6 +158,8 @@ def render_seo_head(
             f'content="{html.escape(meta.og_description, quote=True)}" />',
         ]
     )
+    if og_image_url:
+        lines.append(f'    <meta name="twitter:image" content="{escaped_image}" />')
     if document.site_structured_data is not None:
         lines.append(
             render_structured_data_script(
