@@ -173,6 +173,10 @@ def activate(record, owned, enabled):
     with step("start"):
         host.ready(record)
     require(host.active() == enabled, "handoff_changed")
+    # 在候选成为成功版之前确认真实路由；失败仍在现有回退保护区内。
+    if enabled:
+        with step("route"):
+            host.weather(record["revision"])
 
 
 def restore(state):
@@ -186,6 +190,8 @@ def restore(state):
     owned = [before, target]
     if cid and host.inspect_owned(cid, owned) == (selected, "running"):
         host.ready(selected)
+        if pending["active"]:
+            host.weather(selected["revision"])
         require(host.container() == cid and host.active() == pending["active"], "handoff_changed")
     else:
         activate(selected, owned, pending["active"])
@@ -220,6 +226,8 @@ def switch(args, sender, enabled):
             validate(current)
         if action == "verify":
             host.ready(current)
+            if enabled:
+                host.weather(sha)
             return
         if action == "resume":
             require(not enabled, "still_active")

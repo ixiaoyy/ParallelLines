@@ -11,6 +11,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "catalog-api"), str(HERE), str(HERE.parents[1] / ".github/scripts")]
 
+from api_host import weather
 import handoff as platform
 import handoff_host as host
 import release_preflight as pre
@@ -64,20 +65,6 @@ def view(state, cid, new):
     """按当前主站来源构造目录侧原有核对视图，不修改目录制品、挂载或回执。"""
     return {**state, "api": cid, "platform": state["platform" if new else "previous"],
             "bridge": state["bridge" if new else "original"]}
-
-
-def weather(expected):
-    """只走天气城市的本地索引查询，验证匿名实际经过了工作台服务，不读写用户配置。"""
-    domain = "pingxingxian.space"
-    raw = run("curl", "-q", "--silent", "--show-error", "--noproxy", "*", "--resolve",
-              domain + ":443:127.0.0.1", "--connect-timeout", "2", "--max-time", "8",
-              "--max-filesize", "65536", "--include", "-X", "POST",
-              "https://" + domain + "/api/v1/workspace/weather-city", seconds=10)
-    header, body = raw.split("\n\n", 1)
-    versions = [line.partition(":")[2].strip() for line in header.splitlines()[1:]
-                if line.partition(":")[0].lower() == "x-desk-api-revision"]
-    require(header.split()[1] == "200" and versions == ([expected] if expected else [])
-            and "data" in json.loads(body), "desk_weather_route")
 
 
 def confirm(state, compose, cid, new):
@@ -300,14 +287,7 @@ def main():
             require(sha == state["platform"] and expected == state["previous"], "different_account")
             invoke("account", "restore-cache", sha)
         else:
-            require(action in ("publish", "rollback-service", "recover-service"), "unknown_operation")
-            args = ["--expected", expected]
-            if action == "publish":
-                require(current == sha and len(archives) == 2, "wrong_candidate")
-                args.extend(("--archive", archives[0], "--digest", archives[1]))
-            result = invoke("release", action.split("-")[0], sha, *args)
-            require(result == f"verified={sha} active=1", "release_unconfirmed")
-            weather(sha)
+            raise Refused("use_desk_service_release")
     print(f"desk_handoff_verified action={action} revision={sha}")
 
 

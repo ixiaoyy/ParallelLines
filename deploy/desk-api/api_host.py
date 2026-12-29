@@ -256,6 +256,22 @@ def get_json(path, sha, *, expected_status=200):
     return json.loads(body)
 
 
+def weather(expected):
+    """只走天气城市的本地索引查询，验证匿名实际经过了工作台服务，不读写用户配置。"""
+    domain = "pingxingxian.space"
+    raw = command(
+        "curl", "-q", "--silent", "--show-error", "--noproxy", "*", "--resolve",
+        domain + ":443:127.0.0.1", "--connect-timeout", "2", "--max-time", "8",
+        "--max-filesize", "65536", "--include", "-X", "POST",
+        "https://" + domain + "/api/v1/workspace/weather-city", timeout=10,
+    ).decode("utf-8").replace("\r\n", "\n")
+    header, body = raw.split("\n\n", 1)
+    versions = [line.partition(":")[2].strip() for line in header.splitlines()[1:]
+                if line.partition(":")[0].lower() == "x-desk-api-revision"]
+    require(header.split()[1] == "200" and versions == ([expected] if expected else [])
+            and "data" in json.loads(body), "desk_weather_route")
+
+
 def ready(record):
     """只等待冷启动。readyz 核对真实 2 连接池，匿名配置只核实拒绝和版本，不读业务记录。"""
     sha = record["revision"]

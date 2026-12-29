@@ -12,19 +12,25 @@ on:
       - 'apps/web/public/logo-lines-mark.png'
   workflow_dispatch:
     inputs:
+      component:
+        description: 工作台组件。前端沿用自动发布，API 和提醒独立选版
+        type: choice
+        required: false
+        default: frontend
+        options: [frontend, api, reminders]
       operation:
-        description: rollback-version 保留入口；rollback-desk 撤销工作台和首页接管
+        description: deploy-desk 发布所选组件；rollback-version 回退该组件；rollback-desk 仅撤前端入口；提醒换版前暂停，换版后单独恢复
         type: choice
         required: true
         default: health
-        options: [health, deploy-desk, rollback-version, rollback-desk]
+        options: [health, deploy-desk, rollback-version, rollback-desk, recover-service, pause, resume, return-platform]
       source_revision:
-        description: 主干提交完整 SHA；发布默认当前版本，版本回退须填已成功发布的目标版本
+        description: 目标完整 SHA。发布默认本次主干；回退填保留版本；服务核对、暂停及交还填在用版本
         type: string
         required: false
         default: ''
       expected_revision:
-        description: 仅版本回退必填，预期当前 desk-enabled 的完整 SHA
+        description: 版本回退及服务发布必填在用 SHA；服务中断恢复填中断目标 SHA
         type: string
         required: false
         default: ''
@@ -34,15 +40,34 @@ permissions:
 
 concurrency:
   # 先按工作台串行，直到切换作业才申请全站写锁。撤站与普通发布不反向占锁。
-  group: ${{ inputs.operation == 'health' && 'desk-read-health' || 'desk-release' }}
+  group: ${{ inputs.component && inputs.component != 'frontend' && format('desk-request-{0}', github.run_id) || inputs.operation == 'health' && 'desk-read-health' || 'desk-release' }}
   cancel-in-progress: false
   queue: max
 
 jobs:
+  service:
+    if: github.event_name == 'workflow_dispatch' && (inputs.component == 'api' || inputs.component == 'reminders')
+    uses: ./.github/workflows/desk-service.yml
+    with:
+      service: ${{ inputs.component }}
+      operation: >-
+        ${{ inputs.operation == 'deploy-desk' && 'publish' ||
+            inputs.operation == 'rollback-version' && 'rollback-service' ||
+            inputs.operation == 'health' && 'verify' || inputs.operation }}
+      revision: ${{ inputs.source_revision || (inputs.operation == 'deploy-desk' && github.sha) || '' }}
+      expected: >-
+        ${{ inputs.expected_revision ||
+            (contains(fromJSON('["health","pause","resume","return-platform"]'), inputs.operation) && inputs.source_revision) || '' }}
+    secrets:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+
   prepare:
     if: >-
       github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (!inputs.component || inputs.component == 'frontend')))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     outputs:
@@ -63,6 +88,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          case "$OPERATION" in
+            health|deploy-desk|rollback-version|rollback-desk) ;;
+            *) echo "::error::Select API or reminders for service operations."; exit 1 ;;
+          esac
           TARGET_SHA="${INPUT_REVISION:-$GITHUB_SHA}"
           if [[ ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::source_revision must be a 40-character lowercase hex commit SHA."

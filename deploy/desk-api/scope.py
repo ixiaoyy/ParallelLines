@@ -20,17 +20,30 @@ FIRST = {
         "workspace", "workspace_todos", "workspace_weather", "todo_channels")),
 }
 CONTROL = "deploy/desk-api/handoff_desk.py"
+PROJECT_RELEASE = {
+    ".github/ops-domains.json", ".github/workflows/ci.yml", ".github/workflows/desk-ops.yml",
+    ".github/workflows/desk-api.yml", ".github/workflows/reminders.yml",
+    ".github/workflows/desk-service.yml", ".github/scripts/desk_service.py",
+    ".github/scripts/plan_desk_service.py", ".github/scripts/test_plan_desk_service.py",
+    ".github/scripts/deploy_artifacts.py",
+}
 
 
 def mode(changes, initial):
     """新增操作器与路由迁移必须同批，拒绝混入其他站点、共享模型或迁移。"""
-    if changes and changes <= SERVICE:
+    if changes and all(p in SERVICE or p.startswith("apps/api/app/weather_data/") for p in changes):
         return "service"
     if not initial:
         # 已恢复的交接重试只允许修正本服务的操作器，不接受业务变更或普通平台更新。
         if changes and all(p.startswith("deploy/desk-api/") or p == ".github/workflows/desk-api.yml"
                            for p in changes):
             return "handoff"
+        # 仅安装项目发布入口时，不能因同步调整累计补发清单而顺带发布已运行的主站。
+        if ".github/workflows/desk-service.yml" in changes and all(
+            p in PROJECT_RELEASE or p.startswith(("deploy/desk-api/", "deploy/desk-reminders/"))
+            for p in changes
+        ):
+            return "project"
         return "platform"
     if not {CONTROL, "apps/api/app/api/v1/router.py", "apps/api/Dockerfile.desk"} <= changes:
         raise ValueError("incomplete_desk_activation")

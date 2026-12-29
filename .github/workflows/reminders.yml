@@ -19,16 +19,31 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
-  queue: max
-
 jobs:
+  # 旧派发参数仍可用；日常操作与工作台项目入口共用同一条发布链。
+  service:
+    if: contains(fromJSON('["publish","recover-service","rollback-service","verify","pause","resume","return-platform"]'), inputs.operation)
+    uses: ./.github/workflows/desk-service.yml
+    with:
+      service: reminders
+      operation: ${{ inputs.operation }}
+      revision: ${{ inputs.revision }}
+      expected: ${{ inputs.expected }}
+    secrets:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+
   release:
     if: >-
+      ${{ !contains(fromJSON('["publish","recover-service","rollback-service","verify","pause","resume","return-platform"]'), inputs.operation) &&
       github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' &&
-      github.actor == github.repository_owner && github.run_attempt == 1
+      github.actor == github.repository_owner && github.run_attempt == 1 }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
@@ -45,8 +60,8 @@ jobs:
           set -eu
           [[ "$SHA" =~ ^[0-9a-f]{40}$ && "$BEFORE" =~ ^[0-9a-f]{40}$ ]]
           case "$ACTION" in
-            activate|publish) test "$SHA" = "$GITHUB_SHA" ;;
-            verify|rollback|recover|rollback-service|recover-service|pause|resume|return-platform) ;;
+            activate) test "$SHA" = "$GITHUB_SHA" ;;
+            recover|rollback) ;;
             *) exit 1 ;;
           esac
           if [ "$ACTION" = activate ]; then
@@ -54,9 +69,9 @@ jobs:
             test "$(python3 -I -B deploy/desk-reminders/scope.py "$(git rev-parse HEAD^)" "$SHA")" = handoff
           fi
       - uses: docker/setup-buildx-action@v3
-        if: inputs.operation == 'activate' || inputs.operation == 'publish'
+        if: inputs.operation == 'activate'
       - name: Build the independent reminder worker
-        if: inputs.operation == 'activate' || inputs.operation == 'publish'
+        if: inputs.operation == 'activate'
         uses: docker/build-push-action@v6
         with:
           context: ./apps/api
@@ -106,14 +121,12 @@ jobs:
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519
             -o UserKnownHostsFile="$work/hosts" "$DEPLOY_USER@$DEPLOY_HOST")
           dg=none; ag=none; size=0
-          if [ "$ACTION" = activate ] || [ "$ACTION" = publish ]; then
+          if [ "$ACTION" = activate ]; then
             docker save "parallellines-desk-reminders:$SHA" | gzip -1 > "$work/reminders.gz"
             dg=$(sha256sum "$work/reminders.gz" | cut -d' ' -f1)
             size=$(stat -c%s "$work/reminders.gz")
-            if [ "$ACTION" = activate ]; then
-              docker save "parallellines-backend:$SHA" | gzip -1 > "$work/image.gz"
-              ag=$(sha256sum "$work/image.gz" | cut -d' ' -f1)
-            fi
+            docker save "parallellines-backend:$SHA" | gzip -1 > "$work/image.gz"
+            ag=$(sha256sum "$work/image.gz" | cut -d' ' -f1)
             test "$(timeout 25 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$SHA"
           fi
           receiver=$(python3 -I -B -c 'import pathlib,shlex; print(shlex.join([

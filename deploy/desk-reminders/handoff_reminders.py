@@ -257,13 +257,7 @@ def main():
             save(state, new=True)
             restore(state)
         else:
-            require(action in ("verify", "pause", "resume", "return-platform",
-                               "publish", "recover-service", "rollback-service"), "unknown_operation")
-            args = [] if action in ("verify", "pause", "resume", "return-platform") else ["--expected", expected]
-            if action == "publish":
-                require(current == sha and len(archives) == 2, "wrong_candidate")
-                args.extend(("--archive", archives[0], "--digest", archives[1]))
-            invoke("release", action.split("-")[0], sha, *args)
+            raise Refused("use_desk_service_release")
     print(f"reminders_handoff_verified action={action} revision={sha}")
 
 

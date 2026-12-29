@@ -56,7 +56,7 @@ RELEASE_PATHS = {
                 ":(exclude)apps/api/Dockerfile.catalog", ":(exclude)apps/api/Dockerfile.desk",
                 *(":(exclude)apps/api/desk_api/" + f + ".py" for f in (
                     "access", "runtime", "runtime_config", "config", "weather", "todos", "devices", "identity")),
-                "deploy/docker-compose.worker-isolation.yml"),
+                ":(exclude)apps/api/app/weather_data/", "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
                  ":(exclude,glob)apps/web/scripts/*.test.mjs",
                  *(":(exclude)" + page for page in FORUM_PAGES),
