@@ -15,13 +15,14 @@ const { outputFiles } = buildSync({
     "export { parseImageCompressionTask } from './parallellines/materials/AiSearch/imageCompressionTask'",
     "export { parseImageResizeTask } from './parallellines/materials/AiSearch/imageResizeTask'",
     "export { expectsFiles, continuesPdf } from './parallellines/actions/fileIntent'",
+    "export { nextBatch, repeatsTask } from './parallellines/actions/resultReplay'",
     "export { readResultPlan } from './parallellines/actions/resultPlan'",
     "export { fileDecision, filePrompt, materialPrompt } from './parallellines/actions/fileInterpretation'",
     "export { toolShortcuts } from './parallellines/shortcutCatalog'",
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt, materialPrompt, readResultPlan } = await import(
+const { parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt, materialPrompt, readResultPlan, nextBatch, repeatsTask } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -457,4 +458,28 @@ test('附件和工作台使用一次联合计划，原件先到或后到都不�
   assert.throws(()=>run([]))
   assert.throws(()=>run([read,{op:'export',as:'xlsx',from:['s1']}]))
   assert.throws(()=>run([read,{op:'unique',from:['s1']}]))
+})
+
+test('换批只接完整的已交付步骤，不把旧材料、补答或上次书签许可当作新来源',()=>{
+  const read={steps:[{op:'collect',from:['f1']},{op:'items',from:['s1'],columns:[],link:''}]}
+  const stage={plan:JSON.parse(plan([['result',[],'']])),read,request:'清单',instructions:'清单'}
+  const work={files:[{name:'上次.csv'}],stages:[stage],prior:{product:{title:'上批结果'}},trail:['上次问题']}
+  const files=[{name:'替换.xlsx'}]
+  const batch=nextBatch(work,'',files)
+  assert.deepEqual(batch.stages,[stage])
+  assert.equal(batch.confirm,false)
+  assert.doesNotMatch(JSON.stringify(batch.stages),/上次问题|上批结果|上次.csv/)
+  assert.equal(nextBatch(work,'',[]),'ask')
+  assert.equal(nextBatch(work,'',[{name:'换成.json'}]),'ask')
+  assert.equal(nextBatch(work,'只取前两项',files),undefined)
+  assert.equal(nextBatch({...work,resume:()=>{}},'',files),undefined)
+  assert.equal(repeatsTask('同样处理，再删掉第一行'),false)
+  for(const extra of [['unique',1,'title'],['combine',1,2,'url','union']]){
+    const changed={...work,stages:[{...stage,plan:{...stage.plan,steps:[...stage.plan.steps,extra]}}]}
+    assert.equal(nextBatch(changed,'',files).confirm,true)
+    assert.equal(nextBatch(changed,'这批也一样',files).confirm,false)
+  }
+  const changed={...work,stages:[{...stage,read:{steps:[...read.steps,{op:'tidy',key:'工号',from:['s1']}]}}]}
+  assert.equal(nextBatch(changed,'',files).confirm,true)
+  assert.equal(nextBatch({...work,file:{}},'',files,{steps:[{op:'collect',from:['last']}]}),'ask')
 })

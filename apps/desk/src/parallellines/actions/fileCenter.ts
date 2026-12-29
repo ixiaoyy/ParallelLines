@@ -132,8 +132,10 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
     }
     return {text:'',review,pending:'pending' in data ? data.pending : undefined}
   }
+  const plan = 'plan' in data && data.plan && typeof data.plan === 'object' &&
+    'steps' in data.plan && Array.isArray(data.plan.steps) ? { steps: data.plan.steps } : undefined
   if (workspace && 'items' in data && Array.isArray(data.items)) {
-    return {text:'',items:findings(data.items,workspace.link,files)}
+    return {text:'',items:findings(data.items,workspace.link,files),plan}
   }
   if (!('text' in data) || typeof data.text !== 'string') return { text: failed }
   const details = 'details' in data && Array.isArray(data.details) && data.details.every(x => typeof x === 'string')
@@ -153,8 +155,6 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
   if ('photos' in data && !photos) return {text:failed}
   const pages = 'pages' in data && typeof data.pages === 'number' && Number.isSafeInteger(data.pages) && data.pages > 0
     ? data.pages : undefined
-  const plan = 'plan' in data && data.plan && typeof data.plan === 'object' &&
-    'steps' in data.plan && Array.isArray(data.plan.steps) ? { steps: data.plan.steps } : undefined
   // 只接收已完成 Excel 成品对应的 v1 规则；调用方另行确认后才会写入本机。
   const recipe = 'recipe' in data && /\.xlsx$/i.test(data.file.name) ? readSheetRecipe(data.recipe) : null
   // 重发只复用这个对话自己的原成品，不接受对端替换已保存的规则或原计划。

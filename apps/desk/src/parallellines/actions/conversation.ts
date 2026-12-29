@@ -1,4 +1,5 @@
-import { isResultAction, readResultPlan, runResultPlan } from './resultPlan'
+import { executeStages, nextBatch, repeatsTask, type Work, type Replay } from './resultReplay'
+import { isResultAction, prepareResult, readResultPlan } from './resultPlan'
 import { useFileHandoff } from './fileHandoff'
 import { imageRepair } from './imageRepair'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
@@ -16,7 +17,7 @@ import { usePlanningRequest } from './usePlanningRequest'
 import { useConversationTodos } from './useConversationTodos'
 import { fileVersions, type VersionLink } from './fileVersions'
 import { processFiles } from './fileCenter'
-import { fileDecision, filePrompt, materialPrompt, type FileContext, type Interpretation } from './fileInterpretation'
+import { fileDecision, filePrompt, type FileContext, type Interpretation } from './fileInterpretation'
 import { continuesPdf, expectsFiles, wantsWorkspace } from './fileIntent'
 import { previousSteps, reapply } from './taskRevision'
 
@@ -61,8 +62,9 @@ export function useConversation(owner: string, close: () => void) {
   let files: File[] = []
   let previous: Execution | undefined
   // 文件派生的清单与独立问答分开；列名来自用户本次要求，不从原件或成品反向填入提示词。
-  let resultWork:{file?:File;files:File[];trail:string[];prior?:Execution;asking?:boolean
-    resume?:(reply:string,signal:AbortSignal)=>Promise<void>}|undefined
+  let resultWork:Work|undefined
+  let afterSheet:Replay|undefined
+  let awaitingRepeat:Replay|undefined
   let filePlan: Interpretation | undefined
   let savable: SheetRecipe | undefined
   let naming = false
@@ -80,6 +82,7 @@ export function useConversation(owner: string, close: () => void) {
   const handoff=useFileHandoff(owner,session,owned,versions.branch,say)
   const busy=computed(()=>working.value || todos.saving.value || ai.pending.value || handoff.opening.value)
   function stop() {
+    afterSheet=awaitingRepeat=undefined
     handoff.stop()
     controller?.abort()
     ai.stop()
@@ -93,7 +96,7 @@ export function useConversation(owner: string, close: () => void) {
     versions.clear()
     turns.value = []
     files = []
-    resultWork=undefined
+    afterSheet=awaitingRepeat=resultWork=undefined
     savable = filePlan = lastResult = previous = undefined
     naming = false
     pendingMerge = undefined
@@ -120,6 +123,7 @@ export function useConversation(owner: string, close: () => void) {
     if (signal.aborted || !owned()) return
     pendingMerge = result.pending
     if (!result.reissued) savable = result.recipe
+    if (afterSheet && !result.pending && !result.file) afterSheet=undefined
     const context = result.review
     if (context) {
       if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
@@ -152,6 +156,11 @@ export function useConversation(owner: string, close: () => void) {
       files:result.plan ? files : [result.file], last:result.file, plan:result.plan, messages:fileHistory, recipe:savable, summary:result.text
     }, result.pages, result.reissued, result.photos) : undefined
     add({ text: result.text, details: result.details, attachment, transferable:!!attachment, pendingMerge:!!result.pending })
+    if (afterSheet && result.file) {
+      const replay=afterSheet
+      afterSheet=undefined
+      await replayTask(replay,text,signal)
+    }
   }
 
   /** 保存请求只针对当前成品。确认前后都核实归属，不把规则名称、表头或回答交给模型。 */
@@ -246,32 +255,16 @@ export function useConversation(owner: string, close: () => void) {
     if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
     loadPublicSearchCatalog()
     const version=versions.current
-    if (resultWork?.files!==files || resultWork.file!==file) resultWork={file,files,trail:[]}
+    if (resultWork?.files!==files || resultWork.file!==file) resultWork={file,files,trail:[],stages:[]}
     const work=resultWork
-    const messages=[...work.trail,'用户：'+request].slice(-6)
-    const instructions=messages.filter(line=>line.startsWith('用户：')).map(line=>line.slice(3)).join('\n')
-    // 补答日期等澄清只接上本次未完成的要求，不把更早已完成的待办授权套到新清单。
-    let first=messages.length-1
-    while (first>=2 && messages[first-1].startsWith('助手：') && messages[first-2].startsWith('用户：')) first-=2
-    const goal=messages.slice(first).filter(line=>line.startsWith('用户：')).map(line=>line.slice(3)).join('\n')
     const current=()=>owned() && lastResult===file && files===work.files && versions.current===version && resultWork===work
-    // 已经交付的清单可继续使用；只针对它的追问不需要再暴露原始 JSON 结构。
-    const previousOnly=!file && !!work.prior && /刚才的清单|上次清单|这份清单|上一份清单|刚才的结果/.test(request)
-    let context:FileContext={messages,formats:[],last:file?'xlsx':null}
-    if (!file && !previousOnly) {
-      const preview=await processFiles(files,{text:request,messages},active,{link:''})
-      if (!current() || active.aborted) return
-      if (!preview.review) return say(preview.text)
-      context=preview.review
-    }
-    const reading=context.formats.length ? materialPrompt(context) : undefined
-    const scope:Available={
-      games:projects.status==='ready' && (!reading || /游戏/.test(instructions)),
-      tools:tools.status==='ready' && (!reading || /工具目录|工具箱/.test(instructions)),bookmarks:/书签|收藏/.test(instructions),
-      material:[],localOnly:true,previous:work.prior?.product.sections,delivery:{request:goal,instructions,reading,previousOnly},
-    }
+    const prepared=await prepareResult(work,request,active,dayjs().format('YYYY-MM-DD dddd'),{
+      games:projects.status==='ready',tools:tools.status==='ready',
+    })
+    if (!current() || active.aborted) return
+    if (typeof prepared==='string') return say(prepared)
+    const {context,scope,prompt,messages,goal,instructions}=prepared
     const input={games:projects.entries,tools:tools.entries,bookmarks:()=>bookmarkChoices(store)}
-    const prompt=planningPrompt(messages.join('\n'),scope,dayjs().format('YYYY-MM-DD dddd'),work.prior && previousSteps(work.prior))
     if (new TextEncoder().encode(prompt).length>8192) return say('发送内容超过一次请求上限，请减少片段。')
     add({scope:context,text:context.layout ? '可以使用一次你的模型额度吗？只发送下方要求、文件类型和字段结构，不发送文件名、原件或记录值。' :
       '我需要进一步理解这次要求。可以使用一次你的模型额度吗？只发送对话要求和文件类型，不发送文件内容。'})
@@ -287,39 +280,39 @@ export function useConversation(owner: string, close: () => void) {
       }
       work.asking=false
       const {plan,decision}=proposal
-      // 标题、链接与本机补答不进入下一轮模型上下文，补答也不重发已付费的规划。
-      const apply=async(text:string,stepSignal:AbortSignal,pending?:unknown)=>{
-        if (!current() || stepSignal.aborted) return
-        work.resume=undefined
-        let items
-        if (decision) {
-          const source=plan.steps.find(step=>step[0]==='result')!
-          const result=await processFiles(files,{text,messages,pending,decision:pending?undefined:decision,
-            approvedLayout:pending?undefined:context.layout},stepSignal,{link:source[2] as string})
-          if (stepSignal.aborted || !current()) return
-          if (!result.items) {
-            if (result.pending) work.resume=(reply,next)=>apply(reply,next,result.pending)
-            return add({text:result.text,details:result.details,pendingMerge:!!result.pending})
-          }
-          items=result.items
-        }
-        const run=await runResultPlan(plan,scope,input,file,version,stepSignal,items)
-        if (stepSignal.aborted || !current()) return
-        const finish=()=>{
-          if (!current() || controller?.signal.aborted) return
-          const result=run()
-          if ('product' in result) {
-            work.trail=messages
-            show(result,work)
-          }
-        }
-        if (plan.steps.some(step=>step[0]==='bookmarks')) {
-          permission=finish
-          say('需要核对你工作台里的书签。允许读取本机的书签名称和链接吗？')
-        } else finish()
-      }
-      await apply(request,signal)
+      const stage={plan,read:decision,request:goal,instructions}
+      await executeStages(taskSession(work,messages),[stage],request,signal,context)
     }
+  }
+
+  /** 每次执行都在当前账号和材料上取数。重跑不复用书签内容或许可，只在最终交付时展示差异和待办。 */
+  function taskSession(work:Work,messages:string[],before?:Execution) {
+    const version=versions.current
+    const current=()=>owned() && resultWork===work && files===work.files && versions.current===version && lastResult===work.file
+    return {
+      work,version,current,
+      source:()=>({
+        available:{games:projects.status==='ready',tools:tools.status==='ready',bookmarks:true,material:[]},
+        input:{games:projects.entries,tools:tools.entries,bookmarks:()=>bookmarkChoices(store)},
+      }),
+      ask:(text:string,details?:string[])=>add({text,details,pendingMerge:!!work.resume}),
+      permit:(finish:()=>void)=>{
+        permission=finish
+        say('需要核对你工作台里的书签。允许读取本机的书签名称和链接吗？')
+      },
+      deliver:(result:Execution)=>{
+        work.trail=messages
+        if (before) work.prior=before
+        show(result,work)
+      },
+    }
+  }
+
+  /** 新件从头重算；曾显式要求先交付工作簿的，等新工作簿真正完成再执行下游任务。 */
+  async function replayTask(replay:Replay,text:string,signal:AbortSignal) {
+    const work:Work={files,file:replay.sheet ? lastResult : undefined,trail:[],stages:[]}
+    resultWork=work
+    await executeStages(taskSession(work,[],replay.before),replay.stages,text,signal)
   }
 
   /** 可以先说要求再附文件。附件换批后不再用上批成品或列名填补缺项。 */
@@ -385,7 +378,7 @@ export function useConversation(owner: string, close: () => void) {
         naming = false
         if (!restored.item) return say(restored.text)
         const item = restored.item
-        resultWork=undefined
+        afterSheet=awaitingRepeat=resultWork=undefined
         files = item.files
         lastResult = item.last
         filePlan = item.plan
@@ -430,9 +423,20 @@ export function useConversation(owner: string, close: () => void) {
         return say('这条规则叫什么名字？')
       }
       if (save || supplyingName) return offerSave(save ? save[1] : text)
-      if (incoming.length) savable = undefined
-      if (!incoming.length && files.length) needFiles = ''
+      // 仅发送附件不等于同意删除重复行；先前的明确复用指令也只适用紧接的这一批。
+      if (!incoming.length && !awaitingRepeat && resultWork?.stages.length && repeatsTask(text)) {
+        needFiles='同样处理'
+        return say('把要处理的文件发来吧。')
+      }
+      const replay=incoming.length && !pendingMerge && !follow
+        ? nextBatch(resultWork,text || needFiles,incoming,filePlan)
+        : !incoming.length && repeatsTask(text) ? awaitingRepeat : undefined
+      const reuse=!!(text || needFiles)
+      awaitingRepeat=undefined
+      if ((!incoming.length && files.length) || (text && repeatsTask(needFiles))) needFiles = ''
       if (incoming.length) {
+        afterSheet=undefined
+        savable=undefined
         // 冲突授权只属于这一批，换件后不能按上次的取舍覆盖原行。
         pendingMerge = undefined
         resultWork=undefined
@@ -441,6 +445,25 @@ export function useConversation(owner: string, close: () => void) {
         if (lastResult?.type === 'application/pdf' && continuesPdf(needFiles + text)) filePlan = undefined
         else lastResult = undefined
         if (!needFiles) fileHistory.length = 0
+      }
+      if (replay) {
+        needFiles=''
+        fileHistory.length=0
+        if (replay==='ask') {
+          filePlan=undefined
+          return say('你想怎么处理这些文件？')
+        }
+        if (replay.confirm && !reuse) {
+          awaitingRepeat=replay
+          return say('你想怎么处理这些文件？')
+        }
+        const goal=reuse?'同样处理':''
+        if (!replay.sheet) {
+          filePlan=undefined
+          return await replayTask(replay,goal,active.signal)
+        }
+        afterSheet=replay
+        return await withFiles(goal,active.signal)
       }
       // 对话已按行处理过一批材料时，直接发来另一份纯文本即可换件；旧摘录、书签和跨版引用均不可套用。
       if (!text && !needFiles && previous && incoming.length === 1 && /\.txt$/i.test(incoming[0].name) &&
@@ -459,6 +482,7 @@ export function useConversation(owner: string, close: () => void) {
       if (files.length || expectsFiles(text)) await withFiles(text, active.signal)
       else await converse(text, active.signal)
     } catch (error) {
+      afterSheet=undefined
       if (!active.signal.aborted) say(error instanceof Error && error.message==='invalid_result_url'
         ? '请输入不含登录凭据的 HTTP 或 HTTPS 网页地址。' : '无法完成处理，请重新选择文件或重试。')
     } finally {
