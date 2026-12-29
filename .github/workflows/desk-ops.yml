@@ -223,38 +223,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Check /desk/ health (read-only)
-        if: inputs.operation == 'health'
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
-          timeout: 30s
-          command_timeout: 3m
-          script: |
-            set -eu
-            cd /opt/parallellines
-            if [ -f .deployment/desk-enabled ]; then
-              echo "[desk-ops] marker desk-enabled=$(cat .deployment/desk-enabled)"
-            else
-              echo "[desk-ops] marker desk-enabled=absent"
-            fi
-            if [ -f .deployment/desk-root-enabled ]; then
-              echo "[desk-ops] marker desk-root-enabled=present"
-            else
-              echo "[desk-ops] marker desk-root-enabled=absent"
-            fi
-            sudo docker ps -a --filter name=desk-web --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}'
-            DESK_CODE="$(curl -sS --connect-timeout 3 --max-time 8 --noproxy '*' -o /dev/null -w '%{http_code}' -H 'Host: pingxingxian.space' --resolve pingxingxian.space:443:127.0.0.1 https://pingxingxian.space/desk/ || echo 000)"
-            ROOT_CODE="$(curl -sS --connect-timeout 3 --max-time 8 --noproxy '*' -o /dev/null -w '%{http_code}' -H 'Host: pingxingxian.space' --resolve pingxingxian.space:443:127.0.0.1 https://pingxingxian.space/ || echo 000)"
-            echo "[desk-ops] probe /desk/=$DESK_CODE /=$ROOT_CODE"
-
   switch:
     needs: prepare
-    if: needs.prepare.outputs.needed == 'true' || needs.prepare.outputs.operation == 'rollback-desk'
+    if: needs.prepare.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -278,15 +249,12 @@ jobs:
           name: desk-staged-${{ github.run_id }}-${{ needs.prepare.outputs.build_attempt }}
           path: ${{ runner.temp }}
       - uses: actions/download-artifact@v4
-        if: env.OPERATION != 'rollback-desk'
         with:
           name: desk-seal-${{ github.run_id }}-${{ needs.prepare.outputs.build_attempt }}
           path: ${{ runner.temp }}/desk-seal
       - name: Measure anonymous homepage before Desk deployment
-        if: env.OPERATION != 'rollback-desk'
         run: bash .github/scripts/measure_desk_home.sh before
       - name: Switch only the Desk version
-        if: env.OPERATION != 'rollback-desk'
         shell: bash
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -388,11 +356,55 @@ jobs:
           done
 
       - name: Measure anonymous homepage after Desk deployment
-        if: env.OPERATION != 'rollback-desk'
         run: bash .github/scripts/measure_desk_home.sh after
 
+  # 手动操作单独分配运行器，常规发布及版本回退不再预构建两个未使用的 SSH 动作。
+  health:
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch' && needs.prepare.outputs.operation == 'health'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check /desk/ health (read-only)
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
+          timeout: 30s
+          command_timeout: 3m
+          script: |
+            set -eu
+            cd /opt/parallellines
+            if [ -f .deployment/desk-enabled ]; then
+              echo "[desk-ops] marker desk-enabled=$(cat .deployment/desk-enabled)"
+            else
+              echo "[desk-ops] marker desk-enabled=absent"
+            fi
+            if [ -f .deployment/desk-root-enabled ]; then
+              echo "[desk-ops] marker desk-root-enabled=present"
+            else
+              echo "[desk-ops] marker desk-root-enabled=absent"
+            fi
+            sudo docker ps -a --filter name=desk-web --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}'
+            DESK_CODE="$(curl -sS --connect-timeout 3 --max-time 8 --noproxy '*' -o /dev/null -w '%{http_code}' -H 'Host: pingxingxian.space' --resolve pingxingxian.space:443:127.0.0.1 https://pingxingxian.space/desk/ || echo 000)"
+            ROOT_CODE="$(curl -sS --connect-timeout 3 --max-time 8 --noproxy '*' -o /dev/null -w '%{http_code}' -H 'Host: pingxingxian.space' --resolve pingxingxian.space:443:127.0.0.1 https://pingxingxian.space/ || echo 000)"
+            echo "[desk-ops] probe /desk/=$DESK_CODE /=$ROOT_CODE"
+
+  # 撤站仍与前端版本切换互斥；主机侧沿用原网关写锁和恢复脚本。
+  withdraw:
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch' && needs.prepare.outputs.operation == 'rollback-desk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: desk-web-switch
+      cancel-in-progress: false
+      queue: max
+    steps:
       - name: Rollback /desk/ grayscale on production server
-        if: inputs.operation == 'rollback-desk'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.DEPLOY_HOST }}
