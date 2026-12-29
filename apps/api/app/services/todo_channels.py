@@ -11,7 +11,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.exceptions import AppError
 from app.db.base import utcnow
 from app.models.push import PushSubscription
 from app.models.user import UserSession
@@ -37,22 +36,6 @@ def public_key(settings: Settings) -> str | None:
     except (TypeError, ValueError):
         return None
     return base64.urlsafe_b64encode(encoded).decode().rstrip("=")
-
-
-def validate_keys(info: dict) -> None:
-    """使用已有库验证订阅公钥；认证值必须是浏览器的 16 字节随机量。"""
-    from pywebpush import WebPusher, WebPushException
-
-    try:
-        auth = info["keys"]["auth"].rstrip("=")
-        public = info["keys"]["p256dh"].rstrip("=")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{22}", auth) or not re.fullmatch(
-            r"[A-Za-z0-9_-]{87}", public
-        ):
-            raise ValueError
-        WebPusher(info)
-    except (ValueError, TypeError, WebPushException):
-        raise AppError("invalid_subscription", "设备订阅无效，请重新授权。") from None
 
 
 async def active_subscriptions(

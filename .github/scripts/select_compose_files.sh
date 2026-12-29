@@ -424,6 +424,25 @@ select_parallellines_compose_files() {
             *) return 1 ;;
         esac
     fi
+    # 工作台在目录之后叠加，恢复工作台不能移除原有目录挂载。
+    if test -e .deployment/desk-api || test -L .deployment/desk-api ||
+       test -e .deployment/desk-handoff.json || test -L .deployment/desk-handoff.json ||
+       test -e .deployment/desk-handoff-pending.json || test -L .deployment/desk-handoff-pending.json; then
+        if test "$(id -u)" = 0; then
+            desk_check=desk-mode
+            if test "${DEPLOY_JOB:-}" = desk-handoff-base; then desk_check=desk-base; fi
+            desk_mode=$(python3 -I -B .github/scripts/release_preflight.py "$desk_check") || return 1
+        else
+            desk_mode=$(sudo -n python3 -I -B .github/scripts/release_preflight.py desk-mode) || return 1
+        fi
+        case "$desk_mode" in
+            socket)
+                test -s deploy/desk-api/platform.yml && test ! -L deploy/desk-api/platform.yml || return 1
+                COMPOSE_FILES="$COMPOSE_FILES -f deploy/desk-api/platform.yml" ;;
+            embedded) ;;
+            *) return 1 ;;
+        esac
+    fi
 }
 
 select_parallellines_compose_files

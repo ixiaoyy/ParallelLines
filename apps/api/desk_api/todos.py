@@ -3,6 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only, raiseload
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, ConflictError
@@ -15,31 +16,43 @@ from app.schemas.workspace_todos import (
     TodoDeviceChange,
     TodoSnapshot,
 )
-from app.services.background_jobs import BackgroundJobService
-from app.services.todo_channels import (
-    active_subscriptions,
-    public_key,
-    validate_keys,
-    verified_mail,
-)
 from app.services.todo_schedule import replace_plans
-from app.services.unified_auth import BrowserLogin
+from desk_api.devices import active_device_ids, enqueue_device_test, validate_keys
+from desk_api.identity import DeskLogin
 
 
 class TodoService:
     """调用方在写请求中锁定主站账号，串行化多设备首创和版本比较。"""
 
-    def __init__(self, session: AsyncSession, settings: Settings, login: BrowserLogin):
+    def __init__(self, session: AsyncSession, settings: Settings, login) -> None:
+        """只接收已复核的主站会话或独立入口身份，不信任请求中的账号或渠道参数。"""
         self.session = session
         self.settings = settings
+        self.login = login
         self.uid = login.user.id
         self.sid = login.session.id
+
+    def _push_key(self) -> str | None:
+        """独立入口只读主站核定的公钥，原主站仍在使用时从本机配置派生。"""
+        if isinstance(self.login, DeskLogin):
+            return self.login.push_key
+        from app.services.todo_channels import public_key
+
+        return public_key(self.settings)
+
+    async def _email_available(self) -> bool:
+        """独立入口只接收资格位；主站在首次开通邮件和返回快照时按原规则复核。"""
+        if isinstance(self.login, DeskLogin):
+            return self.login.email_available
+        from app.services.workspace_email import verified_mail
+
+        return bool(await verified_mail(self.session, self.settings, self.uid))
 
     async def snapshot(self) -> TodoSnapshot:
         """读取本账号私有清单，设备只返回可展示字段，不返回端点密钥、会话号。"""
         row = await self.session.get(WorkspaceTodos, self.uid)
         devices = row.devices if row else {}
-        live = await active_subscriptions(self.session, self.settings, self.uid, devices)
+        live = await active_device_ids(self.session, self.settings, self.uid, devices)
         return TodoSnapshot(
             revision=str(row.revision) if row else "0",
             items=row.items if row else [],
@@ -51,8 +64,8 @@ class TodoService:
                 )
                 for key, d in devices.items()
             ],
-            push_key=public_key(self.settings),
-            email_available=bool(await verified_mail(self.session, self.settings, self.uid)),
+            push_key=self._push_key(),
+            email_available=await self._email_available(),
         )
 
     async def save(self, change: TodoChange) -> TodoSnapshot:
@@ -61,7 +74,7 @@ class TodoService:
         if str(row.revision if row else 0) != change.expected_revision:
             raise ConflictError("todo_conflict", "其他设备已修改清单，请先加载最新版本。")
         if change.preferences.email and not (row and row.preferences.get("email")):
-            if not await verified_mail(self.session, self.settings, self.uid):
+            if not await self._email_available():
                 raise AppError("todo_mail_disabled", "需要已验证邮箱和可用的邮件通知服务。")
         if not row:
             row = WorkspaceTodos(user_id=self.uid, revision=0, items=[], preferences={}, devices={})
@@ -86,7 +99,7 @@ class TodoService:
             # 撤销待办授权即可；同一端点的其他业务订阅状态不变。
             bindings.pop(key, None)
         elif payload.action == "subscribe":
-            if not public_key(self.settings):
+            if not self._push_key():
                 raise AppError("todo_push_off", "待办推送尚未配置。", status_code=503)
             sub = await self._subscribe(payload)
             # 同一浏览器重登时替换旧会话，不把一条订阅重复绑定到多台设备。
@@ -100,17 +113,12 @@ class TodoService:
             }
         else:
             # 测试只能发到本人当前已订阅设备，按设备每分钟至多一条。
-            if not binding or binding["sid"] != self.sid or not public_key(self.settings):
+            if not binding or binding["sid"] != self.sid or not self._push_key():
                 raise AppError("todo_test_denied", "请先在当前设备开启推送。")
-            live = await active_subscriptions(self.session, self.settings, self.uid, {key: binding})
+            live = await active_device_ids(self.session, self.settings, self.uid, {key: binding})
             if key not in live:
                 raise AppError("todo_device_expired", "订阅已失效，请重新授权。")
-            bucket = int(utcnow().timestamp()) // 60
-            await BackgroundJobService(self.session).enqueue(
-                "workspace_todo_send", queue="notifications", commit=False,
-                idempotency_key=f"todo-test:{self.uid}:{key}:{bucket}",
-                payload={"owner": self.uid, "device": key, "test": True, "at": bucket * 60},
-            )
+            await enqueue_device_test(self.session, self.uid, key)
         row.devices = bindings
         await self.session.commit()
         return await self.snapshot()
@@ -121,7 +129,16 @@ class TodoService:
         assert request
         validate_keys(request.model_dump())
         sub = await self.session.scalar(
-            select(PushSubscription).where(PushSubscription.endpoint == request.endpoint)
+            # 仅锁定并核对原端点的归属；不加载旧推送密钥或隐式查询整行账号。
+            select(PushSubscription)
+            .options(
+                load_only(
+                    PushSubscription.id, PushSubscription.user_id,
+                    PushSubscription.endpoint, raiseload=True,
+                ),
+                raiseload(PushSubscription.user),
+            )
+            .where(PushSubscription.endpoint == request.endpoint)
             .with_for_update()
         )
         if sub is None:

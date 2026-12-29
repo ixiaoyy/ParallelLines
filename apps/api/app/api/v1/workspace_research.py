@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from app.api.v1.dependencies import SessionDep, SettingsDep, TokenDep
-from app.api.v1.workspace import _PrivateWorkspaceRoute, read_workspace_json
+from app.api.workspace_contract import _PrivateWorkspaceRoute, read_workspace_json
 from app.core.exceptions import AppError
 from app.schemas.common import ApiResponse, ErrorPayload, ErrorResponse
 from app.schemas.workspace_research import (

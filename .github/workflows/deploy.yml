@@ -77,7 +77,13 @@ jobs:
       - name: Select platform, offline catalog or isolated admin evidence release
         id: target
         if: steps.current.outputs.ready == 'true'
-        run: python3 -I -B deploy/admin/evidence_release.py select
+        run: |
+          set -eu
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ] && jq -e '.desk_manual_only == true' "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" >/dev/null; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            python3 -I -B deploy/admin/evidence_release.py select
+          fi
       - name: Prepare manual full-stack scope without a historical artifact
         env:
           VITE_ADMIN_SITE_ENABLED: ${{ vars.VITE_ADMIN_SITE_ENABLED || 'false' }}
@@ -286,12 +292,14 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./apps/api
+          target: ${{ steps.plan.outputs.desk_socket == 'true' && 'platform' || '' }}
           platforms: linux/amd64
           load: true
           provenance: false
           labels: |
             org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
             io.parallellines.catalog-bridge=r2-v1
+            io.parallellines.desk-bridge=${{ steps.plan.outputs.desk_socket == 'true' && 'v1' || 'embedded' }}
           tags: parallellines-backend:${{ env.DEPLOY_SHA }}
           cache-from: type=gha,scope=main-backend
           cache-to: type=gha,mode=max,scope=main-backend

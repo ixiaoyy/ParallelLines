@@ -162,12 +162,21 @@ jobs:
               # 仅发布控制脚本，普通 Web 修复制品不能触发一次主站补发。手动入口另核主机差异。
               catalog_only=true
             fi
+            # 首切由独立工作流加载两份镜像；工作台服务单独更新也不补发主站。
+            desk_scope=$(python3 -I -B deploy/desk-api/scope.py "$BEFORE_SHA" "$GITHUB_SHA")
+            if [ "$desk_scope" = handoff ] || [ "$desk_scope" = service ]; then
+              export BACKEND_CHANGED=false FRONTEND_CHANGED=false
+            fi
             if [ "$catalog_only" = true ]; then
               export REPAIR_ARTIFACTS=false
             fi
           fi
           python3 .github/scripts/deploy_artifacts.py plan --detect-inputs --platform-only --output "$plan" --github-output "$GITHUB_OUTPUT"
-          if [ "${catalog_only:-false}" = true ]; then
+          if [ "${desk_scope:-platform}" != platform ]; then
+            jq -e 'if ([.scopes[]] | any) then error("unexpected desk scope")
+                   else . + {desk_manual_only:true} end' "$plan" > "$plan.desk"
+            mv "$plan.desk" "$plan"
+          elif [ "${catalog_only:-false}" = true ]; then
             jq -e 'if ([.scopes[]] | any) then error("unexpected platform scope")
                    else . + {catalog_build_only:true} end' "$plan" > "$plan.candidate"
             mv "$plan.candidate" "$plan"

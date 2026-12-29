@@ -1,0 +1,11 @@
+# 工作台只向主 API 暴露只读挂载的套接字，不挂载账号配置或任务目录。
+services:
+  api:
+    environment:
+      WORKSPACE_TRANSPORT: socket
+    volumes:
+      - type: bind
+        source: /opt/parallellines/.deployment/desk-api/run
+        target: /run/parallellines-desk-api
+        read_only: true
+        bind: {create_host_path: false}

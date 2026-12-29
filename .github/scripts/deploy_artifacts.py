@@ -52,7 +52,10 @@ FORUM_ASSETS = Path(".deployment/forum-assets-enabled")
 RELEASE_PATHS = {
     # 目录候选由 Catalog API 单独构建，不能因预置或回退触发主站重建。首次交接必须显式改主站配方。
     "backend": ("apps/api", ":(exclude)apps/api/tests/", ":(exclude)apps/api/catalog_api/",
-                ":(exclude)apps/api/Dockerfile.catalog", "deploy/docker-compose.worker-isolation.yml"),
+                ":(exclude)apps/api/Dockerfile.catalog", ":(exclude)apps/api/Dockerfile.desk",
+                *(":(exclude)apps/api/desk_api/" + f + ".py" for f in (
+                    "access", "runtime", "runtime_config", "config", "weather", "todos", "devices", "identity")),
+                "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
                  ":(exclude,glob)apps/web/scripts/*.test.mjs",
                  *(":(exclude)" + page for page in FORUM_PAGES),
@@ -438,6 +441,18 @@ def release_snapshot(repo: Path, *, platform_only: bool = False) -> dict:
                     or backend_runtime(expected) != entry["runtime_v1"]):
                 raise ValueError(f"deploy_baseline_drift:{component}")
         revisions[component] = entry["revision"]
+    # 独立交接仅替换 API。共同回执仍指向 worker 的基线，避免下次发布网页时误判后台欠发。
+    desk = repo / ".deployment/desk-handoff.json"
+    active = os.path.lexists(desk)
+    result = desk if active else desk.with_name("desk-handoff-restored.json")
+    if os.path.lexists(result):
+        info = result.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600:
+            raise ValueError("unsafe_desk_release")
+        selected = json.loads(result.read_bytes())
+        if live.get("worker") == selected["worker"] and live.get("api") == selected["api" if active else "restored"]:
+            if revisions["backend"] == selected["worker_before"]["revision"]:
+                revisions["backend"] = revision(selected["platform"])
     if platform_only:
         # 增量交接允许后台独立换版；全栈重建前在锁内另用 --admin-only 校验实际身份。
         current, _ = read_admin_state(repo)
@@ -447,7 +462,7 @@ def release_snapshot(repo: Path, *, platform_only: bool = False) -> dict:
                  "admin_redirects": (repo / ADMIN_REDIRECTS).is_file()}
     else:
         admin = admin_snapshot(repo, live)
-    return {"schema": 1, "revisions": revisions, "forum_enabled": forum, **admin,
+    return {"schema": 1, "desk_socket": active, "revisions": revisions, "forum_enabled": forum, **admin,
             "forum_assets": forum_registered(repo),
             "host_runner": installed_host_runner(HOST_RUNNER_TARGET)}
 
@@ -711,7 +726,7 @@ def main() -> None:
                                      "admin_before": state.get("admin_revision") or "",
                                      "sha": value["revision"], "source_run_id": value["run_id"],
                                      "web_required": needs_web, "forum_shell": shell,
-                                     "forum_handoff": first_mount,
+                                     "forum_handoff": first_mount, "desk_socket": state.get("desk_socket", False),
                                      "forum_enabled": forum_enabled, "host_runner": host_runner})
     elif args.command == "admin-tag":
         current, _ = read_admin_state(Path.cwd())

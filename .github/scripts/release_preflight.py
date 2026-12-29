@@ -158,6 +158,73 @@ def catalog_mode(*, recovery=False):
     return "socket"
 
 
+DESK_OVERLAY = "deploy/desk-api/platform.yml"
+DESK_ROOT = ROOT / ".deployment/desk-api"
+DESK_TARGET = Path("/run/parallellines-desk-api")
+DESK_LABEL = "io.parallellines.desk-bridge"
+
+
+def desk_mode(*, base=False):
+    """切换期间禁止常规发布选错配方；只有操作器持锁时能显式取得原主站链。"""
+    directory = ROOT / ".deployment"
+    if os.geteuid() or directory.resolve(strict=True) != directory:
+        raise ValueError("invalid_desk_parent")
+    if base:
+        return "embedded"
+    if catalog_file(directory / "desk-handoff-pending.json", 0o600):
+        raise ValueError("desk_handoff_pending")
+    done = catalog_file(directory / "desk-handoff.json", 0o600)
+    for folder, uid in ((DESK_ROOT, 0), (DESK_ROOT / "run", 10002)):
+        if not done and not os.path.lexists(folder):
+            return "embedded"
+        info = folder.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or info.st_gid != uid
+                or stat.S_IMODE(info.st_mode) != 0o700):
+            raise ValueError("invalid_desk_directory")
+    if catalog_file(DESK_ROOT / "run/active", 0o600, marker=True) != done:
+        raise ValueError("desk_registration_drift")
+    return "socket" if done else "embedded"
+
+
+def desk_role(role, env, mounts, enabled):
+    """仅主 API 可只读挂接工作台套接字，主站和通用任务都不能持有服务凭据。"""
+    bridge = enabled and role == "api"
+    if ({"DESK_DATABASE_URL", "DESK_REDIS_URL"} & env.keys()
+            or env.get("WORKSPACE_TRANSPORT", "embedded") != ("socket" if bridge else "embedded")):
+        raise ValueError("unsafe_desk_environment")
+    count = 0
+    for src, dst, kind, readonly in mounts:
+        src, dst = Path(src or ""), Path(dst)
+        if not (src == DESK_ROOT or src in DESK_ROOT.parents or DESK_ROOT in src.parents
+                or dst == DESK_TARGET or dst in DESK_TARGET.parents or DESK_TARGET in dst.parents):
+            continue
+        if not bridge or src != DESK_ROOT / "run" or dst != DESK_TARGET or kind != "bind" or not readonly:
+            raise ValueError("unsafe_desk_mount")
+        count += 1
+    if count != int(bridge):
+        raise ValueError("desk_mount_count")
+
+
+def desk_recipe(services, enabled, image=None):
+    """对照实际配方和镜像能力，拒绝旧版被直接接到工作台。"""
+    if enabled and image and (image["Config"].get("Labels") or {}).get(DESK_LABEL) != "v1":
+        raise ValueError("missing_desk_bridge")
+    for role in ROLE_POOLS:
+        service = services[role]
+        mounts = ((m.get("source"), m["target"], m["type"], m.get("read_only") is True)
+                  for m in service.get("volumes", []))
+        desk_role(role, merged_env(service, {}), mounts, enabled)
+
+
+def desk_live(role, row, enabled):
+    """容器内生效值与初始 Compose 审批分开确认。"""
+    if enabled and role == "api" and row["Config"]["Labels"].get(DESK_LABEL) != "v1":
+        raise ValueError("invalid_running_desk_bridge")
+    mounts = ((m.get("Source"), m["Destination"], m["Type"], m.get("RW") is False)
+              for m in row.get("Mounts", []))
+    desk_role(role, runtime_env(row["Config"]["Env"]), mounts, enabled)
+
+
 def check_catalog_role(role, env, mounts, *, enabled):
     """按真实角色约束两个开关与唯一只读套接字挂载，拒绝父目录、子路径或别名泄漏。"""
     if "CATALOG_DATABASE_URL" in env:
@@ -337,11 +404,14 @@ def guard_switch(live, services, target):
     check_recipe(services, runtime_env(image["Config"]["Env"]))
     enabled = services["api"]["environment"].get("CATALOG_TRANSPORT") == "socket"
     check_catalog_recipe(services, enabled=enabled, image=image)
+    desk = desk_mode() == "socket"
+    desk_recipe(services, desk, image)
     for role in ROLE_POOLS:
         if role in live:
             row, = json.loads(run("docker", "inspect", live[role]))
             check_running_role(role, live[role], row)
             check_catalog_runtime(role, row, enabled=enabled)
+            desk_live(role, row, desk)
 
 
 # 仅在新镜像中导入实际会话工厂；不启动服务、不取连接、不读取数据库容量。
@@ -402,6 +472,8 @@ def compose_args():
         enabled = catalog_mode(recovery=os.environ.get("DEPLOY_JOB") == "catalog-handoff-base") == "socket"
         if files.count(CATALOG_OVERLAY) != int(enabled):
             raise ValueError("catalog_overlay_selection_mismatch")
+        if files.count(DESK_OVERLAY) != int(desk_mode() == "socket"):
+            raise ValueError("desk_overlay_selection_mismatch")
     return ["docker", "compose", *files]
 
 
@@ -415,6 +487,7 @@ def check_backend(live, compose, policy=None, *, target=None):
     candidate = candidate_image(target) if target is not None else None
     enabled = CATALOG_OVERLAY in compose
     check_catalog_recipe(services, enabled=enabled, image=candidate)
+    desk_recipe(services, DESK_OVERLAY in compose, candidate)
     actual, defaults, issues = {}, {}, []
     for name in ("api", "worker"):
         # 只在进程内取参与比对的字段。不要将 inspect、配置值或差异内容写入输出。
@@ -422,6 +495,7 @@ def check_backend(live, compose, policy=None, *, target=None):
         image = json.loads(run("docker", "image", "inspect", row["Image"]))[0]
         check_running_role(name, live[name], row)
         check_catalog_runtime(name, row, enabled=enabled)
+        desk_live(name, row, DESK_OVERLAY in compose)
         if enabled and name == "api" and (image["Config"].get("Labels") or {}).get(BRIDGE_LABEL) != BRIDGE_VERSION:
             raise ValueError("running_image_missing_catalog_bridge")
         if candidate:
@@ -571,12 +645,14 @@ def main():
     """本地预检、Deploy 读检和锁内复核共用一个入口，任何失败均不写生产记录。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["pack", "probe", "push", "guard", "verify",
-                                         "catalog-mode", "catalog-base"])
+                                         "catalog-mode", "catalog-base", "desk-mode", "desk-base"])
     parser.add_argument("--target")
     parser.add_argument("--before")
     args = parser.parse_args()
     if args.mode in ("catalog-mode", "catalog-base"):
         print(catalog_mode(recovery=args.mode == "catalog-base"))
+    elif args.mode in ("desk-mode", "desk-base"):
+        print(desk_mode(base=args.mode == "desk-base"))
     elif args.mode == "pack":
         pack(args.target, None)
     elif args.mode == "probe":

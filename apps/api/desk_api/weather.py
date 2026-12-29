@@ -14,7 +14,7 @@ import structlog
 from app.core.exceptions import AppError
 from app.schemas.workspace import WeatherArea, WeatherCity
 
-_DATA = Path(__file__).resolve().parents[1] / "weather_data"
+_DATA = Path(__file__).resolve().parents[1] / "app" / "weather_data"
 _LOGGER = structlog.get_logger(__name__)
 # 仅天气使用。更新来源：https://www.cloudflare.com/ips-v4/ 和 /ips-v6/（2026-12-21）。
 _EDGE_NETWORKS = tuple(
