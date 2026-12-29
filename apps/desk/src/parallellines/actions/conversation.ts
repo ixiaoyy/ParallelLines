@@ -1,3 +1,4 @@
+import { imageRepair } from './imageRepair'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import dayjs from 'dayjs'
 import { useStore } from '@/store'
@@ -291,6 +292,17 @@ export function useConversation(owner: string, close: () => void) {
           if (photo) add(photo)
           else await withFiles(restored.tail,active.signal)
         }
+        return
+      }
+      // 对话里的补件只改变已定位的失败附件。上次规划不重新付费，也不继承透明度确认。
+      const repair=imageRepair(pendingMerge,files,incoming,text)
+      if (repair) {
+        pendingMerge=repair.pending
+        if (repair.prompt) return say(repair.prompt)
+        files=repair.files
+        needFiles=''
+        lastResult=filePlan=savable=undefined
+        await perform(text,active.signal)
         return
       }
       const photo = !incoming.length && versions.takePhoto(text,lastResult)
