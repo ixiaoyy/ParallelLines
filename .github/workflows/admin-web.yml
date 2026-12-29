@@ -141,18 +141,18 @@ jobs:
             --target "$DEPLOY_SHA" --latest "$(git rev-parse FETCH_HEAD)")
           plan="$("${planner[@]}")"
           if [ "$plan" = pending ]; then
-            # 最多等 20 分钟；实际切换任务不在生产队列中等待主站，依赖不符就保留制品停止。
+            # 最多等 20 分钟；缩短轮询间隔至 5 秒以在主站完成后第一时间切入发布。
             deadline=$((SECONDS + 1200))
-            for attempt in {1..61}; do
+            for attempt in {1..241}; do
               timeout 60 "${remote[@]}" 'sudo -n python3 -B - release-state --platform-only --repo /opt/parallellines' \
                 < .github/scripts/deploy_artifacts.py > "$work/platform"
               plan="$("${planner[@]}" --platform "$work/platform")"
               if [ "$plan" != pending ]; then break; fi
-              if [ "$GITHUB_JOB" != dependencies ] || (( SECONDS + 20 >= deadline || attempt == 61 )); then
+              if [ "$GITHUB_JOB" != dependencies ] || (( SECONDS + 5 >= deadline || attempt == 241 )); then
                 echo "::error::Backend or Compose receipt is not ready; retain this admin artifact and retry after the platform release."
                 exit 1
               fi
-              sleep 20
+              sleep 5
             done
           fi
           case "$plan" in

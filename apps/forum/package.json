@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --mode forum",
-    "build": "vite build --mode main && vite build --mode forum && vite build --mode games",
+    "build": "node -e \"const{spawn}=require('node:child_process');Promise.all(['main','forum','games'].map(m=>new Promise((ok,no)=>spawn('pnpm',['exec','vite','build','--mode',m],{stdio:'inherit',shell:process.platform==='win32'}).on('exit',c=>c===0?ok():no(new Error(m+':'+c)))))).catch(e=>{console.error(e);process.exit(1)})\"",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {

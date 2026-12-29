@@ -120,15 +120,15 @@ jobs:
               < .github/scripts/deploy_artifacts.py > "$RUNNER_TEMP/parallellines-release-state.json"
             exit 0
           fi
-          # 不将生产权限交给 CI。非本机推送同样先核实当前配置、目标隔离规则和迁移链。
-          python3 -B .github/scripts/release_preflight.py pack --target "$DEPLOY_SHA" |
-            timeout 110 ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-              -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
-              "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - probe' >/dev/null
-          timeout 90 ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
-            "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - release-state --platform-only --repo /opt/parallellines' \
-            < .github/scripts/deploy_artifacts.py > "$RUNNER_TEMP/parallellines-release-state.json"
+          # 不将生产权限交给 CI。非本机推送并发核实配置/迁移与发布基线，缩短只读探测耗时。
+          SSH_BASE=(ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts"
+            "$DEPLOY_USER@$DEPLOY_HOST")
+          (python3 -B .github/scripts/release_preflight.py pack --target "$DEPLOY_SHA" |
+            timeout 110 "${SSH_BASE[@]}" 'sudo -n python3 -B - probe' >/dev/null) & p_probe=$!
+          timeout 90 "${SSH_BASE[@]}" 'sudo -n python3 -B - release-state --platform-only --repo /opt/parallellines' \
+            < .github/scripts/deploy_artifacts.py > "$RUNNER_TEMP/parallellines-release-state.json" & p_state=$!
+          wait "$p_probe" && wait "$p_state"
       - name: Reconcile the CI target with successfully released components
         id: plan
         if: steps.target.outputs.ready == 'true'
@@ -488,17 +488,18 @@ jobs:
               else
                 LOAD_PHASE="image load"
               fi
-              # Web 交出旧入口前，先确认独立包已完整预置。常规游戏换版无需重启 Web。
-              sudo -n python3 -B .github/scripts/static_games.py handoff
+              # Web 交出旧入口前并发核实所有独立预置包；任一失败即中止。
+              pids=""
+              sudo -n python3 -B .github/scripts/static_games.py handoff & pids="$pids $!"
               for site in catalog local-tools dongjing parallel-life wish-star afei; do
-                sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --handoff
+                sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --handoff & pids="$pids $!"
               done
-              # 共享外壳绝不自行选择圈子业务版本。首版必须指向本次预置，常规发布保留独立回退。
               if [ "${{ steps.plan.outputs.forum_handoff }}" = true ]; then
-                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff --revision "$DEPLOY_REVISION"
+                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff --revision "$DEPLOY_REVISION" & pids="$pids $!"
               else
-                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff
+                sudo -n python3 -B .github/scripts/browser_sites.py --app forum --handoff & pids="$pids $!"
               fi
+              for p in $pids; do wait "$p"; done
               . .github/scripts/web_handoff.sh
               FORUM_SHELL="${{ steps.plan.outputs.forum_shell }}"
               WEB_SOURCE_RUN_ID="${{ env.SOURCE_RUN_ID }}"
@@ -540,30 +541,30 @@ jobs:
                 record_release "$@"
                 ;;
               deploy-full-stack|deploy-frontend)
+                load_pids=""
                 if [ "$FORUM_ENABLED" = true ] && [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
-                  FORUM_IMAGE_ARCHIVE="/tmp/parallellines-forum-web-$DEPLOY_REVISION.tar.gz"
-                  if [ ! -f "$FORUM_IMAGE_ARCHIVE" ] || [ ! -f "${FORUM_IMAGE_ARCHIVE}.sha256" ]; then
-                    echo "::error::Release pending: enabled Forum has no exact artifact for $DEPLOY_REVISION."
-                    exit 1
-                  fi
-                  (cd /tmp && sha256sum -c "${FORUM_IMAGE_ARCHIVE}.sha256")
-                  sudo docker load -i "$FORUM_IMAGE_ARCHIVE"
-                  sudo docker tag "parallellines-forum-web:$DEPLOY_REVISION" "parallellines-forum-web:$FORUM_IMAGE_TAG"
-                  sudo docker tag "parallellines-forum-web:$DEPLOY_REVISION" "parallellines-forum-web:local"
-                  rm -f "$FORUM_IMAGE_ARCHIVE" "${FORUM_IMAGE_ARCHIVE}.sha256"
+                  (
+                    FORUM_IMAGE_ARCHIVE="/tmp/parallellines-forum-web-$DEPLOY_REVISION.tar.gz"
+                    test -f "$FORUM_IMAGE_ARCHIVE" && test -f "${FORUM_IMAGE_ARCHIVE}.sha256" || { echo "::error::Release pending: enabled Forum has no exact artifact for $DEPLOY_REVISION."; exit 1; }
+                    (cd /tmp && sha256sum -c "${FORUM_IMAGE_ARCHIVE}.sha256")
+                    sudo docker load -i "$FORUM_IMAGE_ARCHIVE"
+                    sudo docker tag "parallellines-forum-web:$DEPLOY_REVISION" "parallellines-forum-web:$FORUM_IMAGE_TAG"
+                    sudo docker tag "parallellines-forum-web:$DEPLOY_REVISION" "parallellines-forum-web:local"
+                    rm -f "$FORUM_IMAGE_ARCHIVE" "${FORUM_IMAGE_ARCHIVE}.sha256"
+                  ) & load_pids="$load_pids $!"
                 fi
                 if [ "$GAMES_ENABLED" = true ]; then
-                  GAMES_IMAGE_ARCHIVE="/tmp/parallellines-games-web-$DEPLOY_REVISION.tar.gz"
-                  if [ ! -f "$GAMES_IMAGE_ARCHIVE" ] || [ ! -f "${GAMES_IMAGE_ARCHIVE}.sha256" ]; then
-                    echo "::error::Release pending: enabled Games has no exact artifact for $DEPLOY_REVISION."
-                    exit 1
-                  fi
-                  (cd /tmp && sha256sum -c "${GAMES_IMAGE_ARCHIVE}.sha256")
-                  sudo docker load -i "$GAMES_IMAGE_ARCHIVE"
-                  sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:$GAMES_IMAGE_TAG"
-                  sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:local"
-                  rm -f "$GAMES_IMAGE_ARCHIVE" "${GAMES_IMAGE_ARCHIVE}.sha256"
+                  (
+                    GAMES_IMAGE_ARCHIVE="/tmp/parallellines-games-web-$DEPLOY_REVISION.tar.gz"
+                    test -f "$GAMES_IMAGE_ARCHIVE" && test -f "${GAMES_IMAGE_ARCHIVE}.sha256" || { echo "::error::Release pending: enabled Games has no exact artifact for $DEPLOY_REVISION."; exit 1; }
+                    (cd /tmp && sha256sum -c "${GAMES_IMAGE_ARCHIVE}.sha256")
+                    sudo docker load -i "$GAMES_IMAGE_ARCHIVE"
+                    sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:$GAMES_IMAGE_TAG"
+                    sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:local"
+                    rm -f "$GAMES_IMAGE_ARCHIVE" "${GAMES_IMAGE_ARCHIVE}.sha256"
+                  ) & load_pids="$load_pids $!"
                 fi
+                for p in $load_pids; do wait "$p"; done
                 ;;
             esac
 
@@ -654,18 +655,14 @@ jobs:
               sudo -n python3 -B .github/scripts/release_preflight.py verify --target "$DEPLOY_REVISION"
             fi
             if [ "$DEPLOY_JOB" = deploy-frontend ] || [ "$DEPLOY_JOB" = deploy-full-stack ]; then
-              # 网关平滑重载时可能短暂命中旧容器。只读检查有限重试，失败不写成功记录。
-              if ! sudo -n python3 -B .github/scripts/static_games.py verify; then
-                sleep 4
-                sudo -n python3 -B .github/scripts/static_games.py verify
-              fi
-              # 检查生效域名、目录版本和清单迁移入口，不将工作台首页当作目录验收。
-              for site in catalog local-tools dongjing parallel-life wish-star afei; do
-                sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --verify
+              # 并发只读核验全部独立子站；任一失败不写成功记录。
+              verify_pids=""
+              (sudo -n python3 -B .github/scripts/static_games.py verify || { sleep 4; sudo -n python3 -B .github/scripts/static_games.py verify; }) & verify_pids="$verify_pids $!"
+              for site in catalog local-tools dongjing parallel-life wish-star afei forum; do
+                sudo -n python3 -B .github/scripts/browser_sites.py --app "$site" --verify & verify_pids="$verify_pids $!"
               done
-              check_tree_sites --verify
-              # 三个域经实际入口与版本资源核实后才允许独立切换，预置不交接运维权限。
-              sudo -n python3 -B .github/scripts/browser_sites.py --app forum --verify
+              check_tree_sites --verify & verify_pids="$verify_pids $!"
+              for p in $verify_pids; do wait "$p"; done
               marker=.deployment/forum-assets-enabled
               test ! -L "$marker"
               if test -e "$marker"; then
@@ -713,16 +710,18 @@ jobs:
           cat /tmp/deploy-host-key >> ~/.ssh/known_hosts
           ARTIFACT="$RUNNER_TEMP/parallellines-web-image/parallellines-web-$DEPLOY_SHA"
           cp "$RUNNER_TEMP/parallellines-web-image/web-image.json" "${ARTIFACT}.image.json"
-          # 本次服务器链路实际约 0.1 MB/s；保留总时限并容纳完整镜像，不额外等待快链路。
-          timeout 900 scp -P "${PORT}" -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 "${ARTIFACT}.tar.gz" "${ARTIFACT}.tar.gz.sha256" "${ARTIFACT}.image-id" "${ARTIFACT}.image-config-digest" "${ARTIFACT}.image.json" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/"
+          SCP_BASE=(timeout 900 scp -P "${PORT}" -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519)
+          scp_pids=""
+          "${SCP_BASE[@]}" "${ARTIFACT}.tar.gz" "${ARTIFACT}.tar.gz.sha256" "${ARTIFACT}.image-id" "${ARTIFACT}.image-config-digest" "${ARTIFACT}.image.json" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/" & scp_pids="$scp_pids $!"
           FORUM_ARTIFACT="$RUNNER_TEMP/parallellines-forum-web-image/parallellines-forum-web-$DEPLOY_SHA"
           if [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
-            timeout 900 scp -P "${PORT}" -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 "${FORUM_ARTIFACT}.tar.gz" "${FORUM_ARTIFACT}.tar.gz.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/"
+            "${SCP_BASE[@]}" "${FORUM_ARTIFACT}.tar.gz" "${FORUM_ARTIFACT}.tar.gz.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/" & scp_pids="$scp_pids $!"
           fi
           GAMES_ARTIFACT="$RUNNER_TEMP/parallellines-games-web-image/parallellines-games-web-$DEPLOY_SHA"
           if [ -f "${GAMES_ARTIFACT}.tar.gz" ] && [ -f "${GAMES_ARTIFACT}.tar.gz.sha256" ]; then
-            timeout 900 scp -P "${PORT}" -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 "${GAMES_ARTIFACT}.tar.gz" "${GAMES_ARTIFACT}.tar.gz.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/"
+            "${SCP_BASE[@]}" "${GAMES_ARTIFACT}.tar.gz" "${GAMES_ARTIFACT}.tar.gz.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/" & scp_pids="$scp_pids $!"
           fi
+          for p in $scp_pids; do wait "$p"; done
 
       - name: Deploy full stack (compose)
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.compose == 'true'
