@@ -17,7 +17,7 @@ OBJECTS = (
 PROCEDURES = (
     " FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='parallellines' "
     "AND ROUTINE_NAME IN ('pl_reminders_enqueue','pl_reminders_claim','pl_reminders_finish',"
-    "'pl_reminders_push_result','pl_reminders_log')"
+    "'pl_reminders_push_result','pl_reminders_log','pl_reminders_email','pl_reminders_push')"
 )
 
 JOB_FIELDS = (
@@ -32,8 +32,8 @@ JOBS = "queue='notifications' AND task_name='workspace_todo_send'"
 # 业务账号不接触通用队列、日志表、验证码、令牌、用户邮箱或未绑定的推送密钥。
 SERVICE_RIGHTS = {
     "SELECT": {
-        "pl_reminders_jobs": None, "pl_reminders_email": None, "pl_reminders_push": None,
-        "users": "id status", "user_sessions": "id user_id revoked_at created_at",
+        "pl_reminders_jobs": None,
+        "users": "id status",
         "user_email_preferences": "user_id email_enabled delivery_status quiet_hours_start quiet_hours_end",
         "workspace_todos": "user_id items preferences devices", "workspace_todo_reminders": None,
     },
@@ -47,6 +47,7 @@ SERVICE_RIGHTS = {
 GUARD_RIGHTS = {
     "SELECT": {
         "background_jobs": "id " + JOB_FIELDS,
+        "user_sessions": "id user_id revoked_at created_at",
         "push_subscriptions": PUSH_FIELDS + " disabled_at last_sent_at",
         "workspace_todos": "user_id devices preferences", "users": "id status role email",
         "email_verification_codes": "user_id email consumed_at expires_at",
@@ -62,20 +63,20 @@ GUARD_RIGHTS = {
 # 原证明约束来自 SqlChatSsoRepository.get_user 和 verified_email_change。
 # 无效 JSON、非布尔 true、旧地址及已过期核销均不能证明当前地址。禁邮与静默时段仍由投递端核对。
 EMAIL = """
-SELECT u.id AS user_id, LOWER(u.email) AS email
+SELECT LOWER(u.email) AS email
 FROM parallellines.users AS u
 JOIN parallellines.workspace_todos AS w ON w.user_id = u.id
-WHERE CAST(u.status AS BINARY)='active' AND CAST(u.role AS BINARY) IN ('admin','user','moderator')
+WHERE u.id=p_uid AND CAST(u.status AS BINARY)='active' AND CAST(u.role AS BINARY) IN ('admin','user','moderator')
 AND u.email IS NOT NULL AND LENGTH(u.email)>0
 AND JSON_TYPE(JSON_EXTRACT(w.preferences, '$.email'))='BOOLEAN'
 AND JSON_UNQUOTE(JSON_EXTRACT(w.preferences,'$.email'))='true'
 AND (
     EXISTS (
-        SELECT 1 FROM parallellines.email_verification_codes AS c
+        SELECT c.user_id FROM parallellines.email_verification_codes AS c
         WHERE c.user_id=u.id AND LOWER(c.email)=LOWER(u.email)
         AND c.consumed_at IS NOT NULL AND c.consumed_at<=c.expires_at
     ) OR EXISTS (
-        SELECT 1 FROM parallellines.user_security_tokens AS t
+        SELECT t.user_id FROM parallellines.user_security_tokens AS t
         WHERE t.user_id=u.id AND t.purpose='email_change' AND LOWER(t.email)=LOWER(u.email)
         AND t.consumed_at IS NOT NULL AND t.consumed_at<=t.expires_at
         AND CASE WHEN JSON_VALID(t.payload) THEN
@@ -94,7 +95,10 @@ PUSH = """
 SELECT p.id,p.user_id,p.endpoint,p.p256dh,p.auth_secret,p.enabled,p.updated_at
 FROM parallellines.push_subscriptions AS p
 JOIN parallellines.workspace_todos AS w ON w.user_id=p.user_id
-WHERE JSON_CONTAINS(JSON_EXTRACT(w.devices,'$.*.sub'), JSON_QUOTE(CAST(p.id AS CHAR)))=1
+JOIN parallellines.user_sessions AS s ON s.user_id=p.user_id
+WHERE p.user_id=p_uid AND p.id=p_sub AND p.enabled=1 AND s.id=p_sid
+AND s.revoked_at IS NULL AND s.created_at>p_since
+AND JSON_CONTAINS(JSON_EXTRACT(w.devices,'$.*.sub'), JSON_QUOTE(CAST(p.id AS CHAR)))=1
 """
 
 # 行范围通过只读视图和专属写过程隔离。写过程必须和调度权在同一物理连接，
@@ -103,7 +107,12 @@ LOCK_CHECK = """IF NOT (IS_USED_LOCK('parallellines:workspace-todo:v1') <=> CONN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='reminder_lock_lost';
 END IF;"""
 
+# 按主键固定投递目标，执行器不能枚举整份已验证邮箱或推送端点。
+READ_ONLY = {"pl_reminders_email", "pl_reminders_push"}
 PROCS = {
+    "pl_reminders_email": ("IN p_uid BIGINT", EMAIL.strip() + ";"),
+    "pl_reminders_push": ("IN p_uid BIGINT, IN p_sub BIGINT, IN p_sid BIGINT, IN p_since DATETIME(6)",
+                          PUSH.strip() + ";"),
     "pl_reminders_enqueue": (
         "IN p_payload JSON, IN p_key VARCHAR(255), IN p_priority INT, IN p_max INT, IN p_time DATETIME",
         """IF p_key IS NULL OR p_key NOT LIKE 'todo:%' OR p_priority<>35 OR p_max NOT IN (1,3) THEN
@@ -156,7 +165,9 @@ AND JSON_CONTAINS(JSON_EXTRACT(w.devices,'$.*.sub'), JSON_QUOTE(CAST(p.id AS CHA
 
 def body(name):
     """为每个受限过程装入同一个所有权检查，并用于后续逐字核对。"""
-    return f"BEGIN\n{LOCK_CHECK}\n{PROCS[name][1]}\nEND"
+    # 启动只用 NULL 复核权限，主键不可能命中；实际目标必须持有本轮调度锁。
+    guard = ("IF p_uid IS NOT NULL THEN\n" + LOCK_CHECK + "\nEND IF;") if name in READ_ONLY else LOCK_CHECK
+    return f"BEGIN\n{guard}\n{PROCS[name][1]}\nEND"
 
 
 def user(network):
@@ -266,16 +277,15 @@ def create(cid, network, marker):
     install(cid, rights_sql(GUARD_RIGHTS, GUARD), "guard_grants")
     columns = "id," + ",".join("`" + n + "`" for n in JOB_FIELDS.split())
     jobs = f"SELECT {columns} FROM parallellines.background_jobs WHERE {JOBS}"
-    for name, select in (("pl_reminders_jobs", jobs), ("pl_reminders_email", EMAIL),
-                         ("pl_reminders_push", PUSH)):
-        # 归属标记作为常量条件留在视图正文，不增列、不改变结果，供中断恢复时核实。
-        install(cid, f"CREATE DEFINER={GUARD} SQL SECURITY DEFINER "
-                f"VIEW `parallellines`.`{name}` AS {select} AND '{marker}'='{marker}'", name)
+    # 仅队列保留行级只读视图，凭据读取走定参过程。
+    install(cid, f"CREATE DEFINER={GUARD} SQL SECURITY DEFINER VIEW parallellines.pl_reminders_jobs "
+            f"AS {jobs} AND '{marker}'='{marker}'", "pl_reminders_jobs")
     install(cid, rights_sql(SERVICE_RIGHTS, account), "service_grants")
     for name, (params, _) in PROCS.items():
         routine = f"`parallellines`.`{name}`"
+        access = "READS SQL DATA" if name in READ_ONLY else "MODIFIES SQL DATA"
         install(cid, f"DELIMITER //\nCREATE DEFINER={GUARD} PROCEDURE {routine}({params})\n"
-                f"MODIFIES SQL DATA SQL SECURITY DEFINER COMMENT '{marker}'\n{body(name)}//\nDELIMITER ;\n"
+                f"{access} SQL SECURITY DEFINER COMMENT '{marker}'\n{body(name)}//\nDELIMITER ;\n"
                 f"GRANT EXECUTE ON PROCEDURE {routine} TO {GUARD};\n"
                 f"GRANT EXECUTE ON PROCEDURE {routine} TO {account}", name)
     return fields[2]
@@ -287,7 +297,7 @@ def verify(cid, network, marker, *, locked=False):
             and owns_user(cid, "pl_reminders", network, marker) and owned_procs(cid, marker) == PROCS.keys(),
             "mysql_owner")
     views = owned_views(cid, marker)
-    require(views == {"pl_reminders_jobs", "pl_reminders_email", "pl_reminders_push"},
+    require(views == {"pl_reminders_jobs"},
             "view_contract")
     require(mysql(cid, "SELECT max_user_connections,account_locked FROM mysql.user "
                   f"WHERE User='pl_reminders' AND Host='{network}'") == ("1\tY" if locked else "1\tN"),
@@ -315,9 +325,8 @@ def cleanup(cid, network, marker):
     for name in PROCS:
         if name in procedures:
             mysql(cid, f"DROP PROCEDURE `parallellines`.`{name}`")
-    for name in ("pl_reminders_jobs", "pl_reminders_email", "pl_reminders_push"):
-        if name in views:
-            mysql(cid, "DROP VIEW `parallellines`.`" + name + "`")
+    if "pl_reminders_jobs" in views:
+        mysql(cid, "DROP VIEW parallellines.pl_reminders_jobs")
     if guard:
         mysql(cid, "DROP USER " + GUARD)
     vacant(cid)

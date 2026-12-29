@@ -40,7 +40,7 @@ async def _verified_mail(session: AsyncSession, settings: Settings, uid: str) ->
             if start <= hour < end or (start >= end and (hour >= start or hour < end)):
                 return None
     return await session.scalar(
-        text("SELECT email FROM pl_reminders_email WHERE user_id=:uid"), {"uid": uid}
+        text("CALL pl_reminders_email(:uid)"), {"uid": uid}
     )
 
 
@@ -134,12 +134,9 @@ async def deliver(session: AsyncSession, payload: dict[str, object]) -> dict[str
     binding = owner.devices.get(target)
     if not binding:
         return {"skipped": "device_removed"}
-    # 仅在专用视图中读取本次绑定的端点，并联查该账号仍有效的原会话。
+    # 过程在同一锁连接中按用户、设备、会话和有效期核对，只返回一个仍绑定的端点。
     sub = (await session.execute(text(
-        "SELECT p.id,p.endpoint,p.p256dh,p.auth_secret,p.updated_at "
-        "FROM pl_reminders_push AS p JOIN user_sessions AS s ON s.user_id=p.user_id "
-        "WHERE p.user_id=:uid AND p.id=:sub AND p.enabled=1 AND s.id=:sid "
-        "AND s.revoked_at IS NULL AND s.created_at>:since"
+        "CALL pl_reminders_push(:uid,:sub,:sid,:since)"
     ), {
         "uid": uid, "sub": binding["sub"], "sid": binding["sid"],
         "since": utcnow() - timedelta(days=settings.refresh_token_days),

@@ -78,9 +78,8 @@ async def _check_access(engine: AsyncEngine) -> None:
         raise RuntimeError("reminder_pool_invalid")
     queries = {
         "jobs": "SELECT id,payload,attempts,max_attempts FROM pl_reminders_jobs LIMIT 0",
-        "email": "SELECT user_id,email FROM pl_reminders_email LIMIT 0",
-        "push": ("SELECT id,user_id,endpoint,p256dh,auth_secret,enabled,updated_at "
-                 "FROM pl_reminders_push LIMIT 0"),
+        "email": "CALL pl_reminders_email(NULL)",
+        "push": "CALL pl_reminders_push(NULL,NULL,NULL,NULL)",
     }
     stage = "connect"
     try:
