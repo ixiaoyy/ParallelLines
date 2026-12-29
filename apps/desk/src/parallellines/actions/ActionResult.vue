@@ -34,14 +34,14 @@ import { currentToolOwner } from '../my-tools/workflowStorage'
 import type { Finding, WorkProduct } from './actionPlan'
 
 const props = defineProps<{ product: WorkProduct; owner: string }>()
-const origin = { games: '游戏目录', tools: '工具目录', bookmarks: '我的书签', material: '补充材料', result:'文件成品' }
+const origin = { games: '游戏目录', tools: '工具目录', bookmarks: '我的书签', material: '补充材料', result:'查看来源' }
 const visible = ref<number[]>([])
 const file = ref<{ url: string; name: string; size: number }>(), message = ref('')
 
 /** Word 保留全部结果、真实地址或原文行号，不附带折叠的私人材料。 */
 function content(item: Finding) {
-  // Word 仅保留成品行号，原件位置与文件名只在本次对话里核对。
-  if (item.source==='result') return item.title+'〔'+item.evidence[0]+'〕'+(item.url?'\n'+item.url:'')
+  // Word 只写入已去除文件名的定位信息，完整来源留在当前对话。
+  if (item.source==='result') return item.title+(item.reference?'〔'+item.reference+'〕':'')+(item.url?'\n'+item.url:'')
   if (item.url) return item.title + '\n' + item.url
   return item.title + '〔' + item.evidence.map(line => line.split('：', 1)[0]).join('、') + '〕'
 }

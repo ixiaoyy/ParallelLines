@@ -1,5 +1,5 @@
 import type { PhotoOutput } from './fileVersions'
-import { readLayout } from './jsonLayout'
+import { isFieldPath, readLayout } from './jsonLayout'
 import type { Finding } from './actionPlan'
 import { shortcutUrl, toolboxUrl } from '../shortcutCatalog'
 import type { Interpretation, FileContext } from './fileInterpretation'
@@ -9,8 +9,9 @@ const handshake = 'pingx-file-center:v1'
 const origin = new URL(toolboxUrl).origin
 const failed = '无法完成处理，请重新选择文件或重试。'
 type Check = { keys: [string,string][]; values: [string,string][]; trimKeys: boolean; literal: boolean; tolerance?: string }
-type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation; approvedLayout?:FileContext['layout']; pending?:unknown }
+type Message = { op:'conversation'|'workspace'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation; approvedLayout?:FileContext['layout']; pending?:unknown }
 type FileAnswer = {
+  items?:Finding[]
   photos?: PhotoOutput[]
   reissued?: boolean
   recipe?: SheetRecipe
@@ -115,8 +116,8 @@ function photoBatch(raw:unknown,files:File[],last:File|undefined,delivery:File):
 }
 
 /** 只接受当前处理窗口的结果。需要模型时从工作台自己构造最小上下文，不转发窗口返回的任意数据。 */
-export async function processFiles(files: File[], message: Omit<Message, 'op'>, signal: AbortSignal): Promise<FileAnswer> {
-  const data = await processHere(files, { op: 'conversation', ...message }, signal)
+export async function processFiles(files: File[], message: Omit<Message, 'op'>, signal: AbortSignal,workspace?:{link:string}): Promise<FileAnswer> {
+  const data = await processHere(files, { op: workspace?'workspace':'conversation', ...message }, signal)
   if (!data || typeof data !== 'object' || !('ok' in data)) return { text: failed }
   if (data.ok !== true) {
     const code = 'reason' in data && typeof data.reason === 'string' ? data.reason : ''
@@ -130,6 +131,9 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
       review.layout = layout
     }
     return {text:'',review,pending:'pending' in data ? data.pending : undefined}
+  }
+  if (workspace && 'items' in data && Array.isArray(data.items)) {
+    return {text:'',items:findings(data.items,workspace.link,files)}
   }
   if (!('text' in data) || typeof data.text !== 'string') return { text: failed }
   const details = 'details' in data && Array.isArray(data.details) && data.details.every(x => typeof x === 'string')
@@ -165,12 +169,33 @@ export async function deliveredItems(file:File,version:number,columns:string[],l
   const data=await processHere([file],{op:'result',columns,link},signal)
   if (!data || typeof data!=='object' || !('ok' in data) || data.ok!==true ||
       !('items' in data) || !Array.isArray(data.items)) throw new Error('invalid_file_action')
-  return Array.from(data.items,(row,i)=>{
-    if (!row || typeof row.title!=='string' || !row.title.trim() || typeof row.url!=='string' ||
+  return findings(data.items,link,version)
+}
+
+/** 给 Word 保留可核对的原件行、段或常规数组路径。文件名和异常字段说明仅在当前对话展示。 */
+function position(origin:string,files:File[]) {
+  const match=/^第 (\d+) 份 · /.exec(origin)
+  if (!match) return
+  const file=files[Number(match[1])-1]
+  if (!file) return
+  const prefix=match[0]+file.name+' · '
+  if (!origin.startsWith(prefix)) return
+  const tail=origin.slice(prefix.length).split(/ · (?:缺少|null)：/)[0]
+  if (!/^(?:第 \d+ 页 · )?第 \d+ (?:行|段)$/.test(tail) && !isFieldPath(tail.replace(/\[\d+\]/g,'[]'))) return
+  return match[0]+tail
+}
+
+/** 原材料和成品遵守同一链接限制，来源只用于本地回查，不作为下一轮提示词。 */
+function findings(items:unknown[],link:string,source:number|File[]):Finding[] {
+  return Array.from(items,(row,i)=>{
+    if (!row || typeof row!=='object' || !('title' in row) || !('url' in row) || !('origins' in row)) throw new Error('invalid_file_action')
+    if (typeof row.title!=='string' || !row.title.trim() || typeof row.url!=='string' ||
         !Array.isArray(row.origins) || !row.origins.length || !row.origins.every((v:unknown)=>typeof v==='string' && v))
       throw new Error('invalid_file_action')
     const url=link && /^https?:\/\//i.test(row.url) ? shortcutUrl(row.url) : null
     if (link ? !url : row.url) throw new Error('invalid_result_url')
-    return {source:'result',title:row.title,url:url ?? '',evidence:['第 '+version+' 版 · 结果第 '+(i+2)+' 行',...row.origins]}
+    const reference=typeof source==='number' ? '第 '+source+' 版 · 结果第 '+(i+2)+' 行' :
+      (row.origins.length===1 && position(row.origins[0],source)) || '记录 '+(i+1)
+    return {source:'result',title:row.title,url:url ?? '',reference,evidence:typeof source==='number' ? [reference,...row.origins] : row.origins}
   })
 }

@@ -13,11 +13,24 @@ export function continuesPdf(text: string) {
     /(?:上一版|上一个|上一份|上次的|刚才的|刚生成的|之前的)/.test(value)
 }
 
+/** 只判断最终目标是否需要工作台参与。文档作为输入时不能仅凭格式名 Word 改动已有转换流程。 */
+export function wantsWorkspace(text:string,continuing=false,asking=false) {
+  const request=text.normalize('NFKC').replace(/\s/g,'')
+  if (/^(?:只保留|只要|提取|改为核对).+(?:列|字段)$/.test(request) || /(?:换|修改|改成|改为)(?:容差|阈值)|(?:重新)?(?:生成|导出|下载)(?:为|成)?(?:excel|xlsx)|核对金额/i.test(request)) return false
+  // 解析器只分辨跨工作台的要求；具体用哪几种能力及执行顺序由规划决定。
+  return asking || /书签|已收藏|没收藏|未收藏|我的收藏|工具目录|游戏目录|工作台的?收藏|(?:待办|日程)(?:草稿|清单|列表|排期|[，,。!]|$)|(?:写入|添加|安排|创建|生成|列为|转成|整理成|列成|做成).{0,20}(?:待办|日程|清单)|(?:生成|整理成|导出|转成|做成|写成|输出)(?:一份|一个|为|成)?(?:word|docx)|排期/i.test(request) ||
+    continuing && /上一份清单|上次清单|上面的|刚才的|这份清单|再(?:排除|去掉|保留|按照?|筛选|加上|取)|改为(?:按|只|每)/.test(request)
+}
+
 /** 这里只判断缺不缺附件。具体工具、格式、列名和执行顺序均由同一个文件中心处理。 */
 export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheets' | 'images' | undefined {
   // 保留重复记录是对数据的要求，不是否定转表或合并。只从入口判定中去掉这段，执行仍使用原话。
   const text = value.normalize('NFKC').toLowerCase().replace(/\s/g, '')
     .replace(/(?:不需要|不要|不用|无需|别|不)去重|保留(?:所有|全部)?重复(?:记录|行|项)?/g, '')
+  // 先说跨材料目标也等原件；已有粘贴正文的普通问答不因出现「清单」进入文件流程。
+  if (!/[\r\n]/.test(value) && /(?:json|xlsx|excel|csv|pdf|docx|txt|附件|原件|这(?:些|批|份|[两几多2-9]份)(?:文件|文档|材料|表))/.test(text) &&
+      !/脚本|命令|代码|如何|怎样|怎么|为什么|教程|请问|能否|能不能|吗[。!]*$|[?？]|^(?:请)?(?:别|不要|不用|无需)/.test(text) &&
+      wantsWorkspace(value)) return 'sheets'
   if (/如何|怎样|怎么|为什么|介绍|教程|工具|方法|推荐|软件|不用|无需|别(?:再|把|将|提取|抽取|拆|合)|不要|请问|能否|能不能|吗[?？!。]*$/.test(text)) return
   if (/(?:转换?|生成|合成|合并|拼成|导出|另存)(?:成|为)?(?:一份|一个|1份|1个)?pdf/.test(text) ||
     /^convert(?:the|these|this)?(?:images?|files?|documents?)?topdf[.!]*$/.test(text)) return 'pdf'

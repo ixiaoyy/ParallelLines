@@ -8,6 +8,7 @@ export type RecordStep =
   | { op: 'filter'; from: string[]; field: string; test: 'contains' | 'equals' | 'excludes' | 'differs'; value: string }
   | { op: 'unique'; from: string[] }
   | { op: 'monthly'; from: string[]; date: string; amount: string; group: string }
+  | { op: 'items'; from:string[]; columns:string[]; link:string }
   | { op: 'export'; from: string[]; as: 'xlsx' | 'txt' }
 
 export const readable = ['docx', 'txt', 'pdf', 'csv', 'xlsx']
@@ -57,6 +58,12 @@ export function recordStep(raw: Record<string, unknown>, from: string[], inputs:
     return {op,from,each:raw.each,columns}
   }
   if (inputs.length !== 1 || inputs[0] !== 'rows') return
+  // 工作台只在末步收取需要的标题和链接，不能把授权的 JSON 路径直接当作用户选择的输出列。
+  if (op==='items' && size===4 && Array.isArray(raw.columns) && raw.columns.length<=100 &&
+      [...raw.columns].every(named) && new Set(raw.columns).size===raw.columns.length &&
+      (raw.link==='' || named(raw.link)) && !raw.columns.includes(raw.link)) {
+    return {op,from,columns:[...raw.columns],link:raw.link}
+  }
   // 筛选或去重所需列不一定在最终交付里；只按用户明确要求裁列并保持顺序。
   if (op === 'pick' && size === 3 && Array.isArray(raw.fields) && raw.fields.length && raw.fields.length <= 100 &&
       [...raw.fields].every(named) && new Set(raw.fields).size === raw.fields.length) {

@@ -15,12 +15,13 @@ const { outputFiles } = buildSync({
     "export { parseImageCompressionTask } from './parallellines/materials/AiSearch/imageCompressionTask'",
     "export { parseImageResizeTask } from './parallellines/materials/AiSearch/imageResizeTask'",
     "export { expectsFiles, continuesPdf } from './parallellines/actions/fileIntent'",
-    "export { fileDecision, filePrompt } from './parallellines/actions/fileInterpretation'",
+    "export { readResultPlan } from './parallellines/actions/resultPlan'",
+    "export { fileDecision, filePrompt, materialPrompt } from './parallellines/actions/fileInterpretation'",
     "export { toolShortcuts } from './parallellines/shortcutCatalog'",
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt } = await import(
+const { parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt, materialPrompt, readResultPlan } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -431,4 +432,29 @@ test('工作台可组合当前成品、书签与排序，模型不见上一版�
   const draft=request=>executePlan(todo,{...scope,delivery:{request,instructions:'项目和网址'}},sources)
   assert.throws(()=>draft('不要添加待办'))
   assert.equal(draft('把项目列安排成待办\n1 月 5 日开始').product.todo.items.length,3)
+})
+
+test('附件和工作台使用一次联合计划，原件先到或后到都不要求先生成表格',()=>{
+  const goal='从这份 JSON 提取名称和网址，按链接与书签对照，只把没收藏的做成 Word 清单'
+  assert.equal(expectsFiles(goal),'sheets')
+  assert.equal(expectsFiles('把这两份材料中提到公园的内容做成清单'),'sheets')
+  assert.equal(expectsFiles('如何写一个读取 JSON 中书签的脚本'),undefined)
+  assert.equal(expectsFiles('把这个 Word 文件转成 PDF'),'pdf')
+  const context={formats:['json'],messages:['用户：'+goal],last:null,
+    layout:[{source:'f1',paths:['$.list[]','$.list[].name','$.list[].url']}]}
+  const scope={...available,tools:false,bookmarks:true,localOnly:true,
+    delivery:{request:goal,instructions:goal,reading:materialPrompt(context)}}
+  const prompt=planningPrompt(goal,scope,today)
+  assert.ok(Buffer.byteLength(prompt)<8192)
+  assert.match(prompt,/read\.json：/)
+  assert.doesNotMatch(prompt,/read\.export：|read\.unique：|read\.monthly：/)
+  const read={op:'json',from:['f1'],each:'$.list[]',columns:[['$.list[].name','名称'],['$.list[].url','网址']]}
+  const steps=[['result',['名称'],'网址'],['bookmarks'],['combine',1,2,'url','except']]
+  const run=(list,ctx=context)=>readResultPlan(plan(steps,{read:list,format:'word'}),scope,inputs,ctx)
+  assert.deepEqual(run([read]).decision.steps.at(-1),{op:'items',from:['s1'],columns:['名称'],link:'网址'})
+  assert.throws(()=>run([read],{...context,formats:['json','csv']}))
+  assert.throws(()=>run([read],{...context,layout:[]}))
+  assert.throws(()=>run([]))
+  assert.throws(()=>run([read,{op:'export',as:'xlsx',from:['s1']}]))
+  assert.throws(()=>run([read,{op:'unique',from:['s1']}]))
 })
