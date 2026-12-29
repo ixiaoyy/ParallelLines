@@ -430,7 +430,7 @@ export default defineComponent({
       dismissFloatingPanels()
       inputRef.value?.focus()
     }
-    const { conversation, folder, openFolder, acceptFolder, attach, drop, directFile, ask } = useConversationEntry(() => ({
+    const { conversation, folder, openFolder, acceptFolder, receiveWeb, attach, drop, directFile, ask } = useConversationEntry(() => ({
       text: queryText.value, image: screenshotFile.value,
       enabled: props.element?.i !== 'preview-only' && activeMode.value === 'ai' && !followUp.value &&
         !aiPending.value && !ocrBusy.value && !preparingImage.value && !listening.value && voiceDraft.value === null,
@@ -697,7 +697,7 @@ export default defineComponent({
 
     return {
       engines: ENGINES,
-      conversation, folder, openFolder, acceptFolder, attach, drop, canUseDirectResult,
+      conversation, folder, openFolder, acceptFolder, receiveWeb, attach, drop, canUseDirectResult,
       searchContent,
       shortcutBar,
       inputRef,

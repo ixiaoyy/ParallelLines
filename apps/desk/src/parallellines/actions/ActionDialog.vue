@@ -8,7 +8,8 @@
       </button>
     </header>
     <div ref="body" class="messages" role="log" aria-live="polite" aria-relevant="additions">
-      <p v-if="!turns.length" class="intro">你想怎么处理{{ uploads.length > 1 ? '这些文件' : '这份文件' }}？</p>
+      <p v-if="!turns.length && !uploads.length && receive" class="intro">将网页内容添加为附件，再告诉我你想要的结果。</p>
+      <p v-else-if="!turns.length" class="intro">你想怎么处理{{ uploads.length > 1 ? '这些文件' : '这份文件' }}？</p>
       <div v-for="(turn,i) in turns" :key="i" :class="turn.mine ? 'mine' : 'reply'">
         <ChatFiles v-if="turn.files?.length" :files="turn.files" />
         <p v-if="turn.text">{{ turn.text }}</p>
@@ -35,9 +36,10 @@
     </div>
     <FolderPicker v-if="folder" :open="folder" @added="addFolder" @close="folder = undefined" />
     <p v-if="folderNotice" class="held" role="alert">{{ folderNotice }}</p>
+    <WebReceiver ref="web" :initial="receive" :disabled="busy || checking || !!folder || uploads.length>=20" :append="addPage" />
     <form @submit.prevent="submit">
       <div v-if="uploads.length" class="uploads">
-        <ChatFiles :files="uploads" draft :movable="!!ruleState" @move="move" @remove="i => uploads = uploads.filter((_, n) => n !== i)" />
+        <ChatFiles :files="uploads" draft :movable="!!ruleState || uploads.some(webLabel)" @move="move" @remove="i => uploads = uploads.filter((_, n) => n !== i)" />
       </div>
       <div class="composer">
         <label class="icon clip" title="添加文件">
@@ -72,9 +74,11 @@ import { useConversation } from './conversation'
 import { useFolderSource } from './useFolderSource'
 import { verifySources,batchLimit,type Added } from './folderSource'
 import FolderPicker from './FolderPicker.vue'
+import WebReceiver from './WebReceiver.vue'
+import {webLabel} from './webCapture'
 
 const brand = import.meta.env.BASE_URL + 'desk-brand-app-192.png'
-const props = defineProps<{ owner: string; initial: string; rule?: string; files: File[]; send: boolean }>()
+const props = defineProps<{ owner: string; initial: string; rule?: string; receive?:boolean; files: File[]; send: boolean }>()
 const emit = defineEmits<{ (event: 'close'): void }>()
 const dialog = ref<HTMLDialogElement>(), body = ref<HTMLElement>(), editor = ref<HTMLTextAreaElement>()
 const draft = ref(props.initial), uploads = shallowRef(props.files), limits = ref<Record<number, number>>({})
@@ -82,6 +86,13 @@ const { turns, busy, send, stop, dispose, owned, folderGoal, openCenter, held, r
 
 const {folder,openFolder}=useFolderSource()
 const ruleState=ref(props.rule??''), folderNotice=ref(''),checking=ref(false)
+const web=ref<InstanceType<typeof WebReceiver>>()
+/** 网页只追加到本人的当前草稿。上传队列、原要求和上一版均不自动执行。 */
+function addPage(file:File) {
+  if (!owned() || !dialog.value?.open || busy.value || checking.value || folder.value || uploads.value.length>=20) return false
+  uploads.value=uploads.value.concat(file)
+  return true
+}
 function addFolder(result:Added) {
   if (!owned() || busy.value || folder.value?.draft!==(draft.value||folderGoal())) return
   if (!draft.value) folderGoal(true)
@@ -118,6 +129,7 @@ async function submit() {
   if (busy.value || (!draft.value.trim() && !uploads.value.length)) return
   const text = draft.value, files = uploads.value
   if (checking.value||folder.value) return
+  web.value?.end()
   const verification=verifySources(files)
   if (verification) {
     const limit=batchLimit(files,text)
