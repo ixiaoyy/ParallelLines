@@ -1,16 +1,17 @@
 import { executePlan, type Available, type Execution, type Finding, type Inputs, type Plan } from './actionPlan'
 import type { FileContext, Interpretation } from './fileInterpretation'
+import { runPositions, type PositionResult } from './listPosition'
 import { deliveredItems, processFiles } from './fileCenter'
 
 /** 仅在当前对话内沿用操作和原指令约束，不存上批内容、授权范围、冲突取舍或待办回执。 */
 export type Stage={plan:Plan;read?:Interpretation;request:string;instructions:string}
 export type Work={
-  earlier?:Execution;listTrail?:string[]
+  earlier?:Execution;listTrail?:string[];empty?:boolean
   document?:{source:File;sheetPlan?:Interpretation;pdf?:Interpretation}
   files:File[];file?:File;trail:string[];prior?:Execution;stages:Stage[];asking?:boolean
   resume?:(text:string,signal:AbortSignal)=>Promise<void>
 }
-export type Replay={pdf?:Interpretation;sheetPlan?:Interpretation;stages:Stage[];before:Execution;sheet:boolean;confirm:boolean}
+export type Replay={pdf?:Interpretation;sheetPlan?:Interpretation;stages:Stage[];before?:Execution;sheet:boolean;confirm:boolean}
 
 const explicit=/^(?:这(?:批|两份|些)也一样|这(?:批|些)也按刚才的来|照刚才的做|同样处理|这批也这么做|换一批照旧)[。！!]*$/
 
@@ -19,7 +20,7 @@ export function repeatsTask(goal:string) { return explicit.test(goal.trim()) }
 
 /** 没有文字时只重做不删行的任务。与新目标同送的材料、未完成的规划和旧版引用不跨批。 */
 export function nextBatch(work:Work|undefined,goal:string,input:File[],sheetPlan?:Interpretation) {
-  if (!work?.prior || work.listTrail || work.asking || work.resume || !work.stages.length || goal && !repeatsTask(goal)) return
+  if (!work || !work.prior && !work.empty || work.listTrail || work.asking || work.resume || !work.stages.length || goal && !repeatsTask(goal)) return
   // 文档后接的文件任务只允许重算已经完整执行的转换；原表步骤与 PDF 步骤不能互相替代。
   if (work.document) {
     if (!work.document.pdf) return 'ask'
@@ -58,19 +59,40 @@ export async function executeStages(session:Session,steps:Stage[],text:string,si
   async function finish() {
     if (!current()) return
     const {available,input}=session.source()
-    let prior=replay ? undefined : work.prior
-    for (const [i,{plan,request,instructions}] of stages.entries()) {
+    const apply=(plan:Plan,i:number,prior?:Execution['product'])=>{
+      const {request,instructions}=stages[i]
       const result=executePlan(JSON.stringify(plan),{
-        ...available,material:[],localOnly:true,previous:prior?.product.sections,delivery:{request,instructions},
+        ...available,material:[],localOnly:true,previous:prior?.sections,delivery:{request,instructions},
       },{...input,delivered:data[i]})
       if (!('product' in result)) throw new Error('invalid_action_plan')
-      prior=result
+      return result
     }
+    if (replay) {
+      // 清单位置补答不再触发首轮工作台取数，取消和换号仍依赖原会话校验。
+      const accept=async(outcome:PositionResult):Promise<void>=>{
+        if (!current()) return
+        work.resume=undefined
+        work.stages=reusable ? stages : []
+        if ('result' in outcome) {
+          await session.deliver(outcome.result)
+          return
+        }
+        const {question,reply}=outcome
+        if (reply) work.resume=async(value,next)=>{
+          if (!next.aborted && current()) await accept(reply(value))
+        }
+        else work.empty=true
+        session.ask(question)
+      }
+      return accept(runPositions(stages.map(stage=>stage.plan),undefined,apply))
+    }
+    let prior=work.prior
+    for (const [i,stage] of stages.entries()) prior=apply(stage.plan,i,prior?.product)
     if (!prior) throw new Error('invalid_action_plan')
     // 仅在实际依赖上版时保留前序，不把旁支、未决方案或旧清单加入可重做步骤。
     const fromPrevious=stages[0].plan.steps.some(([op])=>op==='previous')
-    work.stages=!reusable || (!replay && fromPrevious && !work.stages.length) ? [] :
-      !replay && fromPrevious ? [...work.stages,...stages] : stages
+    work.stages=!reusable || (fromPrevious && !work.stages.length) ? [] :
+      fromPrevious ? [...work.stages,...stages] : stages
     await session.deliver(prior)
   }
   async function run(index:number,reply:string,active:AbortSignal,pending?:unknown):Promise<void> {

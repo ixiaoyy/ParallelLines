@@ -83,7 +83,7 @@ const preview=computed(()=>{
   return {...initial,messages:[...initial.messages,...changes.map(item=>item.request)]}
 })
 const runner=ref<InstanceType<typeof WorkspaceReview>>()
-const job=shallowRef<{plan:Plan;decision?:Interpretation;changes?:ListChange[];scope:Available;input:Inputs}>()
+const job=shallowRef<{plan:Plan;decision?:Interpretation;changes?:ListChange[];repeating?:boolean;scope:Available;input:Inputs}>()
 let owner:string|null=null
 const { pending, held, status, request, reviewed, stop } = usePlanningRequest()
 const phase = ref<'opening' | 'review' | 'confirming' | 'submitted' | 'working' | 'returning' | 'closed'>('opening')
@@ -194,7 +194,7 @@ async function interpret(payload?:unknown) {
       try {
         const replay=repeatResult(repeat.value.plan,scope,input)
         phase.value='working'
-        job.value={...replay,input,changes:repeat.value.changes}
+        job.value={...replay,input,repeating:true,changes:repeat.value.changes}
       } catch { disconnect('not-sent',unavailable) }
       return
     }

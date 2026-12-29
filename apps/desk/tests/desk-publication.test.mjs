@@ -129,11 +129,18 @@ test('单批追问回传经过校验的计划，重做可在新分节上连续�
   const second={...first.plan,title:'精选',steps:[['previous',1,2]],sections:[['第二项',1]],format:'pdf'}
   const changes=readListChanges([{request:'按名称降序',plan:first.plan},{request:'只要第二项',plan:second}])
   const items=['A','C','B'].map(title=>({...input.delivered[0],title}))
-  const product=applyListChanges({sections:[{name:'新',items}],todo:{items}},changes)
+  const {product}=applyListChanges({sections:[{name:'新',items}],todo:{items}},changes).result
   assert.equal(product.sections[0].items[0],items[2])
   assert.equal(product.format,'pdf')
   assert.equal(product.todo,undefined)
-  assert.throws(()=>applyListChanges({sections:[{name:'新',items:items.slice(0,1)}]},changes))
+  const missing=applyListChanges({sections:[{name:'新',items:items.slice(0,1)}]},changes)
+  assert.equal(missing.question,'这批只有 1 项，取不到第 2 项。想改成取哪一项？')
+  for (const invalid of ['取第二项','0','1.5','随便','不要第一项','取第一项然后发邮件']) assert.equal(missing.reply(invalid),missing)
+  assert.equal(missing.reply('改成第一项').result.product.sections[0].items[0],items[0])
+  assert.equal(changes[1].plan.steps[0][2],2)
+  const empty=applyListChanges({sections:[{name:'新',items:[]}]},changes)
+  assert.equal(empty.question,'这批没有符合条件的项目。要换一批文件，还是调整条件？')
+  assert.equal(empty.reply,undefined)
   assert.deepEqual(items.map(item=>item.title),['A','C','B'])
 })
 test('禁止把对比、取数、保存或无授权去重混入清单重做',()=>{
@@ -145,4 +152,20 @@ test('禁止把对比、取数、保存或无授权去重混入清单重做',()=
   assert.throws(()=>applyListChanges({sections:[{name:'一',items:input.delivered}]},changes))
   const compare=windowLists({type:'continue-lists',current:[[]],earlier:[[]]},['用户：比较两批'],'2026-12-29')
   assert.equal(compare.run(JSON.stringify({...plan,steps:[['previous',1],['earlier',1],['subtract',1,2,'title']],sections:[['新增',3]]})).plan,undefined)
+})
+
+test('补答只接续本轮，保留每个分节的实际数量、下游格式和后续筛选',()=>{
+  const first={steps:[['previous',1,4]],format:'list',title:'第四项',sections:[['第 4 项',1]],todo:null,end:true}
+  const final={...first,steps:[['previous',1],['filter',1,'title','include',['乙']]],title:'确认',sections:[['正确',2]],format:'pdf'}
+  const changes=readListChanges([{request:'取第四项',plan:first},{request:'保留乙并导出 PDF',plan:final}])
+  const items=['甲','乙','丙'].map(title=>({...input.delivered[0],title}))
+  const result=applyListChanges({sections:[{name:'全部',items}]},changes)
+  assert.equal(result.question,'这批只有 3 项，取不到第 4 项。想改成取哪一项？')
+  assert.equal(result.reply('最后一项').question,'这批没有符合条件的项目。要换一批文件，还是调整条件？')
+  const corrected=result.reply('改取第 2 项')
+  assert.equal(corrected.result.product.format,'pdf')
+  assert.deepEqual(corrected.result.product.sections[0].items,[items[1]])
+  const only=applyListChanges({sections:[{name:'全部',items}]},changes.slice(0,1)).reply('第二项')
+  assert.equal(only.result.product.title,'第 2 项')
+  assert.equal(only.result.product.sections[0].name,'第 2 项')
 })

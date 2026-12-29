@@ -33,14 +33,15 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useStore } from '@/store'
 import { bookmarkChoices } from '../components/smart-collection/collectionSources'
-import { executePlan, type Available, type Plan, type Inputs, type Finding } from './actionPlan'
+import { executePlan, type Available, type Plan, type Inputs, type Finding, type WorkProduct } from './actionPlan'
+import { emptyList, type PositionResult } from './listPosition'
 import { applyListChanges, type ListChange } from './listQuery'
 import { reviewItems } from './fileCenter'
 import type { Interpretation } from './fileInterpretation'
 import { prepareProduct } from './wordProduct'
 import { useConversationTodos } from './useConversationTodos'
 
-const props=defineProps<{ job:{plan:Plan;decision?:Interpretation;changes?:ListChange[];scope:Available;input:Inputs}; current:()=>boolean }>()
+const props=defineProps<{ job:{plan:Plan;decision?:Interpretation;changes?:ListChange[];repeating?:boolean;scope:Available;input:Inputs}; current:()=>boolean }>()
 const emit=defineEmits<{cancel:[];send:[message:unknown];failed:[];done:[delivery:object]}>()
 const store=useStore()
 const todos=useConversationTodos()
@@ -51,6 +52,7 @@ const {plan,scope,input,decision,changes}=props.job
 const source=plan.steps.find(step=>step[0]==='result')!
 let items:Finding[]=[]
 let delivery:object|undefined
+let choose:((text:string)=>PositionResult)|undefined
 const valid=()=>!controller.signal.aborted && props.current()
 
 /** 只传验证后的取数指令，不把书签、目录或待办权限带回原页面。 */
@@ -64,8 +66,16 @@ onUnmounted(()=>{controller.abort();todos.cancel()})
 function answer() {
   if (!valid() || phase.value!=='question' || !reply.value.trim()) return
   phase.value='reading'
-  emit('send',{type:'answer',text:reply.value.trim()})
+  const value=reply.value.trim()
   reply.value=''
+  if (choose) {
+    const resume=choose
+    choose=undefined
+    if (/^(取消|算了|停止)$/.test(value)) return emit('cancel')
+    try { void accept(resume(value)) } catch { emit('failed') }
+    return
+  }
+  emit('send',{type:'answer',text:value})
 }
 
 /** 文件来源用位置编号回传，原文件名和定位证据由中心自己补回。书签只能在许可后读取。 */
@@ -80,7 +90,35 @@ async function run(allowed:boolean) {
     const answer=executePlan(JSON.stringify(plan),scope,{...input,bookmarks,delivered:items})
     if (!('product' in answer)) throw new Error('invalid_action_plan')
     // 先用新文件和本次允许的书签得到基础清单，只交付最后一次调整后的条目。
-    const product=changes ? applyListChanges(answer.product,changes) : answer.product
+    if (changes) return await accept(applyListChanges(answer.product,changes))
+    if (props.job.repeating && !answer.product.sections.some(part=>part.items.length) && !answer.product.todo?.items.length)
+      return noMatches()
+    await publish(answer.product,false)
+  } catch { if (valid()) emit('failed') }
+}
+
+/** 空清单回到文件对话继续，不创建空文档、不准备待办。 */
+function noMatches() {
+  const title=changes?.at(-1)?.plan.title ?? plan.title
+  delivery={title,groups:[{name:title,rows:[]}],plan,empty:true}
+  finish(emptyList)
+}
+
+/** 对缺失的项只询问位置，保留已经完成的清单，不再走文件字段补答端口。 */
+async function accept(outcome:PositionResult) {
+  if (!valid()) return
+  if ('result' in outcome) return publish(outcome.result.product,outcome.adjusted)
+  if (!outcome.reply) return noMatches()
+  choose=outcome.reply
+  details.value=[]
+  message.value=outcome.question
+  phase.value='question'
+}
+
+/** 只交付可核实的最终选择；本次临时调整不覆盖下一批的原要求。 */
+async function publish(product:WorkProduct,adjusted:boolean) {
+  phase.value='running'
+  try {
     const lookup=new Map(items.map((row,i)=>[row,i]))
     const groups=product.sections.map(part=>({name:part.name,rows:part.items.map(row=>{
       if(row.source==='result') {
@@ -96,7 +134,7 @@ async function run(allowed:boolean) {
     if (!valid()) return
     if (!result || result.wordFailed) return emit('failed')
     // 只交还已验证的步骤；本次书签内容、许可和写入状态不进入可复用计划。
-    delivery={title:product.title,groups,file:result.file,plan,...(changes ? {applied:changes.length} : {})}
+    delivery={title:product.title,groups,file:result.file,plan,...(changes ? {applied:changes.length,adjusted} : {})}
     if (product.todo) {
       message.value=todos.prepare(product.todo)
       if (todos.waiting.value) { phase.value='todo';return }

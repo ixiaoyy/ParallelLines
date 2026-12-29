@@ -1,4 +1,5 @@
 import { executePlan, planningPrompt, type Available, type Finding, type Section, type Plan, type WorkProduct } from './actionPlan'
+import { runPositions } from './listPosition'
 import { shortcutUrl } from '../shortcutCatalog'
 
 /** 仅定位当前对话中的材料。条件、操作、顺序和交付形式由规划器决定，原件、写入与选页另走原路径。 */
@@ -101,15 +102,14 @@ export function readListChanges(raw:unknown):ListChange[] {
 
 /** 逐轮引用新批次的上一步。仅最后一步可生成附件，不允许访问旧行、再次查书签或沿用待办。 */
 export function applyListChanges(base:WorkProduct,changes:ListChange[]) {
-  let product=base
-  for (const {plan,request} of changes) {
+  return runPositions(changes.map(item=>item.plan),base,(plan,i,prior)=>{
+    const {request}=changes[i]
     const scope:Available={
-      games:false,tools:false,bookmarks:false,material:[],localOnly:true,previous:product.sections,
+      games:false,tools:false,bookmarks:false,material:[],localOnly:true,previous:prior?.sections,
       delivery:{request,instructions:request,previousOnly:true,replay:true},
     }
     const result=executePlan(JSON.stringify(plan),scope,{games:[],tools:[],bookmarks:()=>[]})
     if (!('product' in result) || result.product.todo) throw invalid()
-    product=result.product
-  }
-  return product
+    return result
+  })
 }

@@ -428,6 +428,12 @@ export function useConversation(owner: string, close: () => void) {
       }
       // 对话里的补件只改变已定位的失败附件。上次规划不重新付费，也不继承透明度确认。
       if (!incoming.length && resultWork?.resume) return await resultWork.resume(text,active.signal)
+      // 空清单的答复不作为文件指令或新授权，换批仍按原流程重新核准。
+      if (!incoming.length && resultWork?.empty) {
+        if (/^(?:那就|先)?(?:换一?批(?:文件|材料)?|重新上传|重选文件)[。！!]*$/.test(text)) return say('把要处理的文件发来吧。')
+        if (/^(?:那就|先)?(?:调整|改|修改)(?:一下)?(?:条件|要求)[。！!]*$/.test(text)) return say('你想怎么处理这些文件？')
+        if (!repeatsTask(text)) resultWork=undefined
+      }
       if (!incoming.length && !pendingMerge && !publication && !resultWork?.asking) {
         const copy=listPdf(text,files.length ? resultWork?.prior : previous)
         if (copy) {
