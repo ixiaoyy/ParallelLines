@@ -129,6 +129,9 @@ class BackendRoleTests(unittest.TestCase):
     worker = "python -m app.workers.background_jobs"
 
     def setUp(self):
+        # 夹具的 Compose 未登记独立工作台或提醒。不能访问运行器上的生产目录。
+        self.enterContext(patch.object(guard, "desk_mode", return_value="embedded"))
+        self.enterContext(patch.object(guard, "reminders_mode", return_value="embedded"))
         self.live = {"api": "api-id", "worker": "worker-id"}
         self.services = {
             "api": {"command": ["sh", "-c", "alembic upgrade head &&\n  uvicorn app.main:app "
