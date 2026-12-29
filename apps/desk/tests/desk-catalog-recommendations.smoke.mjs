@@ -89,8 +89,8 @@ try {
   assert.equal(calls.ai,0)
   failIndex=false
   await panel.getByRole('button',{name:'重试目录'}).click()
-  const merged=panel.getByRole('link').filter({hasText:/合并 PDF|PDF 合并/}).first()
-  assert.equal(await merged.getAttribute('href'),toolsHost+'/pdf/merge-pdf')
+  const merged=panel.getByRole('link').filter({hasText:'文件处理中心'}).first()
+  assert.equal(await merged.getAttribute('href'),toolsHost+'/?view=files')
   assert.match(await merged.innerText(),/依据：.*pdf.*合并|依据：.*合并.*pdf/i)
   assert.equal(calls.tools,2)
   assert.equal(calls.games,initialGames+1)

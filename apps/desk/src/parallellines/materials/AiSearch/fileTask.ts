@@ -1,4 +1,4 @@
-import { toolboxUrl } from '../../shortcutCatalog'
+import { fileCenterUrl, toolboxUrl } from '../../shortcutCatalog'
 import { parseImageCompressionTask } from './imageCompressionTask'
 import { parseSheetTask } from './sheetTask'
 import { parseListTask } from './listTask'
@@ -46,7 +46,7 @@ export function parsePdfTask(input: string) {
         !/^(?:按顺序|按文件顺序)?(?:合在一起|(?:合并|合成|拼接)(?:在一起|(?:成|为|到)?(?:[一1][份个]|一起)?(?:pdf(?:文件|文档)?)?))$/.test(action)) {
       return clarify('请在工具箱选择文件并调整顺序，例如「帮我合并这几份 PDF」。')
     }
-    return { tool: 'pdf', kind: 'ready', title, pages: '', href: new URL('pdf/merge-pdf', toolboxUrl).href } as const
+    return { tool: 'pdf', kind: 'ready', title, pages: '', href: fileCenterUrl + '#desk-merge-v1' } as const
   }
 
   // 拆分一次只选一份文件。多份文件的量词不能像合并时一样被消掉。
@@ -65,7 +65,7 @@ export function parsePdfTask(input: string) {
       pages.split(/[,-]/).some(n => !Number.isSafeInteger(Number(n)) || Number(n) < 1)) {
     return clarify('请写明完整的起止页或单页，例如「提取 PDF 第 3 到 8 页」或「提取 PDF 第 1、5-8 页」。')
   }
-  const url = new URL('pdf/split-pdf', toolboxUrl)
+  const url = new URL(fileCenterUrl)
   url.hash = 'desk-pdf-v1?' + new URLSearchParams({ pages })
   return { tool: 'pdf', kind: 'ready', title, pages, href: url.href } as const
 }

@@ -30,13 +30,13 @@ const plan = (steps, options = {}) => JSON.stringify({
 })
 
 test('工具目录先排除已收藏链接，再按域名去重、排序和限量；不受推荐卡四条上限影响', () => {
-  const tools = ['合并 PDF', '图片压缩', 'JSON 格式化', '拆分 PDF', 'Excel 公式速查']
+  const tools = ['文件处理中心', '图片压缩', 'JSON 格式化', '二维码生成', 'Excel 公式速查']
     .map(name => toolShortcuts.find(tool => tool.title === name))
   const bookmarks = mock.fn(() => [{ title: '私人别名', url: tools[0].url }])
   const access = { ...available, bookmarks: true }
   const prompt = planningPrompt('排除收藏，按域名各取一个工具', access, today)
   assert.match(prompt, /^bookmarks：/m)
-  assert.doesNotMatch(prompt, /私人别名|合并 PDF|pingxingxian\.space|^games：|^extract：/m)
+  assert.doesNotMatch(prompt, /私人别名|文件处理中心|合并 PDF|pingxingxian\.space|^games：|^extract：/m)
   const { product } = executePlan(plan([
     ['tools', [], [], ['onsite']], ['bookmarks'], ['combine', 1, 2, 'url', 'except'],
     ['unique', 3, 'domain'], ['sort', 4, 'domain', 'asc'], ['take', 5, 1],

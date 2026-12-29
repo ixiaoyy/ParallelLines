@@ -31,6 +31,7 @@ export interface OmniResultEntry {
 const mainSite = 'https://pingxingxian.space'
 export const parallelLifeUrl = mainSite + '/parallel-life'
 export const toolboxUrl = 'https://tools.pingxingxian.space/'
+export const fileCenterUrl = toolboxUrl + '?view=files'
 export const sheetReconcileUrl = toolboxUrl + 'office/sheet-reconcile'
 
 // 双摆已有独立游戏站直达入口；目录中同一作品继续用这个地址。
@@ -48,11 +49,12 @@ const resumeShortcuts: ShortcutEntry[] = import.meta.env?.VITE_RESUME_ENTRY_ENAB
 
 export const toolShortcuts: ShortcutEntry[] = [
   ...resumeShortcuts,
-  { title: '合并 PDF', desc: '把多份 PDF 合成一份', url: toolboxUrl + 'pdf/merge-pdf', icon: 'PDF', color: '#b91c1c', category: 'tools', keywords: '拼接 文件 merge' },
+  { title: '文件处理中心', desc: '合并 PDF、拆分选页，在对话中继续修改', url: fileCenterUrl, icon: '文', color: '#2763e9',
+    category: 'tools', aliases: ['合并 PDF', '拆分 PDF', 'PDF 合并', 'PDF 拆分', '合并PDF', '拆分PDF', 'PDF合并', 'PDF拆分', 'PDF'],
+    keywords: '拼接 分页 选页 文件 merge split pdf' },
   { title: '图片压缩', desc: '减小图片文件体积', url: toolboxUrl + 'image-generic/compress', icon: '图', color: '#1d4ed8', category: 'tools', aliases: ['压缩图片', '压图', '照片压缩'], keywords: '照片 缩图 JPG PNG WebP compress' },
   { title: 'JSON 格式化', desc: '整理缩进，让 JSON 更易读', url: toolboxUrl + 'json/prettify', icon: '{}', color: '#6d28d9', category: 'tools', keywords: '美化 排版 formatter prettify' },
   { title: '二维码生成', desc: '把文字或链接生成二维码', url: toolboxUrl + 'image-generic/qr-code', icon: '码', color: '#0e7490', category: 'tools', keywords: 'QR 扫码' },
-  { title: '拆分 PDF', desc: '按页拆分 PDF 文档', url: toolboxUrl + 'pdf/split-pdf', icon: 'PDF', color: '#b91c1c', category: 'tools', keywords: '分页 文件 split' },
   { title: 'Excel 公式速查', desc: '常用函数公式教程与在线演示', url: mainSite + '/tools/excel-formulas', icon: '表', color: '#15803d', category: 'tools', keywords: '表格 函数' },
   { title: '拼豆图纸工具', desc: '图片转拼豆色号图纸', url: mainSite + '/tools/bead-pattern', icon: '豆', color: '#be185d', category: 'tools' },
   { title: '列表对比工具', desc: '核对两份名单的交集与差异', url: mainSite + '/tools/list-compare', icon: '比', color: '#0369a1', category: 'tools', keywords: '去重 名单' },
