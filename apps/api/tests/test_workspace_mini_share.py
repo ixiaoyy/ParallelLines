@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -259,3 +260,57 @@ async def test_invalid_templates_private_input_account_and_page_boundaries(shari
     second = _data(await s.http.get(API + "mine?before_id=2", headers=s.owner))
     assert len(second["items"]) == 1 and not second["next_before_id"]
     assert len({row["code"] for row in first["items"] + second["items"]}) == 31
+
+
+async def test_share_bridge_and_private_permissions(sharing, monkeypatch):
+    """用内存 SQLite 跑真实两端路由；只模拟套接字传输和 MySQL 的专用锁过程。"""
+    from desk_api.share_endpoints import SHARE_OPERATIONS
+    from tests.desk_bridge import mount_desk
+
+    db = LocalSession(sharing.db)
+    db.sequence = count(1)
+    link = mount_desk(monkeypatch, db, sharing.settings)
+    public, private, uds = link.public, link.private, link.uds
+    locks, calls, version = link.locks, link.calls, link.version
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=public), base_url="https://fixture.invalid"
+    ) as client:
+        s = SimpleNamespace(http=client, owner=sharing.owner, admin=sharing.admin)
+        row = await _create(s, SPLIT)
+        assert locks == [{"sid": 10, "uid": 1}]
+        await _change(s, row, "submit")
+        code = {"code": row["code"]}
+        fake = {**s.owner, "x-workspace-uid": "2", "x-workspace-sid": "20"}
+        assert (await client.get(API + "pending", headers=fake)).status_code == 403
+        assert _data(await client.get(API + "pending", headers=s.admin))["can_review"]
+        assert not _data(await client.get(API + "mine", headers=s.owner))["can_review"]
+        await _change(s, row, "approve", actor=s.admin)
+        assert locks[-2:] == [{"sid": 20, "uid": 2}, {"uid": 1}]
+        _data(await client.get(API + "gallery?before_id=9&ignored=1", headers=fake))
+        assert calls[-1][3] == b"before_id=9"
+        for op in ("copy", "preview"):
+            response = await client.post(API + op, headers=fake, json=code)
+            assert _data(response) == {"template": SPLIT}
+            assert response.headers["x-desk-api-revision"] == version
+            assert not any(k.startswith(b"x-workspace-") for k in calls[-1][2])
+        await _change(s, row, "revoke")
+        assert (await client.post(API + "copy", json=code)).status_code == 404
+        assert {(m, p) for m, p, _, _ in calls} == SHARE_OPERATIONS
+        assert all(b"authorization" not in h and b"cookie" not in h for _, _, h, _ in calls)
+        before = len(calls)
+        invalid = await client.get(API + "mine?before_id=1&before_id=2", headers=s.owner)
+        assert invalid.status_code == 422
+        assert (await client.post(API + "create", headers=s.owner, json={})).status_code == 422
+        assert len(calls) == before
+
+    # 独立进程不信任公网请求伪造的身份，也不向匿名接口开放身份头。
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=private), base_url="https://fixture.invalid"
+    ) as client:
+        assert (await client.get(API + "pending", headers=fake)).status_code == 404
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=uds), base_url="http://desk-api"
+    ) as client:
+        rejected = await client.get(API + "gallery", headers={"x-workspace-uid": "2"})
+        assert rejected.status_code == 404

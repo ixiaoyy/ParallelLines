@@ -21,6 +21,9 @@ class DeskRuntime(BaseSettings):
     desk_database_url: SecretStr
     desk_redis_url: SecretStr
     workspace_todo_cloud_enabled: bool
+    # 早期四键和五键版本缺少的功能均独立视为关闭，不要求对应表的授权。
+    workspace_mini_share_enabled: bool = False
+    workspace_research_enabled: bool = False
     refresh_token_days: int = Field(gt=0)
 
     @property

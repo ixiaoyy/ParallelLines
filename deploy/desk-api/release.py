@@ -185,6 +185,8 @@ def restore(state):
     before, target = state["current"], pending["target"]
     selected = before or target
     validate(selected)
+    if pending["active"]:
+        host.before_service_switch(selected)
     require(host.active() == pending["active"], "handoff_changed")
     cid = host.container()
     owned = [before, target]
@@ -250,6 +252,8 @@ def switch(args, sender, enabled):
             target = install(args, sender)
     with step("check_target"):
         validate(target)
+        if enabled:
+            host.before_service_switch(target)
     state["pending"] = {"target": target, "active": enabled}
     atomic(STATE, encode(state))
     try:

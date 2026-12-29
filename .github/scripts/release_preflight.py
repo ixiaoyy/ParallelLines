@@ -472,6 +472,7 @@ def guard_switch(live, services, target):
     check_catalog_recipe(services, enabled=enabled, image=image)
     desk = desk_mode() == "socket"
     desk_recipe(services, desk, image)
+    current_api = None
     managed = reminders_mode() == "managed"
     reminders_recipe(services, managed, image)
     for role in ROLE_POOLS:
@@ -481,6 +482,17 @@ def guard_switch(live, services, target):
             check_catalog_runtime(role, row, enabled=enabled)
             desk_live(role, row, desk)
             reminders_live(role, row, managed)
+            if role == "api":
+                current_api = row["Config"]
+    if desk:
+        # 只有接口代次或工作台开关变化才联查工作台，不能阻断无关的主站恢复。
+        sys.path.insert(0, str(ROOT / "deploy/desk-api"))
+        try:
+            from api_host import before_platform_switch
+            env = merged_env(services["api"], runtime_env(image["Config"]["Env"]))
+            before_platform_switch(image, env, current_api)
+        finally:
+            sys.path.pop(0)
 
 
 # 仅在新镜像中导入实际会话工厂；不启动服务、不取连接、不读取数据库容量。

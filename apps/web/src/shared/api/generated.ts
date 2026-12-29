@@ -177,6 +177,30 @@ export interface components {
       wage: number;
       worked_minutes: number;
     };
+    AfeiAwayItem: {
+      content: string;
+      event_id?: number | null;
+      kind: "suggestion_echo" | "milestone" | "story";
+      occurred_at: string;
+      outcome?: "followed" | "resisted" | "interrupted" | null;
+      prop_key?: "desk" | "bookshelf" | "badge" | "cat_box" | "pot" | "rent_notice" | "chair" | "parcel" | "plant" | null;
+      suggested_action?: string | null;
+    };
+    AfeiAwaySummary: {
+      away_hours: number;
+      current_version: number;
+      items: Array<components["schemas"]["AfeiAwayItem"]>;
+      quiet_line?: string | null;
+      should_show: boolean;
+      since_version?: number | null;
+    };
+    AfeiChapter: {
+      code: string;
+      day: number;
+      event_id?: number | null;
+      summary: string;
+      title: string;
+    };
     AfeiChatReply: {
       mode: "simulation";
       persona_version: string;
@@ -194,6 +218,12 @@ export interface components {
       occurred_at: string;
       record_id?: number | null;
     };
+    AfeiContact: {
+      key: "neighbor" | "clerk" | "landlord";
+      last_line: string;
+      name: string;
+      stage: number;
+    };
     AfeiEntry: {
       action: string;
       content: string;
@@ -204,6 +234,23 @@ export interface components {
       expires_at?: string | null;
       id: number;
       occurred_at: string;
+    };
+    AfeiLifeRecap: {
+      active_prop_count: number;
+      age_days: number;
+      balance: number;
+      cat_stage: number;
+      chapters: Array<components["schemas"]["AfeiChapter"]>;
+      contacts: Array<components["schemas"]["AfeiContact"]>;
+      highlights: Array<components["schemas"]["AfeiEntry"]>;
+      job_title: string;
+      occupation: string;
+      residence: "studio" | "sunny";
+      room_props: {
+      [key: string]: components["schemas"]["AfeiRoomProp"];
+    };
+      shifts: number;
+      study_sessions: number;
     };
     AfeiMe: {
       active_days: number;
@@ -216,8 +263,22 @@ export interface components {
       items: Array<components["schemas"]["AfeiEntry"]>;
       next_cursor: number | null;
     };
+    AfeiPrivateMemory: {
+      impression_summary?: string | null;
+      nickname?: string | null;
+      note?: string | null;
+      updated_at?: string | null;
+    };
+    AfeiPrivateMemoryUpdate: {
+      nickname?: string | null;
+      note?: string | null;
+    };
+    AfeiPropEvent: {
+      event?: components["schemas"]["AfeiEntry"] | null;
+      prop: components["schemas"]["AfeiRoomProp"];
+    };
     AfeiRequest: {
-      action_type: "feed_noodles" | "feed_fruit" | "encourage" | "play" | "study" | "exercise" | "work" | "sleep" | "feast" | "book" | "startup";
+      action_type: "feed_noodles" | "feed_fruit" | "encourage" | "play" | "study" | "exercise" | "work" | "sleep" | "feast" | "book" | "startup" | "shim_desk" | "add_blanket" | "tend_plant";
       request_id: string;
     };
     AfeiResult: {
@@ -225,6 +286,13 @@ export interface components {
       receipt: components["schemas"]["AfeiEntry"];
       replayed: boolean;
       world: components["schemas"]["AfeiSnapshot"];
+    };
+    AfeiRoomProp: {
+      event_id?: number | null;
+      key: "desk" | "bookshelf" | "badge" | "cat_box" | "pot" | "rent_notice" | "chair" | "parcel" | "plant";
+      label: string;
+      state: string;
+      updated_at?: string | null;
     };
     AfeiSnapshot: {
       account: components["schemas"]["AfeiAccount"];
@@ -237,11 +305,17 @@ export interface components {
     };
       balance: number;
       cat_stage: number;
+      chapters?: Array<components["schemas"]["AfeiChapter"]>;
+      contacts?: Array<components["schemas"]["AfeiContact"]>;
       current_action: string;
       last_tick_at: string;
       latest_event_id: number;
       occupation: string;
       recovering: boolean;
+      residence?: "studio" | "sunny";
+      room_props?: {
+      [key: string]: components["schemas"]["AfeiRoomProp"];
+    };
       server_time: string;
       version: number;
     };
@@ -313,13 +387,25 @@ export interface components {
     ApiResponse_AdminUserResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_AfeiAwaySummary_: {
+      [key: string]: unknown;
+    };
     ApiResponse_AfeiChatReply_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiLifeRecap_: {
       [key: string]: unknown;
     };
     ApiResponse_AfeiMe_: {
       [key: string]: unknown;
     };
     ApiResponse_AfeiPage_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiPrivateMemory_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_AfeiPropEvent_: {
       [key: string]: unknown;
     };
     ApiResponse_AfeiResult_: {
@@ -502,6 +588,9 @@ export interface components {
     ApiResponse_FrontierNewsSourceResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_GalleryPage_: {
+      [key: string]: unknown;
+    };
     ApiResponse_GitHubIssuePreviewResponse_: {
       [key: string]: unknown;
     };
@@ -655,6 +744,12 @@ export interface components {
     ApiResponse_LoginResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_ManagedPage_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_ManagedShare_: {
+      [key: string]: unknown;
+    };
     ApiResponse_MigrationExportResponse_: {
       [key: string]: unknown;
     };
@@ -721,6 +816,12 @@ export interface components {
     ApiResponse_RegistrationStartResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_ResearchReceiptPage_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_ResearchSubscriptionList_: {
+      [key: string]: unknown;
+    };
     ApiResponse_RetentionPolicyResponse_: {
       [key: string]: unknown;
     };
@@ -740,6 +841,9 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_SeoMetaResponse_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_SharedTemplate_: {
       [key: string]: unknown;
     };
     ApiResponse_SignupReadiness_: {
@@ -2113,6 +2217,14 @@ export interface components {
       trust_level?: number | null;
       url?: string | null;
     };
+    GalleryItem: {
+      code: string;
+      template: components["schemas"]["SplitTemplate"] | components["schemas"]["WordsTemplate"];
+    };
+    GalleryPage: {
+      items: Array<components["schemas"]["GalleryItem"]>;
+      next_before_id: string | null;
+    };
     GitHubIssuePreviewResponse: {
       number: number;
       owner: string;
@@ -2227,6 +2339,18 @@ export interface components {
       token_type?: string;
       two_factor_required?: boolean;
       user?: components["schemas"]["UserPublic"] | null;
+    };
+    ManagedPage: {
+      can_review: boolean;
+      items: Array<components["schemas"]["ManagedShare"]>;
+      next_before_id: string | null;
+    };
+    ManagedShare: {
+      code: string;
+      created_at: string;
+      revoked_at: string | null;
+      state: "unlisted" | "pending" | "approved" | "rejected";
+      template: components["schemas"]["SplitTemplate"] | components["schemas"]["WordsTemplate"];
     };
     MigrationBoardRecord: {
       color?: string;
@@ -2684,6 +2808,51 @@ export interface components {
       action: "review" | "prepare" | "publish" | "rollback" | "repair" | "refresh";
       batch: string;
     };
+    ResearchReceiptPage: {
+      items: Array<components["schemas"]["ResearchReceiptView"]>;
+      next_before_id: string | null;
+    };
+    ResearchReceiptView: {
+      checked_at: string | null;
+      email: "not_requested" | "queued" | "sending" | "accepted" | "skipped" | "unknown";
+      email_at: string | null;
+      finding: "queued" | "running" | "baseline" | "unchanged" | "changed" | "already_seen" | "source_unread" | "quota_exhausted" | "obsolete";
+      id: string;
+      previous: components["schemas"]["ResearchReleaseView"] | null;
+      release: components["schemas"]["ResearchReleaseView"] | null;
+      scheduled_at: string;
+      source_issue: "missing" | "rate_limited" | "restricted" | "redirect" | "unreachable" | "timed_out" | "oversize" | "invalid_release" | "interrupted" | null;
+    };
+    ResearchReleaseView: {
+      published_at: string;
+      tag: string;
+      url: string;
+    };
+    ResearchSchedule: {
+      frequency?: "daily" | "weekly";
+      local_time?: string;
+      timezone?: string;
+      weekday?: number | null;
+    };
+    ResearchSubscriptionList: {
+      email_available: boolean;
+      items: Array<components["schemas"]["ResearchSubscriptionView"]>;
+    };
+    ResearchSubscriptionPlan: {
+      checks_per_month?: number;
+      delivery?: "inbox" | "inbox_email";
+      repository: string;
+      schedule?: components["schemas"]["ResearchSchedule"];
+    };
+    ResearchSubscriptionView: {
+      checks_used: number;
+      id: string;
+      latest: components["schemas"]["ResearchReleaseView"] | null;
+      next_at: string | null;
+      plan: components["schemas"]["ResearchSubscriptionPlan"];
+      revision: string;
+      status: "active" | "paused" | "cancelled";
+    };
     ResendVerificationRequest: {
       email: string;
     };
@@ -2849,6 +3018,9 @@ export interface components {
       last_seen_at: string;
       revoked_at?: string | null;
       user_agent: string | null;
+    };
+    SharedTemplate: {
+      template: components["schemas"]["SplitTemplate"] | components["schemas"]["WordsTemplate"];
     };
     SignupReadiness: {
       state: "pending" | "ready" | "failed" | "unavailable";
@@ -3114,6 +3286,13 @@ export interface components {
       url?: string | null;
       user_id?: string | null;
       username?: string | null;
+    };
+    SplitTemplate: {
+      budget: boolean;
+      byDay: boolean;
+      chart: boolean;
+      kind: "split";
+      version: number;
     };
     TagResponse: {
       id: string;
@@ -3647,6 +3826,14 @@ export interface components {
       items: Array<components["schemas"]["WishItemPublic"]>;
       title: string;
     };
+    WordsTemplate: {
+      kind: "words";
+      reverse: boolean;
+      roundSize: number;
+      seconds: number;
+      shuffle: boolean;
+      version: number;
+    };
     WorkflowCapabilities: {
       assistant_enabled: boolean;
       enabled: boolean;
@@ -4024,6 +4211,9 @@ export interface paths {
     "/api/v1/admin/webhooks/{webhook_id}/disable": {
       post: { response: components["schemas"]["ApiResponse_WebhookEndpointResponse_"]; operationId: "disable_webhook_api_v1_admin_webhooks__webhook_id__disable_post" };
     };
+    "/api/v1/afei/away": {
+      get: { response: components["schemas"]["ApiResponse_AfeiAwaySummary_"]; operationId: "away_api_v1_afei_away_get" };
+    };
     "/api/v1/afei/chat": {
       post: { response: components["schemas"]["ApiResponse_AfeiChatReply_"]; operationId: "chat_api_v1_afei_chat_post" };
     };
@@ -4038,6 +4228,17 @@ export interface paths {
     };
     "/api/v1/afei/me/interactions": {
       get: { response: components["schemas"]["ApiResponse_AfeiPage_"]; operationId: "mine_api_v1_afei_me_interactions_get" };
+    };
+    "/api/v1/afei/me/memory": {
+      delete: { response: components["schemas"]["ApiResponse_AfeiPrivateMemory_"]; operationId: "clear_my_memory_api_v1_afei_me_memory_delete" };
+      get: { response: components["schemas"]["ApiResponse_AfeiPrivateMemory_"]; operationId: "my_memory_api_v1_afei_me_memory_get" };
+      put: { response: components["schemas"]["ApiResponse_AfeiPrivateMemory_"]; operationId: "update_my_memory_api_v1_afei_me_memory_put" };
+    };
+    "/api/v1/afei/props/{prop_key}/event": {
+      get: { response: components["schemas"]["ApiResponse_AfeiPropEvent_"]; operationId: "prop_event_api_v1_afei_props__prop_key__event_get" };
+    };
+    "/api/v1/afei/recap": {
+      get: { response: components["schemas"]["ApiResponse_AfeiLifeRecap_"]; operationId: "recap_api_v1_afei_recap_get" };
     };
     "/api/v1/afei/world": {
       get: { response: components["schemas"]["ApiResponse_AfeiUpdate_"]; operationId: "world_api_v1_afei_world_get" };
@@ -4705,6 +4906,40 @@ export interface paths {
     };
     "/api/v1/workspace/hot-lists": {
       get: { response: components["schemas"]["ApiResponse_HotListSnapshot_"]; operationId: "get_workspace_hot_lists_api_v1_workspace_hot_lists_get" };
+    };
+    "/api/v1/workspace/mini-shares/change": {
+      post: { response: components["schemas"]["ApiResponse_ManagedShare_"]; operationId: "change_api_v1_workspace_mini_shares_change_post" };
+    };
+    "/api/v1/workspace/mini-shares/copy": {
+      post: { response: components["schemas"]["ApiResponse_SharedTemplate_"]; operationId: "copy_api_v1_workspace_mini_shares_copy_post" };
+    };
+    "/api/v1/workspace/mini-shares/create": {
+      post: { response: components["schemas"]["ApiResponse_ManagedShare_"]; operationId: "create_api_v1_workspace_mini_shares_create_post" };
+    };
+    "/api/v1/workspace/mini-shares/gallery": {
+      get: { response: components["schemas"]["ApiResponse_GalleryPage_"]; operationId: "gallery_api_v1_workspace_mini_shares_gallery_get" };
+    };
+    "/api/v1/workspace/mini-shares/mine": {
+      get: { response: components["schemas"]["ApiResponse_ManagedPage_"]; operationId: "mine_api_v1_workspace_mini_shares_mine_get" };
+    };
+    "/api/v1/workspace/mini-shares/pending": {
+      get: { response: components["schemas"]["ApiResponse_ManagedPage_"]; operationId: "pending_api_v1_workspace_mini_shares_pending_get" };
+    };
+    "/api/v1/workspace/mini-shares/preview": {
+      post: { response: components["schemas"]["ApiResponse_SharedTemplate_"]; operationId: "preview_api_v1_workspace_mini_shares_preview_post" };
+    };
+    "/api/v1/workspace/research-subscriptions": {
+      get: { response: components["schemas"]["ApiResponse_ResearchSubscriptionList_"]; operationId: "get_subscriptions_api_v1_workspace_research_subscriptions_get" };
+      post: { response: components["schemas"]["ApiResponse_ResearchSubscriptionList_"]; operationId: "create_subscription_api_v1_workspace_research_subscriptions_post" };
+    };
+    "/api/v1/workspace/research-subscriptions/{subscription_id}": {
+      put: { response: components["schemas"]["ApiResponse_ResearchSubscriptionList_"]; operationId: "edit_subscription_api_v1_workspace_research_subscriptions__subscription_id__put" };
+    };
+    "/api/v1/workspace/research-subscriptions/{subscription_id}/events": {
+      get: { response: components["schemas"]["ApiResponse_ResearchReceiptPage_"]; operationId: "get_subscription_events_api_v1_workspace_research_subscriptions__subscription_id__events_get" };
+    };
+    "/api/v1/workspace/research-subscriptions/{subscription_id}/state": {
+      post: { response: components["schemas"]["ApiResponse_ResearchSubscriptionList_"]; operationId: "change_subscription_api_v1_workspace_research_subscriptions__subscription_id__state_post" };
     };
     "/api/v1/workspace/todos": {
       get: { response: components["schemas"]["ApiResponse_TodoSnapshot_"]; operationId: "get_todos_api_v1_workspace_todos_get" };

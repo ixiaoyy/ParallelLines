@@ -22,21 +22,35 @@ function walkPythonFiles(dir) {
 	return files.sort();
 }
 
-/** 同时扫描组合交付的主站与目录包；单独传入的测试源码目录仍可独立检查。 */
+/** 同时扫描主站、目录与工作台 API；单独传入的测试源码目录仍可独立检查。 */
 export function apiSources(appRoot) {
 	const files = walkPythonFiles(appRoot);
 	if (path.basename(appRoot) !== 'app') return files;
 
-	// 目录必须按真实文件树检查，不能依赖 __init__.py 或已知文件名来推断范围。
-	const catalog = path.resolve(appRoot, '..', 'catalog_api');
-	const stat = fs.lstatSync(catalog, { throwIfNoEntry: false });
-	if (!stat && !fs.existsSync(path.join(appRoot, 'api/v1/router.py'))) return files;
-	if (!stat?.isDirectory()) throw new Error(`catalog_api_root_missing:${catalog}`);
-	return files.concat(walkPythonFiles(catalog));
+	// 路由组合时不能漏扫迁出的业务，独立测试夹具则扫描实际存在的同级包。
+	const router = path.join(appRoot, 'api/v1/router.py');
+	for (const name of ['catalog_api', 'desk_api']) {
+		const dir = path.resolve(appRoot, '..', name);
+		const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+		if (!stat && !fs.existsSync(router)) continue;
+		if (!stat?.isDirectory()) throw new Error(`${name}_root_missing:${dir}`);
+		files.push(...walkPythonFiles(dir));
+	}
+	return files;
 }
 
 // 常规导入、别名和同一条 import 的多模块写法都不能令业务包成为主站其他模块的依赖。
 const CATALOG_IMPORT = /(?:^|;)[ \t]*(?:from\s+catalog_api\b|import\s+(?:[^\n#;]*,\s*)?catalog_api\b)/m;
+const DESK_IMPORT = /(?:^|;)[ \t]*(?:from\s+desk_api\b|import\s+(?:[^\n#;]*,\s*)?desk_api\b)/m;
+
+// 仅设备测试沿用原事务入队；不可让同包分享或其他任务借用该例外。
+function deviceTestJob(rel, text) {
+	if (rel !== '../desk_api/devices.py') return false;
+	const calls = text.match(/\bBackgroundJob\s*\(/g);
+	const body = text.match(/^async def enqueue_device_test\(.*\r?\n((?:[ \t].*\r?\n|\r?\n)*)/m)?.[1];
+	return calls?.length === 1 && Boolean(body) &&
+		/^    job = BackgroundJob\(\s*queue="notifications",\s*task_name="workspace_todo_send",/m.test(body);
+}
 
 export function verifySharedFacilitiesBoundaries(repoRoot) {
 	const root = path.resolve(repoRoot);
@@ -47,16 +61,19 @@ export function verifySharedFacilitiesBoundaries(repoRoot) {
 	for (const filePath of files) {
 		const rel = path.relative(apiAppRoot, filePath).replace(/\\/g, '/');
 		const text = fs.readFileSync(filePath, 'utf8');
-		// 仅主站 v1 路由表可以组装目录；目录内部互引允许，但没有主站的写入豁免。
-		if (!rel.startsWith('../') && rel !== 'api/v1/router.py' && CATALOG_IMPORT.test(text)) {
+		// 主站仅由 v1 路由表组装业务包；各包内部可互引，但不继承主站的写入权限。
+		if (!rel.startsWith('../catalog_api/') && rel !== 'api/v1/router.py' && CATALOG_IMPORT.test(text)) {
 			violations.push('unauthorized_catalog_import:' + rel);
+		}
+		if (!rel.startsWith('../desk_api/') && rel !== 'api/v1/router.py' && DESK_IMPORT.test(text)) {
+			violations.push('unauthorized_desk_import:' + rel);
 		}
 		if (rel.startsWith('models/')) continue;
 
 		if (/\bUpload\s*\(/.test(text) && !ALLOWED_UPLOAD_CONSTRUCTORS.has(rel)) {
 			violations.push(`unauthorized_upload_write:${rel}`);
 		}
-		if (/\bBackgroundJob\s*\(/.test(text) && !ALLOWED_JOB_CONSTRUCTORS.has(rel)) {
+		if (/\bBackgroundJob\s*\(/.test(text) && !ALLOWED_JOB_CONSTRUCTORS.has(rel) && !deviceTestJob(rel, text)) {
 			violations.push(`unauthorized_background_job_write:${rel}`);
 		}
 		if (/\bsend_email\s*\(/.test(text) && !ALLOWED_RAW_SEND_EMAIL.has(rel)) {

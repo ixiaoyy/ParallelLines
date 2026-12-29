@@ -1,5 +1,6 @@
 """工作台私有套接字的请求身份；不签发令牌，不接收邮箱地址或原始访问凭据。"""
 
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -7,6 +8,7 @@ from datetime import datetime, timedelta
 from fastapi import Request
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.api.workspace_contract import CONFIG_OPERATIONS, SOCKET_PATH, TODO_OPERATIONS
 from app.core.chat_sso import MAIN_ROLES
@@ -14,17 +16,22 @@ from app.core.exceptions import AuthenticationError
 from app.db.base import as_utc_datetime, utcnow
 from app.models.email import UserEmailPreference
 from app.models.user import User, UserSession
+from desk_api.research_endpoints import research_action
+from desk_api.share_endpoints import SHARE_AUTH
+
+PRIVATE_OPERATIONS = CONFIG_OPERATIONS | TODO_OPERATIONS | SHARE_AUTH
 
 
 @dataclass(frozen=True, slots=True)
 class UserContext:
-    """主站已核实的身份；仅待办附加当前的渠道能力。"""
+    """主站已核实的身份；渠道资格、推送公钥和回执超时按用途隔离。"""
 
     uid: str
     sid: str
     user_version: str | None = None
     email_available: bool = False
     push_key: str | None = None
+    sending_window: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,11 +45,12 @@ class _Reference:
 class DeskLogin:
     """独立业务事务内复核后的会话及展示、勾选资格，不代表已获实际投递许可。"""
 
-    user: _Reference
+    user: User
     session: _Reference
     expires_at: datetime
     email_available: bool
     push_key: str | None
+    sending_window: float | None = None
 
 
 def is_trusted_socket(request: Request) -> bool:
@@ -70,19 +78,37 @@ def _identifier(request: Request, header: str) -> str:
 
 
 async def get_context(request: Request) -> UserContext:
-    """仅给五个私有操作解析受信上下文，配置读写不得携带待办能力。"""
+    """只给需要登录的操作解析受信上下文，配置和分享不得携带待办能力。"""
     operation = request.method, request.scope["path"]
-    if not is_trusted_socket(request) or operation not in CONFIG_OPERATIONS | TODO_OPERATIONS:
+    research = research_action(*operation)
+    if not is_trusted_socket(request) or (operation not in PRIVATE_OPERATIONS and not research):
         raise _denied()
     uid = _identifier(request, "x-workspace-uid")
     sid = _identifier(request, "x-workspace-sid")
+    fields = {k for k in request.headers if k.startswith("x-workspace-")}
+    fields -= {"x-workspace-uid", "x-workspace-sid"}
+    if operation in CONFIG_OPERATIONS | SHARE_AUTH:
+        if fields:
+            raise _denied()
+        return UserContext(uid, sid)
+    if research == "history":
+        # 只接受主站当前设置算出的实际等待秒数，缺项不能按默认发送时限猜测。
+        windows = request.headers.getlist("x-workspace-sending-window")
+        if fields != {"x-workspace-sending-window"} or len(windows) != 1:
+            raise _denied()
+        try:
+            window = float(windows[0])
+            if not math.isfinite(window) or window < 900:
+                raise _denied()
+            timedelta(seconds=window)
+        except (ValueError, OverflowError):
+            raise _denied() from None
+        return UserContext(uid, sid, sending_window=window)
+    if research and fields != {"x-workspace-user-version", "x-workspace-mail-available"}:
+        raise _denied()
     versions = request.headers.getlist("x-workspace-user-version")
     mail = request.headers.getlist("x-workspace-mail-available")
     keys = request.headers.getlist("x-workspace-push-key")
-    if operation in CONFIG_OPERATIONS:
-        if versions or mail or keys:
-            raise _denied()
-        return UserContext(uid, sid)
     if (
         len(versions) != 1 or not 0 < len(versions[0]) <= 32
         or mail not in (["0"], ["1"])
@@ -93,10 +119,17 @@ async def get_context(request: Request) -> UserContext:
     return UserContext(uid, sid, versions[0], mail == ["1"], keys[0] if keys else None)
 
 
+async def lock_share_author(session: AsyncSession, author_id: str) -> None:
+    """审核时用既有锁过程只锁作者账号；NULL 不命中会话，不提交当前事务。"""
+    await session.execute(
+        text("CALL parallellines.pl_desk_lock(NULL, :uid)"), {"uid": int(author_id)}
+    )
+
+
 async def resolve_session(
     session: AsyncSession, settings, token: UserContext, *, lock: bool = False
 ) -> DeskLogin:
-    """在原业务事务依次核对会话、账号；仅待办写入加锁，不提交或另开连接。"""
+    """在原业务事务依次核对会话、账号；仅待办、分享或订阅写入加锁，不提交或另开连接。"""
     if lock:
         # 会话是本次事务的首次访问。先在同一连接按会话、账号顺序排他锁定两行，
         # 之后才建立一致性读快照。过程仅 SELECT INTO，不产生额外结果集、不自行提交。
@@ -108,11 +141,15 @@ async def resolve_session(
     session_query = select(
         UserSession.id, UserSession.user_id, UserSession.revoked_at, UserSession.created_at
     ).where(UserSession.id == token.sid)
-    user_query = select(User.id, User.role, User.status, User.updated_at).where(
-        User.id == token.uid
+    # 审核读取数据库中的当下角色，不信任任何转交的角色头；只加载原有四列。
+    user_query = (
+        select(User)
+        .options(load_only(User.id, User.role, User.status, User.updated_at, raiseload=True))
+        .where(User.id == token.uid)
+        .execution_options(populate_existing=True)
     )
     row = (await session.execute(session_query)).one_or_none()
-    user = (await session.execute(user_query)).one_or_none()
+    user = await session.scalar(user_query)
     if (
         row is None or user is None or row.user_id != user.id or row.revoked_at is not None
         or user.status != "active" or user.role not in MAIN_ROLES
@@ -133,4 +170,6 @@ async def resolve_session(
             .where(UserEmailPreference.user_id == user.id)
         )).one_or_none()
         available = pref is None or (pref.email_enabled and pref.delivery_status == "ok")
-    return DeskLogin(_Reference(user.id), _Reference(row.id), expiry, available, token.push_key)
+    return DeskLogin(
+        user, _Reference(row.id), expiry, available, token.push_key, token.sending_window
+    )

@@ -1,4 +1,4 @@
-"""工作台独立服务工厂。只在私有 Unix 套接字接受主站转交的七个操作。"""
+"""工作台独立服务工厂。只在私有 Unix 套接字接受主站转交的工作台操作。"""
 
 import asyncio
 import logging
@@ -17,14 +17,21 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import AsyncAdaptedQueuePool
 
-from app.api.workspace_contract import CONFIG_OPERATIONS, TODO_OPERATIONS
 from app.core.exceptions import AppError
 from app.db.capacity import POOL_TIMEOUT, validate_budget
 from app.schemas.common import ErrorPayload, ErrorResponse
 from desk_api.access import verify_access, verify_cache
 from desk_api.endpoints import build_routers
-from desk_api.identity import get_context, is_trusted_socket, resolve_session
+from desk_api.identity import (
+    PRIVATE_OPERATIONS,
+    get_context,
+    is_trusted_socket,
+    lock_share_author,
+    resolve_session,
+)
+from desk_api.research_endpoints import build_research_router, research_action
 from desk_api.runtime_config import DeskRuntime, runtime_settings
+from desk_api.share_endpoints import build_share_router
 
 LOG = logging.getLogger("desk.runtime")
 ROLE = "desk-api"
@@ -61,7 +68,7 @@ def _trusted(request: Request) -> bool:
         if len(request.headers.getlist(name)) > (1 if path == WEATHER else 0):
             return False
     # 私有操作由 get_context 继续检查身份和渠道头的个数及格式。
-    if (request.method, path) in CONFIG_OPERATIONS | TODO_OPERATIONS:
+    if (request.method, path) in PRIVATE_OPERATIONS or research_action(request.method, path):
         return True
     return not any(name.startswith("x-workspace-") for name in request.headers)
 
@@ -86,7 +93,10 @@ def create_desk_app() -> FastAPI:
             try:
                 async with asyncio.timeout(10):
                     async with engine.connect() as conn:
-                        await verify_access(conn)
+                        await verify_access(
+                            conn, mini_share_enabled=settings.workspace_mini_share_enabled,
+                            research_enabled=settings.workspace_research_enabled,
+                        )
                     await verify_cache(settings.redis_url)
             except Exception as exc:
                 raise RuntimeError("desk_access_check_failed:" + type(exc).__name__) from None
@@ -157,4 +167,14 @@ def create_desk_app() -> FastAPI:
 
     for router in build_routers(desk_session, desk_settings, get_context, resolve_session):
         app.include_router(router, prefix="/api/v1")
+    app.include_router(
+        build_share_router(
+            desk_session, desk_settings, get_context, resolve_session, lock_author=lock_share_author
+        ),
+        prefix="/api/v1",
+    )
+    app.include_router(
+        build_research_router(desk_session, desk_settings, get_context, resolve_session),
+        prefix="/api/v1",
+    )
     return app

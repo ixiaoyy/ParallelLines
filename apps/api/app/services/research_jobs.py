@@ -21,14 +21,19 @@ from app.services.research_delivery import (
     run_research_check,
     run_research_mail,
 )
-from app.services.research_release_source import ResearchRelease, fetch_latest_public_release
+from app.services.research_release_source import (
+    ResearchRelease,
+    fetch_latest_public_release,
+    release_snapshot,
+    restore_release,
+)
 from app.services.research_subscription_policy import (
+    CHECK_WINDOW,
     compare_research_release,
     next_research_budget_window,
     next_research_slot,
     reserve_research_check,
 )
-from app.services.workspace_research import CHECK_WINDOW, release_snapshot, restore_release
 
 CHECK_TASK = "workspace_research_check"
 MAIL_TASK = "workspace_research_mail"

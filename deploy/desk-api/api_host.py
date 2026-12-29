@@ -13,7 +13,7 @@ import subprocess
 import time
 import api_profile as profile
 
-from deploy_artifacts import revision
+from deploy_artifacts import revision, running_release_containers
 from frontend_images import REVISION_LABEL, verify_loaded
 
 ROOT = Path("/opt/parallellines/.deployment") / profile.SERVICE
@@ -120,6 +120,65 @@ def environment(data):
         values[key] = value
     profile.validate(values, require)
     return values
+
+
+CONTRACT = "io.parallellines.desk-contract"
+VERSION = "shares-research-v1"
+SWITCHES = ("WORKSPACE_TODO_CLOUD_ENABLED", "WORKSPACE_MINI_SHARE_ENABLED", "WORKSPACE_RESEARCH_ENABLED")
+
+
+def enabled_flags(values):
+    """与应用的布尔配置对齐；缺省关闭，不把无法解析的输入当作关闭。"""
+    flags = {}
+    for name, raw in values.items():
+        key = name.upper()
+        if key not in SWITCHES or raw is None:
+            continue
+        value = str(raw).lower()
+        require(key not in flags and value in ("1", "true", "yes", "on", "t", "y",
+                                               "0", "false", "no", "off", "f", "n"), "invalid_desk_flag")
+        flags[key] = value in ("1", "true", "yes", "on", "t", "y")
+    return {key for key, enabled in flags.items() if enabled}
+
+
+def check_pair(platform_contract, platform_env, record):
+    """旧主站仍自行处理分享和订阅；新主站只能接入同代协议且开关一致的工作台。"""
+    if platform_contract is None:
+        return
+    require(platform_contract == VERSION, "unknown_platform_contract")
+    labels = json.loads(command("docker", "image", "inspect", "--format",
+                                "{{json .Config.Labels}}", record["image"]))
+    require(labels and labels.get(CONTRACT) == VERSION
+            and labels.get(REVISION_LABEL) == record["revision"], "desk_upgrade_required")
+    require(enabled_flags(platform_env) == enabled_flags(environment(private_file(ENV))),
+            "desk_switch_mismatch")
+
+
+def before_platform_switch(candidate, platform_env, current_api=None):
+    """主站停机前核对真实服务、开关、原始版本回执和套接字，禁止先换主站再补服务。"""
+    labels = candidate["Config"]["Labels"]
+    require(labels.get(CONTRACT) == VERSION, "missing_platform_contract")
+    if current_api and current_api["Labels"].get(CONTRACT) == VERSION:
+        # 同代且开关完全相同的发布不需要等待独立服务恢复。
+        previous = dict(item.split("=", 1) for item in current_api["Env"] if "=" in item)
+        if enabled_flags(previous) == enabled_flags(platform_env):
+            return
+    check_root()
+    data = json.loads(private_file(ROOT / "state.json"))
+    current = data["current"]
+    require(current and not data["pending"], "desk_release_pending")
+    check_pair(labels[CONTRACT], platform_env, current)
+    ready(current)
+
+
+def before_service_switch(record):
+    """工作台日常换版和回退都要兼容在用主 API；只读运行设置，不输出参数。"""
+    cid = running_release_containers()["api"]
+    item, = json.loads(command("docker", "inspect", "--type", "container", cid))
+    config = item["Config"]
+    require(item["Id"] == cid and item["State"]["Running"], "platform_changed")
+    values = dict(line.split("=", 1) for line in config["Env"] if "=" in line)
+    check_pair(config["Labels"].get(CONTRACT), values, record)
 
 
 def mounts():

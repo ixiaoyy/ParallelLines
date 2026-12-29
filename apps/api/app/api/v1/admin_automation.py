@@ -4,7 +4,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 
-from app.api.v1 import workspace_ai
 from app.api.v1.admin_operations import task_router
 from app.api.v1.dependencies import CurrentUserDep, SessionDep, SettingsDep, TokenDep
 from app.core.exceptions import AppError, PermissionDeniedError
@@ -278,7 +277,7 @@ async def review_candidate(
 async def assistant_model(session: SessionDep, settings: SettingsDep) -> ApiResponse[str]:
     """仅供确认界面读取默认模型，释放认证查询连接后再访问网关。"""
     await session.close()
-    return ApiResponse(data=await workspace_ai.admin_assistant_model(settings))
+    return ApiResponse(data=await automation_assistant.default_model(settings))
 
 
 @operations.post("/assistant", response_model=ApiResponse[AutomationAssistantOutput])
@@ -293,7 +292,7 @@ async def assistant(
     if not settings.admin_automation_ai_enabled:
         raise AppError("admin_assistant_disabled", "管理中心 AI 尚未启用。", status_code=503)
     text = automation_assistant.prompt(body)
-    reply = await workspace_ai.complete_admin_advice(
+    reply = await automation_assistant.complete_advice(
         request,
         settings,
         session,

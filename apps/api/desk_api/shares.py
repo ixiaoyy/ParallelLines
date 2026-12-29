@@ -1,5 +1,6 @@
 """工作台分享按不可变模板签发，投稿和撤回只变更当前分享的状态。"""
 
+from collections.abc import Awaitable, Callable
 from secrets import token_hex
 
 from pydantic import TypeAdapter, ValidationError
@@ -21,7 +22,7 @@ from app.schemas.workspace_mini_share import (
     MiniTemplate,
     SharedTemplate,
 )
-from app.services.mini_share_policy import next_publication
+from desk_api.share_policy import next_publication
 
 _PAGE_SIZE = 30
 _TEMPLATE = TypeAdapter(MiniTemplate)
@@ -60,7 +61,7 @@ class MiniShareService:
         self.session = session
 
     async def create(self, actor: User, payload: CreateMiniShare) -> ManagedShare:
-        """主站写会话已锁作者账号。同一请求复用原记录，绝不把旧链接恢复为有效。"""
+        """当前事务已锁作者账号。同一请求复用原记录，绝不把旧链接恢复为有效。"""
         prior = await self.session.scalar(
             select(Share).where(
                 Share.author_id == actor.id, Share.request_id == payload.request_id
@@ -96,16 +97,42 @@ class MiniShareService:
             await self.session.commit()
         return result
 
-    async def change(self, actor: User, payload: ChangeMiniShare) -> ManagedShare:
+    async def change(
+        self, actor: User, payload: ChangeMiniShare, *,
+        lock_author: Callable[[AsyncSession, str], Awaitable[None]] | None,
+    ) -> ManagedShare:
         """作者管理分享，管理员只审核别人正式提交的快照；撤回同时退出目录。"""
         reviewing = payload.action in {"approve", "reject"}
         if reviewing and not is_admin(actor):
             raise PermissionDeniedError()
-        query = _visible().where(Share.code == payload.code)
-        if not reviewing:
-            query = query.where(Share.author_id == actor.id)
+        # 统一先锁账号、再锁分享，避免作者撤回和管理员审核以相反顺序等待对方。
+        # 仅管理员审核允许先按链接查作者；普通请求只在本人名下查找。
+        author_id = actor.id
+        if reviewing:
+            author_id = await self.session.scalar(
+                select(Share.author_id).where(
+                    Share.code == payload.code, Share.revoked_at.is_(None)
+                )
+            )
+            if author_id is None:
+                raise NotFoundError()
+            if author_id != actor.id:
+                status = select(User.status).where(User.id == author_id)
+                if lock_author is not None:
+                    await lock_author(self.session, author_id)
+                    status = status.with_for_update(read=True)
+                else:
+                    status = status.with_for_update()
+                if await self.session.scalar(status) != "active":
+                    raise NotFoundError()
+        # 在锁内重新核实归属和撤回状态，不能沿用审核前读到的旧快照。
         row = await self.session.scalar(
-            query.with_for_update().execution_options(populate_existing=True)
+            select(Share)
+            .where(
+                Share.code == payload.code, Share.author_id == author_id, Share.revoked_at.is_(None)
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if row is None:
             raise NotFoundError()
