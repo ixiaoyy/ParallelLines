@@ -39,6 +39,7 @@ import WorkspaceReview from './WorkspaceReview.vue'
 import { publicSearchCatalog, loadPublicSearchCatalog } from '../publicShortcutCatalog'
 import type { Plan, Available, Inputs } from './actionPlan'
 import { windowLists, readListChanges, type ListChange } from './listQuery'
+import { hasRevision } from './batchRevision'
 import { wantsWorkspace } from './fileIntent'
 import { readResultPlan, repeatResult, resultRequest } from './resultPlan'
 import { readLayout } from './jsonLayout'
@@ -232,29 +233,37 @@ onMounted(() => {
     const supported=data?.type==='workspace-v1' && typeof data.sheet==='boolean' && Object.keys(data).length===3
     const revised=data?.type==='workspace-repeat-v2' && Object.keys(data).length===4 && 'plan' in data && 'changes' in data
     const rerun=revised || data?.type==='workspace-repeat-v1' && Object.keys(data).length===3 && 'plan' in data
+    const updating=data?.type==='workspace-revise-v1' && Object.keys(data).length===2
     const query=data?.type==='workspace-lists-v1' && Object.keys(data).length===2
-    let input = readContext(supported || rerun || query ? data.context : data)
+    let input = readContext(supported || rerun || query || updating ? data.context : data)
     if (!input) return disconnect('not-sent', unavailable)
     if (!session || session !== aiOwner()) return disconnect('not-sent', login)
     const latest=input.messages.at(-1)?.replace(/^用户：/,'') ?? ''
-    if (query) {
+    const revision=hasRevision(input.messages)
+    if (updating) {
+      // 只有新一批的结构或新建的工作簿可用于改写。不能把第一次授权过的结构拼回来。
+      const sheet=input.last==='xlsx' && !input.formats.length && !input.layout
+      const fresh=!input.last && input.formats.length &&
+        input.formats.every(type=>['json','csv','xlsx','docx','txt','pdf'].includes(type))
+      if (!revision || !sheet && !fresh) return disconnect('not-sent',unavailable)
+      workspace.value=true
+    } else if (query) {
       if (input.last || input.layout || input.formats.length) return disconnect('not-sent',unavailable)
       lists.value=true
     } else if (rerun) {
-      if (input.last || input.layout || !input.formats.length || !wantsWorkspace(latest) ||
+      if (input.last || input.layout || !input.formats.length || !(revision || wantsWorkspace(latest)) ||
           !input.formats.every(type=>['json','csv','xlsx','docx','txt','pdf'].includes(type)))
         return disconnect('not-sent',unavailable)
       try { repeat.value={plan:data.plan,changes:revised ? readListChanges(data.changes) : undefined} }
       catch { return disconnect('not-sent',unavailable) }
       workspace.value=true
-      if (/游戏|工具目录|工具箱/.test(latest)) loadPublicSearchCatalog()
     } else if (supported && wantsWorkspace(latest) && (data.sheet && input.last==='xlsx' ||
         !input.last && input.formats.length && input.formats.every(type=>['json','csv','xlsx','docx','txt','pdf'].includes(type)))) {
       workspace.value=true
       // 只针对上次交付的表格时，不向模型发送更早 JSON 的字段结构或原材料上下文。
       if (data.sheet) input={messages:[input.messages.at(-1)!],formats:[],last:'xlsx'}
-      if (/游戏|工具目录|工具箱/.test(latest)) loadPublicSearchCatalog()
     }
+    if (workspace.value && /游戏|工具目录|工具箱/.test(revision ? input.messages.join('\n') : latest)) loadPublicSearchCatalog()
     if (!lists.value && !workspace.value && new TextEncoder().encode(filePrompt(input)).length > 8192) {
       return disconnect('not-sent', '发送内容超过一次请求上限，请减少片段。')
     }
@@ -263,6 +272,7 @@ onMounted(() => {
     message.value = ''
   }
   // 新旧客户端共用原确认入口；只有明确协商后才启用条目交接。
+  window.opener?.postMessage('file-review-revise-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-lists-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-repeat-v2','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-repeat-v1','https://tools.pingxingxian.space')

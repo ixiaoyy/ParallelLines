@@ -1,5 +1,6 @@
 import { executePlan, type Available, type Execution, type Finding, type Inputs, type Plan } from './actionPlan'
 import type { FileContext, Interpretation } from './fileInterpretation'
+import { changesBatch, priorMessage } from './batchRevision'
 import { runPositions, type PositionResult } from './listPosition'
 import { deliveredItems, processFiles } from './fileCenter'
 
@@ -11,7 +12,7 @@ export type Work={
   files:File[];file?:File;trail:string[];prior?:Execution;stages:Stage[];asking?:boolean
   resume?:(text:string,signal:AbortSignal)=>Promise<void>
 }
-export type Replay={pdf?:Interpretation;sheetPlan?:Interpretation;stages:Stage[];before?:Execution;sheet:boolean;confirm:boolean}
+export type Replay={revision?:{prior:string;request:string};pdf?:Interpretation;sheetPlan?:Interpretation;stages:Stage[];before?:Execution;sheet:boolean;confirm:boolean}
 
 const explicit=/^(?:这(?:批|两份|些)也一样|这(?:批|些)也按刚才的来|照刚才的做|同样处理|这批也这么做|换一批照旧)[。！!]*$/
 
@@ -20,10 +21,12 @@ export function repeatsTask(goal:string) { return explicit.test(goal.trim()) }
 
 /** 没有文字时只重做不删行的任务。与新目标同送的材料、未完成的规划和旧版引用不跨批。 */
 export function nextBatch(work:Work|undefined,goal:string,input:File[],sheetPlan?:Interpretation) {
-  if (!work || !work.prior && !work.empty || work.listTrail || work.asking || work.resume || !work.stages.length || goal && !repeatsTask(goal)) return
+  if (!work || !work.prior && !work.empty || work.listTrail || work.asking || work.resume || !work.stages.length) return
+  const change=!!goal && !repeatsTask(goal)
+  if (change && !changesBatch(goal)) return
   // 文档后接的文件任务只允许重算已经完整执行的转换；原表步骤与 PDF 步骤不能互相替代。
   if (work.document) {
-    if (!work.document.pdf) return 'ask'
+    if (!work.document.pdf || change) return 'ask'
     sheetPlan=work.document.sheetPlan
   }
   const sheet=!!work.file
@@ -38,7 +41,16 @@ export function nextBatch(work:Work|undefined,goal:string,input:File[],sheetPlan
   const removes=reads.some(step=>step && typeof step==='object' && 'op' in step &&
     (step.op==='unique' || step.op==='tidy' && 'key' in step && step.key)) ||
     work.stages.some(({plan})=>plan.steps.some(([op,,,,mode])=>op==='unique' || op==='combine' && mode==='union'))
-  return {sheet,sheetPlan,pdf:work.document?.pdf,stages:work.stages,before:work.prior,confirm:!goal && removes} satisfies Replay
+  const replay:Replay={sheet,sheetPlan,pdf:work.document?.pdf,stages:work.stages,before:work.prior,confirm:!goal && removes}
+  if (change) {
+    // 生成底表时的删行不能由局部修改默许。清单层的删行和待办则由新规划单独校验。
+    if (sheet && sheetPlan && 'steps' in sheetPlan && sheetPlan.steps.some(step=>step && typeof step==='object' &&
+        'op' in step && (step.op==='unique' || step.op==='tidy' && 'key' in step && step.key))) return 'ask'
+    const [first,...later]=work.stages
+    const prior=priorMessage([first.instructions,...later.map(stage=>stage.request)],work.stages.at(-1)!.plan.format)
+    replay.revision={prior,request:goal}
+  }
+  return replay
 }
 
 type Session={

@@ -343,6 +343,11 @@ export function useConversation(owner: string, close: () => void) {
   async function replayTask(replay:Replay,text:string,signal:AbortSignal) {
     const work:Work={files,earlier:replay.before,file:replay.sheet ? lastResult : undefined,trail:[],stages:[]}
     resultWork=work
+    // 新材料附带修改时重新规划整项任务；上批只提供用户要求，不把旧行作为可读取来源。
+    if (replay.revision) {
+      work.trail=[replay.revision.prior]
+      return planFromResult(replay.revision.request,signal,work.file)
+    }
     await executeStages(taskSession(work,[],replay.before,replay.pdf),replay.stages,text,signal)
   }
 

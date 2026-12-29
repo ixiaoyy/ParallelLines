@@ -1,3 +1,4 @@
+import { hasRevision } from './batchRevision'
 import { processFiles } from './fileCenter'
 import type { Work } from './resultReplay'
 import { previousSteps } from './taskRevision'
@@ -37,12 +38,16 @@ export function resultRequest(context:FileContext,today:string,available:Pick<Av
   while (first>=2 && messages[first-1].startsWith('助手：') && messages[first-2].startsWith('用户：')) first-=2
   const goal=messages.slice(first).filter(line=>line.startsWith('用户：')).map(line=>line.slice(3)).join('\n')
   const reading=context.formats.length ? materialPrompt(context) : undefined
+  const revision=hasRevision(messages)
   const scope:Available={
     games:available.games && (!reading || /游戏/.test(instructions)),
-    tools:available.tools && (!reading || /工具目录|工具箱/.test(instructions)),bookmarks:/书签|收藏/.test(instructions),
+    tools:available.tools && (!reading || /工具目录|工具箱/.test(instructions)),bookmarks:/书签|收藏/.test(instructions) &&
+      !(revision && /(?:不要|不用|无需|不再|别|取消).{0,8}(?:书签|收藏)/.test(goal)),
     material:[],localOnly:true,previous:prior?.product.sections,delivery:{request:goal,instructions,reading,previousOnly},
   }
-  const prompt=planningPrompt(messages.join('\n'),scope,today,prior && previousSteps(prior))
+  // 新旧要求同时可见，明确要求整体重算。旧条件是待修改的描述，不是可以调用的旧材料或许可。
+  const prompt=(revision ? '这是换批并修改要求。只用本批材料重新规划所有步骤；沿用未改的筛选、排序和输出要求，被替换的限制不要再执行。去重和待办必须本批重新明确要求，不能继承。不能完整满足时追问。\n' : '')+
+    planningPrompt(messages.join('\n'),scope,today,prior && previousSteps(prior))
   return {context,scope,prompt,messages,goal,instructions}
 }
 

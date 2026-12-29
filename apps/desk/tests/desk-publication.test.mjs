@@ -7,6 +7,7 @@ const {buildSync}=createRequire(createRequire(import.meta.url).resolve('vite'))(
 const src=fileURLToPath(new URL('../src/',import.meta.url))
 const {outputFiles}=buildSync({
   stdin:{resolveDir:src,contents:[
+    "export {nextBatch} from './parallellines/actions/resultReplay'",
     "export {resultRequest,repeatResult,readResultPlan} from './parallellines/actions/resultPlan'",
     "export {windowLists,listQuery,applyListChanges,readListChanges} from './parallellines/actions/listQuery'",
     "export {reviewItems} from './parallellines/actions/fileCenter'",
@@ -16,7 +17,7 @@ const {outputFiles}=buildSync({
   ].join('\n')},
   alias:{'@':src},bundle:true,platform:'node',format:'esm',write:false,
 })
-const {windowLists,listQuery,applyListChanges,readListChanges,resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
+const {nextBatch,windowLists,listQuery,applyListChanges,readListChanges,resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 
 test('区分最终交付、输入文件和原样处理；有独立材料时才等附件',()=>{
@@ -168,4 +169,30 @@ test('补答只接续本轮，保留每个分节的实际数量、下游格式�
   const only=applyListChanges({sections:[{name:'全部',items}]},changes.slice(0,1)).reply('第二项')
   assert.equal(only.result.product.title,'第 2 项')
   assert.equal(only.result.product.sections[0].name,'第 2 项')
+})
+
+test('换批同时局部修改时，规划能理解原条件，但新删除和写入只能来自本条要求',()=>{
+  const files=[{name:'待处理.csv'}]
+  const working={files,trail:['助手：不得带上'],prior:{product:{title:'旧标题'}},stages:[
+    {read:{steps:[{op:'collect',from:['f1']}]},instructions:'把项目和书签比对，按标题去重，放到待办',plan:{steps:[['result',['项目'],'']],format:'list'}},
+    {request:'按名称倒序只留第一项',plan:{steps:[['previous',1]],format:'pdf'}}]}
+  const text='这批也按刚才的来，不过只留第一项改为只留前两项。'
+  const {revision}=nextBatch(working,text,files)
+  assert.match(revision.prior,/书签[\s\S]*倒序[\s\S]*PDF/)
+  assert.doesNotMatch(revision.prior,/旧标题|待处理|不得带上/)
+  assert.equal(revision.request,text)
+  const context={messages:[revision.prior,'用户：'+text],formats:['csv'],last:null}
+  const plan=resultRequest(context,'2026-12-29',{games:false,tools:false})
+  assert.equal(plan.goal,text)
+  assert.match(plan.prompt,/本批材料重新规划/)
+  assert.doesNotMatch(plan.prompt,/unique：|previous：|earlier：/)
+  const raw={read:[{op:'collect',from:['f1']}],steps:[['result',['项目'],'']],sections:[['内容',1]],title:'结果',format:'list',todo:null,end:true}
+  const run=p=>readResultPlan(JSON.stringify(p),plan.scope,input,context)
+  assert.ok(run(raw).decision)
+  assert.throws(()=>run({...raw,todo:[1,'2027-01-01','',1]}))
+  assert.throws(()=>run({...raw,steps:[...raw.steps,['unique',1,'title']],sections:[['精简',2]]}))
+  assert.equal(nextBatch(working,'不要按上次的要求，重新开始',files),undefined)
+  assert.equal(nextBatch(working,'只保留两项',files),undefined)
+  assert.equal(nextBatch(working,'这批也一样',files).revision,undefined)
+  assert.equal(nextBatch({...working,file:{}},text,files,{steps:[{op:'unique',from:['f1']}]}),'ask')
 })

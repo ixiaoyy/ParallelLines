@@ -1,9 +1,9 @@
 <template>
   <div class="scope" role="region" aria-label="本次发送内容" tabindex="0">
-    <div v-for="(text,index) in context.messages" :key="index" class="message">{{ text }}</div>
+    <div v-for="(text,index) in context.messages" :key="index" class="message">{{ revision && index===0 ? text.slice(3) : revision && index===1 ? '本批要求：'+text.slice(3) : text }}</div>
     <div class="types">
       <span v-if="context.formats.length">附件：{{ context.formats.join('、').toUpperCase() }}</span>
-      <span v-if="context.last">上次成品：{{ context.last.toUpperCase() }}</span>
+      <span v-if="context.last">{{ revision ? '本批结果表' : '上次成品' }}：{{ context.last.toUpperCase() }}</span>
     </div>
     <section v-for="{source,paths} in context.layout" :key="source">
       <strong>第 {{ source.slice(1) }} 份 JSON · 字段结构</strong>
@@ -16,7 +16,11 @@
 
 <script setup lang="ts">
 import type { FileContext } from './fileInterpretation'
-defineProps<{context:FileContext}>()
+import { computed } from 'vue'
+import { hasRevision } from './batchRevision'
+const props=defineProps<{context:FileContext}>()
+// 只调整核对区的说话人标签，新建的结果表不能让人误解成沿用上批文件。
+const revision=computed(()=>hasRevision(props.context.messages))
 
 /** 只合并显示相同的上级路径。保留完整原名和每一级列表，不展示下标和数据。 */
 function grouped(paths:string[]) {
