@@ -375,3 +375,23 @@ test('只改图片输出格式或质量也先收图，模型不能替用户确�
   assert.throws(()=>run({consent:true}))
   assert.throws(()=>run({request:'转成 JPEG，质量 20%'}))
 })
+
+test('两份 JSON 可分别取数、筛选并直接核对，不靠原始 Excel 开启核对能力',()=>{
+  const context={formats:['json','json'],messages:['用户：只要状态为完成的，按编号核对数量'],last:null}
+  const prompt=filePrompt(context)
+  assert.match(prompt,/check：/)
+  assert.match(prompt,/monthly：/)
+  assert.doesNotMatch(prompt,/unique：|tidy：/)
+  assert.equal(expectsFiles('核对这两份 JSON 的差异'),'tables')
+  assert.equal(expectsFiles('按编号核对'),'tables')
+  assert.equal(expectsFiles('按编号怎么核对'),undefined)
+  assert.equal(expectsFiles('帮我写一段核对 JSON 的脚本'),undefined)
+  const rules={keys:[['编号','编号']],values:[['数量','数量']],literal:false,trimKeys:false}
+  const read={op:'json',from:['f1'],each:'',columns:[]}
+  const steps=[read,{op:'filter',from:['s1'],field:'状态',test:'equals',value:'完成'},{...read,from:['f2']}]
+  const check={op:'check',from:['s2','s3'],rules}
+  const build=end=>fileDecision(JSON.stringify({steps:[...steps,end]}),context)
+  assert.deepEqual(build(check).steps.at(-1),check)
+  for (const from of [['s2','f2'],['s2','s2'],['s1','s3']]) assert.throws(()=>build({...check,from}))
+  assert.throws(()=>build({...check,rules:{...rules,keys:[['编号','账户']]}}))
+})
