@@ -2,13 +2,16 @@
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import gzip
 from html.parser import HTMLParser
 from io import BytesIO
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
+from threading import Event
 import time
 
 from static_slots import MEDIA_TYPES, SHA, current, origin, read_tree, switch_version
@@ -80,6 +83,57 @@ def enabled(name):
     if marker.is_symlink() or (marker.exists() and not marker.is_file()):
         raise RuntimeError("invalid deployment marker: " + name)
     return marker.is_file()
+
+
+def verify_forum_batch(host, prefix, names, files, deadline):
+    """同域一批 URL 复用连接；调用方限制每批最多 64 件、响应正文总预算 8 MiB。"""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("browser asset verification timeout")
+    # 域名仍用于证书校验与 SNI。禁用用户配置、代理和通配，不跟随重定向。
+    result = subprocess.run([
+        "curl", "-q", "--silent", "--fail", "--fail-early", "--globoff", "--noproxy", "*",
+        "--resolve", f"{host}:443:127.0.0.1", "--connect-timeout", "3", "--max-time", "8",
+        "--max-filesize", str(len(files[names[0]])),
+        "-H", "Accept-Encoding: identity", "-H", "Cache-Control: no-cache",
+        "--write-out", r"%{stderr}%{http_code} %{size_download} %{content_type}\n",
+        "--", *(f"https://{host}{prefix}{name}" for name in names),
+    ], capture_output=True, check=True, timeout=remaining)
+    # curl 将每件的状态、实际长度及类型写入另一条管道，任意二进制正文都不会碰撞分隔符。
+    records = result.stderr.splitlines()
+    if len(records) != len(names):
+        raise RuntimeError("forum response count mismatch: " + host)
+    content = memoryview(result.stdout)
+    offset = 0
+    for name, record in zip(names, records):
+        expected = files[name]
+        end = offset + len(expected)
+        head = f"200 {len(expected)} ".encode("ascii")
+        if (not record.startswith(head)
+                or record[len(head):].partition(b";")[0] not in TYPES[Path(name).suffix]
+                or content[offset:end] != expected):
+            raise RuntimeError("browser asset mismatch: " + host + prefix + name)
+        offset = end
+    if offset != len(content) or time.monotonic() >= deadline:
+        raise RuntimeError("forum batch incomplete: " + host)
+
+
+def verify_forum_origin(host, folder, prefix, revision, files, deadline, stopped):
+    """一域一个任务：先核对版本，再逐件核实本站资产，不跨域复用响应。"""
+    info, mime = origin(host, prefix + "current.json")
+    if mime != b"application/json" or info != files["current.json"]:
+        raise RuntimeError("browser version mismatch: " + host + prefix)
+    # 从大到小分组，以组内最大文件设单件上限；即使同批全返回最大值也不超单件原预算。
+    names = sorted((name for name in files if name.startswith(folder + "assets/")),
+                   key=lambda name: len(files[name]), reverse=True)
+    start = 0
+    while start < len(names) and not stopped.is_set():
+        largest = len(files[names[start]])
+        if not 0 < largest <= MAX_FILE_BYTES:
+            raise RuntimeError("invalid forum asset size")
+        count = min(64, MAX_FILE_BYTES // largest)
+        verify_forum_batch(host, prefix + revision + "/", names[start:start + count], files, deadline)
+        start += count
 
 
 class BrowserSite:
@@ -248,6 +302,25 @@ class BrowserSite:
         if current(self.root) != revision:
             raise RuntimeError("browser pointer mismatch")
         deadline = time.monotonic() + 90
+        if self.app == "forum":
+            # 三个固定入口最多并行三条连接；回退后的旧版核验另有完整期限。
+            stopped = Event()
+            try:
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    jobs = [
+                        pool.submit(verify_forum_origin, host, self.folders[site], self.prefix,
+                                    revision, files, deadline, stopped)
+                        for host, site, _ in self.targets()
+                    ]
+                    try:
+                        for job in as_completed(jobs):
+                            job.result()
+                    finally:
+                        stopped.set()
+            except Exception as exc:
+                # 将线程和解析错误也交给共享切换器的原有恢复分支。
+                raise RuntimeError("forum origin verification failed") from exc
+            return
         for host, site, _ in self.targets():
             info, mime = origin(host, self.prefix + "current.json")
             if mime != b"application/json" or info != files["current.json"]:

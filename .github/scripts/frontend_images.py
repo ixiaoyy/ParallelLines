@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -104,6 +105,34 @@ def archive_identity(archive: Path, sha: str, image: str = WEB, *, check_config=
         return {"image_config_digest": digest, **identity}
 
 
+def platform_archive(*, seal: bool) -> None:
+    """封存或复核主干混合发布的后端制品；仅允许工作台已接管的 platform 配方。"""
+    sha = revision(os.environ["GITHUB_SHA" if seal else "DEPLOY_SHA"])
+    source = os.environ["GITHUB_RUN_ID" if seal else "SOURCE_RUN_ID"]
+    directory = Path(os.environ["RUNNER_TEMP"]) / "platform-image"
+    archive = directory / "backend.tar.gz"
+    receipt = directory / "backend.json"
+
+    def check_platform(config):
+        """先核对平台接管标签，避免把组合版交给启用独立服务的主机。"""
+        labels = config.get("Labels") or {}
+        if (labels.get("io.parallellines.desk-bridge") != "v1"
+                or labels.get("io.parallellines.catalog-bridge") != "r2-v1"):
+            raise ValueError("platform_archive_bridge_mismatch")
+
+    data = {
+        "revision": sha, "run_id": source, "archive_sha256": checksum(archive),
+        "identity": archive_identity(archive, sha, BACKEND, check_config=check_platform),
+    }
+    if seal:
+        write_json(receipt, data)
+    elif data != json.loads(receipt.read_text(encoding="utf-8")):
+        raise ValueError("platform_archive_identity_mismatch")
+    else:
+        # 接收方仍对实际到达的字节核对该摘要，不能取上传后另外计算的摘要。
+        print(data["archive_sha256"])
+
+
 def receipt_identity(receipt: dict, sha: str, run_id: str, image: str = WEB) -> dict:
     """正常自动链只接受显式 schema 2；旧清单须另走人工确认入口。"""
     if (receipt.get("schema") != 2 or receipt.get("revision") != revision(sha)
@@ -141,12 +170,19 @@ def write_receipt(directory: Path, sha: str, image_id: str, image_revision: str,
         identity["image_config_digest"] + "\n", encoding="ascii")
 
 
-def export_web_images(root: Path, sha: str, run_id: str, *, admin: bool = False, include_forum: bool = True) -> None:
+def export_web_images(root: Path, sha: str, run_id: str, *, admin: bool = False,
+                      include_forum: bool = True, shell: str | None = None) -> None:
     """导出本次实际构建的外壳；后台独立交付。圈子业务包和版本选择不在此处。"""
     revision(sha)
     shells = [WEB, "parallellines-games-web"]
     if include_forum:
         shells.insert(1, "parallellines-forum-web")
+    # 自动构建每个作业只导出自己的双标签归档；手动全栈与后台沿用原入口。
+    if shell is not None:
+        selected = "parallellines-" + shell
+        if admin or selected not in shells:
+            raise ValueError("unexpected_web_shell")
+        shells = [selected]
     for image in ([ADMIN] if admin else shells):
         directory = root / f"{image}-image"
         directory.mkdir(parents=True, exist_ok=True)
@@ -155,7 +191,7 @@ def export_web_images(root: Path, sha: str, run_id: str, *, admin: bool = False,
         # 保留 docker 与 gzip 任一端失败时的退出语义；标签通过固定脚本的位置参数传入。
         tags = [tagged] if admin else [tagged, f"{image}:latest"]
         with archive.open("wb") as stream:
-            subprocess.run(["bash", "-o", "pipefail", "-c", 'docker save "$@" | gzip',
+            subprocess.run(["bash", "-o", "pipefail", "-c", 'docker save "$@" | gzip -1',
                             "export-web", *tags], stdout=stream, check=True, timeout=600)
         if image in (WEB, ADMIN):
             image_id, image_revision = (
@@ -318,14 +354,17 @@ def add_image_options(command, name: str) -> None:
         command.add_argument("--directory", type=Path, required=True)
         command.add_argument("--run-id", required=True)
         if name == "export-web":
-            command.add_argument("--skip-forum-shell", action="store_true")
+            group = command.add_mutually_exclusive_group()
+            group.add_argument("--skip-forum-shell", action="store_true")
+            group.add_argument("--shell", choices=("web", "forum-web", "games-web"))
 
 
 def run_image_command(parser, args) -> None:
     """沿用 deploy_artifacts 的命令、校验及输出，避免主机独立脚本携带镜像处理逻辑。"""
     if args.command in ("export-web", "export-admin"):
         export_web_images(args.directory, args.sha, args.run_id, admin=args.command == "export-admin",
-                          include_forum=args.command == "export-web" and not args.skip_forum_shell)
+                          include_forum=args.command == "export-web" and not args.skip_forum_shell,
+                          shell=args.shell if args.command == "export-web" else None)
     elif args.command == "verify-admin":
         if (args.directory / archive_name(args.sha, ADMIN)).stat().st_size > ADMIN_ARCHIVE_LIMIT:
             parser.error("admin_archive_too_large")

@@ -42,6 +42,17 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+          # 主站、游戏和媒体资源不参与后台构建；共享源码另按 admin/source-lock.json 取回。
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/build-admin/
+            /.github/scripts/plan_admin_release.py
+            /.github/scripts/deploy_artifacts.py
+            /.github/scripts/frontend_images.py
+            /apps/admin/
+            /apps/browser-site/fetch-inputs.sh
+            /apps/browser-site/prepare.mjs
+            /package.json
       - name: Select only management center inputs
         id: plan
         env:
@@ -90,9 +101,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-          filter: blob:none
+          # 发布保留完整提交图用于两次祖先判断；回退和恢复只取受信操作器。
+          fetch-depth: ${{ env.OPERATION == 'publish' && '0' || '1' }}
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/admin_release.py
+            /.github/scripts/plan_admin_release.py
+            /.github/scripts/deploy_artifacts.py
+            /.github/scripts/frontend_images.py
+            /docker-compose.admin.yml
+            /docker-compose.admin-redirects.yml
+            /deploy/nginx/admin.conf
+            /deploy/nginx/admin-frame.map
+            /deploy/nginx/admin-redirects.conf
       - name: Download the exact admin image from this run
         if: env.OPERATION == 'publish'
         uses: actions/download-artifact@v4
@@ -141,10 +163,15 @@ jobs:
           remote=(ssh -T -p "${DEPLOY_PORT:-22}" -i "$work/key" -o BatchMode=yes -o IdentitiesOnly=yes
             -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519
             -o UserKnownHostsFile="$work/hosts" "$DEPLOY_USER@$DEPLOY_HOST")
-          # 只读取后续提交的目录差异；使用本次候选的脚本和回执规则。
-          timeout 120 git fetch --quiet --no-tags --filter=blob:none origin refs/heads/main
+          # 主机登记与主线差异独立只读；两项都必须成功才允许比较前像，仍只执行本次候选的脚本。
           timeout 60 "${remote[@]}" 'sudo -n python3 -B - release-state --admin-only --repo /opt/parallellines' \
-            < .github/scripts/deploy_artifacts.py > "$work/admin"
+            < .github/scripts/deploy_artifacts.py > "$work/admin" &
+          read_state=$!
+          timeout 120 git fetch --quiet --no-tags --filter=blob:none origin refs/heads/main || {
+            wait "$read_state"
+            exit 1
+          }
+          wait "$read_state"
           planner=(python3 -B .github/scripts/plan_admin_release.py --state "$work/admin" --expected "$EXPECTED"
             --target "$DEPLOY_SHA" --latest "$(git rev-parse FETCH_HEAD)")
           plan="$("${planner[@]}")"

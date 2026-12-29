@@ -128,7 +128,7 @@ jobs:
             timeout 110 "${SSH_BASE[@]}" 'sudo -n python3 -B - probe' >/dev/null) & p_probe=$!
           timeout 90 "${SSH_BASE[@]}" 'sudo -n python3 -B - release-state --platform-only --repo /opt/parallellines' \
             < .github/scripts/deploy_artifacts.py > "$RUNNER_TEMP/parallellines-release-state.json" & p_state=$!
-          wait "$p_probe" && wait "$p_state"
+          status=0; wait "$p_probe" || status=$?; wait "$p_state" || status=$?; exit "$status"
       - name: Reconcile the CI target with successfully released components
         id: plan
         if: steps.target.outputs.ready == 'true'
@@ -140,6 +140,11 @@ jobs:
               --release-state "$RUNNER_TEMP/parallellines-release-state.json" --github-output "$GITHUB_OUTPUT"; then
             echo "::error::Release pending. Resolve the reported baseline or missing artifact first. For admin-only recovery see apps/admin/RELEASE.md; a manual full-stack Deploy is a separate operation."
             exit 1
+          fi
+          # 确认来源和基线后再用同一轮 CI 的 platform；旧组合站继续按原配方构建。
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]] &&
+             jq -e '.platform_archive == true' "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" >/dev/null; then
+            echo "platform_archive=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Constrain the first tree handoff to the verified Web release
         if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_run'
@@ -194,10 +199,21 @@ jobs:
               exit 1
             fi
           fi
+      - name: Receive only this run's platform archive
+        id: platform_image
+        if: >-
+          steps.target.outputs.ready == 'true' && steps.plan.outputs.platform_archive == 'true' &&
+          steps.plan.outputs.desk_socket == 'true' && steps.plan.outputs.backend == 'true' && steps.plan.outputs.compose != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: platform-image-${{ env.DEPLOY_SHA }}
+          path: ${{ runner.temp }}/platform-image
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
       - uses: docker/setup-buildx-action@v3
         if: >-
-          steps.target.outputs.ready == 'true' && (github.event_name == 'workflow_dispatch' ||
-          steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
+          steps.target.outputs.ready == 'true' && steps.platform_image.outcome != 'success' &&
+          (github.event_name == 'workflow_dispatch' || steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
       # 手动入口保留原源码构建能力；自动链路缺产物直接失败，绝不悄悄重建。
       - name: Build Web once for an explicit manual deployment
         if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
@@ -302,7 +318,7 @@ jobs:
           [[ "$role" =~ ^(api|worker|both)$ ]]
           printf 'baseline=%s\nrole=%s\n' "$baseline" "$role" >> "$GITHUB_OUTPUT"
       - name: Build the shared API and worker image once on the runner
-        if: steps.target.outputs.ready == 'true' && (steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
+        if: steps.target.outputs.ready == 'true' && steps.platform_image.outcome != 'success' && (steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
         timeout-minutes: 25
         uses: docker/build-push-action@v6
         with:
@@ -318,29 +334,67 @@ jobs:
           tags: parallellines-backend:${{ env.DEPLOY_SHA }}
           cache-from: type=gha,scope=main-backend
           cache-to: type=gha,mode=max,scope=main-backend
-      - name: Transfer the exact backend image before taking the release lock
+      - name: Stage backend and any selected Web archives before taking the release lock
         if: steps.target.outputs.ready == 'true' && (steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
         timeout-minutes: 21
-        env:
+        env: &transfer_env
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-        run: |
+          BACKEND: ${{ steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true' }}
+          PREBUILT: ${{ steps.platform_image.outcome == 'success' }}
+          WEB: ${{ steps.plan.outputs.web_required }}
+          FORUM: ${{ steps.plan.outputs.forum_shell }}
+        run: &transfer_images |
           set -euo pipefail
           key=$(mktemp); known=$(mktemp)
           trap 'rm -f "$key" "$known"' EXIT
-          docker save "parallellines-backend:$DEPLOY_SHA" | gzip -1 > "$RUNNER_TEMP/backend.tar.gz"
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          unset DEPLOY_SSH_KEY
           port=${DEPLOY_PORT:-22}
           ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$known" 2>/dev/null
-          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
-          sha=$(sha256sum "$RUNNER_TEMP/backend.tar.gz" | cut -d' ' -f1)
-          # 流式接收到主机私有临时文件，归档验同后仅加载版本标签，不改运行服务。
-          timeout 1200 ssh -T -p "$port" -i "$key" -o BatchMode=yes -o ConnectTimeout=15 \
-            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known" \
-            "$DEPLOY_USER@$DEPLOY_HOST" "set -eu; a=\$(mktemp); trap 'rm -f \"\$a\"' EXIT; cat > \"\$a\"; \
-            echo '$sha  '\"\$a\" | sha256sum -c -; sudo -n docker load -i \"\$a\"" < "$RUNNER_TEMP/backend.tar.gz"
+          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
+          options=(-i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15
+            -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known")
+          remote="$DEPLOY_USER@$DEPLOY_HOST"
+          # 只传本次归档。先核对全部输入，再并行暂存；任何一路失败都不能换版。
+          if [[ "$BACKEND" == true ]]; then
+            if [[ "$PREBUILT" == true ]]; then
+              archive="$RUNNER_TEMP/platform-image/backend.tar.gz"
+              sha=$(cd .github/scripts && python3 -B -c 'from frontend_images import platform_archive; platform_archive(seal=False)')
+            else
+              archive="$RUNNER_TEMP/backend.tar.gz"
+              docker save "parallellines-backend:$DEPLOY_SHA" | gzip -1 > "$archive"
+              sha=$(sha256sum "$archive" | cut -d' ' -f1)
+            fi
+            [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          fi
+          if [[ "$WEB" == true ]]; then
+            ARTIFACT="$RUNNER_TEMP/parallellines-web-image/parallellines-web-$DEPLOY_SHA"
+            cp "$RUNNER_TEMP/parallellines-web-image/web-image.json" "${ARTIFACT}.image.json"
+            files=("${ARTIFACT}.tar.gz" "${ARTIFACT}.tar.gz.sha256" "${ARTIFACT}.image-id" "${ARTIFACT}.image-config-digest" "${ARTIFACT}.image.json")
+            for site in games-web forum-web; do
+              if [[ "$site" == forum-web && "$FORUM" != true ]]; then continue; fi
+              dir="$RUNNER_TEMP/parallellines-$site-image"
+              base="parallellines-$site-$DEPLOY_SHA.tar.gz"
+              (cd "$dir" && test -s "$base" && sha256sum "$base" | cmp - "$base.sha256")
+              files+=("$dir/$base" "$dir/$base.sha256")
+            done
+          fi
+          pids=()
+          if [[ "$BACKEND" == true ]]; then
+            timeout 1200 ssh -T -p "$port" "${options[@]}" "$remote" "set -eu; a=\$(mktemp); trap 'rm -f \"\$a\"' EXIT; cat > \"\$a\"; \
+              echo '$sha  '\"\$a\" | sha256sum -c -; sudo -n docker load -i \"\$a\"" < "$archive" &
+            pids+=("$!")
+          fi
+          if [[ "$WEB" == true ]]; then
+            timeout 900 scp -P "$port" "${options[@]}" "${files[@]}" "$remote:/tmp/" &
+            pids+=("$!")
+          fi
+          status=0
+          for pid in "${pids[@]}"; do wait "$pid" || status=$?; done
+          exit "$status"
       - name: Deploy selected backend roles
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.backend == 'true' && steps.plan.outputs.compose != 'true'
         uses: appleboy/ssh-action@v1.0.3
@@ -598,13 +652,11 @@ jobs:
                 if [ "$TREE_HANDOFF" = true ]; then
                   sudo -n python3 -B .github/scripts/tree_web_recovery.py switch "$DEPLOY_REVISION" -- $COMPOSE_FILES
                 else
-                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate web
-                  if [ "$FORUM_ENABLED" = true ] && [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
-                    $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate forum-web
-                  fi
-                  if [ "$GAMES_ENABLED" = true ]; then
-                    $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate games-web
-                  fi
+                  # 壳之间没有启动依赖；一起替换，全部成功后只重载一次。
+                  shells=web
+                  if [ "$FORUM_ENABLED" = true ] && [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then shells="$shells forum-web"; fi
+                  if [ "$GAMES_ENABLED" = true ]; then shells="$shells games-web"; fi
+                  $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --force-recreate $shells
                   $COMPOSE $COMPOSE_FILES exec -T nginx nginx -s reload
                 fi
                 PHASE="frontend deploy"
@@ -672,36 +724,11 @@ jobs:
             DEPLOY_WITH_TLS_LOCK
 
       - name: Upload frontend image archive to server
-        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true'
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          python3 .github/scripts/deploy_artifacts.py verify-web --directory "$RUNNER_TEMP/parallellines-web-image" --sha "$DEPLOY_SHA" --run-id "$SOURCE_RUN_ID"
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          PORT="${DEPLOY_PORT:-22}"
-          ssh-keyscan -T 10 -t ed25519 -p "${PORT}" "${DEPLOY_HOST}" > /tmp/deploy-host-key 2>/dev/null
-          test "$(ssh-keygen -lf /tmp/deploy-host-key | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
-          cat /tmp/deploy-host-key >> ~/.ssh/known_hosts
-          ARTIFACT="$RUNNER_TEMP/parallellines-web-image/parallellines-web-$DEPLOY_SHA"
-          cp "$RUNNER_TEMP/parallellines-web-image/web-image.json" "${ARTIFACT}.image.json"
-          SCP_BASE=(timeout 900 scp -P "${PORT}" -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519)
-          scp_pids=""
-          "${SCP_BASE[@]}" "${ARTIFACT}.tar.gz" "${ARTIFACT}.tar.gz.sha256" "${ARTIFACT}.image-id" "${ARTIFACT}.image-config-digest" "${ARTIFACT}.image.json" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/" & scp_pids="$scp_pids $!"
-          FORUM_ARTIFACT="$RUNNER_TEMP/parallellines-forum-web-image/parallellines-forum-web-$DEPLOY_SHA"
-          if [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
-            "${SCP_BASE[@]}" "${FORUM_ARTIFACT}.tar.gz" "${FORUM_ARTIFACT}.tar.gz.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/" & scp_pids="$scp_pids $!"
-          fi
-          GAMES_ARTIFACT="$RUNNER_TEMP/parallellines-games-web-image/parallellines-games-web-$DEPLOY_SHA"
-          if [ -f "${GAMES_ARTIFACT}.tar.gz" ] && [ -f "${GAMES_ARTIFACT}.tar.gz.sha256" ]; then
-            "${SCP_BASE[@]}" "${GAMES_ARTIFACT}.tar.gz" "${GAMES_ARTIFACT}.tar.gz.sha256" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/" & scp_pids="$scp_pids $!"
-          fi
-          for p in $scp_pids; do wait "$p"; done
+        if: >-
+          steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' &&
+          steps.plan.outputs.backend != 'true' && steps.plan.outputs.compose != 'true'
+        env: *transfer_env
+        run: *transfer_images
 
       - name: Deploy full stack (compose)
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.compose == 'true'

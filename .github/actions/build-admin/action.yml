@@ -18,9 +18,25 @@ runs:
         GIT_CONFIG_COUNT: '1'
         GIT_CONFIG_KEY_0: credential.https://github.com.helper
         GIT_CONFIG_VALUE_0: '!gh auth git-credential'
-      run: bash apps/browser-site/fetch-inputs.sh admin
+      run: |
+        set -euo pipefail
+        # 稀疏检出只含当前后台；历史共享文件按锁中的提交和路径统一补齐，不逐个联网取对象。
+        lock=apps/admin/source-lock.json
+        revision=$(jq -er '.revision | select(type == "string")' "$lock")
+        [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+        if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$revision^{commit}" 2>/dev/null; then
+          timeout 60 git fetch --quiet --depth=1 --no-tags --filter=blob:none origin "$revision"
+        fi
+        mapfile -t paths < <(jq -r '.files[] | "apps/" + .' "$lock")
+        (( ${#paths[@]} > 0 && ${#paths[@]} <= 1024 ))
+        ids=$(git --literal-pathspecs ls-tree --format='%(objectmode) %(objectname)' "$revision" -- "${paths[@]}" |
+          awk -v count="${#paths[@]}" '$1 !~ /^100(644|755)$/ {exit 1} {print $2} END {if (NR != count) exit 1}')
+        timeout 60 git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules \
+          --filter=blob:none --stdin origin <<< "$ids"
+        # 保留逐项对象检查，随后的 prepare.mjs 仍按原清单校验路径、类型、数量和字节。
+        GIT_NO_LAZY_FETCH=1 bash apps/browser-site/fetch-inputs.sh admin
     - shell: bash
-      run: pnpm --dir apps/admin install --frozen-lockfile
+      run: pnpm --dir apps/admin install --frozen-lockfile --prefer-offline
     - name: Check management center on pull requests
       if: github.event_name == 'pull_request'
       shell: bash

@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 
 ROOT = Path("/opt/parallellines")
@@ -196,17 +197,22 @@ def desk_role(role, env, mounts, enabled):
     if ({"DESK_DATABASE_URL", "DESK_REDIS_URL"} & env.keys()
             or env.get("WORKSPACE_TRANSPORT", "embedded") != ("socket" if bridge else "embedded")):
         raise ValueError("unsafe_desk_environment")
+    check_control_mounts("desk", mounts, DESK_ROOT / "run", DESK_TARGET, bridge)
+
+
+def check_control_mounts(unit, mounts, source, target, enabled):
+    """工作台与提醒仅各自允许一处只读控制挂载，排除整个私有根及其别名。"""
     count = 0
     for src, dst, kind, readonly in mounts:
         src, dst = Path(src or ""), Path(dst)
-        if not (src == DESK_ROOT or src in DESK_ROOT.parents or DESK_ROOT in src.parents
-                or dst == DESK_TARGET or dst in DESK_TARGET.parents or DESK_TARGET in dst.parents):
+        if not (src in source.parents or source.parent in src.parents
+                or dst == target or dst in target.parents or target in dst.parents):
             continue
-        if not bridge or src != DESK_ROOT / "run" or dst != DESK_TARGET or kind != "bind" or not readonly:
-            raise ValueError("unsafe_desk_mount")
+        if not enabled or src != source or dst != target or kind != "bind" or not readonly:
+            raise ValueError("unsafe_" + unit + "_mount")
         count += 1
-    if count != int(bridge):
-        raise ValueError("desk_mount_count")
+    if count != int(enabled):
+        raise ValueError(unit + "_mount_count")
 
 
 def desk_recipe(services, enabled, image=None):
@@ -266,17 +272,7 @@ def reminders_role(role, env, mounts, enabled, labels):
     if (env.get("WORKSPACE_REMINDER_HANDOFF", "embedded") != ("managed" if managed else "embedded")
             or managed and labels is not None and labels.get(REMINDERS_LABEL) != "v1"):
         raise ValueError("invalid_reminder_worker")
-    count = 0
-    for src, dst, kind, readonly in mounts:
-        src, dst = Path(src or ""), Path(dst)
-        if not (src == REMINDERS_ROOT or src in REMINDERS_ROOT.parents or REMINDERS_ROOT in src.parents
-                or dst == REMINDERS_TARGET or dst in REMINDERS_TARGET.parents or REMINDERS_TARGET in dst.parents):
-            continue
-        if not managed or src != REMINDERS_ROOT / "control" or dst != REMINDERS_TARGET or kind != "bind" or not readonly:
-            raise ValueError("unsafe_reminders_mount")
-        count += 1
-    if count != int(managed):
-        raise ValueError("reminders_mount_count")
+    check_control_mounts("reminders", mounts, REMINDERS_ROOT / "control", REMINDERS_TARGET, managed)
 
 
 def reminders_recipe(services, enabled, image=None):
@@ -582,10 +578,12 @@ def check_backend(live, compose, policy=None, *, target=None):
     desk_recipe(services, DESK_OVERLAY in compose, candidate)
     reminders_recipe(services, REMINDERS_OVERLAY in compose, candidate)
     actual, defaults, issues = {}, {}, []
+    images = {candidate["Id"]: candidate} if candidate else {}
     for name in ("api", "worker"):
-        # 只在进程内取参与比对的字段。不要将 inspect、配置值或差异内容写入输出。
+        # 同一次核对仅按不可变镜像 ID 复用元数据。容器、配置与池仍逐角色独立核实，不输出原值。
         row = json.loads(run("docker", "inspect", live[name]))[0]
-        image = json.loads(run("docker", "image", "inspect", row["Image"]))[0]
+        image = images.get(row["Image"]) or json.loads(run("docker", "image", "inspect", row["Image"]))[0]
+        images[image["Id"]] = image
         check_running_role(name, live[name], row)
         check_catalog_runtime(name, row, enabled=enabled)
         desk_live(name, row, DESK_OVERLAY in compose)
@@ -640,24 +638,23 @@ def inspect_live(candidate=None):
             raise
         failures.append(str(exc))
         state = None
-    for name, container in live.items():
-        # 独立站点只由各自的发布入口检查，主站不读取其健康。
-        if name in {"admin-web", "desk-web"}:
-            continue
-        status = run("docker", "inspect", "--format",
-                     '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}',
-                     container)
-        if status != "running healthy" and not (
-            name not in ops["RELEASE_HEALTHCHECKS"] and status == "running none"
-        ):
+    # 按请求顺序一次读取主站状态，严格匹配数量，独立站点仍由各自入口负责。
+    names = [name for name in live if name not in {"admin-web", "desk-web"}]
+    fmt = "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}"
+    statuses = run("docker", "inspect", "--format", fmt, *(live[k] for k in names)).splitlines() if names else []
+    for name, status in zip(names, statuses, strict=True):
+        if status != "running healthy" and (status != "running none" or name in ops["RELEASE_HEALTHCHECKS"]):
             failures.append(name + "_unhealthy")
-    compose = compose_args()
-    if candidate and OVERLAY not in compose:
-        previous = ops["read_release_state"](ROOT)["backend"]
-        if not previous or previous["containers"].get("worker") != live["worker"]:
-            failures.append("unverified_worker_transition")
-    failures.extend(check_backend(live, compose, candidate and candidate["policy"]))
-    current = migration_status(live["api"])
+    # 基线只查一次迁移状态；与同一批容器的只读配置核对并行，按原顺序处理失败。
+    with ThreadPoolExecutor(max_workers=1) as reader:
+        schema = reader.submit(migration_status, live["api"])
+        compose = compose_args()
+        if candidate and OVERLAY not in compose:
+            previous = ops["read_release_state"](ROOT)["backend"]
+            if not previous or previous["containers"].get("worker") != live["worker"]:
+                failures.append("unverified_worker_transition")
+        failures.extend(check_backend(live, compose, candidate and candidate["policy"]))
+        current = schema.result()
     print(f"database={current}", file=sys.stderr)
     if candidate:
         chain = candidate["chain"]
@@ -772,10 +769,14 @@ def main():
         else:
             live = running_release_containers()
             wait_for_api(live["api"])
-            issues = check_backend(live, compose_args(), target=args.target)
+            # 仅与配置选择并行，先等 Alembic 退出，再逐个导入应用检查连接池。
+            with ThreadPoolExecutor(max_workers=1) as reader:
+                schema = reader.submit(migration_status, live["api"])
+                compose = compose_args()
+            issues = check_backend(live, compose, target=args.target)
             if issues:
                 raise ValueError(",".join(issues))
-            if migration_status(live["api"]) != migration_chain(args.target)[-1]:
+            if schema.result() != migration_chain(args.target)[-1]:
                 raise ValueError("database_head_mismatch")
             current = running_release_containers()
             if any(current.get(role) != live[role] for role in ROLE_POOLS):

@@ -16,6 +16,10 @@ on:
     # 业务实现和接口在首次接管前仍属于组合版，不能整体忽略 community_api/。
     paths-ignore:
       - '.github/workflows/ci.yml'
+      - '.github/workflows/deploy.yml'
+      - '.github/scripts/browser_sites.py'
+      - '.github/scripts/frontend_images.py'
+      - '.github/scripts/release_preflight.py'
       - '.github/workflows/architecture-guards.yml'
       - '.github/workflows/browser-site.yml'
       - 'deploy/desk-api/ci_access.py'
@@ -99,6 +103,7 @@ jobs:
       forum_shell: ${{ steps.plan.outputs.forum_shell }}
       web: ${{ steps.plan.outputs.frontend }}
       compose: ${{ steps.plan.outputs.compose }}
+      platform_archive: ${{ steps.plan.outputs.platform_archive }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -211,6 +216,12 @@ jobs:
                    else . + {catalog_build_only:true} end' "$plan" > "$plan.candidate"
             mv "$plan.candidate" "$plan"
           fi
+          # 混合发布时把平台后端候选与静态外壳同时构建；CI 不推断生产接管状态。
+          if [[ "$GITHUB_EVENT_NAME" == push ]] && jq -e '.scopes.frontend and .scopes.backend and (.scopes.compose | not)' "$plan" >/dev/null; then
+            jq '. + {platform_archive: true}' "$plan" > "$plan.with-backend"
+            mv "$plan.with-backend" "$plan"
+            echo 'platform_archive=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish main-push scope for the matching Deploy run
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
@@ -220,6 +231,50 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           # 同一 run 重跑只替换该 SHA 的交接产物，避免同名不可变产物阻断重试。
+          overwrite: true
+
+  platform-image:
+    needs: changes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.platform_archive == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/api
+            .github/scripts
+      - uses: docker/setup-buildx-action@v3
+      - name: Prepare the platform image alongside Web
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/api
+          target: platform
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            io.parallellines.catalog-bridge=r2-v1
+            io.parallellines.desk-bridge=v1
+          tags: parallellines-backend:${{ github.sha }}
+          cache-from: type=gha,scope=main-backend
+          cache-to: type=gha,mode=max,scope=main-backend
+      - name: Bind the platform archive to this push
+        working-directory: .github/scripts
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/platform-image"
+          docker save "parallellines-backend:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/platform-image/backend.tar.gz"
+          python3 -B -c 'from frontend_images import platform_archive; platform_archive(seal=True)'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: platform-image-${{ github.sha }}
+          path: ${{ runner.temp }}/platform-image/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
           overwrite: true
 
   pipeline:
@@ -334,7 +389,7 @@ jobs:
           pnpm run test
 
   frontend:
-    name: ${{ github.event_name == 'pull_request' && 'Frontend lint typecheck build' || 'Build frontend images' }}
+    name: ${{ github.event_name == 'pull_request' && 'Frontend lint typecheck build' || format('Build {0} image', matrix.shell) }}
     runs-on: ubuntu-latest
     needs: changes
     # PR 仅静态检查与构建；main 只在发布需要镜像时构建。
@@ -343,8 +398,21 @@ jobs:
       (github.event_name == 'push' && needs.changes.outputs.web == 'true') ||
       (github.event_name == 'pull_request' &&
        (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.workflow == 'true'))
+    # PR 只用一个运行器做静态检查和编译。主干并行交付独立外壳，不需要圈子时不排它的作业。
+    strategy:
+      matrix:
+        shell: ${{ fromJSON(github.event_name == 'pull_request' && '["review"]' || needs.changes.outputs.forum_shell == 'true' && '["web","games-web","forum-web"]' || '["web","games-web"]') }}
     steps:
+      # PR 类型解析仍需要跨应用引用；生产外壳仅使用 Web 工作区、根锁和制品脚本。
       - uses: actions/checkout@v4
+        if: matrix.shell == 'review'
+      - uses: actions/checkout@v4
+        if: matrix.shell != 'review'
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web
+            .github/scripts
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.1
@@ -353,7 +421,7 @@ jobs:
           node-version: "22"
           cache: pnpm
       - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
       # 类型检查包含跨项目会话引用，需从独立工作区解析依赖。
       - name: Install Desk dependencies for type resolution
         if: github.event_name == 'pull_request'
@@ -368,6 +436,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: pnpm --dir apps/web typecheck
       - name: Build
+        if: matrix.shell == 'review' || matrix.shell == 'web'
         env:
           VITE_API_BASE_URL: /api/v1
           VITE_STATIC_ASSET_BASE_URL: https://img.pingxingxian.space/static/web
@@ -377,7 +446,7 @@ jobs:
         run: pnpm --dir apps/web build
       # 这里只构建共用登录与 SEO 外壳，圈子页面来自独立的 forum-site。
       - name: Build forum HTTP shell
-        if: needs.changes.outputs.forum_shell == 'true'
+        if: matrix.shell == 'forum-web' || (matrix.shell == 'review' && needs.changes.outputs.forum_shell == 'true')
         env:
           VITE_API_BASE_URL: /api/v1
           VITE_STATIC_ASSET_BASE_URL: https://img.pingxingxian.space/static/web
@@ -386,6 +455,7 @@ jobs:
           VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
         run: pnpm --dir apps/web run build:forum
       - name: Build games
+        if: matrix.shell == 'review' || matrix.shell == 'games-web'
         env:
           VITE_API_BASE_URL: /api/v1
           VITE_STATIC_ASSET_BASE_URL: https://img.pingxingxian.space/static/web
@@ -396,17 +466,23 @@ jobs:
         run: pnpm --dir apps/web run build:games
       # 只有本仓 main push 交付镜像；PR 仅运行检查，不进入生产产物链。
       - name: Prepare Web runtime context
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SITE: ${{ matrix.shell }}
         run: |
-          python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-web-context"
-          if [ "${{ needs.changes.outputs.forum_shell }}" = true ]; then
-            python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist-forum --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-forum-web-context"
-          fi
-          python3 .github/scripts/deploy_artifacts.py context --dist apps/web/dist-games --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-games-web-context"
+          set -euo pipefail
+          case "$SITE" in
+            web) dist=dist ;;
+            forum-web) dist=dist-forum ;;
+            games-web) dist=dist-games ;;
+            *) exit 1 ;;
+          esac
+          python3 .github/scripts/deploy_artifacts.py context --dist "apps/web/$dist" \
+            --nginx apps/web/nginx.conf --output "$RUNNER_TEMP/parallellines-$SITE-context"
       - uses: docker/setup-buildx-action@v3
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       - name: Package the dist without another Vite build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shell == 'web'
         uses: docker/build-push-action@v6
         with:
           context: ${{ runner.temp }}/parallellines-web-context
@@ -419,7 +495,7 @@ jobs:
           cache-from: type=gha,scope=web-runtime
           cache-to: type=gha,mode=max,scope=web-runtime
       - name: Package the Forum Web dist without another Vite build
-        if: needs.changes.outputs.forum_shell == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shell == 'forum-web'
         uses: docker/build-push-action@v6
         with:
           context: ${{ runner.temp }}/parallellines-forum-web-context
@@ -432,7 +508,7 @@ jobs:
           cache-from: type=gha,scope=forum-web-runtime
           cache-to: type=gha,mode=max,scope=forum-web-runtime
       - name: Package the Games Web dist without another Vite build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shell == 'games-web'
         uses: docker/build-push-action@v6
         with:
           context: ${{ runner.temp }}/parallellines-games-web-context
@@ -445,13 +521,14 @@ jobs:
           cache-from: type=gha,scope=games-web-runtime
           cache-to: type=gha,mode=max,scope=games-web-runtime
       - name: Export commit-bound Web image and receipt
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SITE: ${{ matrix.shell }}
         run: |
-          args=()
-          if [ "${{ needs.changes.outputs.forum_shell }}" = false ]; then args+=(--skip-forum-shell); fi
-          python3 .github/scripts/deploy_artifacts.py export-web --directory "$RUNNER_TEMP" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" "${args[@]}"
+          python3 .github/scripts/deploy_artifacts.py export-web --directory "$RUNNER_TEMP" \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --shell "$SITE"
       - name: Publish the Web image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shell == 'web'
         uses: actions/upload-artifact@v4
         with:
           name: parallellines-web-${{ github.sha }}
@@ -461,7 +538,7 @@ jobs:
           compression-level: 0
           overwrite: true
       - name: Publish the Forum Web image
-        if: needs.changes.outputs.forum_shell == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shell == 'forum-web'
         uses: actions/upload-artifact@v4
         with:
           name: parallellines-forum-web-${{ github.sha }}
@@ -471,7 +548,7 @@ jobs:
           compression-level: 0
           overwrite: true
       - name: Publish the Games Web image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.compose == 'true')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shell == 'games-web'
         uses: actions/upload-artifact@v4
         with:
           name: parallellines-games-web-${{ github.sha }}
