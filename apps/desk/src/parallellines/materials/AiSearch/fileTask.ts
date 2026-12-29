@@ -116,7 +116,7 @@ const labels = {
   productPhotos: { button: '查看商品图方案', label: '商品图整理方案', link: '打开工具箱选商品图' },
   cutout: { button: '查看抠图方案', label: '图片抠图方案', link: '打开工具箱选图片' },
   resize: { button: '查看尺寸方案', label: '图片尺寸方案', link: '打开工具箱选图片' },
-  image: { button: '查看压缩方案', label: '图片压缩方案', link: '打开工具箱选图' },
+  image: { button: '处理文件', label: '图片压缩要求', link: '打开文件处理中心' },
   pdf: { button: '查看 PDF 方案', label: 'PDF 处理方案', link: '打开工具箱选文件' },
   sheet: { button: '查看表格方案', label: '表格处理方案', link: '打开工具箱选文件' },
   sheetReconcile: { button: '查看数据核对方案', label: '数据核对方案', link: '打开文件处理中心' },

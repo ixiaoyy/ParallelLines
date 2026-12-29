@@ -1,4 +1,4 @@
-import { toolboxUrl } from '../../shortcutCatalog'
+import { fileCenterUrl } from '../../shortcutCatalog'
 
 /** 月报只传任务类型。指标、原表和分析摘要都不放进工作台跳转地址。 */
 export function parseMonthlyTask(input: string) {
@@ -17,7 +17,7 @@ export function parseMonthlyTask(input: string) {
     return { tool: 'monthly', title, kind: 'clarify',
       message: '本机支持按月汇总同一单位的金额，按相邻月份的下降金额排序。请在工具箱核对数据列，不要在指令里粘贴明细。' } as const
   }
-  const url = new URL('office/excel-merge', toolboxUrl)
+  const url = new URL(fileCenterUrl)
   url.hash = 'desk-monthly-v1'
   return { tool: 'monthly', title, kind: 'ready', href: url.href,
     detail: '按自然月汇总，比较相邻月份的金额，列出降额最大的商品或分组。' } as const

@@ -6,7 +6,7 @@ const { chromium } = requireBrowser(process.env.DESK_BROWSER_MODULE || '@playwri
 const origin = new URL(process.env.DESK_SMOKE_URL || 'http://127.0.0.1:15447').origin
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
 const requestPath = '/?pin-tool=excel-merge&original=keep#section'
-const toolUrl = 'https://tools.pingxingxian.space/office/excel-merge'
+const toolUrl = 'https://tools.pingxingxian.space/?view=files'
 const browser = await chromium.launch({ executablePath: process.env.DESK_BROWSER_EXE, headless: true, args: ['--no-sandbox'] })
 try {
   for (const width of [1360, 390]) {
@@ -24,7 +24,7 @@ try {
       return route.continue()
     })
     const dialog = page.getByRole('dialog', { name: '固定到工作台' })
-    const tile = page.locator('.material-bookmark .item[title="Excel 按表头合并"]')
+    const tile = page.locator('.material-bookmark .item[title="文件处理中心"]')
     await page.goto(origin + requestPath)
     await dialog.waitFor()
     assert.equal(page.url(), origin + '/?original=keep#section')
@@ -39,7 +39,7 @@ try {
     assert.equal(await dialog.count(), 0)
     assert.equal(await tile.count(), 0)
 
-    await page.goto(origin + requestPath)
+    await page.goto(origin + requestPath.replace('excel-merge','file-center'))
     await dialog.getByRole('button', { name: '添加到书签' }).click()
     await dialog.waitFor({ state: 'hidden' })
     await tile.waitFor()
@@ -67,10 +67,13 @@ try {
     await page.getByRole('button', { name: '快捷库' }).click()
     const catalog = page.getByRole('dialog', { name: '添加快捷入口' })
     await catalog.getByRole('searchbox').fill('压缩图片')
-    await catalog.getByRole('button', { name: '固定图片压缩' }).click()
-    assert.ok(await catalog.getByRole('button', { name: '图片压缩已添加' }).isDisabled())
+    assert.ok(await catalog.getByRole('button', { name: '文件处理中心已添加' }).isDisabled())
+    assert.equal(await catalog.getByRole('button',{name:'固定图片压缩'}).count(),0)
+    await catalog.getByRole('searchbox').fill('二维码生成')
+    await catalog.getByRole('button', { name: '固定二维码生成' }).click()
+    assert.ok(await catalog.getByRole('button',{ name:'二维码生成已添加' }).isDisabled())
     await catalog.getByRole('button', { name: '关闭快捷库' }).click()
-    await page.locator('.material-bookmark .item[title="图片压缩"]').waitFor()
+    await page.locator('.material-bookmark .item[title="二维码生成"]').waitFor()
     assert.equal(external, 0)
 
     await page.evaluate(() => {

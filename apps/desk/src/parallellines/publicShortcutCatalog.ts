@@ -1,6 +1,6 @@
 import { shallowReactive } from 'vue'
 import { getApiBase } from './cloudSync'
-import { gameShortcuts, shortcutUrl, toolboxUrl, type ShortcutEntry } from './shortcutCatalog'
+import { gameShortcuts, fileCenterUrl, shortcutUrl, toolboxUrl, type ShortcutEntry } from './shortcutCatalog'
 
 type CatalogSource = {
   entries: ShortcutEntry[]
@@ -46,6 +46,8 @@ function parseToolIndex(payload: unknown): ShortcutEntry[] {
       : rawUrl)
     if (!url) throw new Error('Invalid toolbox search URL')
     const metadata = tool as Record<string, unknown>
+    // 旧索引中的压缩页只作为检索依据，不能重新成为独立入口或擅自推断在线属性。
+    const legacyImage = url === toolboxUrl+'image-generic/compress'
     const values = (key: string, allowed: readonly string[]) => {
       const value = metadata[key]
       return Array.isArray(value) && value.length > 0 &&
@@ -53,11 +55,13 @@ function parseToolIndex(payload: unknown): ShortcutEntry[] {
         ? value as string[] : undefined
     }
     return {
-      title: tool.title.trim(), url, keywords: tool.keywords.join(' '),
+      title: legacyImage ? '文件处理中心' : tool.title.trim(), url:legacyImage ? fileCenterUrl : url,
+      keywords:tool.keywords.join(' '), ...(legacyImage ? {aliases:[tool.title.trim(),'压缩图片']} : {}),
       desc: '', icon: '工', color: '#1d4ed8', category: 'tools',
       // v1 原字段仍可单独使用；旧产物或未知枚举不会被默认当成可用条件。
       catalogFacts: {
-        description: typeof metadata.description === 'string' ? metadata.description.trim() : undefined,
+        description: legacyImage ? [tool.title,typeof metadata.description==='string' ? metadata.description : ''].join(' ').trim()
+          : typeof metadata.description === 'string' ? metadata.description.trim() : undefined,
         formats: values('formats', ['online', 'desktop', 'extension']),
         platforms: values('platforms', ['windows', 'macos', 'linux', 'chrome', 'edge', 'firefox', 'safari']),
         pricing: typeof metadata.pricing === 'string' && ['free', 'freemium', 'paid'].includes(metadata.pricing) ? metadata.pricing : undefined,

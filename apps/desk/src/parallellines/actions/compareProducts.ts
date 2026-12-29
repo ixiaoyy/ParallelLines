@@ -1,7 +1,7 @@
 import type { Finding, Section, WorkProduct } from './actionPlan'
 
 type Difference = { added: string[]; removed: string[]; changed: string[] }
-const sources = { games: '游戏目录', tools: '工具目录', bookmarks: '我的书签', material: '补充材料' }
+const sources = { games: '游戏目录', tools: '工具目录', bookmarks: '我的书签', material: '补充材料', result:'文件成品' }
 
 /** 按从强到弱的对应关系配对；同键的每次出现只用一次，逆序入栈以保留原有先后。 */
 function match<T>(before: T[], after: T[], exact: (item: T) => string, ...keys: ((item: T) => string | undefined)[]) {
@@ -90,7 +90,7 @@ function compareItems(name: string, before: Finding[], after: Finding[], diff: D
 /** 对照两个已执行的成品，不把执行日志、人工改过的待办或保存回执当作计划变化。 */
 export function compareProducts(previous: WorkProduct, current: WorkProduct): Difference {
   const diff: Difference = { added: [], removed: [], changed: [] }
-  const formats = { list: '清单', word: 'Word' }
+  const formats = { list: '清单', word: 'Word', pdf:'PDF' }
   if (previous.title !== current.title) diff.changed.push(`标题从「${previous.title}」改为「${current.title}」`)
   if (previous.format !== current.format) diff.changed.push(`导出格式从 ${formats[previous.format]} 改为 ${formats[current.format]}`)
 

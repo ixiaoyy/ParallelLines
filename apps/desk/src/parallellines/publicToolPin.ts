@@ -1,13 +1,10 @@
 type PublicTool = Readonly<{ title: string; url: string; icon: string; color: string }>
 
-const publicTools = new Map<string, PublicTool>([
-  ['excel-merge', Object.freeze({
-    title: 'Excel 按表头合并',
-    url: 'https://tools.pingxingxian.space/office/excel-merge',
-    icon: '表',
-    color: '#15803d',
-  })],
-])
+// 旧分享地址仍可请求固定，但固定对象始终是同一个文件中心。忽略链接里自带的标题和地址。
+export const center = Object.freeze({
+  title:'文件处理中心', url:'https://tools.pingxingxian.space/?view=files', icon:'文', color:'#2763e9',
+})
+const publicTools = new Map<string, PublicTool>([['excel-merge',center],['file-center',center]])
 
 /** Return null when not on a pin-tool landing; invalid requests still consume their pin parameters. */
 export function resolvePublicToolPin(location: URL): { request: PublicTool | null; address: string } | null {
@@ -44,8 +41,13 @@ function isAlreadyPinned(widget: ComponentOptions, request: PublicTool) {
       try {
         const actual = new URL(node.url)
         const expected = new URL(request.url)
-        if (actual.origin === expected.origin && actual.pathname.replace(/\/$/, '') === expected.pathname &&
-            !actual.username && !actual.password) return true
+        if (actual.origin !== expected.origin || actual.username || actual.password) continue
+        // 工具箱首页、目录等视图共享根路径，只按路径会误判。旧固定项不改写存储。
+        const path = actual.pathname.replace(/\/$/, '') || '/'
+        if (request.url === center.url) {
+          if (['/office/excel-merge','/image-generic/compress','/office/sheet-reconcile','/pdf/merge-pdf','/pdf/split-pdf'].includes(path) ||
+              path === '/' && actual.searchParams.get('view') === 'files') return true
+        } else if (path === expected.pathname) return true
       } catch { /* Ignore existing malformed links. */ }
     }
   }

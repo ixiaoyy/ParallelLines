@@ -15,7 +15,7 @@
     <p v-if="!owner" role="status">当前账号未确认，暂不打开私人工具。</p>
     <template v-else>
       <p>{{ owner === 'guest' ? '访客' : '当前账号' }} · 本机保存。每次重跑都重新选文件，先预览，再手动导出。</p>
-      <p v-if="!items.length && !invalid">还没有保存的表格规则。到工具箱完成一次表格合并或清洗并导出后，再点「保存为我的工具」。</p>
+      <p v-if="!items.length && !invalid">还没有保存的表格规则。完成表格合并后，可在工作台对话里说「保存规则为」并写上名称，或在文件处理中心保存。</p>
       <p v-if="invalid" role="status">有 {{ invalid }} 条规则当前版本无法读取，未打开或删除它们。</p>
       <ol v-if="items.length" class="recipes">
         <li v-for="tool in items" :key="tool.id">
@@ -35,7 +35,6 @@
           </div>
         </li>
       </ol>
-      <a href="https://tools.pingxingxian.space/office/excel-merge" target="_blank" rel="noopener noreferrer">打开 Excel 合并与清洗 ↗</a>
     </template>
     <p v-if="message" role="status">{{ message }}</p>
   </dialog>

@@ -1,4 +1,4 @@
-import { toolboxUrl } from '../../shortcutCatalog'
+import { fileCenterUrl } from '../../shortcutCatalog'
 
 const fields = new Map([
   ['手机号', 'phone'], ['手机号码', 'mobile'], ['邮箱', 'email'], ['编号', 'id'],
@@ -33,6 +33,8 @@ function commandBody(original: string) {
 export function parseSheetTask(input: string) {
   const original = input.normalize('NFKC').toLowerCase().trim()
   const text = original.replace(/\s+/g, '')
+  // JSON 输入和明确保留原行的要求走通用文件对话，不弹出旧去重说明。
+  if (/json|(?:不需要|不要|不用|无需|别|不)去重|保留(?:所有|全部)?重复/.test(text)) return null
   if (!/excel|xlsx|csv|表格|数据表|[张份个]表/.test(text) ||
       !/合并|合成一张表|合[在到]一起|拼在一起|清洗|去重|重复|首尾空格/.test(text) ||
       /[?？]|如何|怎么|教程|工具|函数|公式|推荐|能否|为什么/.test(text) ||
@@ -69,10 +71,10 @@ export function parseSheetTask(input: string) {
   }
   if (!hasSource || (!cleaning && !trim && column === undefined)) return clarify
   const key = column === undefined ? 'none' : fields.get(column) ?? 'manual'
-  const url = new URL('office/excel-merge', toolboxUrl)
+  const url = new URL(fileCenterUrl)
   url.hash = 'desk-sheet-v1?' + new URLSearchParams({ key, trim: trim ? '1' : '0' })
   const detail = key === 'none' ? '按表头对齐，不自动去重' :
-    key === 'manual' ? '在工具箱选择一列去重' : '按「' + column + '」去重'
+    key === 'manual' ? '在文件对话里说明按哪一列去重' : '按「' + column + '」去重'
   return { tool: 'sheet', kind: 'ready', title, href: url.href,
     detail: detail + (trim ? '，去掉文本首尾空格。' : '。') } as const
 }

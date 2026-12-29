@@ -31,11 +31,11 @@ export function useConversationEntry(
     const files = Array.from(event.dataTransfer?.files ?? [])
     if (files.length && start(files, false)) event.preventDefault()
   }
-  /** 已附截图的纯转换不经过付费视觉问答。其余截图继续保留识别、转文档等原入口。 */
+  /** 已附图片的明确尺寸、压缩或转换要求不经过付费视觉问答。其余截图继续保留识别、转文档等原入口。 */
   function directFile() {
     const { image, text } = read()
     const expected = expectsFiles(text)
-    return !!expected && (!image || expected === 'pdf') && start(image ? [image] : [], true)
+    return !!expected && (!image || expected === 'pdf' || expected === 'images') && start(image ? [image] : [], true)
   }
   return { conversation, attach, drop, directFile, ask: () => start([], true) }
 }

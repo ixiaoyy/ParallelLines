@@ -12,13 +12,21 @@
       <div v-for="(turn,i) in turns" :key="i" :class="turn.mine ? 'mine' : 'reply'">
         <ChatFiles v-if="turn.files?.length" :files="turn.files" />
         <p v-if="turn.text">{{ turn.text }}</p>
-        <ActionResult v-if="turn.product" :product="turn.product" :owner="owner" />
-        <details v-if="turn.details?.length" class="evidence" :open="!!turn.attachment && turn.details.length <= 4">
+        <FileScope v-if="turn.scope" :context="turn.scope" />
+        <ActionResult v-if="turn.product" :product="turn.product" :failed="turn.wordFailed" />
+        <PhotoProof v-if="turn.attachment?.photos" :photos="turn.attachment.photos" :owned="owned" />
+        <details v-if="turn.details?.length" class="evidence" :open="turn.pendingMerge || (!turn.product && !!turn.attachment && !turn.attachment.photos && turn.details.length <= 4)">
           <summary>{{ turn.product ? '与上次对照' : '查看明细' }}</summary>
           <p v-for="(row,j) in turn.details.slice(0, limits[i] || 20)" :key="j">{{ row }}</p>
           <button v-if="turn.details.length > (limits[i] || 20)" type="button" @click="limits[i] = (limits[i] || 20) + 20">显示更多</button>
         </details>
         <ChatDownload v-if="turn.attachment" :file="turn.attachment" @click="allowDownload" />
+        <button v-if="turn.transferable && turn.attachment" type="button" class="continue-file"
+          :disabled="busy" :aria-label="'在文件处理中心继续第 '+turn.attachment.version+' 版'"
+          title="带入本批原件、要求和这版之前的关联成品" @click="openCenter(turn.attachment)">
+          在文件处理中心继续
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
+        </button>
       </div>
       <div v-if="busy" class="thinking" role="status" aria-label="正在处理"><i></i><i></i><i></i></div>
     </div>
@@ -50,6 +58,8 @@
 
 <script setup lang="ts">
 import { nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import PhotoProof from './PhotoProof.vue'
+import FileScope from './FileScope.vue'
 import ActionResult from './ActionResult.vue'
 import ChatFiles from './ChatFiles.vue'
 import ChatDownload from './ChatDownload.vue'
@@ -60,7 +70,7 @@ const props = defineProps<{ owner: string; initial: string; files: File[]; send:
 const emit = defineEmits<{ (event: 'close'): void }>()
 const dialog = ref<HTMLDialogElement>(), body = ref<HTMLElement>(), editor = ref<HTMLTextAreaElement>()
 const draft = ref(props.initial), uploads = shallowRef(props.files), limits = ref<Record<number, number>>({})
-const { turns, busy, send, stop, dispose, owned, held, reviewed, saving } = useConversation(props.owner, dismiss)
+const { turns, busy, send, stop, dispose, owned, openCenter, held, reviewed, saving } = useConversation(props.owner, dismiss)
 
 function dismiss() {
   dialog.value?.close()

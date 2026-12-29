@@ -48,10 +48,9 @@ const resumeShortcuts: ShortcutEntry[] = import.meta.env?.VITE_RESUME_ENTRY_ENAB
 
 export const toolShortcuts: ShortcutEntry[] = [
   ...resumeShortcuts,
-  { title: '文件处理中心', desc: '合并 PDF、拆分选页，核对 Excel 和 CSV 的差异', url: fileCenterUrl, icon: '文', color: '#2763e9',
-    category: 'tools', aliases: ['数据核对', '两表数据核对', '两表比对', '对账', '合并 PDF', '拆分 PDF', 'PDF 合并', 'PDF 拆分', '合并PDF', '拆分PDF', 'PDF合并', 'PDF拆分', 'PDF'],
-    keywords: '拼接 分页 选页 文件 merge split pdf Excel CSV reconcile' },
-  { title: '图片压缩', desc: '减小图片文件体积', url: toolboxUrl + 'image-generic/compress', icon: '图', color: '#1d4ed8', category: 'tools', aliases: ['压缩图片', '压图', '照片压缩'], keywords: '照片 缩图 JPG PNG WebP compress' },
+  { title: '文件处理中心', desc: '压缩图片、调整尺寸和格式；合并 PDF、拆分选页；合并 Excel 和 CSV，核对差异并生成月报', url: fileCenterUrl, icon: '文', color: '#2763e9',
+    category: 'tools', aliases: ['图片压缩','压缩图片','照片压缩','压图','按表头合并', 'Excel 按表头合并', '合并 Excel', 'Excel合并', '多表合并', '合并 CSV', '表格清洗', '数据核对', '两表数据核对', '两表比对', '对账', '合并 PDF', '拆分 PDF', 'PDF 合并', 'PDF 拆分', '合并PDF', '拆分PDF', 'PDF合并', 'PDF拆分', 'PDF'],
+    keywords: '拼接 分页 选页 文件 merge split pdf 照片 缩图 JPG PNG WebP compress Excel CSV xlsx 合并表格 去重 月报 reconcile' },
   { title: 'JSON 格式化', desc: '整理缩进，让 JSON 更易读', url: toolboxUrl + 'json/prettify', icon: '{}', color: '#6d28d9', category: 'tools', keywords: '美化 排版 formatter prettify' },
   { title: '二维码生成', desc: '把文字或链接生成二维码', url: toolboxUrl + 'image-generic/qr-code', icon: '码', color: '#0e7490', category: 'tools', keywords: 'QR 扫码' },
   { title: 'Excel 公式速查', desc: '常用函数公式教程与在线演示', url: mainSite + '/tools/excel-formulas', icon: '表', color: '#15803d', category: 'tools', keywords: '表格 函数' },

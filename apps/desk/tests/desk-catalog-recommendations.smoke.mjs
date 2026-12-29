@@ -10,7 +10,8 @@ const desk = resolve(process.env.DESK_RECOMMEND_DESK)
 const toolRoot = resolve(process.env.DESK_RECOMMEND_TOOLS)
 const evidence = process.env.DESK_RECOMMEND_EVIDENCE
 const index = JSON.parse(await readFile(join(toolRoot,'search-index.json'),'utf8'))
-const compress = index.tools.find(entry => entry.url === '/image-generic/compress')
+const compress = index.tools.find(entry => entry.url === '/?view=files')
+assert.equal(index.tools.some(entry=>entry.url==='/image-generic/compress'),false)
 assert.equal(index.version, 1)
 assert.ok(compress && compress.description.includes('压缩'))
 assert.deepEqual(compress.formats, ['online'])
@@ -50,7 +51,7 @@ try {
       assert.equal(req.method(),'GET')
       assert.equal(req.headers()['authorization'],undefined)
       if (failIndex) return route.fulfill({headers,status:503,json:{}})
-      const json = legacy ? {version:1,tools:index.tools.map(({title,url,keywords})=>({title,url,keywords}))} : index
+      const json = legacy ? {version:1,tools:[...index.tools.map(({title,url,keywords})=>({title,url,keywords})),{title:'图片压缩',url:'/image-generic/compress',keywords:['压缩图片']}]} : index
       return route.fulfill({headers,json})
     }
     if (url.origin === devOrigin && url.pathname === '/api/v1/catalog') {
@@ -94,16 +95,21 @@ try {
   assert.match(await merged.innerText(),/依据：.*pdf.*合并|依据：.*合并.*pdf/i)
   assert.equal(calls.tools,2)
   assert.equal(calls.games,initialGames+1)
-  // 同一中心的描述包含多个用途，不能从不同分句拼出尚未迁移的 Excel 合并。
+  // 合并与核对各有明确的目录依据，只能推荐同一个中心。
   await find('找个核对 Excel 的工具')
   const center = panel.getByRole('link').filter({hasText:'文件处理中心'})
   assert.equal(await center.first().getAttribute('href'), toolsHost+'/?view=files')
   await find('找个合并 Excel 的工具')
-  await panel.getByRole('link').filter({hasText:'按表头合并'}).first().waitFor()
-  assert.equal(await center.count(), 0)
+  await center.first().waitFor()
+  assert.equal(await center.count(), 1)
+  assert.equal(await center.first().getAttribute('href'), toolsHost+'/?view=files')
+  assert.match(await center.first().innerText(), /依据：.*合并.*Excel/i)
+  assert.equal(await panel.locator('a[href*="/office/excel-merge"]').count(),0)
   await find('找个能把照片变小的在线工具')
-  const compressed=panel.getByRole('link').filter({hasText:/图片压缩/}).first()
+  const compressed=center.first()
   await compressed.waitFor()
+  assert.equal(await compressed.getAttribute('href'),toolsHost+'/?view=files')
+  assert.match(await compressed.innerText(),/依据：.*压缩/)
   assert.match(await compressed.innerText(),/目录标注为在线工具/)
   assert.equal(await panel.getByText('将图像转换为 WebP',{exact:true}).count(),0)
   if(evidence) await page.screenshot({path:join(evidence,'catalog-tool-matches.png')})
@@ -162,7 +168,7 @@ try {
   // Legacy exact-name search must still display and focus its established entry.
   await input.fill('图片压缩')
   const entry=card.getByRole('list',{name:'入口搜索结果'}).getByRole('link').first()
-  assert.equal(await entry.getAttribute('href'),toolsHost+'/image-generic/compress')
+  assert.equal(await entry.getAttribute('href'),toolsHost+'/?view=files')
   await input.press('Enter')
   assert.ok(await entry.evaluate(element=>document.activeElement===element))
   assert.equal(calls.games,afterNarrowLoad.games)
@@ -173,7 +179,7 @@ try {
   await page.reload()
   await find('找个在线图片压缩工具')
   await panel.getByRole('heading',{name:'相关入口 · 有条件未核实'}).waitFor()
-  assert.match(await panel.getByRole('link').filter({hasText:'图片压缩'}).first().innerText(),/未核实：网页使用/)
+  assert.match(await center.first().innerText(),/未核实：网页使用/)
   assert.equal(calls.ai,0)
   assert.deepEqual(requests.filter(([method])=>method==='POST').filter(([, ,path])=>!/\/(?:unified\/bootstrap|weather-city)$/.test(path)),[])
   assert.deepEqual(errors,[])

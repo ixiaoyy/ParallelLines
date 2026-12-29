@@ -9,16 +9,21 @@ const { buildSync } = createRequire(createRequire(import.meta.url).resolve('vite
 const src = fileURLToPath(new URL('../src/', import.meta.url))
 const { outputFiles } = buildSync({
   stdin: { resolveDir: src, contents: [
-    "export { executePlan, planningPrompt } from './parallellines/actions/actionPlan'",
+    "export { pdfContinuation, refersToWord } from './parallellines/actions/wordProduct'",
+    "export { executePlan, planningPrompt, conversationDecision } from './parallellines/actions/actionPlan'",
     "export { reapply, previousSteps } from './parallellines/actions/taskRevision'",
     "export { compareProducts } from './parallellines/actions/compareProducts'",
+    "export { parseImageCompressionTask } from './parallellines/materials/AiSearch/imageCompressionTask'",
+    "export { parseImageResizeTask } from './parallellines/materials/AiSearch/imageResizeTask'",
     "export { expectsFiles, continuesPdf } from './parallellines/actions/fileIntent'",
-    "export { fileDecision, filePrompt } from './parallellines/actions/fileInterpretation'",
+    "export { nextBatch, repeatsTask } from './parallellines/actions/resultReplay'",
+    "export { readResultPlan } from './parallellines/actions/resultPlan'",
+    "export { fileDecision, filePrompt, materialPrompt } from './parallellines/actions/fileInterpretation'",
     "export { toolShortcuts } from './parallellines/shortcutCatalog'",
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt } = await import(
+const { parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt, materialPrompt, readResultPlan, nextBatch, repeatsTask, pdfContinuation, refersToWord, conversationDecision } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -30,7 +35,7 @@ const plan = (steps, options = {}) => JSON.stringify({
 })
 
 test('工具目录先排除已收藏链接，再按域名去重、排序和限量；不受推荐卡四条上限影响', () => {
-  const tools = ['文件处理中心', '图片压缩', 'JSON 格式化', '二维码生成', 'Excel 公式速查']
+  const tools = ['文件处理中心', 'JSON 格式化', '二维码生成', '拼豆图纸工具', 'Excel 公式速查']
     .map(name => toolShortcuts.find(tool => tool.title === name))
   const bookmarks = mock.fn(() => [{ title: '私人别名', url: tools[0].url }])
   const access = { ...available, bookmarks: true }
@@ -43,8 +48,8 @@ test('工具目录先排除已收藏链接，再按域名去重、排序和限�
   ], { sections: [['各站一项', 4], ['第一项', 6]] }), access, { ...inputs, tools, bookmarks })
   assert.equal(bookmarks.mock.callCount(), 1)
   assert.deepEqual(product.trace.map(step => step.count), [5, 1, 4, 2, 2, 1])
-  assert.deepEqual(product.sections[0].items.map(item => item.url), [tools[1].url, tools[4].url])
-  assert.deepEqual(product.sections[1].items.map(item => item.url), [tools[4].url])
+  assert.deepEqual(product.sections[0].items.map(item => item.url), [tools[1].url, tools[3].url])
+  assert.deepEqual(product.sections[1].items.map(item => item.url), [tools[3].url])
 })
 
 test('同一份材料分节摘录，保留多行依据；仅将指定步骤交给待办草稿', () => {
@@ -219,4 +224,287 @@ test('按当前材料和可达的结果提供工具，按引用验证计划，�
   assert.throws(()=>parse([steps[0],{...steps[1],value:'绿色'},...steps.slice(2)]))
   assert.throws(()=>parse([{...steps[0],from:['f2']},...steps.slice(1)]))
   assert.throws(()=>parse([...steps.slice(0,3),{op:'pdf',from:['s2']}]))
+})
+
+test('跨材料可对齐再按键处理，但模型不能冒充用户决定冲突或捏造列名', () => {
+  const text='合并两份表，把单号对齐为订单号，按订单号去重'
+  const context = {formats:['csv','xlsx'],messages:['用户：'+text],last:null}
+  const steps=[
+    {op:'collect',from:['f1']},{op:'collect',from:['f2']},
+    {op:'rename',from:['s2'],columns:[['单号','订单号']]},
+    {op:'collect',from:['s1','s3']},
+    {op:'tidy',from:['s4'],key:'订单号',trim:false},
+    {op:'export',from:['s5'],as:'xlsx'},
+  ]
+  const parse = (list) => fileDecision(JSON.stringify({steps:list}),context)
+  assert.deepEqual(parse(steps),{steps})
+  assert.match(filePrompt(context),/tidy：/)
+  const useKey = messages => fileDecision(JSON.stringify({steps:[
+    {op:'collect',from:['f1']},{op:'tidy',from:['s1'],key:'编号',trim:false},{op:'export',from:['s2'],as:'xlsx'}
+  ]}),{...context,messages})
+  assert.ok(useKey(['用户：分别按编号去重']))
+  assert.throws(()=>useKey(['用户：别按编号去重']))
+  assert.throws(()=>useKey(['用户：不按编号去重']))
+  for(const extra of [{key:'未给出的键'},{trim:true},{policy:'first'},{key:''}]) {
+    assert.throws(()=>parse([...steps.slice(0,4),{...steps[4],...extra},steps[5]]))
+  }
+  assert.equal(expectsFiles('合并这两份表，按订单号去重'),'sheets')
+  assert.equal(expectsFiles('帮我合并两个 Excel，按手机号去重'),'sheets')
+  assert.equal(expectsFiles('把收货表的单号改成编号，合并后按编号去重，最后只给我商品为机油的明细。'),'sheets')
+  assert.equal(expectsFiles('按月合并这两份 Excel 生成月报'),'sheets')
+  assert.equal(expectsFiles('如何合并两个 Excel'),undefined)
+  assert.equal(expectsFiles('不要合并这两份表'),undefined)
+})
+
+test('月报只交给有表格且明确要月报的请求，不能虚构列名或对成品再执行原行操作',()=>{
+  const context={formats:['xlsx'],last:null,messages:['用户：汇总日期和实付，按门店分组做月报']}
+  const steps=[{op:'collect',from:['f1']},{op:'monthly',from:['s1'],date:'日期',amount:'实付',group:'门店'}]
+  const parse = (list, input=context)=>fileDecision(JSON.stringify({steps:list}), input)
+  assert.equal(expectsFiles('帮我生成月报'),'sheets')
+  assert.equal(expectsFiles('如何生成月报'),undefined)
+  assert.deepEqual(parse(steps),{steps})
+  assert.match(filePrompt(context),/monthly：/)
+  assert.doesNotMatch(filePrompt({...context,formats:['png']}),/monthly：/)
+  assert.throws(()=>parse(steps,{...context,messages:['用户：日期和实付，按门店分组']}))
+  for (const extra of [{from:['f1']},{amount:'数量'},{group:'实付'},{notes:'任意说明'},{group:null}]) {
+    assert.throws(()=>parse([steps[0],{...steps[1],...extra}]))
+  }
+  assert.throws(()=>parse([...steps,{op:'collect',from:['s2']},{op:'export',from:['s3'],as:'txt'}]))
+})
+
+test('模型可指定每份材料的列对应，但不能覆盖同表两列或引入未声明的来源和字段',()=>{
+  const ctx={formats:['csv','xlsx','csv'],last:null,messages:['用户：第二、三份编码对应编号，金额改为实收，再合并']}
+  const parse=align=>fileDecision(JSON.stringify({steps:[
+    {op:'collect',from:['f1','f2','f3'],align},{op:'export',from:['s1'],as:'xlsx'}
+  ]}),ctx)
+  const columns=[['f2','编码','编号'],['f3','编码','编号'],['f2','金额','实收']]
+  assert.match(filePrompt(ctx),/align 数组/)
+  assert.deepEqual(parse(columns).steps[0].align,columns)
+  for (const value of [[],[['f4','编码','编号']],[['f2','编码','名称']],[['f1','金额','金额']],
+    [...columns,['f2','实收','编号']],[...columns,['f2','编码','金额']]]) assert.throws(()=>parse(value))
+})
+
+test('JSON 直接进文件对话，允许展开、筛选和按要求交付列，不能额外删行或运行脚本',()=>{
+  const context={formats:['json'],last:null,messages:['用户：每个成员一行，只要有效为是的，导出部门和姓名到 Excel']}
+  const steps=[{op:'json',from:['f1'],each:'成员',columns:[]},
+    {op:'filter',from:['s1'],field:'有效',test:'equals',value:'是'},
+    {op:'pick',from:['s2'],fields:['部门','姓名']},{op:'export',from:['s3'],as:'xlsx'}]
+  const plan=(list=steps)=>fileDecision(JSON.stringify({steps:list}),context)
+  assert.equal(expectsFiles('把 JSON 转 Excel'),'sheets')
+  assert.equal(expectsFiles('提取编号，导出 Excel'),'sheets')
+  assert.equal(expectsFiles('请把文件转为一份 XLSX'),'sheets')
+  assert.equal(expectsFiles('帮我写一段提取编号导出 Excel 的脚本'),undefined)
+  assert.equal(expectsFiles('如何从文件里提取编号并导出 Excel'),undefined)
+  assert.equal(expectsFiles('把 JSON 转成 Excel，不要去重'),'sheets')
+  assert.equal(expectsFiles('合并两个 Excel，不需要去重'),'sheets')
+  assert.equal(expectsFiles('不要把 JSON 转成 Excel'),undefined)
+  assert.equal(expectsFiles('如何写一个 JSON 转 Excel 命令'),undefined)
+  assert.match(filePrompt(context),/json：/)
+  assert.doesNotMatch(filePrompt(context),/unique：|tidy：/)
+  assert.deepEqual(plan(),{steps})
+  for(const op of [{...steps[0],script:'run'},{...steps[0],each:'未提到的字段'}])assert.throws(()=>plan([op,...steps.slice(1)]))
+  for(const op of [{op:'unique',from:['s2']},{op:'tidy',from:['s2'],key:'姓名',trim:false}])assert.throws(()=>plan([...steps.slice(0,2),op,steps[3]]))
+})
+
+test('已读取的 JSON 记录能与原表汇合，按原件指定的列映射不能套到中间记录上',()=>{
+  const context={formats:['json','csv'],messages:['用户：第二份的标识对应编号，按编号筛选 001'],last:null}
+  const parse=ref=>fileDecision(JSON.stringify({steps:[
+    {op:'json',from:['f1'],each:'',columns:[]},
+    {op:'collect',from:['s1','f2'],align:[[ref,'标识','编号']]},
+    {op:'filter',from:['s2'],field:'编号',test:'equals',value:'001'},
+    {op:'export',from:['s3'],as:'xlsx'}
+  ]}),context)
+  assert.equal(parse('f2').steps[1].align[0][0],'f2')
+  for(const ref of ['s1','f1','f3'])assert.throws(()=>parse(ref))
+})
+
+test('结构只授权同一附件的已展示读取路径，不充当输出列、过滤值、动作或其他附件的授权',()=>{
+  const paths=['$.items[]','$.items[].code','$.items[].flag']
+  const ctx={formats:['json','json'],messages:['用户：提取编号，导出 Excel'],last:null,layout:[{source:'f1',paths}]}
+  const read={op:'json',from:['f1'],each:paths[0],columns:[[paths[1],'编号']]}
+  const run=(input,extra=[])=>fileDecision(JSON.stringify({steps:[input,...extra,{op:'export',from:['s'+(1+extra.length)],as:'xlsx'}]}),ctx)
+  assert.deepEqual(run(read).steps[0],read)
+  assert.match(filePrompt(ctx),/items\[\]\.code/)
+  for (const change of [{from:['f2']},{each:paths[1]},{columns:[['$.items[].token','编号']]},{columns:[[paths[1],paths[2]]]},{op:'structure'}]) {
+    assert.throws(()=>run({...read,...change}))
+  }
+  assert.throws(()=>run(read,[{op:'filter',from:['s1'],field:'编号',test:'equals',value:paths[1]}]))
+})
+
+test('只在上一版工作簿里追问不能再次打开原件，也不能把原件和成品混合',()=>{
+  const ctx={formats:['json','xlsx'],last:'xlsx',messages:['用户：在刚才的结果里只留地区为北区的行']}
+  const read=from=>fileDecision(JSON.stringify({steps:[
+    {op:'collect',from},{op:'filter',from:['s1'],field:'地区',test:'equals',value:'北区'},{op:'export',from:['s2'],as:'xlsx'}
+  ]}),ctx)
+  assert.doesNotMatch(filePrompt(ctx),/json：/)
+  assert.equal(read(['last']).steps.length,3)
+  assert.throws(()=>read(['f2']))
+  assert.throws(()=>read(['last','f2']))
+})
+test('工作台先收图片，模型只能按本人原话组合尺寸和压缩，不得修改数字或截取尾数',()=>{
+  assert.equal(expectsFiles('把这些照片压缩到每张 200KB 以内'),'images')
+  assert.equal(expectsFiles('把图片长边不超过 300 像素'),'images')
+  assert.equal(expectsFiles('图片压缩工具推荐'),undefined)
+  const context={formats:['jpg','png','pdf'],last:null,messages:['用户：图片宽度改为600像素，每张压到200KB，放在原PDF之前']}
+  const steps=[{op:'resize',from:['f1','f2'],request:'宽度改为600像素'},{op:'compress',from:['s1'],request:'每张压到200KB'},
+    {op:'pdf',from:['s2','f3']}]
+  assert.deepEqual(fileDecision(JSON.stringify({steps}),context),{steps})
+  assert.throws(()=>fileDecision(JSON.stringify({steps}),{...context,messages:['用户：宽度改为600像素，每张压到300KB']}))
+  assert.doesNotMatch(filePrompt({...context,formats:['csv']}),/compress：|resize：/)
+})
+
+test('旧图片预填保留原单位、边长、格式和不放大约定',()=>{
+  const decimal=parseImageCompressionTask('把照片压到每张 .2 MB 以内，转成 WebP')
+  assert.equal(decimal.href.split('#')[0],'https://tools.pingxingxian.space/?view=files')
+  assert.equal(new URL(decimal.href).hash,'#desk-image-v1?bytes=200000&format=webp&edge=1920')
+  assert.equal(parseImageCompressionTask('把照片压到 200 KiB').bytes,204800)
+  assert.deepEqual(parseImageCompressionTask('把照片压到 .2.4 MB'),{kind:'clarify',message:'请检查单张大小，例如 0.2 MB。小数最多保留 6 位。'})
+  const size=parseImageResizeTask('把图片宽度不超过 640 像素')
+  const params=new URLSearchParams(new URL(size.href).hash.split('?')[1])
+  assert.equal(params.get('mode'),'width')
+  assert.equal(params.get('width'),'640')
+  assert.equal(params.get('up'),'0')
+})
+
+test('只改图片输出格式或质量也先收图，模型不能替用户确认 JPEG 或扩写参数',()=>{
+  for(const input of ['把 PNG 转成 JPEG','照片转成 WebP，质量 80%','把图片质量调到 60%'])assert.equal(expectsFiles(input),'images')
+  assert.equal(expectsFiles('为什么要把 PNG 转成 JPEG'),undefined)
+  assert.equal(expectsFiles('把第二张照片排在前面，两张都转成 JPEG，质量 70%，长边不超过600像素'),'images')
+  assert.equal(expectsFiles('把商品图片抠图，然后长边不超过640像素'),undefined)
+  const context={formats:['png'],last:null,messages:['用户：把图片转成 JPEG，质量 80%']}
+  const step={op:'compress',from:['f1'],request:'转成 JPEG，质量 80%'}
+  const run=change=>fileDecision(JSON.stringify({steps:[{...step,...change}]}),context)
+  assert.deepEqual(run({}),{steps:[step]})
+  assert.throws(()=>run({consent:true}))
+  assert.throws(()=>run({request:'转成 JPEG，质量 20%'}))
+})
+
+test('两份 JSON 可分别取数、筛选并直接核对，不靠原始 Excel 开启核对能力',()=>{
+  const context={formats:['json','json'],messages:['用户：只要状态为完成的，按编号核对数量'],last:null}
+  const prompt=filePrompt(context)
+  assert.match(prompt,/check：/)
+  assert.match(prompt,/monthly：/)
+  assert.doesNotMatch(prompt,/unique：|tidy：/)
+  assert.equal(expectsFiles('核对这两份 JSON 的差异'),'tables')
+  assert.equal(expectsFiles('按编号核对'),'tables')
+  assert.equal(expectsFiles('按编号怎么核对'),undefined)
+  assert.equal(expectsFiles('帮我写一段核对 JSON 的脚本'),undefined)
+  const rules={keys:[['编号','编号']],values:[['数量','数量']],literal:false,trimKeys:false}
+  const read={op:'json',from:['f1'],each:'',columns:[]}
+  const steps=[read,{op:'filter',from:['s1'],field:'状态',test:'equals',value:'完成'},{...read,from:['f2']}]
+  const check={op:'check',from:['s2','s3'],rules}
+  const build=end=>fileDecision(JSON.stringify({steps:[...steps,end]}),context)
+  assert.deepEqual(build(check).steps.at(-1),check)
+  for (const from of [['s2','f2'],['s2','s2'],['s1','s3']]) assert.throws(()=>build({...check,from}))
+  assert.throws(()=>build({...check,rules:{...rules,keys:[['编号','账户']]}}))
+})
+
+test('核对组可以继续选列；必须引用本次范围，不能从旧要求或材料中增加原行',()=>{
+  const ctx={formats:['xlsx','csv'],messages:['用户：按编号核对数量，只保留差异，再提取编号和数量'],last:null}
+  const check={op:'check',from:['f1','f2'],take:'只保留差异',rules:{
+    keys:[['编号','编号']],values:[['数量','数量']],trimKeys:false,literal:false}}
+  const steps=[check,{op:'pick',from:['s1'],fields:['编号','数量']},{op:'export',from:['s2'],as:'xlsx'}]
+  const run=list=>fileDecision(JSON.stringify({steps:list}),ctx)
+  assert.match(filePrompt(ctx),/take/)
+  assert.deepEqual(run(steps),{steps})
+  assert.throws(()=>run([check]))
+  for (const take of ['只保留差异，附上双方原始数据','只保留待复核','差异',true])
+    assert.throws(()=>run([{...check,take},...steps.slice(1)]))
+})
+
+test('工作台可组合当前成品、书签与排序，模型不见上一版的原文和表头',()=>{
+  const request='用项目和网址比对我的书签，输出未收藏的 Word 清单'
+  const scope={...available,delivery:{request,instructions:request},bookmarks:true,localOnly:true}
+  const items=['B','A','A'].map((title,i)=>({source:'result',url:'https://example.org/'+i,title,evidence:['原行私密信息'+i]}))
+  const sources={...inputs,delivered:items,bookmarks:()=>[items[0]]}
+  const prompt=planningPrompt(request,scope,today)
+  assert.match(prompt,/result：/)
+  assert.doesNotMatch(prompt,/原行私密信息|example.org|unique：|extract：/)
+  const read=['result',['项目'],'网址']
+  const {product}=executePlan(plan([read,['bookmarks'],['combine',1,2,'url','except'],['sort',3,'title','asc']]),scope,sources)
+  assert.deepEqual(product.sections[0].items,items.slice(1))
+  const run=(steps,options)=>executePlan(plan(steps,options),scope,sources)
+  for(const steps of [[['bookmarks']],[['result',['其他列'],'网址']],[read,['unique',1,'title']],
+    [read,['bookmarks'],['combine',1,2,'url','union']],[read,read,['combine',1,2,'url','except']]]){
+    assert.throws(()=>run(steps))
+  }
+  assert.throws(()=>run([read],{todo:[1,'2027-04-02','',1]}))
+  assert.throws(()=>executePlan(plan([read]),available,sources))
+  const todo=plan([read],{todo:[1,'2027-01-05','',1]})
+  const draft=request=>executePlan(todo,{...scope,delivery:{request,instructions:'项目和网址'}},sources)
+  assert.throws(()=>draft('不要添加待办'))
+  assert.equal(draft('把项目列安排成待办\n1 月 5 日开始').product.todo.items.length,3)
+})
+
+test('附件和工作台使用一次联合计划，原件先到或后到都不要求先生成表格',()=>{
+  const goal='从这份 JSON 提取名称和网址，按链接与书签对照，只把没收藏的做成 Word 清单'
+  assert.equal(expectsFiles(goal),'sheets')
+  assert.equal(expectsFiles('把这两份材料中提到公园的内容做成清单'),'sheets')
+  assert.equal(expectsFiles('如何写一个读取 JSON 中书签的脚本'),undefined)
+  assert.equal(expectsFiles('把这个 Word 文件转成 PDF'),'pdf')
+  const context={formats:['json'],messages:['用户：'+goal],last:null,
+    layout:[{source:'f1',paths:['$.list[]','$.list[].name','$.list[].url']}]}
+  const scope={...available,tools:false,bookmarks:true,localOnly:true,
+    delivery:{request:goal,instructions:goal,reading:materialPrompt(context)}}
+  const prompt=planningPrompt(goal,scope,today)
+  assert.ok(Buffer.byteLength(prompt)<8192)
+  assert.match(prompt,/read\.json：/)
+  assert.doesNotMatch(prompt,/read\.export：|read\.unique：|read\.monthly：/)
+  const read={op:'json',from:['f1'],each:'$.list[]',columns:[['$.list[].name','名称'],['$.list[].url','网址']]}
+  const steps=[['result',['名称'],'网址'],['bookmarks'],['combine',1,2,'url','except']]
+  const run=(list,ctx=context)=>readResultPlan(plan(steps,{read:list,format:'word'}),scope,inputs,ctx)
+  assert.deepEqual(run([read]).decision.steps.at(-1),{op:'items',from:['s1'],columns:['名称'],link:'网址'})
+  assert.throws(()=>run([read],{...context,formats:['json','csv']}))
+  assert.throws(()=>run([read],{...context,layout:[]}))
+  assert.throws(()=>run([]))
+  assert.throws(()=>run([read,{op:'export',as:'xlsx',from:['s1']}]))
+  assert.throws(()=>run([read,{op:'unique',from:['s1']}]))
+})
+
+test('换批只接完整的已交付步骤，不把旧材料、补答或上次书签许可当作新来源',()=>{
+  const read={steps:[{op:'collect',from:['f1']},{op:'items',from:['s1'],columns:[],link:''}]}
+  const stage={plan:JSON.parse(plan([['result',[],'']])),read,request:'清单',instructions:'清单'}
+  const work={files:[{name:'上次.csv'}],stages:[stage],prior:{product:{title:'上批结果'}},trail:['上次问题']}
+  const files=[{name:'替换.xlsx'}]
+  const batch=nextBatch(work,'',files)
+  assert.deepEqual(batch.stages,[stage])
+  assert.equal(batch.confirm,false)
+  assert.doesNotMatch(JSON.stringify(batch.stages),/上次问题|上批结果|上次.csv/)
+  assert.equal(nextBatch(work,'',[]),'ask')
+  assert.equal(nextBatch(work,'',[{name:'换成.json'}]),'ask')
+  assert.equal(nextBatch(work,'只取前两项',files),undefined)
+  assert.equal(nextBatch({...work,resume:()=>{}},'',files),undefined)
+  assert.equal(repeatsTask('同样处理，再删掉第一行'),false)
+  for(const extra of [['unique',1,'title'],['combine',1,2,'url','union']]){
+    const changed={...work,stages:[{...stage,plan:{...stage.plan,steps:[...stage.plan.steps,extra]}}]}
+    assert.equal(nextBatch(changed,'',files).confirm,true)
+    assert.equal(nextBatch(changed,'这批也一样',files).confirm,false)
+  }
+  const changed={...work,stages:[{...stage,read:{steps:[...read.steps,{op:'tidy',key:'工号',from:['s1']}]}}]}
+  assert.equal(nextBatch(changed,'',files).confirm,true)
+  assert.equal(nextBatch({...work,file:{}},'',files,{steps:[{op:'collect',from:['last']}]}),'ask')
+})
+
+test('生成 Word 后按本次成品转 PDF；再次选页只引用本批前序，不能将旧成品偷带进新批',()=>{
+  const root={op:'pdf',from:['f1']}
+  const prior={steps:[root]}
+  const extract={op:'extract',from:['last'],pages:'2'}
+  assert.equal(refersToWord('把刚才那份转成 PDF'),true)
+  for (const text of ['原件转 PDF','不要转 PDF','刚才的清单做成待办','怎么转 PDF？']) assert.equal(refersToWord(text),false)
+  const next=pdfContinuation(prior,{steps:[extract]})
+  assert.deepEqual(next,{steps:[root,{...extract,from:['s1']}]})
+  assert.equal(pdfContinuation(undefined,{steps:[extract]}),undefined)
+  assert.equal(pdfContinuation(prior,{steps:[{...extract,op:'merge'}]}),undefined)
+  assert.equal(pdfContinuation(prior,{steps:[{...root,from:['f1','last']}]}),undefined)
+  assert.equal(pdfContinuation({steps:Array(8).fill(root)},{steps:[extract]}),undefined)
+})
+
+test('非附件对话保留普通回答和独立的书签授权，不提前读数',()=>{
+  const read=mock.fn(()=>[{title:'示例',url:'https://example.org/'}])
+  const parse=raw=>conversationDecision(raw,{...available,bookmarks:true},{...inputs,bookmarks:read})
+  assert.deepEqual(parse('已收到'),{answer:'已收到'})
+  const reply=parse(plan([['bookmarks']],{format:'word'}))
+  assert.equal(read.mock.callCount(),0)
+  assert.equal(reply.permit().product.sections[0].items[0].title,'示例')
+  assert.equal(read.mock.callCount(),1)
 })

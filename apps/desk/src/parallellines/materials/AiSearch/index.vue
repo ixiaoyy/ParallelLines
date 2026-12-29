@@ -184,13 +184,7 @@
             <span v-else-if="fileTask.tool === 'sheetReconcile'">文件仅在工具箱本地处理，不上传、不扣费；检查结果后可手动导出 Excel 明细。</span>
             <span v-else-if="fileTask.tool === 'sheet'">在工具箱选择 Excel 或 CSV，核对列映射和冲突后导出。文件只在本机处理。</span>
             <span v-else-if="fileTask.tool === 'pdf'"><template v-if="fileTask.pages">按原文档顺序去重。若未预填，请在工具箱手动输入上述页码。</template>选好文件并核对后再导出，原件留在本机。</span>
-            <div v-else>
-              长边最多 {{ fileTask.edge }} 像素，压缩时可能继续缩小。在工具箱选图后再开始，文件只在浏览器内处理。
-              <details>
-                <summary>旧版工具箱未带入设置？</summary>
-                请手动填写单张目标 {{ fileTask.bytes / 1048576 }} MB，并核对格式和长边。
-              </details>
-            </div>
+            <span v-else>长边最多 {{ fileTask.edge }} 像素，压缩时可能继续缩小。在文件处理中心添加图片后，可直接修改要求。</span>
           </div>
           <div class="file-actions">
             <button type="button" @click="closeFilePlan">{{ fileTask.kind === 'ready' ? '修改指令' : '返回修改' }}</button>

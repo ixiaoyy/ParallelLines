@@ -8,7 +8,7 @@
     </svg>
     <div>
       <strong>{{ file.name }}</strong>
-      <small>{{ file.pages ? file.pages + ' 页 · ' : '' }}{{ size }}</small>
+      <small>{{ file.version ? '第 ' + file.version + ' 版 · ' : '' }}{{ file.pages ? file.pages + ' 页 · ' : '' }}{{ size }}</small>
     </div>
     <span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>下载
@@ -18,10 +18,12 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-const props = defineProps<{ file: { name: string; url: string; size: number; pages?: number } }>()
+const props = defineProps<{ file: { name: string; url: string; size: number; pages?: number; version?: number } }>()
 const ext = computed(() => props.file.name.split('.').at(-1)?.toUpperCase() ?? '')
 const size = computed(() => {
   const n = props.file.size
+  // 图片交付与压缩上限使用同一十进制单位。
+  if (/\.(?:jpe?g|png|webp|zip)$/i.test(props.file.name) && n>=1000) return (n/1000).toLocaleString('en-US',{maximumFractionDigits:3})+' KB'
   return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
 })
 </script>
