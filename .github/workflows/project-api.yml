@@ -30,6 +30,7 @@ concurrency:
 
 env:
   PROJECT: ${{ inputs.project }}
+  FOCUSED: ${{ inputs.project == 'community' || inputs.project == 'admin' }}
   ACTION: ${{ inputs.operation }}
   SHA: ${{ inputs.revision || github.sha }}
   EXPECTED: ${{ inputs.expected }}
@@ -76,9 +77,23 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        if: env.FOCUSED != 'true'
         with:
           fetch-depth: 0
           filter: blob:none
+      # 圈子和后台保留完整祖先图，工作区不展开网页、媒体、测试或其他项目。
+      - uses: actions/checkout@v4
+        if: env.FOCUSED == 'true'
+        with:
+          fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /deploy/project-api/context.py
+            /deploy/project-api/policy.py
+            /apps/project-api/${{ env.PROJECT }}/
+            /apps/project-api/v1/
+            /apps/api/pyproject.toml
+            /apps/api/uv.lock
       - name: Bind project and source
         run: |
           set -euo pipefail
@@ -97,9 +112,35 @@ jobs:
         if: inputs.operation == 'build' || inputs.operation == 'publish'
         with:
           python-version: '3.12'
+      - name: Fetch the pinned API objects as one batch
+        if: env.FOCUSED == 'true' && (inputs.operation == 'build' || inputs.operation == 'publish')
+        run: |
+          set -euo pipefail
+          pin=$(jq -er '.base | select(type == "string")' "apps/project-api/$PROJECT/source-lock.json")
+          [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
+          # context.py 以 ls-tree -l 读取锁定包大小。先合批补齐对象，避免部分克隆逐个联网。
+          git ls-tree -r --format='%(objecttype) %(objectname)' "$pin" -- \
+            apps/api/{app,community_api,catalog_api,desk_api,pyproject.toml,uv.lock} |
+            awk '$1=="blob" {print $2}' | sort -u > "$RUNNER_TEMP/pinned.ids"
+          test -s "$RUNNER_TEMP/pinned.ids"
+          GIT_NO_LAZY_FETCH=1 git cat-file --batch-check='%(objectname) %(objecttype)' \
+            < "$RUNNER_TEMP/pinned.ids" | awk '$2=="missing" {print $1}' > "$RUNNER_TEMP/missing.ids"
+          if [ -s "$RUNNER_TEMP/missing.ids" ]; then
+            timeout 60 git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules \
+              --filter=blob:none --stdin origin < "$RUNNER_TEMP/missing.ids"
+          fi
       - name: Resolve only this project's locked imports
         if: inputs.operation == 'build' || inputs.operation == 'publish'
-        run: python3 -I -B deploy/project-api/context.py "$PROJECT" --output "$RUNNER_TEMP/context"
+        id: context
+        run: |
+          set -euo pipefail
+          python3 -I -B deploy/project-api/context.py "$PROJECT" --output "$RUNNER_TEMP/context"
+          # 只读复用完全相同的依赖层；每个项目只写自己的缓存，镜像仍由自己的选版和源码生成。
+          if [[ "$FOCUSED" == true ]] &&
+             cmp -s apps/api/pyproject.toml "$RUNNER_TEMP/context/pyproject.toml" &&
+             cmp -s apps/api/uv.lock "$RUNNER_TEMP/context/uv.lock"; then
+            echo 'shared=type=gha,scope=community-api' >> "$GITHUB_OUTPUT"
+          fi
       - uses: docker/setup-buildx-action@v3
         if: inputs.operation == 'build' || inputs.operation == 'publish'
       - uses: docker/build-push-action@v6
@@ -113,13 +154,18 @@ jobs:
             PROJECT_NAME=${{ env.PROJECT }}
             PROJECT_REVISION=${{ env.SHA }}
           tags: parallellines-project-${{ env.PROJECT }}:${{ env.SHA }}
-          cache-from: type=gha,scope=project-api-${{ env.PROJECT }}
+          cache-from: |
+            type=gha,scope=project-api-${{ env.PROJECT }}
+            ${{ steps.context.outputs.shared }}
           cache-to: type=gha,scope=project-api-${{ env.PROJECT }},mode=max
       - id: seal
         if: inputs.operation == 'publish'
         run: |
           set -euo pipefail
-          docker save "parallellines-project-$PROJECT:$SHA" | gzip -1 > "$RUNNER_TEMP/project.tar.gz"
+          # 仅这两个项目用两路并行压缩，仍交付原 gzip 格式和同次运行的完整摘要。
+          compressor=(gzip -1)
+          if [[ "$FOCUSED" == true ]] && command -v pigz >/dev/null; then compressor=(pigz -p 2 -4); fi
+          docker save "parallellines-project-$PROJECT:$SHA" | "${compressor[@]}" > "$RUNNER_TEMP/project.tar.gz"
           # 制品和校验清单按同次运行绑定，避免跨作业摘要被误判为敏感值。
           sha256sum "$RUNNER_TEMP/project.tar.gz" | cut -d' ' -f1 > "$RUNNER_TEMP/project.digest"
       - id: upload
@@ -141,9 +187,22 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        if: env.FOCUSED != 'true'
         with:
           fetch-depth: 0
           filter: blob:none
+      # 发布端只读受信操作器；版本比较基于完整 Git 树，不依赖检出了哪些源码。
+      - uses: actions/checkout@v4
+        if: env.FOCUSED == 'true'
+        with:
+          fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /deploy/project-api/context.py
+            /deploy/project-api/policy.py
+            /deploy/project-api/release.py
+            /.github/scripts/deploy_artifacts.py
+            /.github/scripts/frontend_images.py
       - uses: actions/download-artifact@v4
         if: inputs.operation == 'publish'
         with:
