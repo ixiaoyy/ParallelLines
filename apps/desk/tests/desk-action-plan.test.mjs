@@ -266,3 +266,15 @@ test('月报只交给有表格且明确要月报的请求，不能虚构列名�
   }
   assert.throws(()=>parse([...steps,{op:'collect',from:['s2']},{op:'export',from:['s3'],as:'txt'}]))
 })
+
+test('模型可指定每份材料的列对应，但不能覆盖同表两列或引入未声明的来源和字段',()=>{
+  const ctx={formats:['csv','xlsx','csv'],last:null,messages:['用户：第二、三份编码对应编号，金额改为实收，再合并']}
+  const parse=align=>fileDecision(JSON.stringify({steps:[
+    {op:'collect',from:['f1','f2','f3'],align},{op:'export',from:['s1'],as:'xlsx'}
+  ]}),ctx)
+  const columns=[['f2','编码','编号'],['f3','编码','编号'],['f2','金额','实收']]
+  assert.match(filePrompt(ctx),/align 数组/)
+  assert.deepEqual(parse(columns).steps[0].align,columns)
+  for (const value of [[],[['f4','编码','编号']],[['f2','编码','名称']],[['f1','金额','金额']],
+    [...columns,['f2','实收','编号']],[...columns,['f2','编码','金额']]]) assert.throws(()=>parse(value))
+})

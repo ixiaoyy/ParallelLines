@@ -1,6 +1,6 @@
 /** 两站独立部署，工作台与工具箱各自校验相同的记录操作。中间记录只存在于本次执行。 */
 export type RecordStep =
-  | { op: 'collect'; from: string[] }
+  | { op: 'collect'; from: string[]; align?: [string, string, string][] }
   | { op: 'rename'; from: string[]; columns: [string, string][] }
   | { op: 'tidy'; from: string[]; key: string; trim: boolean }
   | { op: 'filter'; from: string[]; field: string; test: 'contains' | 'equals' | 'excludes' | 'differs'; value: string }
@@ -17,11 +17,25 @@ export function recordStep(raw: Record<string, unknown>, from: string[], inputs:
   if (op === 'collect' && size === 2 && inputs.every(type => type === 'rows' || readable.includes(type))) {
     return { op, from }
   }
-  if (inputs.length !== 1 || inputs[0] !== 'rows') return
   // 模型只能引用用户明确给出的字段名，不能附带选行策略，冲突由用户看到实际差异后决定。
   const phrases = messages?.filter(s => !s.startsWith('助手：')).map(s => s.replace(/^用户：/, ''))
   const named = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 160 &&
     s.trim() === s && !/[\x00-\x1f\x7f]/.test(s) && (!phrases || phrases.some(line => line.includes(s)))
+  // 逐份对齐限原始表格，不能把一个来源列分给多列或把同一份数据中的两列合成一列。
+  if (op === 'collect' && size === 3 && Array.isArray(raw.align) && raw.align.length &&
+      raw.align.length <= from.length * 100 && inputs.every(type => type === 'csv' || type === 'xlsx')) {
+    const align: [string, string, string][] = []
+    for (const item of raw.align) {
+      if (!Array.isArray(item) || item.length !== 3) return
+      const [ref, before, after] = item
+      if (typeof ref !== 'string' || !from.includes(ref) || !/^f[1-9]\d*$/.test(ref) ||
+          !named(before) || !named(after) || before === after ||
+          align.some(([source, a, b]) => source === ref && (a === before || b === after))) return
+      align.push([ref, before, after])
+    }
+    return { op, from, align }
+  }
+  if (inputs.length !== 1 || inputs[0] !== 'rows') return
   if (op === 'monthly' && size === 5) {
     // 只接受本人提到的字段；没说清的日期、金额列交给本机读表后再确认，不能让模型猜。
     const fieldName = (name: unknown): name is string => name === '' || named(name)
