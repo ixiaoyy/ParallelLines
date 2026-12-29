@@ -8,6 +8,7 @@ from app.api.v1 import (
     admin_performance,
     afei,
     ai,
+    ai_exchange,
     api_docs,
     auth,
     auth_chat_sso,
@@ -31,19 +32,18 @@ from app.api.v1 import (
     notifications,
     parallel_life,
     posts,
+    resume_review,
     search,
     site,
-    space,
     tags,
     topics,
     uploads,
     users,
     wish_tree,
     workspace_ai,
-    workspace_mini_share,
-    workspace_research,
 )
 from catalog_api import routes as catalog
+from community_api.space import routes as space
 from desk_api import routes as workspace
 
 api_router = APIRouter()
@@ -88,9 +88,12 @@ api_router.include_router(space.router)
 api_router.include_router(wish_tree.router)
 api_router.include_router(workspace.router)
 api_router.include_router(workspace_ai.router)
-api_router.include_router(workspace_mini_share.router)
+# 旧网址不变，简历和私网兑换各自挂载，工作台不再拥有它们的身份规则。
+api_router.include_router(resume_review.router)
+api_router.include_router(ai_exchange.router)
+api_router.include_router(workspace.shares_router)
 api_router.include_router(workspace.todos_router)
-api_router.include_router(workspace_research.router)
+api_router.include_router(workspace.research_router)
 api_router.include_router(parallel_life.router)
 api_router.include_router(drafts.router)
 api_router.include_router(api_seo_router)

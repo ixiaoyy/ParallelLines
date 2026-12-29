@@ -105,7 +105,9 @@ async def my_memory(
     """查看当前登录用户的可控私人记忆与行为印象。"""
     response.headers["Cache-Control"] = "private, no-store"
     world = await afei.get_world(session)
-    return ApiResponse(data=await afei_memory.get_private_memory(session, current_user.id, world.version))
+    return ApiResponse(
+        data=await afei_memory.get_private_memory(session, current_user.id, world.version)
+    )
 
 
 @router.put("/me/memory")

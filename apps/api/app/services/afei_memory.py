@@ -44,11 +44,15 @@ def _clean_text(value: str | None, limit: int) -> str | None:
     return cleaned[:limit] if cleaned else None
 
 
-def _parse_private_memory(progress: AfeiProgress | None) -> tuple[str | None, str | None, datetime | None]:
+def _parse_private_memory(
+    progress: AfeiProgress | None
+) -> tuple[str | None, str | None, datetime | None]:
     raw = getattr(progress, "private_memory", None) if progress is not None else None
     if not isinstance(raw, dict):
         return None, None, None
-    nickname = _clean_text(raw.get("nickname") if isinstance(raw.get("nickname"), str) else None, 20)
+    nickname = _clean_text(
+        raw.get("nickname") if isinstance(raw.get("nickname"), str) else None, 20
+    )
     note = _clean_text(raw.get("note") if isinstance(raw.get("note"), str) else None, 120)
     updated_at: datetime | None = None
     raw_at = raw.get("updated_at")

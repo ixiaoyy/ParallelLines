@@ -47,13 +47,17 @@ def service(name):
 
 
 def policies():
-    """从实际运行的主站工厂只取待办开关和原会话有效天数，不复制站点环境。"""
+    """只取常驻主站的功能开关和原会话有效期，保持四键前像的字段顺序。"""
     result = docker("exec", service("api"), "python", "-B", "-c",
                     "from app.core.config import get_settings; s=get_settings(); "
-                    "print(str(s.workspace_todo_cloud_enabled).lower(), s.refresh_token_days)")
-    require(re.fullmatch(r"(true|false) [1-9][0-9]*", result), "unknown_policy")
-    enabled, days = result.split()
-    return "WORKSPACE_TODO_CLOUD_ENABLED=" + enabled + "\nREFRESH_TOKEN_DAYS=" + days + "\n"
+                    "print(str(s.workspace_todo_cloud_enabled).lower(), s.refresh_token_days, "
+                    "str(getattr(s, 'workspace_mini_share_enabled', False)).lower(), "
+                    "str(getattr(s, 'workspace_research_enabled', False)).lower())")
+    require(re.fullmatch(r"(true|false) [1-9][0-9]* (true|false) (true|false)", result),
+            "unknown_policy")
+    enabled, days, sharing, research = result.split()
+    base = "WORKSPACE_TODO_CLOUD_ENABLED=" + enabled + "\nREFRESH_TOKEN_DAYS=" + days + "\n"
+    return base, sharing == "true", research == "true"
 
 
 def redis(cid, *args, last=None):
@@ -137,14 +141,24 @@ def verify(cid, network, cache, revision, *, restore=False):
     """复核数据库、主站策略和专属配置；仅获授权的恢复动作可补缺失的内存 ACL。"""
     data = receipt(revision, network)
     directory(RUN, 10002)
-    sql.verify(cid, network, data["marker"])
     raw = private(ENV).decode("ascii")
+    policy, sharing, research = policies()
+    # 老版本没有声明的功能仍由主站处理，不能根据主站开关给旧实例补权。
+    # 新配置一旦显式声明开关，必须与主站一致，并严格核对对应的整套授权。
     match = re.fullmatch(
         r"DESK_DATABASE_URL=mysql\+asyncmy://pl_desk:(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+"
         r"@db:3306/parallellines[?]charset=utf8mb4\nDESK_REDIS_URL=redis://pl_desk:([a-f0-9]{64})"
-        r"@redis:6379/0\n" + re.escape(policies()), raw,
+        r"@redis:6379/0\n" + re.escape(policy)
+        + r"(?:WORKSPACE_MINI_SHARE_ENABLED=(true|false)\n)?"
+        + r"(?:WORKSPACE_RESEARCH_ENABLED=(true|false)\n)?", raw,
     )
     require(match and cache_digest(match[1]) == data["cache"], "config_drift")
+    share_enabled = match[2] == "true"
+    research_enabled = match[3] == "true"
+    require((match[2] is None or share_enabled == sharing)
+            and (match[3] is None or research_enabled == research), "config_drift")
+    sql.verify(cid, network, data["marker"], mini_share_enabled=share_enabled,
+               research_enabled=research_enabled)
     if restore:
         create_cache(cache, data["cache"])
     else:
@@ -182,7 +196,12 @@ def provision(cid, network, cache, revision):
             "deployment_present")
     sql.vacant(cid)
     require(not cache_exists(cache), "cache_exists")
-    policy = policies()
+    policy, sharing, research = policies()
+    # 只影响首次空槽安装；旧实例升级及回退需先停实例，再配对变更配置和表列授权。
+    if sharing:
+        policy += "WORKSPACE_MINI_SHARE_ENABLED=true\n"
+    if research:
+        policy += "WORKSPACE_RESEARCH_ENABLED=true\n"
     marker = "desk-" + secrets.token_hex(16)
     password = secrets.token_hex(32)
     digest = cache_digest(password)
@@ -198,9 +217,10 @@ def provision(cid, network, cache, revision):
         raise
     phase = "mysql_create"
     try:
-        raw_password = sql.create(cid, network, marker)
+        flags = {"mini_share_enabled": sharing, "research_enabled": research}
+        raw_password = sql.create(cid, network, marker, **flags)
         phase = "mysql_grants"
-        sql.verify(cid, network, marker, locked=True)
+        sql.verify(cid, network, marker, locked=True, **flags)
         phase = "redis_create"
         create_cache(cache, digest)
         phase = "private_files"

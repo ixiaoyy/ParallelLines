@@ -21,10 +21,11 @@ from app.models.background_job import BackgroundJob
 from app.models.user import EmailVerificationCode
 from app.models.workspace_research import WorkspaceResearchEvent as Event
 from app.models.workspace_research import WorkspaceResearchSubscription as Subscription
-from app.services import background_jobs, research_jobs, workspace_research
+from app.services import background_jobs, research_jobs
 from app.services.email import EmailService
 from app.services.research_release_source import fetch_latest_public_release
 from app.workers import background_jobs as worker
+from desk_api import research as workspace_research
 
 pytest_plugins = ["tests.test_workspace_todos"]
 
@@ -418,3 +419,45 @@ async def test_inbox_changes_are_recorded_without_a_mail_provider(research):
     assert newest["finding"] == "changed" and newest["email"] == "not_requested"
     assert newest["release"]["tag"] == "v2"
     assert await _work(research, "mail") == 0 and state.mail == []
+
+
+async def test_research_private_bridge(research, monkeypatch):
+    """五个操作走同一私有入口，含账号锁、邮件资格、动态主键和回执游标。"""
+    from tests.desk_bridge import mount_desk
+
+    desk = research.desk
+    desk.settings.smtp_timeout_seconds = 1000
+    link = mount_desk(monkeypatch, desk.session, desk.settings)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=link.public), base_url="https://fixture.invalid"
+    ) as client:
+        monkeypatch.setattr(desk, "client", client)
+        item = await _item(research, "POST", data={"plan": PLAN})
+        assert item["status"] == "paused" and link.locks == [{"uid": 1, "sid": 10}]
+        assert link.calls[-1][2][b"x-workspace-mail-available"] == b"1"
+        assert (await _item(research))["id"] == item["id"]
+        suffix = "/" + item["id"]
+        updated = await _item(research, "PUT", suffix, {
+            "expected_revision": "1", "plan": {**PLAN, "checks_per_month": 7},
+        })
+        active = await _action(research, updated, "enable")
+        assert active["status"] == "active" and len(link.locks) == 3
+        history = PATH + suffix + "/events"
+        response = await client.get(history + "?before_id=3&uid=2", headers=desk.auth())
+        assert response.status_code == 200 and response.json()["data"]["items"] == []
+        assert response.headers["x-desk-api-revision"] == link.version
+        _, _, headers, query = link.calls[-1]
+        assert query == b"before_id=3" and float(headers[b"x-workspace-sending-window"]) == 1060
+        assert b"x-workspace-mail-available" not in headers
+        assert all(not {b"cookie", b"authorization", b"x-workspace-push-key"} & h.keys()
+                   for _, _, h, _ in link.calls)
+        other = {**desk.auth("2", "20"), "x-workspace-uid": "1"}
+        assert (await client.get(history, headers=other)).status_code == 404
+        assert link.calls[-1][2][b"x-workspace-uid"] == b"2"
+        denied = await client.post(PATH, headers=other, json={"plan": PLAN})
+        assert denied.json()["error"]["code"] == "research_email_unavailable"
+        before = len(link.calls)
+        assert (await client.get(history + "?before_id=0", headers=desk.auth())).status_code == 422
+        desk.settings.workspace_research_enabled = False
+        assert (await client.get(PATH, headers=desk.auth())).status_code == 503
+        assert len(link.calls) == before and research.state.mail == []

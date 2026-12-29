@@ -5,11 +5,20 @@ on:
   push:
     branches: [main]
     # 独立应用的专属输入不能取消主站构建；图标、共享依赖和编排文件仍参与主站判定。
+    # 业务实现和接口在首次接管前仍属于组合版，不能整体忽略 community_api/。
     paths-ignore:
       - 'apps/games/**'
       - 'apps/catalog/**'
       - 'apps/api/catalog_api/**'
       - 'apps/api/Dockerfile.catalog'
+      - 'apps/api/Dockerfile.community'
+      - 'apps/api/community_api/access.py'
+      - 'apps/api/community_api/application.py'
+      - 'apps/api/community_api/grants.py'
+      - 'apps/api/community_api/runtime.py'
+      - 'apps/api/community_api/README.md'
+      - 'deploy/community-api/**'
+      - '.github/workflows/community-api.yml'
       - 'deploy/catalog-api/**'
       - '.github/workflows/catalog-api.yml'
       - 'apps/forum/**'
@@ -44,6 +53,9 @@ on:
       - 'apps/api/desk_api/todos.py'
       - 'apps/api/desk_api/devices.py'
       - 'apps/api/desk_api/identity.py'
+      - 'apps/api/desk_api/shares.py'
+      - 'apps/api/desk_api/share_policy.py'
+      - 'apps/api/desk_api/research.py'
       - 'apps/admin/**'
       - 'apps/web/management/**'
       - 'apps/web/vite.admin.config.ts'
@@ -71,6 +83,7 @@ jobs:
       backend: ${{ steps.plan.outputs.check_backend }}
       frontend: ${{ steps.plan.outputs.check_frontend }}
       workflow: ${{ steps.plan.outputs.check_workflow }}
+      desk_contract: ${{ steps.filter.outputs.desk_contract }}
       forum_shell: ${{ steps.plan.outputs.forum_shell }}
       web: ${{ steps.plan.outputs.frontend }}
       compose: ${{ steps.plan.outputs.compose }}
@@ -103,8 +116,18 @@ jobs:
         with:
           base: ${{ github.event.repository.default_branch }}
           filters: |
+            desk_contract:
+              - 'apps/api/desk_api/**'
+              - 'apps/api/app/models/**'
+              - 'apps/api/app/schemas/workspace*.py'
+              - 'apps/api/alembic/versions/**'
+              - 'deploy/desk-api/account*.py'
+              - 'deploy/desk-api/ci_access.py'
+              - '.github/workflows/ci.yml'
             backend:
               - 'apps/api/**'
+              - 'deploy/desk-api/account*.py'
+              - 'deploy/desk-api/ci_access.py'
               - 'deploy/docker-compose.worker-isolation.yml'
               - '.github/scripts/deploy_artifacts.py'
               - '.github/scripts/release_preflight.py'
@@ -251,15 +274,26 @@ jobs:
           cache-dependency-glob: apps/api/uv.lock
           cache-suffix: python-3.12
       - name: Install backend dependencies
+        id: backend_deps
         run: uv sync --frozen
       - name: Ruff
-        run: uv run ruff check app catalog_api tests
+        run: uv run ruff check app catalog_api desk_api tests
       - name: Alembic upgrade on MySQL
+        id: migrated
+        # 迁移和权限检查只依赖隔离环境。保留 Ruff 的原失败，不让它掩盖另一条失败。
+        if: "!cancelled() && steps.backend_deps.outcome == 'success'"
         env:
-          DATABASE_URL: mysql+asyncmy://root:root@127.0.0.1:3306/parallellines_ci?charset=utf8mb4
+          DATABASE_URL: &test_db mysql+asyncmy://root:root@127.0.0.1:3306/parallellines_ci?charset=utf8mb4
           ENVIRONMENT: test
           JWT_SECRET_KEY: ci-test-secret-change-me-123456
         run: uv run alembic upgrade head
+      - name: Desk API dedicated account on temporary MySQL
+        if: "!cancelled() && steps.migrated.outcome == 'success' && needs.changes.outputs.desk_contract == 'true'"
+        env:
+          DATABASE_URL: *test_db
+          ENVIRONMENT: test
+          DESK_CI_MYSQL: ${{ job.services.mysql.id }}
+        run: uv run python -I -B ../../deploy/desk-api/ci_access.py
       - name: Pytest
         env:
           DATABASE_URL: mysql+asyncmy://root:root@127.0.0.1:3306/parallellines_ci?charset=utf8mb4

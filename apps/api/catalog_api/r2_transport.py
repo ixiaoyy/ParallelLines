@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.exceptions import NotFoundError
-from app.services.uploads import S3UploadStorage, storage_unavailable_error
+from app.services.upload_storage import S3UploadStorage, storage_unavailable_error
 from catalog_api.r2_access import BUCKET, COVER_KEY, ENDPOINT, Credential
 
 

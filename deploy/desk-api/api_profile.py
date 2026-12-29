@@ -17,9 +17,11 @@ PASSWORD = r"(?:[A-Za-z0-9._~-]|%[a-fA-F0-9]{2})+"
 
 
 def validate(values, require):
-    """只接受两个独立账号、设备有效期及云待办开关；不接收邮件、模型和账号签名密钥。"""
-    require(set(values) == {"DESK_DATABASE_URL", "DESK_REDIS_URL", "WORKSPACE_TODO_CLOUD_ENABLED",
-                            "REFRESH_TOKEN_DAYS"}, "unexpected_desk_configuration")
+    """保留原四键配置；模板分享和研究订阅开关独立可选，不接收投递凭据或超时。"""
+    base = {"DESK_DATABASE_URL", "DESK_REDIS_URL", "WORKSPACE_TODO_CLOUD_ENABLED",
+            "REFRESH_TOKEN_DAYS"}
+    optional = {"WORKSPACE_MINI_SHARE_ENABLED", "WORKSPACE_RESEARCH_ENABLED"}
+    require(base <= values.keys() <= base | optional, "unexpected_desk_configuration")
     require(re.fullmatch(
         r"mysql\+asyncmy://pl_desk:" + PASSWORD + r"@db(?::3306)?/parallellines(?:\?charset=utf8mb4)?",
         values["DESK_DATABASE_URL"],
@@ -27,6 +29,7 @@ def validate(values, require):
     require(re.fullmatch(r"redis://pl_desk:" + PASSWORD + r"@redis(?::6379)?/0",
                          values["DESK_REDIS_URL"]), "unexpected_cache")
     require(values["WORKSPACE_TODO_CLOUD_ENABLED"] in ("true", "false")
+            and all(values.get(key, "false") in ("true", "false") for key in optional)
             and re.fullmatch("[1-9][0-9]*", values["REFRESH_TOKEN_DAYS"]), "unexpected_desk_policy")
 
 

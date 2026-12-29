@@ -307,6 +307,32 @@ def get_json(path, sha):
     return json.loads(body)
 
 
+def probe(hostname, path):
+    """直接访问本机正式 HTTPS 首响应，不能使用公网缓存、重定向或转发凭据。"""
+    raw = command("curl", "-q", "--silent", "--show-error", "--noproxy", "*",
+                  "--resolve", hostname + ":443:127.0.0.1", "--connect-timeout", "2",
+                  "--max-time", "5", "--max-filesize", "2097152", "--include",
+                  "https://" + hostname + path, timeout=8).decode("utf-8").replace("\r\n", "\n")
+    headers, body = raw.split("\n\n", 1)
+    lines = headers.splitlines()
+    versions = [line.partition(":")[2].strip() for line in lines
+                if line.partition(":")[0].lower() == "x-catalog-revision"]
+    return int(lines[0].split()[1]), versions, json.loads(body)
+
+
+def public_overview(revision):
+    """通过本机正式域核对目录概览；仅首次回退到内置目录时允许没有版本头。"""
+    domain = "pingxingxian.space"
+    sites = [domain] + [name + "." + domain for name in ("games", "forum")
+                        if (ROOT.parent / (name + "-enabled")).is_file()]
+    for site in sites:
+        code, versions, data = probe(site, "/api/v1/catalog/overview?hero_slugs=")
+        require(code == 200 and versions == ([revision] if revision else [])
+                and isinstance(data["data"]["categories"], list)
+                and data["data"]["hero"] == {"projects": [], "total": 0, "next_offset": None},
+                "wrong_public_catalog")
+
+
 def ready(record):
     """限时等待可用性，再核对空推荐概览和容器实际角色；不写入评分、浏览量或投稿。"""
     sha = record["revision"]
@@ -337,3 +363,7 @@ def ready(record):
         require(command("docker", "exec", cid, "python", "-B", "-c", probe).strip() == b"(2, 0)",
                 "catalog_budget_changed")
         require(container() == cid, "container_changed")
+    # 已接管后必须验证主站到真实目录的转发。提交回执前失败，仍能由原切换事务回退。
+    if active():
+        with step("public_overview"):
+            public_overview(sha)

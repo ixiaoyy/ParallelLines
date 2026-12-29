@@ -11,7 +11,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "catalog-api"), str(HERE), str(HERE.parents[1] / ".github/scripts")]
 
-from api_host import weather
+from api_host import before_platform_switch, weather
 import handoff as platform
 import handoff_host as host
 import release_preflight as pre
@@ -227,6 +227,9 @@ def activate(sha, previous, desk_archive, desk_digest, api_archive, api_digest):
         save(state)
         result = invoke("release", "prepare", sha, "--archive", desk_archive, "--digest", desk_digest)
         require(result == f"verified={sha} active=0", "standby_unconfirmed")
+        candidate = pre.candidate_image(sha)
+        service = json.loads(run(*target, "config", "--format", "json"))["services"]["api"]
+        before_platform_switch(candidate, pre.merged_env(service, pre.runtime_env(candidate["Config"]["Env"])))
         host.worker_unchanged(state)
         require(ownership(state) == (state["original"]["cid"], False), "platform_changed")
         phase("drain")

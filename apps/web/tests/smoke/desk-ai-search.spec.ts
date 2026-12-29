@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// 测试页注入的流式响应通道和搜索窗口记录，不扩展生产 Window 类型。
+type DeskTestWindow = typeof window & {
+  aiRequests: unknown[];
+  answer: (frame: string) => void;
+  opened: string;
+};
+
 const origin = "http://127.0.0.1:15224";
 const tokenKey = "parallellines.access_token";
 test.use({ baseURL: origin, locale: "zh-CN", serviceWorkers: "block", channel: process.env.DESK_TEST_BROWSER });
@@ -56,7 +63,7 @@ for (const action of ["登录", "注册"]) {
 test("流式回答逐段显示、追问发送上轮文本，停止后不重试", async ({ page }, info) => {
   await page.addInitScript(() => {
     const fetchReal = window.fetch.bind(window);
-    const channel = window as Window & { aiRequests: unknown[]; answer: (frame: string) => void };
+    const channel = window as DeskTestWindow;
     channel.aiRequests = [];
     window.fetch = (input, init) => {
       if (!String(input).endsWith("/workspace/ai/stream")) return fetchReal(input, init);
@@ -79,7 +86,7 @@ test("流式回答逐段显示、追问发送上轮文本，停止后不重试",
   await input.fill("帮我梳理任务");
   await input.press("Enter");
   await expect(page.getByRole("button", { name: "停止", exact: true })).toBeVisible();
-  const sendFrame = (frame: string) => page.evaluate((f) => (window as any).answer(f), frame);
+  const sendFrame = (frame: string) => page.evaluate((f) => (window as DeskTestWindow).answer(f), frame);
   await sendFrame('event: delta\r\ndata: {"text":"第一步"}\r\n\r\n');
   await expect(answer).toHaveText("第一步");
   await sendFrame('event: delta\ndata: {"text":"：确定范围"}\n\n');
@@ -91,14 +98,14 @@ test("流式回答逐段显示、追问发送上轮文本，停止后不重试",
   const followUp = page.getByPlaceholder("继续追问", { exact: true });
   await followUp.fill("给一个例子");
   await followUp.press("Enter");
-  await expect.poll(() => page.evaluate(() => (window as any).aiRequests)).toEqual([
+  await expect.poll(() => page.evaluate(() => (window as DeskTestWindow).aiRequests)).toEqual([
     { auth: "Bearer synthetic-token", body: { prompt: "帮我梳理任务" } },
     { auth: "Bearer synthetic-token", body: { prompt: "给一个例子", previous: { prompt: "帮我梳理任务", answer: "第一步：确定范围" } } },
   ]);
   await page.getByRole("button", { name: "停止", exact: true }).click();
   await expect(page.getByText("已停止", { exact: true })).toBeVisible();
   await expect(followUp).toHaveValue("给一个例子");
-  expect(await page.evaluate(() => (window as any).aiRequests.length)).toBe(2);
+  expect(await page.evaluate(() => (window as DeskTestWindow).aiRequests.length)).toBe(2);
 });
 
 test("额度、模型权限、过期登录各自给出对应状态并保留问题", async ({ page }) => {
@@ -140,7 +147,7 @@ test("额度、模型权限、过期登录各自给出对应状态并保留问�
 test("游客可以正常用网页搜索，不进入 AI 登录引导", async ({ page }) => {
   await page.addInitScript(() => {
     window.open = (url) => {
-      (window as any).opened = String(url);
+      (window as DeskTestWindow).opened = String(url);
       return null;
     };
   });
@@ -148,7 +155,7 @@ test("游客可以正常用网页搜索，不进入 AI 登录引导", async ({ p
   await input.fill("工作台");
   await page.getByTitle("切换到 谷歌").click();
   await page.getByPlaceholder(/在 谷歌 中搜索/).press("Enter");
-  const url = new URL(await page.evaluate(() => (window as any).opened));
+  const url = new URL(await page.evaluate(() => (window as DeskTestWindow).opened));
   expect(url.searchParams.get("q")).toBe("工作台");
   await expect(page.getByRole("dialog", { name: "登录后使用 AI" })).toBeHidden();
 });

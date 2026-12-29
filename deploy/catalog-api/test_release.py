@@ -14,6 +14,7 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import release
+import stage
 from release import host
 import frontend_images as images
 from test_deploy_artifacts import LoadedFixture, SHA, image_config, make_archive
@@ -164,7 +165,8 @@ class DeliveryTests(unittest.TestCase):
                 host.inspect_owned("cid", [record])
 
     def test_ready_rejects_stale_version_or_missing_empty_hero(self):
-        with patch.object(host, "container", return_value="fixture"), \
+        with patch.object(host, "active", return_value=False), \
+                patch.object(host, "container", return_value="fixture"), \
                 patch.object(host, "inspect_owned", return_value=({}, "running")), \
                 patch.object(host, "check_socket"), patch.object(host, "command") as run:
             header = b"HTTP/1.1 200 OK\r\nX-Catalog-Revision: " + SHA.encode() + b"\r\n\r\n"
@@ -179,6 +181,111 @@ class DeliveryTests(unittest.TestCase):
             run.side_effect = [header + body, header + host.encode(overview)]
             with self.assertRaisesRegex(ValueError, "wrong_overview"):
                 host.ready({"revision": SHA})
+
+
+class LiveOperations(unittest.TestCase):
+    """只模拟封存审批及状态文件，不读取部署机或外部服务。"""
+
+    def setUp(self):
+        self.old, self.new = self.approval(SHA), self.approval(NEXT)
+        self.current = {"revision": SHA, "storage": stage.PRIVATE}
+        self.target = {"revision": NEXT, "storage": stage.PRIVATE}
+        self.state = {"current": self.current, "previous": {"revision": OTHER, "storage": stage.LEGACY},
+                      "pending": None}
+        for name, callback in (("private", lambda *_: host.encode(self.state)),
+                               ("saved_approval", self.saved)):
+            swap = patch.object(stage, name, side_effect=callback)
+            swap.start()
+            self.addCleanup(swap.stop)
+
+    def approval(self, sha):
+        """构造不对应任何实际部署的固定审批字段。"""
+        return {"REVISION": sha, "SOURCE_RUN": "1", "SOURCE_ATTEMPT": "1",
+                "RECEIPT_SHA256": "a" * 64, "OPERATOR_SHA256": "b" * 64}
+
+    def saved(self, record, sha, mode):
+        """替身必须同样拒绝未知、版本不符或存储方式不同的回执。"""
+        stage.require(record == {"revision": sha, "storage": mode}, "identity")
+        return self.approval(sha)
+
+    def test_publish_verify_and_rollback(self):
+        self.assertEqual(stage.match_state("live-publish", self.new, SHA),
+                         ("publish", self.new, ["--expected", SHA]))
+        self.state.update(current=self.target, previous=self.current)
+        self.assertEqual(stage.match_state("live-verify", self.new), ("verify", self.new, []))
+        self.assertEqual(stage.match_state("live-rollback", self.new, SHA),
+                         ("rollback", self.old, ["--expected", NEXT]))
+        self.state.update(current=self.current, previous=self.target)
+        self.assertEqual(stage.match_state("live-verify", self.old), ("verify", self.old, []))
+
+    def test_fail_closed_on_stale_approval_or_history(self):
+        for action, approval, old in (
+            ("live-publish", self.new, OTHER), ("live-publish", self.new, ""),
+            ("live-rollback", self.old, OTHER), ("live-verify", self.old, NEXT),
+            ("live-verify", dict(self.old, SOURCE_ATTEMPT="2"), ""),
+            ("live-recover", self.new, SHA), ("live-publish", self.old, SHA),
+        ):
+            with self.subTest(action=action), self.assertRaises(stage.Refused):
+                stage.match_state(action, approval, old)
+        self.current["storage"] = stage.LEGACY
+        with self.assertRaises(stage.Refused):
+            stage.match_state("live-publish", self.new, SHA)
+
+    def test_interrupted_directions_are_not_interchangeable(self):
+        self.state["pending"] = {"target": self.target, "active": True}
+        with self.assertRaises(stage.Refused):
+            stage.match_state("live-publish", self.new, SHA)
+        self.assertEqual(stage.match_state("live-recover", self.new, SHA),
+                         ("recover", self.old, ["--expected", NEXT]))
+        self.state.update(current=self.target, previous=self.current,
+                          pending={"target": self.current, "active": True})
+        self.assertEqual(stage.match_state("live-recover", self.new, SHA),
+                         ("recover", self.new, ["--expected", SHA]))
+        self.state["pending"]["active"] = False
+        with self.assertRaises(stage.Refused):
+            stage.match_state("live-recover", self.new, SHA)
+
+    def test_standby_operations_cannot_enter_a_live_or_half_switched_slot(self):
+        """原始待命历史不会改变流量归属；标记、首切证明、互斥条件都需满足。"""
+        def info(path):
+            if path in (stage.ROOT, stage.ROOT / "run"):
+                uid = 10001 if path.name == "run" else 0
+                mode = 0o040700
+            else:
+                uid = 0
+                mode = 0o100644 if path.name == "catalog-handoff-enabled" else 0o100600
+            return SimpleNamespace(st_mode=mode, st_uid=uid, st_gid=uid, st_nlink=1, st_size=3)
+
+        first = {"catalog_exposed": True, "catalog": SHA, "catalog_receipt": "a" * 64}
+        with patch.object(Path, "resolve", return_value=stage.ROOT), patch.object(Path, "lstat", info), \
+                patch.object(Path, "read_bytes", return_value=b"v1\n") as mark, \
+                patch.object(stage, "private", side_effect=lambda path, limit:
+                             b"CATALOG_DATABASE_URL=fixture" if path.name == "runtime.env"
+                             else host.encode(first)), \
+                patch.object(stage.os.path, "lexists", side_effect=lambda p: p.name == "active") as exists:
+            stage.guard(True)
+            with self.assertRaisesRegex(stage.Refused, "live_traffic"):
+                stage.guard(False)
+            mark.return_value = b"v2\n"
+            with self.assertRaisesRegex(stage.Refused, "registration"):
+                stage.guard(True)
+            exists.side_effect = lambda p: p.name == "catalog-handoff-pending.json"
+            with self.assertRaisesRegex(stage.Refused, "platform_handoff"):
+                stage.guard(True)
+
+    def test_public_overview_requires_every_enabled_site_and_exactly_one_version(self):
+        header = b"HTTP/1.1 200 OK\r\nX-Catalog-Revision: " + SHA.encode() + b"\r\n"
+        body = host.encode({"data": {"categories": [], "hero": {"projects": [], "total": 0,
+                                                                  "next_offset": None}}})
+        ok = header + b"\r\n" + body
+        with patch.object(Path, "is_file", return_value=True), patch.object(host, "command") as get:
+            get.return_value = ok
+            host.public_overview(SHA)
+            self.assertEqual(get.call_count, 3)
+            for wrong in (ok.replace(SHA.encode(), NEXT.encode()), header + ok.split(b"\r\n", 1)[1]):
+                get.side_effect = [ok, ok, wrong]
+                with self.assertRaisesRegex(ValueError, "wrong_public_catalog"):
+                    host.public_overview(SHA)
 
 
 class HandoffTests(unittest.TestCase):

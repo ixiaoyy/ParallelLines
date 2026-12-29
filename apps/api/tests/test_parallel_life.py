@@ -19,6 +19,7 @@ from app.api.v1 import parallel_life as api
 from app.api.v1.dependencies import get_current_user
 from app.core.exceptions import AppError
 from app.db.session import get_session
+from app.services import ai_gateway
 from app.services.life_fantasy import QUESTIONS, FantasyInput, fantasy_prompt
 from app.services.parallel_life import PRESETS, LifeInput, prepare_life
 from app.services.portrait import BANK, PortraitInput, portrait_deck, portrait_prompt
@@ -111,8 +112,9 @@ async def test_quote_render_replay(monkeypatch):
         return JSONResponse({"code": exc.code}, status_code=exc.status_code)
 
     login = SimpleNamespace(user=SimpleNamespace(id=42), session=SimpleNamespace(id="first"))
-    monkeypatch.setattr(api, "resolve_main_bearer_session", AsyncMock(return_value=login))
-    monkeypatch.setattr(api, "decode_token", lambda *a, **kw: {"exp": int(time.time()) + 180})
+    monkeypatch.setattr(ai_gateway, "resolve_main_bearer_session", AsyncMock(return_value=login))
+    expires = int(time.time()) + 180
+    monkeypatch.setattr(ai_gateway, "decode_token", lambda *a, **kw: {"exp": expires})
     calls, quotes = [], {}
     output = BytesIO()
     Image.new("RGB", (32, 32)).save(output, "JPEG")
@@ -161,6 +163,7 @@ async def test_quote_render_replay(monkeypatch):
         client.headers["Authorization"] = "Bearer fixture"
         quote = (await client.post("/parallel-life/quote")).json()["data"]
         assert quote["quota"] == 320 and quote["owner"] == "42"
+        assert broker.issue.await_args.args[0] == {"sub": "42", "sid": "first", "exp": expires}
         body = dict(mode="random", quote_id=quote["quote_id"], image=api.IMAGE_PREFIX + encoded)
         render = "/parallel-life/render"
         assert (await client.post(render, json={**body, "model": "override"})).status_code == 422

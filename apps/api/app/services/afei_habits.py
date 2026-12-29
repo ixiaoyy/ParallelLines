@@ -9,7 +9,10 @@ HABIT_KEYS = ("night_owl", "reader", "noodle_fatigue", "startup_caution", "cat_r
 
 def _habits(g: dict) -> dict[str, int]:
     raw = g.get("habits")
-    return {k: int(raw.get(k, 0)) for k in HABIT_KEYS} if isinstance(raw, dict) else {k: 0 for k in HABIT_KEYS}
+    return (
+        {k: int(raw.get(k, 0)) for k in HABIT_KEYS}
+        if isinstance(raw, dict) else {k: 0 for k in HABIT_KEYS}
+    )
 
 
 def adjust_habit(g: dict, key: str, delta: int) -> int:

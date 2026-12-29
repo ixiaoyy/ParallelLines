@@ -1,4 +1,4 @@
-"""目录私有预置。只允许空槽首装和旧 R2 待命版向私有卷候选的一次交接，绝不切流。"""
+"""目录服务交付。显式区分待命预置和已接管的日常换版；不修改主站或流量标记。"""
 
 import hashlib
 import json
@@ -25,7 +25,8 @@ FIELDS = {
 }
 
 
-INSTALL = ("prepare", "replace")
+LIVE = ("live-publish", "live-verify", "live-rollback", "live-recover")
+INSTALL = ("prepare", "replace", "live-publish")
 LEGACY = "r2-scoped"
 PRIVATE = "private-covers"
 
@@ -41,17 +42,17 @@ def require(valid, reason):
 
 
 def validate(action, approval, expected=""):
-    """换版相关操作的五项审批字段始终属于新候选；expected 只能指向原待命版。"""
-    require(action in (*INSTALL, "verify", "recover", "rollback"), "operation")
+    """换版相关操作的五项审批字段始终属于新候选；expected 只能指向原版本。"""
+    require(action in (*LIVE, "prepare", "replace", "verify", "recover", "rollback"), "operation")
     require(set(approval) == set(FIELDS) and all(
         re.fullmatch(pattern, approval[name]) for name, pattern in FIELDS.items()
     ), "approval")
     if expected:
-        require(action in ("replace", "rollback", "recover")
+        require(action in ("replace", "rollback", "recover", "live-publish", "live-rollback", "live-recover")
                 and re.fullmatch(FIELDS["REVISION"], expected)
                 and expected != approval["REVISION"], "invalid_preimage")
     else:
-        require(action not in ("replace", "rollback"), "missing_preimage")
+        require(action in ("verify", "prepare", "recover", "live-verify"), "missing_preimage")
 
 
 def private(path, limit):
@@ -65,18 +66,34 @@ def private(path, limit):
         return result
 
 
-def guard():
-    """只允许未激活的空接口或候选。服务目录不接收任何长期对象存储凭据。"""
+def guard(live=False):
+    """待命与正式接管互斥。交接不完整时，两种操作都不能改变实例。"""
     require(ROOT.resolve(strict=True) == ROOT, "unsafe_slot")
     for path, uid in ((ROOT, 0), (ROOT / "run", 10001)):
         info = path.lstat()
         require(stat.S_ISDIR(info.st_mode) and info.st_uid == info.st_gid == uid
                 and stat.S_IMODE(info.st_mode) == 0o700, "directory")
-    require(not os.path.lexists(ROOT / "run/active"), "live_traffic")
-    # 交接中断时即便尚未写 active，也不能抢占主站正在核实的原实例。
-    for marker in ("catalog-handoff-enabled", "catalog-handoff.json", "catalog-handoff-pending.json",
-                   "catalog-api-upgrade-pending.json"):
+    for marker in ("catalog-handoff-pending.json", "catalog-api-upgrade-pending.json",
+                   "desk-handoff-pending.json"):
         require(not os.path.lexists(ROOT.parent / marker), "platform_handoff")
+    active = ROOT / "run/active"
+    enabled = ROOT.parent / "catalog-handoff-enabled"
+    receipt = ROOT.parent / "catalog-handoff.json"
+    if live:
+        # 首切记录只证明接管完成。换版后容器和版本以目录自己的 state.json 为准。
+        for path, mode in ((enabled, 0o644), (active, 0o600), (receipt, 0o600)):
+            info = path.lstat()
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and info.st_uid == info.st_gid == 0 and stat.S_IMODE(info.st_mode) == mode,
+                    "registration")
+            if path != receipt:
+                require(info.st_size == 3 and path.read_bytes() == b"v1\n", "registration")
+        first = json.loads(private(receipt, 65536))
+        require(first["catalog_exposed"] is True and re.fullmatch(FIELDS["REVISION"], first["catalog"])
+                and re.fullmatch(FIELDS["RECEIPT_SHA256"], first["catalog_receipt"]), "handoff")
+    else:
+        require(not os.path.lexists(active), "live_traffic")
+        require(not os.path.lexists(enabled) and not os.path.lexists(receipt), "platform_handoff")
     fields = private(ROOT / "runtime.env", 65536).splitlines()
     require(len(fields) == 1 and fields[0].startswith(b"CATALOG_DATABASE_URL="), "runtime")
 
@@ -100,6 +117,36 @@ def saved_approval(record, sha, mode):
     return approval
 
 
+def live_operation(action, approval, expected, state):
+    """已接管后只切换两个私有卷版本。返回操作器命令、应生效的审批和命令前像。"""
+    sha = approval["REVISION"]
+    current, previous, pending = state["current"], state["previous"], state["pending"]
+    if action == "live-recover":
+        # 只从持久化的方向恢复；新版本审批不变，恢复目标永远是最近一次成功版。
+        require(pending and pending["active"] is True, "not_live_pending")
+        target = pending["target"]
+        if current["revision"] == expected:
+            old = saved_approval(current, expected, PRIVATE)
+            require(saved_approval(target, sha, PRIVATE) == approval, "wrong_target")
+            return "recover", old, ["--expected", sha]
+        require(target == previous, "wrong_pending_rollback")
+        require(saved_approval(current, sha, PRIVATE) == approval, "wrong_current")
+        saved_approval(target, expected, PRIVATE)
+        return "recover", approval, ["--expected", expected]
+
+    require(pending is None, "recovery_required")
+    if action == "live-publish":
+        # 首次独立发布前可能留有旧 R2 待命历史；绝不以它作为本轮回退目标。
+        saved_approval(current, expected, PRIVATE)
+        return "publish", approval, ["--expected", expected]
+    require(saved_approval(current, sha, PRIVATE) == approval, "wrong_current")
+    if action == "live-verify":
+        return "verify", approval, []
+    require(action == "live-rollback", "operation")
+    old = saved_approval(previous, expected, PRIVATE)
+    return "rollback", old, ["--expected", sha]
+
+
 def match_state(action, approval, expected=""):
     """推导唯一允许执行的 pyz 动作、成功后的审批身份及命令行前像，禁止猜测中断方向。"""
     validate(action, approval, expected)
@@ -110,6 +157,8 @@ def match_state(action, approval, expected=""):
         return action, approval, []
     state = json.loads(private(path, 65536))
     require(set(state) == {"current", "previous", "pending"}, "state")
+    if action in LIVE:
+        return live_operation(action, approval, expected, state)
     current, previous, pending = state["current"], state["previous"], state["pending"]
     if action == "recover":
         require(pending and pending["active"] is False, "not_pending")
@@ -202,7 +251,8 @@ def receive(lock, lock_path):
     os.environ.update(PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", HOME="/root")
     action, approval, expected = json.loads(sys.stdin.buffer.readline(1024))
     validate(action, approval, expected)
-    guard()
+    live = action in LIVE
+    guard(live)
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         folder = Path(temp)
         args = []
@@ -211,7 +261,7 @@ def receive(lock, lock_path):
             args = bundle_args(folder, approval)
         require(not sys.stdin.buffer.read(1), "trailing_input")
         with lock(lock_path):
-            guard()
+            guard(live)
             command, selected, extra = match_state(action, approval, expected)
             sha = selected["REVISION"]
             # 换版、回退及其恢复都使用识别两代配方的新操作器，不能由旧 pyz 操作新容器。
@@ -224,10 +274,10 @@ def receive(lock, lock_path):
                 # 仅接受封存操作器的单行受控码。绝不转发 stderr、配置、日志或参数。
                 detail = re.fullmatch(r"catalog_release_failed:([a-z_]{1,155})", result.stderr.strip())
                 raise Refused(detail[1] if detail else "operator_unconfirmed")
-            require(result.stdout.strip() == "verified=" + sha + " active=0", "operator_unconfirmed")
-            guard()
-            match_state("verify", selected)
-    print(f"catalog_stage_verified operation={action} revision={sha} active=0")
+            require(result.stdout.strip() == f"verified={sha} active={int(live)}", "operator_unconfirmed")
+            guard(live)
+            match_state("live-verify" if live else "verify", selected)
+    print(f"catalog_stage_verified operation={action} revision={sha} active={int(live)}")
 
 
 # RUNNER_ONLY
@@ -251,6 +301,28 @@ except Exception as error:
     return shlex.join(["sudo", "-n", "python3", "-I", "-B", "-c", program])
 
 
+def current_inputs(sha, expected):
+    """Runner 用当前主干核对候选祖先、目录构建输入和交付程序；不要求无关提交重建。"""
+    here = Path(__file__).resolve().parent
+    sys.path[:0] = [str(here), str(here.parents[1] / ".github/scripts")]
+    from handoff_host import catalog_inputs, run
+
+    head = os.environ["GITHUB_SHA"]
+    require(re.fullmatch(FIELDS["REVISION"], head) and run("git", "rev-parse", "HEAD") == head,
+            "checkout_mismatch")
+    run("git", "merge-base", "--is-ancestor", sha, head)
+    # 日常发布不能单方面改写主站仍在使用的路由、身份头与请求模型。
+    run("git", "diff", "--quiet", "--no-renames", expected, sha, "--",
+        "apps/api/catalog_api/bridge.py", "apps/api/catalog_api/routes.py",
+        "apps/api/catalog_api/endpoints.py", "apps/api/catalog_api/dependencies.py",
+        "apps/api/catalog_api/visitor.py", "apps/api/app/schemas/catalog.py",
+        "apps/api/app/schemas/catalog_ai_ratings.py", "apps/api/app/schemas/common.py")
+    catalog_inputs(head, sha)
+    run("git", "diff", "--quiet", "--no-renames", sha, head, "--", "deploy/catalog-api/",
+        ".github/scripts/frontend_images.py", ".github/scripts/deploy_artifacts.py",
+        ".github/workflows/catalog-api.yml", ".github/workflows/catalog-stage.yml")
+
+
 def main(mode):
     """在 Runner 上校验三件套；核验、回退、恢复只发送原审批身份和前像。"""
     action = os.environ["OPERATION"]
@@ -258,6 +330,8 @@ def main(mode):
     expected = os.environ.get("EXPECTED", "")
     validate(action, approval, expected)
     if mode == "validate":
+        if action == "live-publish":
+            current_inputs(approval["REVISION"], expected)
         return
     if mode == "command":
         print(receiver_command())

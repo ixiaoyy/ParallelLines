@@ -1,11 +1,18 @@
 """管理中心 AI 只读建议：不访问候选、账户数据、日志原文，不调用执行器。"""
 
+import asyncio
 import json
 import re
+import secrets
 from typing import Literal, get_args
 
+import httpx
+from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field
+from redis.exceptions import RedisError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.schemas.automation_workflows import (
     DayTime,
@@ -15,8 +22,9 @@ from app.schemas.automation_workflows import (
     WorkflowInput,
     WorkflowNode,
 )
+from app.services import ai_gateway
 from app.services.openai_chat import extract_json_object
-from app.services.workspace_ai import ai_content_policy
+from app.services.workspace_ai import WorkspaceAi, ai_content_policy
 
 SOURCE_NAMES = {
     "games": "游戏目录",
@@ -133,3 +141,48 @@ def parse(mode: str, reply: str) -> AutomationAssistantOutput:
         ) from None
     ai_content_policy().check_input(visible)
     return AutomationAssistantOutput(explanation=proposal.explanation, definition=definition)
+
+
+async def default_model(settings: Settings) -> str:
+    """显式启用后仅读取当前网关默认模型，不签发消费票据。"""
+    if not settings.admin_automation_ai_enabled:
+        raise AppError("admin_assistant_disabled", "管理中心 AI 尚未启用。", status_code=503)
+    broker = WorkspaceAi(settings)
+    async with broker.client() as client:
+        policy = await broker.models(client)
+    return str(policy["default_model"])
+
+
+async def complete_advice(
+    request: Request, settings: Settings, session: AsyncSession, token: str,
+    *, model: str, text: str, request_id: str,
+) -> str:
+    """管理员确认后复用主站单次票据、本人额度和审核链。模型变化或重复请求均不扣第二次费用。"""
+    if not settings.admin_automation_ai_enabled:
+        raise AppError("admin_assistant_disabled", "管理中心 AI 尚未启用。", status_code=503)
+    claims = await ai_gateway.session_claims(session, settings, token)
+    await session.close()
+    broker = WorkspaceAi(settings)
+    selected = await default_model(settings)
+    if model != selected:
+        raise AppError("admin_model_changed", "默认模型已变化，请重新确认。", status_code=409)
+    owner = secrets.token_urlsafe(18)
+    await broker.acquire(claims["sub"], owner)
+    try:
+        if await request.is_disconnected():
+            raise AppError("workspace_ai_interrupted", "请求已取消。", status_code=502)
+        # 一次请求只保留用户及随机标识，不缓存问题和回答。异常时也不自动重试模型。
+        key = f"workspace:ai:admin:{claims['sub']}:{request_id}"
+        if not await broker.redis.set(key, "1", nx=True, ex=86400):
+            raise AppError(
+                "admin_request_repeated", "请求已提交过，未重复调用模型。", status_code=409
+            )
+        wire = ai_gateway.chat_payload(model, [{"role": "user", "content": text}])
+        async with asyncio.timeout(18):
+            return await ai_gateway.complete_reply(broker, claims, wire)
+    except (httpx.HTTPError, TimeoutError, RedisError):
+        raise AppError(
+            "admin_assistant_interrupted", "回答中断，未自动重试。", status_code=502
+        ) from None
+    finally:
+        await broker.release(claims["sub"], owner)

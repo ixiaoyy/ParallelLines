@@ -70,7 +70,7 @@ def test_afei_autonomous_room_reaction_undoes_prop() -> None:
     assert project_props(w)["desk"].state == "wobbly"
     assert project_props(w)["desk"].event_id == w.version
     assert len(db.added) == 1
-    assert getattr(db.added[0], "event_code") == "desk_unshimmed"
+    assert db.added[0].event_code == "desk_unshimmed"
 
     # 同一天内不再重复触发第二次房间拆台
     eco._room_reactions()

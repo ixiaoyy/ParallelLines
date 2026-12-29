@@ -15,6 +15,8 @@ optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", aut
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+# 长流响应在端点返回时释放登录连接，不能占用连接池直到整个回答传完。
+FunctionSessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 TokenDep = Annotated[str, Depends(oauth2_scheme)]
 OptionalTokenDep = Annotated[str | None, Depends(optional_oauth2_scheme)]
 

@@ -56,6 +56,60 @@ class BackendRuntimeReceiptTests(unittest.TestCase):
                     inspect.return_value = json.dumps([{**recreated, key: changed}, rows[1]])
                     artifacts.release_snapshot(repo)
 
+    def test_split_release_uses_covered_for_web_and_requires_exact_instances_and_images(self):
+        containers = {"api": "1" * 64, "worker": "2" * 64, "web": "3" * 64}
+        versions = {"api": "b" * 40, "worker": "c" * 40}
+        covered = "d" * 40
+        rows = [self.runtime_row(containers[k], k) for k in versions]
+        for row, sha in zip(rows, versions.values()):
+            row["Image"] = "sha256:" + sha[0] * 64
+            row["Config"]["Labels"] = {"org.opencontainers.image.revision": sha}
+        labels = "".join(f"{row['Image']} {sha}\n" for row, sha in zip(rows, versions.values()))
+        statuses = "running healthy\nrunning none\n"
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(artifacts, "running_release_containers", return_value=containers), \
+                mock.patch.object(artifacts.subprocess, "check_output") as inspect:
+            repo = Path(directory)
+            inspect.side_effect = [statuses, json.dumps(rows), labels, "running healthy\n"]
+            artifacts.record_release(repo, ["backend"], SHA, role_versions=versions, covered=covered)
+            artifacts.record_release(repo, ["frontend"], "e" * 40)
+            record = artifacts.read_release_state(repo)["backend"]
+            self.assertEqual(record, {"revision": SHA, "role_versions": versions, "covered": covered,
+                                      "containers": {role: containers[role] for role in versions}})
+            inspect.side_effect = [json.dumps(rows), labels]
+            self.assertEqual(artifacts.platform_release_state(repo)["revisions"]["backend"], covered)
+            self.assertEqual(inspect.call_args.args[0][-2:], [row["Image"] for row in rows])
+
+            # 即便容器声明正确，真实镜像身份不符仍须拒绝；同镜像新容器也不能沿用前像。
+            inspect.side_effect = [json.dumps(rows), labels.replace(versions["worker"], SHA)]
+            with self.assertRaisesRegex(ValueError, "deploy_baseline_drift:backend"):
+                artifacts.release_snapshot(repo)
+            with mock.patch.dict(containers, api="4" * 64), self.assertRaisesRegex(
+                    ValueError, "deploy_baseline_drift:backend"):
+                artifacts.release_snapshot(repo)
+
+            # 联合发版的 pending 和成功都必须替换旧的分角色登记。
+            artifacts.record_release(repo, ["backend"], None)
+            self.assertIsNone(artifacts.release_snapshot(repo)["revisions"]["backend"])
+            inspect.side_effect = [statuses, json.dumps(rows)]
+            artifacts.record_release(repo, ["backend"], SHA)
+            current = artifacts.read_release_state(repo)["backend"]
+            self.assertNotIn("covered", current)
+            self.assertNotIn("role_versions", current)
+            self.assertIn("runtime_v1", current)
+
+    def test_split_release_requires_complete_backend_versions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            roles = {"api": SHA, "worker": "b" * 40}
+            for component, versions, covered in (
+                    ("frontend", roles, SHA), ("backend", {"api": SHA}, SHA),
+                    ("backend", roles, None), ("backend", roles, "main"), ("backend", None, SHA)):
+                with self.subTest(versions=versions, covered=covered), self.assertRaisesRegex(
+                        ValueError, "deploy_release_state_invalid"):
+                    artifacts.record_release(repo, [component], SHA, role_versions=versions, covered=covered)
+            self.assertFalse((repo / artifacts.RELEASE_STATE).exists())
+
     def test_legacy_backend_requires_matching_instance_before_first_new_release(self):
         original = {"api": "1" * 64, "worker": "2" * 64}
         with tempfile.TemporaryDirectory() as directory:

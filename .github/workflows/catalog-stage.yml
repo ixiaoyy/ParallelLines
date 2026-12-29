@@ -4,16 +4,16 @@ on:
     inputs:
       operation:
         type: choice
-        options: [verify, prepare, replace, recover, rollback]
-        description: 未接管的首装、R2 待命版换到私有卷、核验、回退或恢复
+        options: [verify, prepare, replace, recover, rollback, live-verify, live-publish, live-rollback, live-recover]
+        description: live- 前缀仅用于已接管的目录；其余操作仅用于待命实例
         required: true
       revision:
         type: string
-        description: 换版和回退时始终填新私有卷版本；verify 填在用版本；首装及换版需当前 main
+        description: 换版、回退及中断恢复始终填新候选完整提交号；核验填在用版本
         required: true
       expected:
         type: string
-        description: 原 R2 待命版完整提交号（replace、rollback 及其 recover 必填，首装与 verify 留空）
+        description: 换版前的原提交号，回退与恢复时保持相同；首装和核验留空
         required: false
       run_id:
         type: string
@@ -60,6 +60,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # 只在正式更新时比较此前候选与受信主干的实际输入。
+          fetch-depth: ${{ inputs.operation == 'live-publish' && '0' || '1' }}
       - name: Check exact approval and producer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,8 +69,8 @@ jobs:
           set -euo pipefail
           python3 -I -B deploy/catalog-api/stage.py validate
           # 恢复和核验仅使用首次安装时封存的操作器及审批记录，不依赖在线制品的保留期。
-          if [[ "$OPERATION" = prepare || "$OPERATION" = replace ]]; then
-            test "$GITHUB_SHA" = "$REVISION"
+          if [[ "$OPERATION" = prepare || "$OPERATION" = replace || "$OPERATION" = live-publish ]]; then
+            if [[ "$OPERATION" != live-publish ]]; then test "$GITHUB_SHA" = "$REVISION"; fi
             timeout 30 gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/attempts/$SOURCE_ATTEMPT" |
               jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$REVISION" \
                 --arg run "$SOURCE_RUN" --arg attempt "$SOURCE_ATTEMPT" '
@@ -79,16 +81,16 @@ jobs:
                   .status == "completed" and .conclusion == "success"' >/dev/null
           fi
       - uses: actions/download-artifact@v4
-        if: inputs.operation == 'prepare' || inputs.operation == 'replace'
+        if: inputs.operation == 'prepare' || inputs.operation == 'replace' || inputs.operation == 'live-publish'
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.run_id }}
           name: catalog-api-${{ inputs.revision }}-${{ inputs.attempt }}
           path: ${{ runner.temp }}/catalog-stage
       - name: Verify approved operator and reopen the exact image bundle
-        if: inputs.operation == 'prepare' || inputs.operation == 'replace'
+        if: inputs.operation == 'prepare' || inputs.operation == 'replace' || inputs.operation == 'live-publish'
         run: python3 -I -B deploy/catalog-api/stage.py check
-      - name: Use the private catalog slot only
+      - name: Operate only the selected catalog instance
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -118,8 +120,10 @@ jobs:
           fi
           # recover 只可能落到这次批准的一对版本之一，主机已按 pending 方向核实准确结果。
           case "$OPERATION" in
-            rollback) targets=$EXPECTED ;;
-            recover) targets="$REVISION${EXPECTED:+|$EXPECTED}" ;;
+            rollback|live-rollback) targets=$EXPECTED ;;
+            recover|live-recover) targets="$REVISION${EXPECTED:+|$EXPECTED}" ;;
             *) targets=$REVISION ;;
           esac
-          grep -Ex "catalog_stage_verified operation=$OPERATION revision=($targets) active=0" "$work/result"
+          active=0
+          if [[ "$OPERATION" == live-* ]]; then active=1; fi
+          grep -Ex "catalog_stage_verified operation=$OPERATION revision=($targets) active=$active" "$work/result"
