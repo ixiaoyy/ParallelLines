@@ -41,6 +41,7 @@
     <TabCarousel />
     <TodoNotices />
     <MonthlyReview v-if="reviewOpen" :kind="reviewOpen" @close="reviewOpen = null" />
+    <WebReadConsent v-if="webReadOpen" @close="webReadOpen = false" />
     <FileReview v-if="fileReviewOpen" @close="fileReviewOpen = false" />
     <SaveSheetToolDialog v-if="saveSheetToolOpen" @close="saveSheetToolOpen = false" />
     <MiniAppDialog v-if="incomingTemplate" :share-code="incomingTemplate" @close="incomingTemplate = ''" />
@@ -80,6 +81,9 @@ const FileReview = defineAsyncComponent(() => import('@/parallellines/actions/Fi
 const SaveSheetToolDialog = defineAsyncComponent(() => import('@/parallellines/my-tools/SaveSheetToolDialog.vue'))
 // 只有工具箱主动打开的专用顶层窗口才准备确认，不改变普通首页或固定工具入口。
 const reviewHash = window.location.hash
+const WebReadConsent = defineAsyncComponent(() => import('@/parallellines/actions/WebReadConsent.vue'))
+const webReadOpen = ref(window.top === window && !!window.opener &&
+  window.location.origin === 'https://pingxingxian.space' && reviewHash === '#web-material-review-v1')
 const fileReviewOpen = ref(window.top === window && !!window.opener &&
   window.location.origin === 'https://pingxingxian.space' && reviewHash === '#file-review-v1')
 const MiniAppDialog = defineAsyncComponent(() => import('@/parallellines/mini-apps/MiniAppDialog.vue'))
