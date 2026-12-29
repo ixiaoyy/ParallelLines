@@ -36,7 +36,14 @@
     </div>
     <FolderPicker v-if="folder" :open="folder" @added="addFolder" @close="folder = undefined" />
     <p v-if="folderNotice" class="held" role="alert">{{ folderNotice }}</p>
-    <WebReceiver ref="web" :initial="receive" :disabled="busy || checking || !!folder || uploads.length>=20" :append="addPage" />
+    <WebMaterialReview v-if="input" :input="input" :slots="20-uploads.length" :goal="draft || folderGoal()"
+      @add="acceptPages" @close="input=undefined"/>
+    <div class="held" v-if="!busy && !checking && !folder && !input && uploads.length<20 && (previousWeb.length || linksIn(draft).links.length || draft.length>=800)">
+      <button v-if="linksIn(draft).links.length || draft.length>=800" type="button" @click="input=excerptInput(draft)">{{linksIn(draft).links.length?'读取网页':'作为材料'}}</button>
+      <button v-else-if="previousWeb.length" type="button" @click="input=refreshInput(previousWeb)">刷新已用网页 ({{previousWeb.length}})</button>
+    </div>
+    <WebReceiver ref="web" :initial="receive" :disabled="busy || checking || !!folder || !!input || uploads.length>=20"
+      :append="addPage" @manual="input=blankInput()"/>
     <form @submit.prevent="submit">
       <div v-if="uploads.length" class="uploads">
         <ChatFiles :files="uploads" draft :movable="!!ruleState || uploads.some(webLabel)" @move="move" @remove="i => uploads = uploads.filter((_, n) => n !== i)" />
@@ -64,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import PhotoProof from './PhotoProof.vue'
 import FileScope from './FileScope.vue'
 import ActionResult from './ActionResult.vue'
@@ -75,10 +82,12 @@ import { useFolderSource } from './useFolderSource'
 import { verifySources,batchLimit,type Added } from './folderSource'
 import FolderPicker from './FolderPicker.vue'
 import WebReceiver from './WebReceiver.vue'
+import WebMaterialReview from './WebMaterialReview.vue'
+import {webInput,blankInput,type MaterialInput,excerptInput,linksIn,lastWebBatch,refreshInput} from './webInput'
 import {webLabel} from './webCapture'
 
 const brand = import.meta.env.BASE_URL + 'desk-brand-app-192.png'
-const props = defineProps<{ owner: string; initial: string; rule?: string; receive?:boolean; files: File[]; send: boolean }>()
+const props = defineProps<{ owner: string; initial: string; rule?: string; receive?:boolean; webInput?:MaterialInput; files: File[]; send: boolean }>()
 const emit = defineEmits<{ (event: 'close'): void }>()
 const dialog = ref<HTMLDialogElement>(), body = ref<HTMLElement>(), editor = ref<HTMLTextAreaElement>()
 const draft = ref(props.initial), uploads = shallowRef(props.files), limits = ref<Record<number, number>>({})
@@ -87,6 +96,17 @@ const { turns, busy, send, stop, dispose, owned, folderGoal, openCenter, held, r
 const {folder,openFolder}=useFolderSource()
 const ruleState=ref(props.rule??''), folderNotice=ref(''),checking=ref(false)
 const web=ref<InstanceType<typeof WebReceiver>>()
+const input=shallowRef<MaterialInput|undefined>(props.webInput)
+const previousWeb=computed(()=>lastWebBatch(turns.value))
+/** 先确认完整批次，再追加到当前草稿；不改变已有文件顺序。 */
+function acceptPages(files:File[]) {
+  if (!owned()||busy.value||checking.value||folder.value||!input.value||uploads.value.length+files.length>20) return
+  // 只在确认加入后移出已提交的网址，保留用户原来的处理要求。
+  if (input.value.fromDraft && input.value.text===draft.value)
+    draft.value=linksIn(draft.value).links.length?linksIn(draft.value).rest:''
+  uploads.value=uploads.value.concat(files)
+  void nextTick(()=>editor.value?.focus())
+}
 /** 网页只追加到本人的当前草稿。上传队列、原要求和上一版均不自动执行。 */
 function addPage(file:File) {
   if (!owned() || !dialog.value?.open || busy.value || checking.value || folder.value || uploads.value.length>=20) return false
@@ -128,7 +148,7 @@ async function submit() {
   if (!owned()) return close()
   if (busy.value || (!draft.value.trim() && !uploads.value.length)) return
   const text = draft.value, files = uploads.value
-  if (checking.value||folder.value) return
+  if (checking.value||folder.value||input.value) return
   web.value?.end()
   const verification=verifySources(files)
   if (verification) {
@@ -166,10 +186,16 @@ function attach(event: Event) {
   editor.value?.focus()
 }
 function drop(event: DragEvent) {
-  if (!busy.value) uploads.value = uploads.value.concat(Array.from(event.dataTransfer?.files ?? []))
+  if (busy.value||checking.value||input.value) return
+  const data=webInput(event.dataTransfer,true)
+  if (data && uploads.value.length<20) input.value=data
+  else if (event.dataTransfer?.files.length) uploads.value=uploads.value.concat(Array.from(event.dataTransfer.files))
 }
 function paste(event: ClipboardEvent) {
-  if (!event.clipboardData?.files.length || busy.value || event.clipboardData.getData('text/plain')) return
+  if (busy.value||checking.value||input.value) return
+  const data=webInput(event.clipboardData)
+  if (data && uploads.value.length<20) {event.preventDefault();input.value=data;return}
+  if (!event.clipboardData?.files.length || event.clipboardData.getData('text/plain')) return
   event.preventDefault()
   uploads.value = uploads.value.concat(Array.from(event.clipboardData.files))
 }
@@ -188,7 +214,7 @@ onMounted(() => {
   dialog.value?.showModal()
   resize()
   if (props.send) void submit()
-  else editor.value?.focus()
+  else if (!input.value) editor.value?.focus()
 })
 </script>
 

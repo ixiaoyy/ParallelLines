@@ -7,16 +7,9 @@ export const expired='原来的任务已关闭或发生变化，请重新选择�
 export function webLabel(file:File) {
   const label=importedLabels.get(file)
   return label?.startsWith(prefix) && /^(text\/plain|text\/csv)$/.test(file.type) &&
-    file.size<=80000 ? label : undefined
+    file.size<=5*1024*1024 ? label : undefined
 }
 
-/** 未安装扩展时，用户在单独的输入区主动粘贴，绝不读取剪贴板或写入对话指令。 */
-export function pastedClip(text:string) {
-  if (!text.trim() || text.length>20000) return
-  const file=new File([text],'网页摘录 · '+crypto.randomUUID().slice(0,6)+'.txt',{type:'text/plain'})
-  importedLabels.set(file,prefix+'手动摘录 · '+new Date().toLocaleString('sv-SE').replaceAll('/','-')+'/'+file.name)
-  return file
-}
 
 /** 由用户点击绑定专用端口；仅在当前草稿仍有效、材料通过校验并追加成功后确认。 */
 export function listenForClips(append:(file:File)=>boolean, state:(code:string,invalid:boolean)=>void) {
