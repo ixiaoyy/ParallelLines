@@ -112,6 +112,10 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
   // 未决冲突只把本地计划交回同一文件运行页；不作为下载件，也不并入模型上下文。
   if (!('file' in data)) return { text: data.text || failed, details, pending: 'pending' in data ? data.pending : undefined }
   if (!(data.file instanceof File) || !data.file.size || !(
+    (data.file.type === 'image/jpeg' && /\.jpe?g$/i.test(data.file.name)) ||
+    (data.file.type === 'image/png' && /\.png$/i.test(data.file.name)) ||
+    (data.file.type === 'image/webp' && /\.webp$/i.test(data.file.name)) ||
+    (data.file.type === 'application/zip' && /\.zip$/i.test(data.file.name)) ||
     (data.file.type === 'application/pdf' && /\.pdf$/i.test(data.file.name)) ||
     (data.file.type === 'text/plain' && /\.txt$/i.test(data.file.name)) ||
     (data.file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && /\.xlsx$/i.test(data.file.name))

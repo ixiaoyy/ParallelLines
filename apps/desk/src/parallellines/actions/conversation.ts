@@ -239,7 +239,7 @@ export function useConversation(owner: string, close: () => void) {
     if (!files.length) {
       needFiles = text
       const intent = expectsFiles(text)
-      if (intent === 'pages' || intent === 'sheets') return say('把要处理的文件发来吧。')
+      if (intent === 'pages' || intent === 'sheets' || intent === 'images') return say('把要处理的文件发来吧。')
       return say(intent === 'pdf' ? '把文件发来吧。多张图片会按顺序合成一份 PDF。' : '请把要核对的两份文件发来。')
     }
     const request = needFiles && text ? needFiles + '，' + text : needFiles || text

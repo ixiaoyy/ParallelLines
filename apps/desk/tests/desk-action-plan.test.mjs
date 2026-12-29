@@ -12,13 +12,15 @@ const { outputFiles } = buildSync({
     "export { executePlan, planningPrompt } from './parallellines/actions/actionPlan'",
     "export { reapply, previousSteps } from './parallellines/actions/taskRevision'",
     "export { compareProducts } from './parallellines/actions/compareProducts'",
+    "export { parseImageCompressionTask } from './parallellines/materials/AiSearch/imageCompressionTask'",
+    "export { parseImageResizeTask } from './parallellines/materials/AiSearch/imageResizeTask'",
     "export { expectsFiles, continuesPdf } from './parallellines/actions/fileIntent'",
     "export { fileDecision, filePrompt } from './parallellines/actions/fileInterpretation'",
     "export { toolShortcuts } from './parallellines/shortcutCatalog'",
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt } = await import(
+const { parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -335,4 +337,27 @@ test('只在上一版工作簿里追问不能再次打开原件，也不能把�
   assert.equal(read(['last']).steps.length,3)
   assert.throws(()=>read(['f2']))
   assert.throws(()=>read(['last','f2']))
+})
+test('工作台先收图片，模型只能按本人原话组合尺寸和压缩，不得修改数字或截取尾数',()=>{
+  assert.equal(expectsFiles('把这些照片压缩到每张 200KB 以内'),'images')
+  assert.equal(expectsFiles('把图片长边不超过 300 像素'),'images')
+  assert.equal(expectsFiles('图片压缩工具推荐'),undefined)
+  const context={formats:['jpg','png','pdf'],last:null,messages:['用户：图片宽度改为600像素，每张压到200KB，放在原PDF之前']}
+  const steps=[{op:'resize',from:['f1','f2'],request:'宽度改为600像素'},{op:'compress',from:['s1'],request:'每张压到200KB'},
+    {op:'pdf',from:['s2','f3']}]
+  assert.deepEqual(fileDecision(JSON.stringify({steps}),context),{steps})
+  assert.throws(()=>fileDecision(JSON.stringify({steps}),{...context,messages:['用户：宽度改为600像素，每张压到300KB']}))
+  assert.doesNotMatch(filePrompt({...context,formats:['csv']}),/compress：|resize：/)
+})
+
+test('旧图片预填保留原单位、边长、格式和不放大约定',()=>{
+  const decimal=parseImageCompressionTask('把照片压到每张 .2 MB 以内，转成 WebP')
+  assert.equal(new URL(decimal.href).hash,'#desk-image-v1?bytes=200000&format=webp&edge=1920')
+  assert.equal(parseImageCompressionTask('把照片压到 200 KiB').bytes,204800)
+  assert.deepEqual(parseImageCompressionTask('把照片压到 .2.4 MB'),{kind:'clarify',message:'请检查单张大小，例如 0.2 MB。小数最多保留 6 位。'})
+  const size=parseImageResizeTask('把图片宽度不超过 640 像素')
+  const params=new URLSearchParams(new URL(size.href).hash.split('?')[1])
+  assert.equal(params.get('mode'),'width')
+  assert.equal(params.get('width'),'640')
+  assert.equal(params.get('up'),'0')
 })

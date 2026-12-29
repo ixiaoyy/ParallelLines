@@ -1,3 +1,4 @@
+import { imageInputs, imageStep } from './imageSpec'
 import type { JsonLayout } from './jsonLayout'
 import { allowsDedup, readable, recordStep } from './recordStep'
 import { readRules } from './fileCenter'
@@ -28,8 +29,13 @@ function fileCatalog(context: FileContext) {
     catalog.set('export', '一个记录集→文件。as 为 xlsx（结果首表及来源表）或 txt（含来源的纯文本）。可继续引用该文件。')
     types.add('txt')
   }
+  if (imageInputs.some(type=>types.has(type))) {
+    const phrase='一组静态 JPEG、PNG、WebP 原图或上一步图片组，输出同序图片组。request 逐字引用用户本轮完整动作短语（含单位及限制），不换算、不编造数值。最后交付单图或多图 ZIP，也可继续加工或合订 PDF。'
+    catalog.set('resize',phrase+' 支持指定宽、高、长边、等比放入宽高框、百分比。只有用户明确要求拉伸才精确拉伸。')
+    catalog.set('compress',phrase+' 必须有单张大小目标，允许指定长边上限和 JPEG、PNG、WebP 格式；不等于整包或 PDF 的大小。')
+  }
   if (['png','jpg','jpeg','webp','docx','txt'].some(type => types.has(type))) {
-    catalog.set('pdf', 'PNG/JPG/JPEG/WebP、TXT、DOCX 可夹已有 PDF，按 from 顺序输出 PDF；至少一个非 PDF。TXT、DOCX 仅排版正文，转换的正文无文字层。')
+    catalog.set('pdf', '图片组、PNG/JPG/JPEG/WebP、TXT、DOCX 可夹已有 PDF，按 from 顺序输出 PDF；至少一个非 PDF。TXT、DOCX 仅排版正文，转换的正文无文字层。')
     types.add('pdf')
   }
   if (types.has('pdf')) {
@@ -88,6 +94,11 @@ export function fileDecision(raw: string, context: FileContext): Interpretation 
     })
     requireShape(typeof step.op === 'string' && catalog.has(step.op))
     const formats = from.map(ref => sources.get(ref)!)
+    const images=imageStep(step,from,formats,context.messages)
+    if (images) {
+      sources.set('s'+(index+1),'images')
+      return images
+    }
     const record = recordStep(step, from, formats, context.messages, context.layout?.find(item=>item.source===from[0])?.paths)
     if (record) {
       if (record.op === 'monthly') requireShape(index === rawSteps.length - 1)
@@ -105,7 +116,7 @@ export function fileDecision(raw: string, context: FileContext): Interpretation 
     }
     if (step.op === 'pdf') {
       requireShape(count === 2 && formats.some(f => f !== 'pdf') &&
-        formats.every(f => f && ['txt','docx','png','jpg','jpeg','webp','pdf'].includes(f)))
+        formats.every(f => f && ['txt','docx','png','jpg','jpeg','webp','pdf','images'].includes(f)))
       return { op: step.op, from }
     }
     requireShape(formats.every(f => f === 'pdf'))
