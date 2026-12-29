@@ -1,3 +1,4 @@
+import type { DeskWordParagraph } from '../deskWordDocument'
 import type { PhotoOutput } from './fileVersions'
 import { isFieldPath, readLayout } from './jsonLayout'
 import type { Finding } from './actionPlan'
@@ -35,7 +36,7 @@ export function readRules(input: unknown): Check | undefined {
 }
 
 /** 固定站点的专用静态执行页。在浏览器内复制 File，无文件上传、查询参数、凭据或页面跳转。 */
-function processHere(files: File[], operation: Message | {op:'result';columns:string[];link:string}, signal: AbortSignal): Promise<unknown> {
+function processHere(files: File[], operation: Message | {op:'publish-pdf';paragraphs:DeskWordParagraph[]} | {op:'result';columns:string[];link:string}, signal: AbortSignal): Promise<unknown> {
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe')
@@ -198,4 +199,12 @@ function findings(items:unknown[],link:string,source:number|File[]):Finding[] {
       (row.origins.length===1 && position(row.origins[0],source)) || '记录 '+(i+1)
     return {source:'result',title:row.title,url:url ?? '',reference,evidence:typeof source==='number' ? [reference,...row.origins] : row.origins}
   })
+}
+
+/** 文件中心只接收经过最终筛选的可见段落，不把原件、书签全集、模型输出或历史版本交给排版器。 */
+export async function publishPdf(paragraphs:DeskWordParagraph[],name:string,signal:AbortSignal) {
+  const data=await processHere([],{op:'publish-pdf',paragraphs},signal)
+  if (!data || typeof data!=='object' || !('ok' in data) || !data.ok || !('file' in data) ||
+      !(data.file instanceof File) || !data.file.size || data.file.type!=='application/pdf') throw new Error('file_center_unavailable')
+  return new File([data.file],name+'.pdf',{type:data.file.type})
 }

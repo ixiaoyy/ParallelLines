@@ -1,3 +1,4 @@
+import { declinesPdf, wantsProductPdf } from './fileIntent'
 import { allowsDedup } from './recordStep'
 import { actionTopics, queryActionCatalog } from '../catalogRecommendations'
 import type { ShortcutEntry } from '../shortcutCatalog'
@@ -25,7 +26,7 @@ export type Inputs = {
 export type Section = { name: string; items: Finding[] }
 export type WorkProduct = {
   sections: Section[]
-  format: 'word' | 'list'
+  format: 'word' | 'list' | 'pdf'
   title: string
   todo?: { items: Finding[]; start: string; time: string; interval: number }
   trace: { label: string; count: number }[]
@@ -243,8 +244,8 @@ export function planningPrompt(goal: string, available: Available, today: string
   return [
     '你是平行线工作台助手。从对话理解用户目标和条件。普通聊天、解释或写作直接用自然语言回答，不要介绍工具。需要实际处理时，自行选取和组合下方操作，只输出一个JSON对象，不加围栏。不要让用户选择工具、填表、保存规则或描述步骤。不要声称已执行。',
     '缺材料、歧义或不能完整满足时，只返回{"question":"需要确认的问题或缺少的能力"}，不能省略要求。不要假设能上网、读网页、发送、发布或直接保存。',
-    '完整格式：{"steps":[["操作名",参数...],...],"title":"成品标题","format":"list或word","sections":[["小标题",步骤编号],...],"todo":null,"end":true}。',
-    '步骤1至16个，按数组顺序从1编号。仅引用之前的结果，每步都必须用于成品。sections列出成品使用的结果，1至8节。格式list表示清单，word表示生成可编辑文档。',
+    '完整格式：{"steps":[["操作名",参数...],...],"title":"成品标题","format":"list、word或pdf","sections":[["小标题",步骤编号],...],"todo":null,"end":true}。',
+    '步骤1至16个，按数组顺序从1编号。仅引用之前的结果，每步都必须用于成品。sections列出成品使用的结果，1至8节。格式list表示清单，word表示生成可编辑文档，pdf表示仅将最终各节的实际结果排成一份 PDF，不把未选资料或原件直接装订。',
     '字段仅限title标题、url链接、domain域名，摘录只能用title。online在线，onsite站内，free免费。多条件检索取交集，或关系用并集。比较收藏默认按url。',
     '仅用户要求待办时，todo改为[步骤编号,起始日期YYYY-MM-DD,时间HH:mm或空串,间隔天数0至31]。同一天间隔0。超过10条先问范围，不擅自截取；日期不明确先问。今天为' + today + '。',
     ...(available.delivery?.reading ?? []),
@@ -274,7 +275,7 @@ export function executePlan(raw: string, available: Available, input: Inputs): A
     return { question: text(data.question, 240) }
   }
   check(Object.keys(data).length === 6 && 'end' in data && data.end === true &&
-    'format' in data && (data.format === 'list' || data.format === 'word') &&
+    'format' in data && (data.format === 'list' || data.format === 'word' || data.format==='pdf') &&
     'title' in data && 'steps' in data && 'sections' in data && 'todo' in data)
   const title = text(data.title)
   const tools = operations(available)
@@ -330,9 +331,12 @@ export function executePlan(raw: string, available: Available, input: Inputs): A
     }
   }
   check(used.size === outputs.length)
+  // 文件交付格式以用户的本轮要求为准。旧模型仍返回清单时，排版也只取已算出的结果。
+  const request=available.delivery?.request ?? (available.localOnly ? '' : available.material[0] ?? '')
+  const format=wantsProductPdf(request) ? 'pdf' : data.format==='pdf' && declinesPdf(request) ? 'list' : data.format
   return {
-    product: { title, sections, format: data.format, trace, todo },
-    plan: { steps: data.steps, format: data.format, title, sections: refs, todo: schedule, end: true },
+    product: { title, sections, format, trace, todo },
+    plan: { steps: data.steps, format, title, sections: refs, todo: schedule, end: true },
   }
 }
 

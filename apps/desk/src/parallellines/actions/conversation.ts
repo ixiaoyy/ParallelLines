@@ -1,4 +1,4 @@
-import { prepareProduct, pdfContinuation, refersToWord } from './wordProduct'
+import { prepareProduct, pdfContinuation, listPdf, usesPublishedFile } from './wordProduct'
 import { executeStages, nextBatch, repeatsTask, type Work, type Replay } from './resultReplay'
 import { isResultAction, prepareResult, readResultPlan } from './resultPlan'
 import { useFileHandoff } from './fileHandoff'
@@ -55,7 +55,7 @@ export function useConversation(owner: string, close: () => void) {
   let savable: SheetRecipe | undefined
   let naming = false
   let pendingMerge: unknown
-  let word:File|undefined
+  let publication:File|undefined
   let lastResult: File | undefined
   let controller: AbortController | undefined
   let live = true
@@ -84,7 +84,7 @@ export function useConversation(owner: string, close: () => void) {
     turns.value = []
     files = []
     afterSheet=awaitingRepeat=resultWork=undefined
-    word = savable = filePlan = lastResult = previous = undefined
+    publication = savable = filePlan = lastResult = previous = undefined
     naming = false
     pendingMerge = undefined
     history.length = fileHistory.length = 0
@@ -135,10 +135,10 @@ export function useConversation(owner: string, close: () => void) {
       return
     }
     if (result.file) {
-      word=undefined
+      publication=undefined
       const document=resultWork?.document
-      if (document && files.length===1 && files[0]===document.word) {
-        document.pdf=pdfContinuation(document.pdf,result.plan)
+      if (document && files.length===1 && files[0]===document.source) {
+        document.pdf=pdfContinuation(document.pdf,result.plan,document.source.type==='application/pdf')
       } else if (result.file!==lastResult) resultWork=undefined
       lastResult = result.file
       filePlan = result.plan
@@ -183,26 +183,30 @@ export function useConversation(owner: string, close: () => void) {
   async function show(execution: Execution, work?:Work,post?:Interpretation) {
     const { product } = execution
     const signal=controller?.signal
-    const valid=()=>owned() && !!signal && !signal.aborted && controller?.signal===signal
-    const result=await prepareProduct(product,(work ? work.prior : previous)?.product,valid)
+    if (!signal) return
+    const valid=()=>owned() && !signal.aborted && controller?.signal===signal
+    const before=(work ? work.prior : previous)?.product
+    // 只改交付格式时复用已展示的条目，回复只给新附件，不再重复整张清单。
+    const copy=product.format==='pdf' && before?.sections===product.sections
+    const result=await prepareProduct(product,copy ? undefined : before,valid,signal)
     if (!result || !valid()) return
-    word=result.file
-    const attachment=word && versions.record({files:[word],last:word,messages:[],summary:product.title})
+    publication=result.file
+    const attachment=publication && versions.record({files:[publication],last:publication,messages:[],summary:product.title})
     if (work) work.prior=execution
     else previous = execution
-    add({text:'',product,details:result.details,wordFailed:result.wordFailed,attachment,transferable:!!attachment})
-    if (post && word && signal) {
-      useWord(word,post)
+    add({text:'',product:copy ? undefined : product,details:result.details,wordFailed:result.wordFailed,attachment,transferable:!!attachment})
+    if (post && publication) {
+      usePublication(publication,post)
       await withFiles('同样处理',signal)
     }
     if (product.todo && valid()) say(todos.prepare(product.todo))
   }
 
-  /** 从 Word 另起文件分支，旧原件、书签及授权不交给转换器。换批时从原计划重建文档。 */
-  function useWord(file:File,post?:Interpretation) {
-    if (resultWork) resultWork.document={word:file,sheetPlan:filePlan}
+  /** 从交付的文档另起文件分支，旧原件、书签及授权不交给转换器。换批时从原计划重建文档。 */
+  function usePublication(file:File,post?:Interpretation) {
+    if (resultWork) resultWork.document={source:file,sheetPlan:filePlan}
     files=[file]
-    word=savable=undefined
+    publication=savable=undefined
     pendingMerge=undefined
     lastResult=post ? undefined : file
     filePlan=post
@@ -314,7 +318,7 @@ export function useConversation(owner: string, close: () => void) {
   async function withFiles(text: string, signal: AbortSignal) {
     if (text) fileHistory.push('用户：' + text)
     // 先提出追加要求时等新附件，不重复使用已处理过的原件。
-    if (lastResult?.type === 'application/pdf' && filePlan && continuesPdf(text)) {
+    if (lastResult?.type === 'application/pdf' && (filePlan || files[0]===lastResult) && continuesPdf(text)) {
       needFiles = text
       fileHistory.splice(0, fileHistory.length, '用户：' + text)
       return say('把文件发来吧。多张图片会按顺序合成一份 PDF。')
@@ -363,7 +367,7 @@ export function useConversation(owner: string, close: () => void) {
         return say('已取消。')
       }
       // 在原成品的版本快照上继续，不能把打开窗口当成新一轮付费规划。
-      if (!incoming.length && (lastResult || word) && /^(?:请|帮我)?(?:去|转到|到|打开|在)?(?:工具箱的?)?文件处理中心(?:里)?(?:继续(?:处理|编辑|核对)?)?[。!！]?$/.test(text)) {
+      if (!incoming.length && (lastResult || publication) && /^(?:请|帮我)?(?:去|转到|到|打开|在)?(?:工具箱的?)?文件处理中心(?:里)?(?:继续(?:处理|编辑|核对)?)?[。!！]?$/.test(text)) {
         handoff.open()
         return
       }
@@ -374,7 +378,7 @@ export function useConversation(owner: string, close: () => void) {
         if (!restored.item) return say(restored.text)
         const item = restored.item
         afterSheet=awaitingRepeat=resultWork=undefined
-        word=undefined
+        publication=undefined
         files = item.files
         lastResult = item.last
         filePlan = item.plan
@@ -392,9 +396,18 @@ export function useConversation(owner: string, close: () => void) {
       }
       // 对话里的补件只改变已定位的失败附件。上次规划不重新付费，也不继承透明度确认。
       if (!incoming.length && resultWork?.resume) return await resultWork.resume(text,active.signal)
-      if (!incoming.length && word && !pendingMerge && refersToWord(text)) {
-        useWord(word)
-        return await withFiles(text,active.signal)
+      if (!incoming.length && !pendingMerge && !publication && !resultWork?.asking) {
+        const copy=listPdf(text,files.length ? resultWork?.prior : previous)
+        if (copy) {
+          await show(copy,resultWork)
+          const stage=resultWork?.stages.at(-1)
+          if (stage && resultWork?.prior===copy) stage.plan=copy.plan
+          return
+        }
+      }
+      if (publication && !pendingMerge && usesPublishedFile(publication,text,!!incoming.length,continuesPdf(text))) {
+        usePublication(publication)
+        if (!incoming.length) return await withFiles(text,active.signal)
       }
       const repair=imageRepair(pendingMerge,files,incoming,text)
       if (repair) {
@@ -435,7 +448,7 @@ export function useConversation(owner: string, close: () => void) {
       awaitingRepeat=undefined
       if ((!incoming.length && files.length) || (text && repeatsTask(needFiles))) needFiles = ''
       if (incoming.length) {
-        word=undefined
+        publication=undefined
         afterSheet=undefined
         savable=undefined
         // 冲突授权只属于这一批，换件后不能按上次的取舍覆盖原行。

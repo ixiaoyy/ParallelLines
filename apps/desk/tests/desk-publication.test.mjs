@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict'
+import {createRequire} from 'node:module'
+import {test} from 'node:test'
+import {fileURLToPath} from 'node:url'
+
+const {buildSync}=createRequire(createRequire(import.meta.url).resolve('vite'))('esbuild')
+const src=fileURLToPath(new URL('../src/',import.meta.url))
+const {outputFiles}=buildSync({
+  stdin:{resolveDir:src,contents:[
+    "export {executePlan,planningPrompt} from './parallellines/actions/actionPlan'",
+    "export {listPdf,pdfContinuation} from './parallellines/actions/wordProduct'",
+    "export {expectsFiles,wantsWorkspace,wantsProductPdf} from './parallellines/actions/fileIntent'",
+  ].join('\n')},
+  alias:{'@':src},bundle:true,platform:'node',format:'esm',write:false,
+})
+const {executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
+  await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+
+test('区分最终交付、输入文件和原样处理；有独立材料时才等附件',()=>{
+  assert.equal(expectsFiles('把我的书签整理成 PDF'),undefined)
+  assert.equal(expectsFiles('把两个文件合并为一份 PDF'),'pdf')
+  assert.equal(expectsFiles('把这份 JSON 中的项目筛选后做成 PDF'),'sheets')
+  for(const query of ['把这份 PDF 转成 Word','不要转成 PDF','如何导出 PDF？']) assert.equal(wantsProductPdf(query),false)
+  for(const query of ['把 Word 转为 PDF','提取第 1、3 页生成 PDF','把这些照片合并成 PDF']) assert.equal(wantsWorkspace(query),false)
+  assert.ok(wantsWorkspace('提取包含开放的内容，生成 PDF'))
+  assert.ok(wantsProductPdf('不要去重，生成 PDF'))
+})
+
+const scope={tools:false,games:false,bookmarks:false,material:[],delivery:{request:'只保留结果',instructions:'项目'}}
+const input={tools:[],games:[],delivered:[{title:'新文档',url:'',source:'result',evidence:['第 1 份']}],bookmarks:()=>assert.fail()}
+const build=(request,format)=>executePlan(JSON.stringify({format,steps:[['result',['项目'],'']],
+  title:'清单',sections:[['内容',1]],todo:null,end:true}),{...scope,delivery:{...scope.delivery,request}},input)
+
+test('最终格式以用户要求为准，不把要求 PDF 的任务停在清单或 Word',()=>{
+  assert.match(planningPrompt('处理资料',scope,'2026-12-29'),/word或pdf/)
+  for(const format of ['word','pdf','list']){
+    const result=build('从 JSON 读取项目，生成 PDF',format)
+    assert.equal(result.product.format,'pdf')
+    assert.equal(result.plan.format,'pdf')
+    assert.deepEqual(result.product.sections[0].items,input.delivered)
+  }
+  assert.equal(build('只要清单，不要生成 PDF','pdf').product.format,'list')
+  assert.throws(()=>build('生成 PDF','script'))
+})
+
+test('现有清单可直接另存，不重做待办，也不吞掉新条件；后续选页按新批次 PDF 重算',()=>{
+  const list=build('列出项目','list')
+  assert.equal(listPdf('把刚才的清单导出 PDF',list).product.format,'pdf')
+  assert.equal(list.product.format,'list')
+  for (const text of ['不要生成 PDF','导出 PDF 然后发邮件','筛选后再转 PDF']) assert.equal(listPdf(text,list),undefined)
+  const pages={steps:[{op:'extract',from:['last'],pages:'2'}]}
+  assert.deepEqual(pdfContinuation(undefined,pages,true),{steps:[{op:'extract',from:['f1'],pages:'2'}]})
+  assert.equal(pdfContinuation(undefined,pages),undefined)
+})

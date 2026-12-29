@@ -90,7 +90,7 @@ function compareItems(name: string, before: Finding[], after: Finding[], diff: D
 /** 对照两个已执行的成品，不把执行日志、人工改过的待办或保存回执当作计划变化。 */
 export function compareProducts(previous: WorkProduct, current: WorkProduct): Difference {
   const diff: Difference = { added: [], removed: [], changed: [] }
-  const formats = { list: '清单', word: 'Word' }
+  const formats = { list: '清单', word: 'Word', pdf:'PDF' }
   if (previous.title !== current.title) diff.changed.push(`标题从「${previous.title}」改为「${current.title}」`)
   if (previous.format !== current.format) diff.changed.push(`导出格式从 ${formats[previous.format]} 改为 ${formats[current.format]}`)
 
