@@ -3,14 +3,9 @@
     <dialog ref="dialog" aria-labelledby="file-confirmation" @cancel.prevent="close" @keydown.stop>
       <h2 id="file-confirmation">确认文件处理请求</h2>
       <template v-if="context">
-        <p>只发送下面的对话要求和文件类型，不发送原件、文件名或表格内容。</p>
-        <div class="scope" tabindex="0">
-          <p v-for="(message, index) in context.messages" :key="index">{{ message }}</p>
-          <p v-if="context.formats.length || context.last" class="types">
-            <span v-if="context.formats.length">附件：{{ context.formats.join('、').toUpperCase() }}</span>
-            <span v-if="context.last">上次成品：{{ context.last.toUpperCase() }}</span>
-          </p>
-        </div>
+        <p v-if="context.layout">只发送下面的要求、文件类型和字段结构，不发送文件名、原件或记录值。</p>
+        <p v-else>只发送下面的对话要求和文件类型，不发送原件、文件名或表格内容。</p>
+        <FileScope :context="context" />
         <p v-if="verified" class="cost">使用当前主站账号（{{ cloudSyncState.username || '已登录' }}）的额度，按实际用量扣费。结果将返回原来的文件对话。</p>
       </template>
       <p v-if="notice" role="status">{{ notice }}</p>
@@ -30,15 +25,17 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { aiOwner, deskAccess, SESSION_KEYS } from '../deskAccess'
 import { currentToolOwner } from '../my-tools/workflowStorage'
 import { cloudSyncState } from '../cloudSync'
+import FileScope from './FileScope.vue'
+import { readLayout } from './jsonLayout'
 import { fileDecision, filePrompt, type FileContext } from './fileInterpretation'
 import { usePlanningRequest } from './usePlanningRequest'
 
 const formats = new Set(['png', 'jpg', 'jpeg', 'webp', 'txt', 'docx', 'pdf', 'csv', 'xlsx', 'json', 'other'])
 
-/** 两站仅交换对话要求和格式枚举。拒绝额外字段或稀疏数组，重新构造快照，不透传原对象。 */
+/** 兼容旧三字段协议；可选结构只接受本次 JSON 的字段路径。拒绝额外字段或稀疏数组，重新构造快照，不透传原对象。 */
 function readContext(value: unknown): FileContext | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 3 ||
-      Object.keys(value).some(key => !['messages', 'formats', 'last'].includes(key)) ||
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== ('layout' in value ? 4 : 3) ||
+      Object.keys(value).some(key => !['messages', 'formats', 'last', 'layout'].includes(key)) ||
       !('messages' in value) || !('formats' in value) || !('last' in value)) return
   const { messages, formats: files, last } = value
   const format = (item: unknown): item is string => typeof item === 'string' && formats.has(item)
@@ -48,6 +45,11 @@ function readContext(value: unknown): FileContext | undefined {
   const turns = [...messages], types = [...files]
   if (!types.every(format) || !turns.every(item => typeof item === 'string' && item.trim() &&
       item.length <= 8192 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(item))) return
+  if ('layout' in value) {
+    const layout = readLayout(value.layout,types)
+    if (!layout) return
+    return { messages: turns, formats: types, last, layout }
+  }
   return { messages: turns, formats: types, last }
 }
 
@@ -171,10 +173,6 @@ dialog::backdrop { background: rgb(11 26 46 / 52%); }
 h2 { margin: 0; font-size: 19px; font-weight: 600; }
 p { margin: 8px 0 0; overflow-wrap: anywhere; }
 p:not(.cost) { color: #526783; font-size: 14px; }
-.scope { margin-block: 15px; max-height: 34dvh; overflow: auto; padding: 12px 15px; border-radius: 10px; background: #f1f5fb; }
-.scope p:first-child { margin-top: 0; }
-.scope p:not(.types) { color: inherit; white-space: pre-wrap; font-size: 15px; }
-.types { display: flex; gap: 3px 16px; flex-wrap: wrap; }
 footer { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 18px; }
 button { min-height: 42px; font: inherit; font-size: 14px; padding: 7px 14px; cursor: pointer;
   color: #32475e; border: 1px solid #cad6e5; border-radius: 9px; background: white; }

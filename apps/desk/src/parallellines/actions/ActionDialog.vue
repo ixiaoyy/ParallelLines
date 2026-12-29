@@ -12,6 +12,7 @@
       <div v-for="(turn,i) in turns" :key="i" :class="turn.mine ? 'mine' : 'reply'">
         <ChatFiles v-if="turn.files?.length" :files="turn.files" />
         <p v-if="turn.text">{{ turn.text }}</p>
+        <FileScope v-if="turn.scope" :context="turn.scope" />
         <ActionResult v-if="turn.product" :product="turn.product" :owner="owner" />
         <details v-if="turn.details?.length" class="evidence" :open="turn.pendingMerge || (!!turn.attachment && turn.details.length <= 4)">
           <summary>{{ turn.product ? '与上次对照' : '查看明细' }}</summary>
@@ -50,6 +51,7 @@
 
 <script setup lang="ts">
 import { nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import FileScope from './FileScope.vue'
 import ActionResult from './ActionResult.vue'
 import ChatFiles from './ChatFiles.vue'
 import ChatDownload from './ChatDownload.vue'

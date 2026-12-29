@@ -1,3 +1,4 @@
+import { readLayout } from './jsonLayout'
 import { toolboxUrl } from '../shortcutCatalog'
 import type { Interpretation, FileContext } from './fileInterpretation'
 import { readSheetRecipe, type SheetRecipe } from '../my-tools/sheetRecipe'
@@ -6,7 +7,7 @@ const handshake = 'pingx-file-center:v1'
 const origin = new URL(toolboxUrl).origin
 const failed = '无法完成处理，请重新选择文件或重试。'
 type Check = { keys: [string,string][]; values: [string,string][]; trimKeys: boolean; literal: boolean; tolerance?: string }
-type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation; pending?:unknown }
+type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation; approvedLayout?:FileContext['layout']; pending?:unknown }
 type FileAnswer = {
   recipe?: SheetRecipe
   pending?: unknown
@@ -96,7 +97,13 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
     return { text: Object.hasOwn(pdfErrors, code) ? pdfErrors[code] : failed }
   }
   if ('review' in data && data.review && !message.decision) {
-    return { text: '', review: { messages: message.messages, formats: files.map(format), last: message.last ? format(message.last) : null } }
+    const review:FileContext = {messages:message.messages,formats:files.map(format),last:message.last ? format(message.last) : null}
+    if (typeof data.review==='object' && 'layout' in data.review) {
+      const layout = readLayout(data.review.layout,review.formats)
+      if (!layout) return {text:failed}
+      review.layout = layout
+    }
+    return {text:'',review,pending:'pending' in data ? data.pending : undefined}
   }
   if (!('text' in data) || typeof data.text !== 'string') return { text: failed }
   const details = 'details' in data && Array.isArray(data.details) && data.details.every(x => typeof x === 'string')

@@ -286,6 +286,10 @@ test('JSON 直接进文件对话，允许展开、筛选和按要求交付列，
     {op:'pick',from:['s2'],fields:['部门','姓名']},{op:'export',from:['s3'],as:'xlsx'}]
   const plan=(list=steps)=>fileDecision(JSON.stringify({steps:list}),context)
   assert.equal(expectsFiles('把 JSON 转 Excel'),'sheets')
+  assert.equal(expectsFiles('提取编号，导出 Excel'),'sheets')
+  assert.equal(expectsFiles('请把文件转为一份 XLSX'),'sheets')
+  assert.equal(expectsFiles('帮我写一段提取编号导出 Excel 的脚本'),undefined)
+  assert.equal(expectsFiles('如何从文件里提取编号并导出 Excel'),undefined)
   assert.equal(expectsFiles('把 JSON 转成 Excel，不要去重'),'sheets')
   assert.equal(expectsFiles('合并两个 Excel，不需要去重'),'sheets')
   assert.equal(expectsFiles('不要把 JSON 转成 Excel'),undefined)
@@ -307,4 +311,17 @@ test('已读取的 JSON 记录能与原表汇合，按原件指定的列映射�
   ]}),context)
   assert.equal(parse('f2').steps[1].align[0][0],'f2')
   for(const ref of ['s1','f1','f3'])assert.throws(()=>parse(ref))
+})
+
+test('结构只授权同一附件的已展示读取路径，不充当输出列、过滤值、动作或其他附件的授权',()=>{
+  const paths=['$.items[]','$.items[].code','$.items[].flag']
+  const ctx={formats:['json','json'],messages:['用户：提取编号，导出 Excel'],last:null,layout:[{source:'f1',paths}]}
+  const read={op:'json',from:['f1'],each:paths[0],columns:[[paths[1],'编号']]}
+  const run=(input,extra=[])=>fileDecision(JSON.stringify({steps:[input,...extra,{op:'export',from:['s'+(1+extra.length)],as:'xlsx'}]}),ctx)
+  assert.deepEqual(run(read).steps[0],read)
+  assert.match(filePrompt(ctx),/items\[\]\.code/)
+  for (const change of [{from:['f2']},{each:paths[1]},{columns:[['$.items[].token','编号']]},{columns:[[paths[1],paths[2]]]},{op:'structure'}]) {
+    assert.throws(()=>run({...read,...change}))
+  }
+  assert.throws(()=>run(read,[{op:'filter',from:['s1'],field:'编号',test:'equals',value:paths[1]}]))
 })

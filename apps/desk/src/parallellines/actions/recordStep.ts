@@ -19,7 +19,7 @@ export function allowsDedup(last?: string) {
 }
 
 /** 根据已验证的来源推导输出，不接受模型指定类型、脚本或额外字段。换批复用已核实的字面条件。 */
-export function recordStep(raw: Record<string, unknown>, from: string[], inputs: string[], messages?: string[]): RecordStep | undefined {
+export function recordStep(raw: Record<string, unknown>, from: string[], inputs: string[], messages?: string[], paths?: readonly string[]): RecordStep | undefined {
   const { op, field, test, value } = raw
   const size = Object.keys(raw).length
   if (op === 'collect' && size === 2 && inputs.every(type => type === 'rows' || readable.includes(type))) {
@@ -44,11 +44,13 @@ export function recordStep(raw: Record<string, unknown>, from: string[], inputs:
     return { op, from, align }
   }
   // JSON 只声明记录层级和输出字段，不接受脚本、表达式、下标计算或下载地址。
+  // 确认过的实际路径只对这份 JSON 的读取生效。它不是用户指令，不能拿去当过滤值或去重许可。
+  const approved = (path:unknown):path is string => typeof path==='string' && !!paths?.includes(path)
   if (op === 'json' && size === 4 && inputs.length === 1 && inputs[0] === 'json' &&
-      (raw.each === '' || named(raw.each)) && Array.isArray(raw.columns) && raw.columns.length <= 100) {
+      (raw.each === '' || named(raw.each) || (approved(raw.each) && raw.each.endsWith('[]'))) && Array.isArray(raw.columns) && raw.columns.length <= 100) {
     const columns: [string,string][] = []
     for (const pair of raw.columns) {
-      if (!Array.isArray(pair) || pair.length !== 2 || !named(pair[0]) || !named(pair[1]) ||
+      if (!Array.isArray(pair) || pair.length !== 2 || !(named(pair[0]) || approved(pair[0])) || !named(pair[1]) ||
           columns.some(([before,after]) => before === pair[0] || after === pair[1])) return
       columns.push([pair[0],pair[1]])
     }

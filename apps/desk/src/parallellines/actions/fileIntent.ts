@@ -21,7 +21,12 @@ export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheet
   if (/(?:转换?|生成|合成|合并|拼成|导出|另存)(?:成|为)?(?:一份|一个|1份|1个)?pdf/.test(text) ||
     /^convert(?:the|these|this)?(?:images?|files?|documents?)?topdf[.!]*$/.test(text)) return 'pdf'
   // 系统导出件先收材料，不能把转换要求转给普通问答生成脚本。
-  if (/json/.test(text) && /excel|xlsx|表格|提取|抽取|整理成表/.test(text) && !/脚本|命令|代码|[?？]/.test(text)) return 'sheets'
+  if (!/脚本|命令|代码|[?？]/.test(text)) {
+    if (/json/.test(text) && /excel|xlsx|表格|提取|抽取|整理成表/.test(text)) return 'sheets'
+    // 用户只说了目标格式时也先等附件。不把提取请求当成无需材料的普通模型问答。
+    if (/(?:导出|转换?|另存|整理|提取|抽取)(?:为|成|到)?(?:一份|一个)?(?:excel|xlsx)/.test(text) &&
+        /提取|抽取|只保留|每.+一行|文件|附件|原件|明细|数据/.test(text)) return 'sheets'
+  }
   // 保持截图转 PDF 的原有优先级。其他任务只取材料意图，整句进对话，不裁掉多步条件。
   if (parseSheetReconcileTask(value)) return 'tables'
   if (parsePdfTask(value)) return 'pages'

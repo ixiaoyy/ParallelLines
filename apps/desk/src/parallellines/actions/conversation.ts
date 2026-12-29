@@ -12,11 +12,12 @@ import { compareProducts } from './compareProducts'
 import { usePlanningRequest } from './usePlanningRequest'
 import { useConversationTodos } from './useConversationTodos'
 import { processFiles } from './fileCenter'
-import { fileDecision, filePrompt, type Interpretation } from './fileInterpretation'
+import { fileDecision, filePrompt, type FileContext, type Interpretation } from './fileInterpretation'
 import { continuesPdf, expectsFiles } from './fileIntent'
 import { previousSteps, reapply } from './taskRevision'
 
 export type Turn = {
+  scope?: FileContext
   pendingMerge?: boolean
   mine?: boolean; text: string; files?: File[]
   attachment?: { url: string; name: string; size: number; pages?: number }
@@ -99,10 +100,10 @@ export function useConversation(owner: string, close: () => void) {
     window.removeEventListener('pagehide', leave)
   })
 
-  /** 接续时始终携带原件与上一版成品的不同引用。模型只见用户发言和类型枚举。 */
-  async function perform(text: string, signal: AbortSignal, decision?: Interpretation) {
+  /** 接续时始终携带原件与上一版成品的不同引用。只在确认后交回当次预览过的字段结构。 */
+  async function perform(text: string, signal: AbortSignal, decision?: Interpretation, approvedLayout?: FileContext['layout']) {
     const result = await processFiles(files, {
-      text, messages: fileHistory.slice(-6), previous: filePlan, last: lastResult, decision, pending:pendingMerge,
+      text, messages: fileHistory.slice(-6), previous: filePlan, last: lastResult, decision, approvedLayout, pending:pendingMerge,
     }, signal)
     if (signal.aborted || !owned()) return
     pendingMerge = result.pending
@@ -110,14 +111,21 @@ export function useConversation(owner: string, close: () => void) {
     if (context) {
       if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
       if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
+      const prompt = filePrompt(context)
+      if (new TextEncoder().encode(prompt).length > 8192) return say('发送内容超过一次请求上限，请减少片段。')
       permission = async () => {
         const active = controller?.signal
         if (!active || !owned()) return
-        const data = await ai.request(filePrompt(context), raw => fileDecision(raw, context),
+        const data = await ai.request(prompt, raw => fileDecision(raw, context),
           () => owned() && !active.aborted)
         if (!data || active.aborted || !owned()) return
+        pendingMerge = undefined
         if ('question' in data) answer(data, fileHistory)
-        else await perform(text, active, data)
+        else await perform(text, active, data, context.layout)
+      }
+      if (context.layout) {
+        add({scope:context,text:'可以使用一次你的模型额度吗？只发送下方要求、文件类型和字段结构，不发送文件名、原件或记录值。'})
+        return
       }
       say('我需要进一步理解这次要求。可以使用一次你的模型额度吗？只发送对话要求和文件类型，不发送文件内容。')
       return
@@ -246,8 +254,10 @@ export function useConversation(owner: string, close: () => void) {
     controller = active
     working.value = true
     ai.status.value = ''
+    // 保存、同步等动作的确认词不能借用作发送字段的许可。
+    const confirmingLayout = !!turns.value.at(-1)?.scope
     add({ mine: true, text, files: incoming })
-    const agreed = !incoming.length && yes.test(text)
+    const agreed = !incoming.length && yes.test(text) && !(confirmingLayout && /保存|同步|添加/.test(text))
     const declined = !incoming.length && no.test(text)
     const follow = permission
     permission = undefined
@@ -256,7 +266,10 @@ export function useConversation(owner: string, close: () => void) {
       if (todos.waiting.value && agreed) return say(await todos.confirm())
       const wasWaiting = !!follow || todos.waiting.value
       todos.cancel()
-      if (wasWaiting && declined) return say('已取消。')
+      if (wasWaiting && declined) {
+        if (confirmingLayout) pendingMerge = undefined
+        return say('已取消。')
+      }
       // 只有明确的保存指令才准备本地写入；未决冲突、新一批文件和其他任务均使上一版授权失效。
       const save = !incoming.length && lastResult && !pendingMerge &&
         /^(?:请)?(?:把|将)?(?:这次|本次|这套)?(?:合并|清洗)?(?:规则保存为|保存规则为|保存为我的工具)[:：]?\s*(.*?)\s*$/.exec(text)
