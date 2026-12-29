@@ -5,12 +5,12 @@ on:
   push:
     branches: [main]
     # 独立应用的专属输入不能取消主站构建；图标、共享依赖和编排文件仍参与主站判定。
+    # 业务实现和接口在首次接管前仍属于组合版，不能整体忽略 community_api/。
     paths-ignore:
       - 'apps/games/**'
       - 'apps/catalog/**'
       - 'apps/api/catalog_api/**'
       - 'apps/api/Dockerfile.catalog'
-      # 业务实现和接口在首次接管前仍属于组合版，不能整体忽略 community_api/。
       - 'apps/api/Dockerfile.community'
       - 'apps/api/community_api/access.py'
       - 'apps/api/community_api/application.py'
