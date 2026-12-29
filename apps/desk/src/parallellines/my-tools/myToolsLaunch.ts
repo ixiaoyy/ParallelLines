@@ -5,29 +5,49 @@ const toolsOrigin='https://tools.pingxingxian.space'
 
 /** 只对本次打开的工具页交付规则。打开前和收到 ready 时都由调用者复核账号和记录。 */
 export function launchSheetRecipe(read: () => { name:string; recipe:SheetRecipe }|null, result: (ok:boolean)=>void) {
-  if (window.location.origin !== 'https://pingxingxian.space' || !read()) return null
-  const popup=window.open(fileCenterUrl+'#desk-sheet-recipe-v1','_blank')
+  return launchFileWindow('recipe',()=>{
+    const item=read()
+    return item ? {name:item.name,recipe:item.recipe} : null
+  },result)
+}
+
+/** 两种交接独立握手。专用端口只发送一次，窗口不匹配、取消或身份变化均不交付。 */
+export function launchFileWindow(kind:'recipe'|'task',read:()=>object|null,result:(ok:boolean,sent:boolean)=>void,
+  connected?:(port:MessagePort)=>void) {
+  if (window.location.origin!=='https://pingxingxian.space' || (kind==='task' && window.top!==window) || !read()) return null
+  const recipe=kind==='recipe'
+  const url=fileCenterUrl+(recipe?'#desk-sheet-recipe-v1':'#desk-file-task-v1')
+  const ready=recipe?'pingx-run-sheet-recipe-ready-v1':'pingx-file-task-ready-v1'
+  let handle:Window|null
+  try { handle=window.open(url,'_blank') } catch { return null }
+  const popup=handle
   if (!popup) return null
-  let open=true
+  let open=true,sent=false
   let port:MessagePort|undefined
   function finish(ok:boolean) {
     if(!open) return
     open=false
     window.clearInterval(timer)
     window.removeEventListener('message',connect)
-    if(!ok) port?.postMessage('close')
-    port?.close()
-    result(ok)
+    if(ok && connected && port) connected(port)
+    else {
+      if (!ok) port?.postMessage('close')
+      port?.close()
+    }
+    result(ok,sent)
   }
   function connect(event:MessageEvent) {
     if(!open || port || event.origin!==toolsOrigin || event.source!==popup ||
-       event.data!=='pingx-run-sheet-recipe-ready-v1' || event.ports.length!==1) return
+       event.data!==ready || event.ports.length!==1) return
     port=event.ports[0]
     const snapshot=read()
     if(!snapshot){finish(false);return}
-    port.onmessage=({data})=>{if(data==='received') finish(true)}
-    // 固定交接字段；私人工具的本地 ID 和保存时间不经过站点边界。
-    port.postMessage({name:snapshot.name,recipe:snapshot.recipe})
+    port.onmessage=({data})=>{
+      if (data==='received') finish(true)
+      if (data==='close') finish(false)
+    }
+    port.onmessageerror=()=>finish(false)
+    try {port.postMessage(snapshot);sent=true} catch {finish(false)}
   }
   window.addEventListener('message',connect)
   const start=Date.now()

@@ -1,3 +1,4 @@
+import { useFileHandoff } from './fileHandoff'
 import { imageRepair } from './imageRepair'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import dayjs from 'dayjs'
@@ -22,6 +23,7 @@ export type Turn = {
   scope?: FileContext
   pendingMerge?: boolean
   mine?: boolean; text: string; files?: File[]
+  transferable?: boolean
   attachment?: VersionLink
   product?: WorkProduct; details?: string[]
 }
@@ -51,7 +53,6 @@ export function useConversation(owner: string, close: () => void) {
   const todos = useConversationTodos()
   const turns = shallowRef<Turn[]>([])
   const working = ref(false)
-  const busy = computed(() => working.value || todos.saving.value || ai.pending.value)
   const { projects, tools } = publicSearchCatalog
   const history: string[] = []
   const fileHistory: string[] = []
@@ -72,7 +73,10 @@ export function useConversation(owner: string, close: () => void) {
     if (owned()) turns.value = [...turns.value, turn]
   }
   function say(text: string) { add({ text }) }
+  const handoff=useFileHandoff(owner,session,owned,versions.branch,say)
+  const busy=computed(()=>working.value || todos.saving.value || ai.pending.value || handoff.opening.value)
   function stop() {
+    handoff.stop()
     controller?.abort()
     ai.stop()
     permission = undefined
@@ -139,9 +143,9 @@ export function useConversation(owner: string, close: () => void) {
       filePlan = result.plan
     }
     const attachment = result.file ? versions.record({
-      files:result.plan ? files : [result.file], last:result.file, plan:result.plan, messages:fileHistory, recipe:savable
+      files:result.plan ? files : [result.file], last:result.file, plan:result.plan, messages:fileHistory, recipe:savable, summary:result.text
     }, result.pages, result.reissued, result.photos) : undefined
-    add({ text: result.text, details: result.details, attachment, pendingMerge:!!result.pending })
+    add({ text: result.text, details: result.details, attachment, transferable:!!attachment, pendingMerge:!!result.pending })
   }
 
   /** 保存请求只针对当前成品。确认前后都核实归属，不把规则名称、表头或回答交给模型。 */
@@ -273,6 +277,11 @@ export function useConversation(owner: string, close: () => void) {
         if (confirmingLayout) pendingMerge = undefined
         return say('已取消。')
       }
+      // 在原成品的版本快照上继续，不能把打开窗口当成新一轮付费规划。
+      if (!incoming.length && lastResult && /^(?:请|帮我)?(?:去|转到|到|打开|在)?(?:工具箱的?)?文件处理中心(?:里)?(?:继续(?:处理|编辑|核对)?)?[。!！]?$/.test(text)) {
+        handoff.open()
+        return
+      }
       // 明确回到旧版时只恢复已交付材料。未决问题和用量确认绝不能随版本复活。
       const restored = !incoming.length && versions.restore(text)
       if (restored) {
@@ -286,7 +295,7 @@ export function useConversation(owner: string, close: () => void) {
         pendingMerge = previous = undefined
         needFiles = ''
         fileHistory.splice(0,fileHistory.length,...item.messages)
-        add({text:restored.text,attachment:item.attachment})
+        add({text:restored.text,attachment:item.attachment,transferable:true})
         if (restored.tail) {
           const photo=versions.takePhoto(restored.tail,lastResult)
           if (photo) add(photo)
@@ -357,5 +366,5 @@ export function useConversation(owner: string, close: () => void) {
       }
     }
   }
-  return { turns, busy, send, stop, dispose, owned, held: ai.held, reviewed: ai.reviewed, saving: todos.saving }
+  return { turns, busy, send, stop, dispose, owned, openCenter:handoff.open, held: ai.held, reviewed: ai.reviewed, saving: todos.saving }
 }

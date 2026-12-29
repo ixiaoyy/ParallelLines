@@ -21,6 +21,12 @@
           <button v-if="turn.details.length > (limits[i] || 20)" type="button" @click="limits[i] = (limits[i] || 20) + 20">显示更多</button>
         </details>
         <ChatDownload v-if="turn.attachment" :file="turn.attachment" @click="allowDownload" />
+        <button v-if="turn.transferable && turn.attachment" type="button" class="continue-file"
+          :disabled="busy" :aria-label="'在文件处理中心继续第 '+turn.attachment.version+' 版'"
+          title="带入本批原件、要求和这版之前的关联成品" @click="openCenter(turn.attachment)">
+          在文件处理中心继续
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
+        </button>
       </div>
       <div v-if="busy" class="thinking" role="status" aria-label="正在处理"><i></i><i></i><i></i></div>
     </div>
@@ -64,7 +70,7 @@ const props = defineProps<{ owner: string; initial: string; files: File[]; send:
 const emit = defineEmits<{ (event: 'close'): void }>()
 const dialog = ref<HTMLDialogElement>(), body = ref<HTMLElement>(), editor = ref<HTMLTextAreaElement>()
 const draft = ref(props.initial), uploads = shallowRef(props.files), limits = ref<Record<number, number>>({})
-const { turns, busy, send, stop, dispose, owned, held, reviewed, saving } = useConversation(props.owner, dismiss)
+const { turns, busy, send, stop, dispose, owned, openCenter, held, reviewed, saving } = useConversation(props.owner, dismiss)
 
 function dismiss() {
   dialog.value?.close()

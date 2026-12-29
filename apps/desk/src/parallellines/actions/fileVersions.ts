@@ -7,7 +7,7 @@ export type VersionLink = {
 }
 
 type Snapshot<P,R> = {
-  files: File[]; last: File; plan?: P; recipe?: R; messages: string[]
+  files: File[]; last: File; plan?: P; recipe?: R; messages: string[]; summary: string
 }
 
 type Version<P,R> = Snapshot<P,R> & { attachment:VersionLink; parent:number }
@@ -82,6 +82,23 @@ export function fileVersions<P,R>() {
       attachment:{version:current,name:photo.file.name,url:photo.url,size:photo.file.size}}
   }
 
+  /** 只取所点版本的同批前序。另一次上传、同名文件和未选中的分支不属于本次交接。 */
+  function branch(link?:VersionLink) {
+    const selected=versions[(link?.version ?? current)-1]
+    if (!selected || link && selected.attachment!==link) return null
+    const files=selected.files
+    const chain:(Omit<Snapshot<P,R>,'files'> & {version:number;pages?:number;photos?:PhotoOutput[]})[]=[]
+    for (let item=selected;item;item=versions[item.parent-1]) {
+      if (item.files.length!==files.length || item.files.some((file,i)=>file!==files[i])) break
+      const {attachment,last,plan,recipe,messages,summary}=item
+      const {version,pages}=attachment
+      // 下载地址属于原窗口。只交付文件本身和对应关系，由接收窗口重建临时地址。
+      const photos=attachment.photos?.map(({file,width,height,source})=>({file,width,height,source}))
+      chain.push({version,last,plan,recipe,messages,summary,pages,photos})
+    }
+    return {files,chain:chain.reverse()}
+  }
+
   function clear() {
     for (const {attachment} of versions) {
       for (const photo of attachment.photos ?? []) if (photo.url!==attachment.url) URL.revokeObjectURL(photo.url)
@@ -89,5 +106,5 @@ export function fileVersions<P,R>() {
     }
     versions.length=current=0
   }
-  return {record,restore,takePhoto,clear}
+  return {record,restore,takePhoto,branch,clear}
 }
