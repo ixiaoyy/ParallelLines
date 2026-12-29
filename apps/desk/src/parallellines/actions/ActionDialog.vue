@@ -13,7 +13,7 @@
         <ChatFiles v-if="turn.files?.length" :files="turn.files" />
         <p v-if="turn.text">{{ turn.text }}</p>
         <ActionResult v-if="turn.product" :product="turn.product" :owner="owner" />
-        <details v-if="turn.details?.length" class="evidence" :open="!!turn.attachment && turn.details.length <= 4">
+        <details v-if="turn.details?.length" class="evidence" :open="turn.pendingMerge || (!!turn.attachment && turn.details.length <= 4)">
           <summary>{{ turn.product ? '与上次对照' : '查看明细' }}</summary>
           <p v-for="(row,j) in turn.details.slice(0, limits[i] || 20)" :key="j">{{ row }}</p>
           <button v-if="turn.details.length > (limits[i] || 20)" type="button" @click="limits[i] = (limits[i] || 20) + 20">显示更多</button>

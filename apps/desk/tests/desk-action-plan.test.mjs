@@ -220,3 +220,33 @@ test('按当前材料和可达的结果提供工具，按引用验证计划，�
   assert.throws(()=>parse([{...steps[0],from:['f2']},...steps.slice(1)]))
   assert.throws(()=>parse([...steps.slice(0,3),{op:'pdf',from:['s2']}]))
 })
+
+test('跨材料可对齐再按键处理，但模型不能冒充用户决定冲突或捏造列名', () => {
+  const text='合并两份表，把单号对齐为订单号，按订单号去重'
+  const context = {formats:['csv','xlsx'],messages:['用户：'+text],last:null}
+  const steps=[
+    {op:'collect',from:['f1']},{op:'collect',from:['f2']},
+    {op:'rename',from:['s2'],columns:[['单号','订单号']]},
+    {op:'collect',from:['s1','s3']},
+    {op:'tidy',from:['s4'],key:'订单号',trim:false},
+    {op:'export',from:['s5'],as:'xlsx'},
+  ]
+  const parse = (list) => fileDecision(JSON.stringify({steps:list}),context)
+  assert.deepEqual(parse(steps),{steps})
+  assert.match(filePrompt(context),/tidy：/)
+  const useKey = messages => fileDecision(JSON.stringify({steps:[
+    {op:'collect',from:['f1']},{op:'tidy',from:['s1'],key:'编号',trim:false},{op:'export',from:['s2'],as:'xlsx'}
+  ]}),{...context,messages})
+  assert.ok(useKey(['用户：分别按编号去重']))
+  assert.throws(()=>useKey(['用户：别按编号去重']))
+  assert.throws(()=>useKey(['用户：不按编号去重']))
+  for(const extra of [{key:'未给出的键'},{trim:true},{policy:'first'},{key:''}]) {
+    assert.throws(()=>parse([...steps.slice(0,4),{...steps[4],...extra},steps[5]]))
+  }
+  assert.equal(expectsFiles('合并这两份表，按订单号去重'),'sheets')
+  assert.equal(expectsFiles('帮我合并两个 Excel，按手机号去重'),'sheets')
+  assert.equal(expectsFiles('把收货表的单号改成编号，合并后按编号去重，最后只给我商品为机油的明细。'),'sheets')
+  assert.equal(expectsFiles('按月合并这两份 Excel 生成月报'),undefined)
+  assert.equal(expectsFiles('如何合并两个 Excel'),undefined)
+  assert.equal(expectsFiles('不要合并这两份表'),undefined)
+})

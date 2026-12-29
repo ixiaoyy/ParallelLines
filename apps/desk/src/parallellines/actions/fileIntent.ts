@@ -1,5 +1,6 @@
 import { parsePdfTask } from '../materials/AiSearch/fileTask'
 import { parseSheetReconcileTask } from '../materials/AiSearch/sheetReconcileTask'
+import { parseSheetTask } from '../materials/AiSearch/sheetTask'
 
 /** 只在用户明确要把新附件接到上一版时保留 PDF；换批、否定或咨询不能引用旧文件。 */
 export function continuesPdf(text: string) {
@@ -11,7 +12,7 @@ export function continuesPdf(text: string) {
 }
 
 /** 这里只判断缺不缺附件。具体工具、格式、列名和执行顺序均由同一个文件中心处理。 */
-export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | undefined {
+export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheets' | undefined {
   const text = value.normalize('NFKC').toLowerCase().replace(/\s/g, '')
   if (/如何|怎样|怎么|为什么|介绍|教程|工具|方法|推荐|软件|不用|无需|别(?:再|把|将|提取|抽取|拆|合)|不要|请问|能否|能不能|吗[?？!。]*$/.test(text)) return
   if (/(?:转换?|生成|合成|合并|拼成|导出|另存)(?:成|为)?(?:一份|一个|1份|1个)?pdf/.test(text) ||
@@ -19,6 +20,11 @@ export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | undefi
   // 保持截图转 PDF 的原有优先级。其他任务只取材料意图，整句进对话，不裁掉多步条件。
   if (parseSheetReconcileTask(value)) return 'tables'
   if (parsePdfTask(value)) return 'pages'
+  // 月报、保存规则与原手动入口继续保留，明确合并目标则直接在本次对话等附件。
+  const table = parseSheetTask(value)
+  const dataTarget = /表的|表里|表中|表头|[张份个]表|表格|excel|xlsx|csv/.test(text)
+  if ((table?.kind === 'ready' || (dataTarget && /去重|合并|对齐/.test(text))) &&
+      !/月报|按月|月度|数据库|sql|[?？]/.test(text)) return 'sheets'
   if (/(?:按|按照|用|根据|以).+(?:核对|比对|对比|检查|查看|比较).+/.test(text) &&
       /文件|两表|表格|表中|匹配|关联|对齐|一致|核对|差异|有没有问题/.test(text)) return 'tables'
 }

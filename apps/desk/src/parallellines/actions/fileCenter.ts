@@ -5,8 +5,9 @@ const handshake = 'pingx-file-center:v1'
 const origin = new URL(toolboxUrl).origin
 const failed = '无法完成处理，请重新选择文件或重试。'
 type Check = { keys: [string,string][]; values: [string,string][]; trimKeys: boolean; literal: boolean; tolerance?: string }
-type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation }
+type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation; pending?:unknown }
 type FileAnswer = {
+  pending?: unknown
   text: string; file?:File; pages?:number; details?:string[]; plan?: Interpretation; review?: FileContext
 }
 
@@ -98,7 +99,8 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
   if (!('text' in data) || typeof data.text !== 'string') return { text: failed }
   const details = 'details' in data && Array.isArray(data.details) && data.details.every(x => typeof x === 'string')
     ? data.details : undefined
-  if (!('file' in data)) return { text: data.text || failed, details }
+  // 未决冲突只把本地计划交回同一文件运行页；不作为下载件，也不并入模型上下文。
+  if (!('file' in data)) return { text: data.text || failed, details, pending: 'pending' in data ? data.pending : undefined }
   if (!(data.file instanceof File) || !data.file.size || !(
     (data.file.type === 'application/pdf' && /\.pdf$/i.test(data.file.name)) ||
     (data.file.type === 'text/plain' && /\.txt$/i.test(data.file.name)) ||

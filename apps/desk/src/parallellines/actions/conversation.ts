@@ -16,6 +16,7 @@ import { continuesPdf, expectsFiles } from './fileIntent'
 import { previousSteps, reapply } from './taskRevision'
 
 export type Turn = {
+  pendingMerge?: boolean
   mine?: boolean; text: string; files?: File[]
   attachment?: { url: string; name: string; size: number; pages?: number }
   product?: WorkProduct; details?: string[]
@@ -53,6 +54,7 @@ export function useConversation(owner: string, close: () => void) {
   let files: File[] = []
   let previous: Execution | undefined
   let filePlan: Interpretation | undefined
+  let pendingMerge: unknown
   let lastResult: File | undefined
   let controller: AbortController | undefined
   let live = true
@@ -77,6 +79,7 @@ export function useConversation(owner: string, close: () => void) {
     turns.value = []
     files = []
     filePlan = lastResult = previous = undefined
+    pendingMerge = undefined
     history.length = fileHistory.length = 0
   }
   function changed() {
@@ -95,9 +98,10 @@ export function useConversation(owner: string, close: () => void) {
   /** 接续时始终携带原件与上一版成品的不同引用。模型只见用户发言和类型枚举。 */
   async function perform(text: string, signal: AbortSignal, decision?: Interpretation) {
     const result = await processFiles(files, {
-      text, messages: fileHistory.slice(-6), previous: filePlan, last: lastResult, decision,
+      text, messages: fileHistory.slice(-6), previous: filePlan, last: lastResult, decision, pending:pendingMerge,
     }, signal)
     if (signal.aborted || !owned()) return
+    pendingMerge = result.pending
     const context = result.review
     if (context) {
       if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
@@ -121,7 +125,7 @@ export function useConversation(owner: string, close: () => void) {
     const attachment = result.file ? {
       url: URL.createObjectURL(result.file), name: result.file.name, size: result.file.size, pages: result.pages,
     } : undefined
-    add({ text: result.text, details: result.details, attachment })
+    add({ text: result.text, details: result.details, attachment, pendingMerge:!!result.pending })
   }
 
   function show(execution: Execution) {
@@ -195,7 +199,7 @@ export function useConversation(owner: string, close: () => void) {
     if (!files.length) {
       needFiles = text
       const intent = expectsFiles(text)
-      if (intent === 'pages') return say('把要处理的文件发来吧。')
+      if (intent === 'pages' || intent === 'sheets') return say('把要处理的文件发来吧。')
       return say(intent === 'pdf' ? '把文件发来吧。多张图片会按顺序合成一份 PDF。' : '请把要核对的两份文件发来。')
     }
     const request = needFiles && text ? needFiles + '，' + text : needFiles || text
@@ -225,6 +229,8 @@ export function useConversation(owner: string, close: () => void) {
       if (wasWaiting && declined) return say('已取消。')
       if (!incoming.length && files.length) needFiles = ''
       if (incoming.length) {
+        // 冲突授权只属于这一批，换件后不能按上次的取舍覆盖原行。
+        pendingMerge = undefined
         files = incoming
         // 只给明确追加的请求传递上一版。旧计划引用的是上一批原件，不能拿来解释新附件。
         if (lastResult?.type === 'application/pdf' && continuesPdf(needFiles + text)) filePlan = undefined

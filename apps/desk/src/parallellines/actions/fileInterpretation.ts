@@ -13,6 +13,8 @@ function fileCatalog(context: FileContext) {
   const catalog = new Map<string, string>()
   const rows = readable.some(type => types.has(type))
   if (rows) {
+    catalog.set('rename', '一个记录集→记录集。columns 是用户明确给出的[原列名,新列名]对的数组。按不同列名汇合时先分别读取，对齐后再 collect，不能猜测列的含义。')
+    catalog.set('tidy', '一个记录集→记录集。key 为用户明确指定的单列去重键，空串表示不去重；trim 仅明确要求清除文本首尾空白时为 true。按键去重不能用整行 unique 代替。键为空保留，冲突由程序展示原行后追问，禁止自行决定保留哪行。')
     catalog.set('collect', '按 from 顺序读 TXT 每行、DOCX 当前正文段落、PDF 文字层每行（列名为正文）、CSV/XLSX 首表每行，或合并中间记录集。同名列对齐，保留各自来源，输出记录集。不能读图片、扫描件或计算公式。')
     catalog.set('filter', '一个记录集→记录集。field 为用户明确的列名，空串表示整行任一单元格；test 取 contains、equals、excludes、differs，对应包含、全等、不包含、不等于；value 必须是用户原话中的非空字面字符串。区分大小写，排除条件对整行取反，不支持数值大小比较或正则。')
     catalog.set('unique', '一个记录集→记录集。只有用户要求整行去重时使用，保留首次顺序和所有来源，不按单列去重。')
