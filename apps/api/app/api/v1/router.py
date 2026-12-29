@@ -41,6 +41,7 @@ from app.api.v1 import (
     users,
     wish_tree,
     workspace_ai,
+    workspace_web,
 )
 from catalog_api import routes as catalog
 from community_api.space import routes as space
@@ -88,6 +89,7 @@ api_router.include_router(space.router)
 api_router.include_router(wish_tree.router)
 api_router.include_router(workspace.router)
 api_router.include_router(workspace_ai.router)
+api_router.include_router(workspace_web.router)
 # 旧网址不变，简历和私网兑换各自挂载，工作台不再拥有它们的身份规则。
 api_router.include_router(resume_review.router)
 api_router.include_router(ai_exchange.router)

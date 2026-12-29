@@ -2971,6 +2971,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_WebDocument_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_WebhookEndpointCreateResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -17883,6 +17887,28 @@
         "title": "TagResponse",
         "type": "object"
       },
+      "TextBlock": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "heading",
+              "paragraph"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "TextBlock",
+        "type": "object"
+      },
       "Ticket": {
         "properties": {
           "action": {
@@ -20788,6 +20814,105 @@
           "longitude"
         ],
         "title": "WeatherCity",
+        "type": "object"
+      },
+      "WebDocument": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TextBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WebTable"
+                },
+                {
+                  "$ref": "#/components/schemas/WebList"
+                }
+              ]
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "content_type": {
+            "const": "webpage",
+            "default": "webpage",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "source",
+          "blocks"
+        ],
+        "title": "WebDocument",
+        "type": "object"
+      },
+      "WebList": {
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "type": {
+            "const": "list",
+            "default": "list",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "WebList",
+        "type": "object"
+      },
+      "WebTable": {
+        "properties": {
+          "header_rows": {
+            "title": "Header Rows",
+            "type": "integer"
+          },
+          "merged": {
+            "title": "Merged",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "type": {
+            "const": "table",
+            "default": "table",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rows",
+          "header_rows",
+          "merged"
+        ],
+        "title": "WebTable",
         "type": "object"
       },
       "WebhookDeliveryResponse": {
@@ -40515,6 +40640,56 @@
           }
         },
         "summary": "Weather City",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/web-materials/read": {
+      "post": {
+        "description": "用本人会话读取一个已确认的公开地址，返回静态快照，不调用模型或持久化正文。",
+        "operationId": "read_web_material_api_v1_workspace_web_materials_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "url": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "title": "Url",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "title": "WebRead",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WebDocument_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Web Material",
         "tags": [
           "workspace"
         ]
