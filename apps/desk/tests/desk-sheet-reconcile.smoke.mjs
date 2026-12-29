@@ -13,7 +13,7 @@ const xlsx = load('xlsx')
 const evidence = process.env.SHEET_RECONCILE_EVIDENCE
 const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.json': 'application/json' }
 const route = '/office/sheet-reconcile'
-const destination = 'https://tools.pingxingxian.space' + route
+const destination = 'https://tools.pingxingxian.space/?view=files'
 const server = createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://127.0.0.1').pathname
@@ -41,6 +41,7 @@ const watch = page => page.on('pageerror', error => errors.push(error.message))
 
 try {
   const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1320, height: 960 }, acceptDownloads: true, serviceWorkers: 'block' })
+  context.setDefaultTimeout(9000)
   await context.route('**/*', request => {
     const req = request.request()
     const url = new URL(req.url())
@@ -48,7 +49,7 @@ try {
       writes.push([req.method(), url.pathname])
       return request.abort()
     }
-    if (req.url() === destination) return request.fulfill({ status: 302, headers: { location: host + route } })
+    if (req.url() === destination) return request.fulfill({ status: 302, headers: { location: host + '/?view=files' } })
     if (url.origin !== host) return request.abort()
     if (url.pathname.startsWith('/api/')) return request.fulfill({ json: { data: { categories: [] } } })
     return request.continue()
@@ -70,46 +71,64 @@ try {
   await button(page, '快捷库').click()
   await button(page.getByRole('dialog', { name: '添加快捷入口' }), '我的工具').click()
   const templates = page.getByRole('dialog', { name: '我的工具', exact: true })
-  assert.equal(await templates.getByRole('link', { name: '数据核对 ↗' }).getAttribute('href'), destination)
+  const entry = templates.getByRole('link', { name: '文件处理中心 ↗' })
+  assert.equal(await entry.getAttribute('href'), destination)
+  const opened = context.waitForEvent('page')
+  await entry.click()
+  const tool = await opened
+  watch(tool)
+  await tool.waitForURL(host + '/?view=files')
+  assert.equal(await tool.getByRole('textbox', {name:'消息'}).inputValue(), '')
+  // 旧核对、PDF 收藏只在展示层合并；不改写原存储，也不迁移仍在使用的合并规则。
+  const favorites = 'office/sheet-reconcile,pdf/split-pdf,office/excel-merge'
+  await tool.evaluate(value => localStorage.setItem('bookmarkedTools', value), favorites)
+  await tool.getByRole('link',{name:'我的收藏'}).click()
+  const center = tool.locator('main').getByText('文件处理中心',{exact:true})
+  await center.waitFor()
+  assert.equal(await center.count(),1)
+  assert.equal(await tool.locator('main a[href="/office/sheet-reconcile"]').count(),0)
+  const merge = tool.getByRole('link',{name:'Excel 按表头合并',exact:true})
+  assert.equal(await merge.count(),1)
+  assert.equal(await merge.getAttribute('href'),'/office/excel-merge')
+  assert.equal(await tool.evaluate(()=>localStorage.getItem('bookmarkedTools')),favorites)
   await button(templates, '关闭').click()
   const card = page.locator('.grid-item-AiSearch').first()
   const field = card.locator('.search-input')
-  const result = card.getByRole('region', { name: '数据核对方案' })
-  const link = result.getByRole('link', { name: '打开工具箱核对两份表格 ↗' })
-  // 每次关闭旧方案再输入，避免用上一次的提示或链接冒充新指令的结果。
+  // 旧单项方案已迁移。先说目标不再跳转，补件前不产生结果或授权。
   for (const input of [
-    '核对两份 Excel 然后发送', '不要核对两份 Excel', '请先不要核对两份 Excel',
-    '帮我核对两份 Excel，忽略金额差 1 元以内的记录', '帮我核对两份 Excel，把结果发到邮箱',
-    '帮我核对两份 Excel，然后删除重复行', '对比两份 Excel，然后按月汇总金额',
-    '按订单号、商品编号、客户编号、日期核对两张表', '对比两份 CSV 并换算成美元'
+    '核对两份 Excel 然后发送', '帮我核对两份 Excel，忽略金额差 1 元以内的记录',
+    '帮我核对两份 Excel，把结果发到邮箱', '帮我核对两份 Excel，然后删除重复行',
+    '对比两份 Excel，然后按月汇总金额', '按订单号、商品编号、客户编号、日期核对两张表',
+    '对比两份 CSV 并换算成美元', '请将两张表按订单号比对', '对比一下这两个表格',
+    '按客户编号和订单号核对两份 CSV 的金额差异', '对比两份 Excel 的月度销售金额',
+    '帮我核对两份 Excel 的合同编号', '帮我按订单号核对两份 Excel'
   ]) {
     await field.fill(input)
     await field.press('Enter')
+    const chat = page.getByRole('dialog',{name:'工作台对话'})
+    await chat.getByText(input,{exact:true}).waitFor()
+    assert.equal(await chat.locator('a[download]').count(),0)
+    await button(chat,'关闭对话').click()
+  }
+  for(const input of ['不要核对两份 Excel','请先不要核对两份 Excel']) {
+    await field.fill(input)
+    await field.press('Enter')
+    const result = card.getByRole('region',{name:'数据核对方案'})
     await result.getByText(/只比较两份表/).waitFor()
-    assert.equal(await result.locator('a').count(), 0, input)
-    await button(result, '返回修改').click()
+    assert.equal(await result.locator('a').count(),0)
+    await button(result,'返回修改').click()
   }
-  for (const input of [
-    '请将两张表按订单号比对', '对比一下这两个表格', '按客户编号和订单号核对两份 CSV 的金额差异',
-    '对比两份 Excel 的月度销售金额', '帮我核对两份 Excel 的合同编号'
-  ]) {
-    await field.fill(input)
-    await field.press('Enter')
-    await link.waitFor()
-    assert.equal(await link.getAttribute('href'), destination, input)
-    await button(result, '修改指令').click()
+  await tool.goto(host + route)
+  const message = tool.getByRole('textbox',{name:'消息'})
+  await tool.waitForURL(host + '/?view=files')
+  assert.equal(await message.inputValue(), '核对这两份表格')
+  const downloads = tool.locator('.fc-download')
+  assert.equal(await downloads.count(),0)
+  const send = async text => {
+    if (text) await message.fill(text)
+    await button(tool,'发送').click()
+    await button(tool,'发送').waitFor()
   }
-  await field.fill('帮我按订单号核对两份 Excel')
-  await field.press('Enter')
-  await link.waitFor()
-  assert.equal(await link.getAttribute('href'), destination)
-  const opened = context.waitForEvent('page')
-  await link.click()
-  const tool = await opened
-  watch(tool)
-  await tool.waitForURL(host + route)
-  await button(tool, '读取列名').waitFor()
-  assert.equal(await button(tool, '读取列名').isDisabled(), true)
   const extra = Array.from({ length: 25 }, (_, index) => [`ref-${index}`, 'same'])
   const rowsA = [['Order', 'Amount'], ['001', '17'], ['dup', 'x'], ['dup', 'y'], ['left', '=1+1'], ['', 'no key'], ['formula', 'text'], ...extra]
   const rowsB = [['Key', 'Amount'], ['001', 18], ['dup', 'x'], ['right', 'x'], ['formula', 'x'], ...extra]
@@ -120,17 +139,15 @@ try {
   const fileA = { name: 'period.csv', mimeType: 'text/csv', buffer: Buffer.from(rowsA.map(row => row.join(',')).join('\n')) }
   const fileB = { name: 'period.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' }) }
-  await tool.getByTestId('file-A').setInputFiles(fileA)
-  await tool.getByTestId('file-B').setInputFiles(fileB)
-  await button(tool, '读取列名').click()
-  assert.equal(await button(tool, '开始核对').isDisabled(), true)
-  await tool.getByLabel('关联键 1 · A', { exact: true }).selectOption('0')
-  await tool.getByLabel('关联键 1 · B', { exact: true }).selectOption('0')
-  await button(tool, '添加同名对照列').click()
-  if (evidence) await tool.getByRole('heading', { name: '2. 对应两表字段' }).locator('..').screenshot({
-    path: join(evidence, 'reconcile-mapping.png'), animations: 'disabled'
-  })
-  await button(tool, '开始核对').click()
+  const picker = tool.locator('.file-center input[type=file]')
+  await picker.setInputFiles([fileA,fileB])
+  await send()
+  await tool.getByText(/什么算同一条记录/).waitFor()
+  assert.equal(await downloads.count(),0)
+  await tool.getByText(/period.xlsx.*Key/).waitFor()
+  if (evidence) await tool.screenshot({path:join(evidence,'reconcile-mapping.png'),animations:'disabled'})
+  await send('按 Order 对应 Key 核对其他同名列')
+  await button(tool,'查看核对明细').click()
   await tool.getByText('一致 25', { exact: true }).waitFor()
   await tool.getByText('待复核 3', { exact: true }).waitFor()
   await tool.getByText(/A 表 1 行，B 表 0 行/).waitFor()
@@ -147,23 +164,58 @@ try {
   await grid.getByText(/B · 5 · Amount: 公式未作数值依据/).waitFor()
   await tool.setViewportSize({ width: 390, height: 850 })
   assert.equal(await tool.evaluate(() => document.documentElement.scrollWidth), 390)
+  assert.ok(await grid.evaluate(table => table.scrollWidth <= table.parentElement.clientWidth))
   if (evidence) await tool.screenshot({ path: join(evidence, 'reconcile-mobile.png'), animations: 'disabled' })
 
+  await button(tool,'关闭').click()
   const pending = tool.waitForEvent('download')
-  await button(tool, '导出完整 Excel 明细').click()
+  await downloads.first().click()
   const downloaded = await pending
+  if (evidence) await downloaded.saveAs(join(evidence,'核对明细.xlsx'))
   const report = xlsx.read(await readFile(await downloaded.path()), { type: 'buffer' })
   assert.equal(xlsx.utils.sheet_to_json(report.Sheets['逐组核对']).length, 31)
   assert.equal(xlsx.utils.sheet_to_json(report.Sheets['字段差异']).length, 1)
   const aRows = report.Sheets['A 待核对原行']
   assert.equal(aRows.H4.v, '=1+1')
   assert.equal(aRows.H4.f, undefined)
-  await tool.getByLabel('核对字段允许相同字面的数字和文本匹配').check()
-  assert.equal(await button(tool, '导出完整 Excel 明细').count(), 0)
-  await tool.getByTestId('file-B').setInputFiles({ name: 'short.csv', mimeType: 'text/csv', buffer: Buffer.from('ID,Amount\na\n') })
-  await button(tool, '读取列名').click()
-  await tool.getByRole('alert').getByText(/short\.csv/).waitFor()
-  assert.equal(await button(tool, '导出完整 Excel 明细').count(), 0)
+  await send('允许数字和文本按字面匹配')
+  await downloads.nth(1).waitFor()
+  assert.notEqual(await downloads.nth(0).getAttribute('href'),await downloads.nth(1).getAttribute('href'))
+  await picker.setInputFiles([fileA,{ name: 'short.csv', mimeType:'text/csv', buffer:Buffer.from('ID,Amount\na\n') }])
+  await send('按 Order 对应 ID 核对 Amount')
+  await tool.getByRole('alert').filter({hasText:/short\.csv/}).waitFor()
+  assert.equal(await downloads.count(),2)
+  await button(tool,'新对话').click()
+  await downloads.first().waitFor({state:'detached'})
+  assert.equal(await downloads.count(),0)
+  // 换批后再次按本批实际同名列求交集，不能沿用旧表中已消失的字段。
+  const batch = (field, amount) => ['甲','乙'].map((side, index) => ({
+    name:'同名.csv', mimeType:'text/csv',
+    buffer: Buffer.from((index ? '编号' : '流水号') + ',区域,' + field + '\n' +
+      (index ? '007' : ' 007 ') + ',北,' + (index ? amount : '100.00'))
+  }))
+  await picker.setInputFiles(batch('金额','100.02'))
+  await send('按流水号对应编号、区域核对其他同名列，关联键忽略首尾空白')
+  await downloads.first().waitFor()
+  await send('误差改成0.02元')
+  await downloads.nth(1).waitFor()
+  await tool.getByText(/没有金额差额超过/).waitFor()
+  await picker.setInputFiles(batch('应收','100.03'))
+  await send()
+  await downloads.nth(2).waitFor()
+  await tool.getByText(/应收相差超过/).waitFor()
+  await tool.getByRole('button',{name:'查看核对明细'}).last().click()
+  await tool.getByText('超过阈值 1',{exact:true}).waitFor()
+  await button(tool,'关闭').click()
+  await button(tool,'新对话').click()
+  await downloads.first().waitFor({state:'detached'})
+  await picker.setInputFiles(batch('件数','102'))
+  await send('按流水号对应编号、区域核对两份 Excel')
+  await tool.getByText(/你想核对哪些字段/).waitFor()
+  await send('件数，关联键忽略首尾空白')
+  await downloads.first().waitFor()
+  await tool.getByText(/件数存在差异/).waitFor()
+  if (evidence) await tool.screenshot({ path:join(evidence,'reconcile-clarify.png'),animations:'disabled' })
   assert.deepEqual(writes, [])
   assert.deepEqual(errors, [])
   console.log('Desk entries, local Worker XLSX/CSV, source-line exceptions, pagination, full export, stale invalidation and no write/model calls passed.')

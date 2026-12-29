@@ -94,6 +94,13 @@ try {
   assert.match(await merged.innerText(),/依据：.*pdf.*合并|依据：.*合并.*pdf/i)
   assert.equal(calls.tools,2)
   assert.equal(calls.games,initialGames+1)
+  // 同一中心的描述包含多个用途，不能从不同分句拼出尚未迁移的 Excel 合并。
+  await find('找个核对 Excel 的工具')
+  const center = panel.getByRole('link').filter({hasText:'文件处理中心'})
+  assert.equal(await center.first().getAttribute('href'), toolsHost+'/?view=files')
+  await find('找个合并 Excel 的工具')
+  await panel.getByRole('link').filter({hasText:'按表头合并'}).first().waitFor()
+  assert.equal(await center.count(), 0)
   await find('找个能把照片变小的在线工具')
   const compressed=panel.getByRole('link').filter({hasText:/图片压缩/}).first()
   await compressed.waitFor()

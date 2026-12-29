@@ -119,7 +119,7 @@ const labels = {
   image: { button: '查看压缩方案', label: '图片压缩方案', link: '打开工具箱选图' },
   pdf: { button: '查看 PDF 方案', label: 'PDF 处理方案', link: '打开工具箱选文件' },
   sheet: { button: '查看表格方案', label: '表格处理方案', link: '打开工具箱选文件' },
-  sheetReconcile: { button: '查看数据核对方案', label: '数据核对方案', link: '打开工具箱核对两份表格' },
+  sheetReconcile: { button: '查看数据核对方案', label: '数据核对方案', link: '打开文件处理中心' },
   resumeFit: { button: '查看岗位自查方案', label: '简历岗位自查方案', link: '打开工具箱核对简历' },
   study: { button: '查看阅读方案', label: '文档阅读方案', link: '打开工具箱选文档' },
   translation: { button: '查看翻译方案', label: '文档翻译方案', link: '打开工具箱选文档' },
