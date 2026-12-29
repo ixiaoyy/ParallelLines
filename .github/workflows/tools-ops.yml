@@ -69,7 +69,7 @@ permissions:
 
 concurrency:
   # 只读健康入口不等待写阶段，以便部署执行通道出错时仍可独立检查。
-  group: ${{ github.event_name == 'push' && 'tools-read-inventory' || inputs.operation == 'health' && 'tools-read-health' || inputs.operation == 'main-web-inventory' && 'tools-read-main-web-inventory' || inputs.operation == 'catalog-release-inventory' && 'tools-read-catalog-release-inventory' || inputs.operation == 'inventory' && 'tools-read-inventory' || 'deploy-production' }}
+  group: ${{ github.event_name == 'push' && 'tools-read-inventory' || inputs.operation == 'health' && 'tools-read-health' || inputs.operation == 'main-web-inventory' && 'tools-read-main-web-inventory' || inputs.operation == 'catalog-release-inventory' && 'tools-read-catalog-release-inventory' || inputs.operation == 'inventory' && 'tools-read-inventory' || (inputs.operation == 'deploy' || inputs.operation == 'rollback') && 'tools-site-release' || 'deploy-production' }}
   cancel-in-progress: false
   # 保持串行写入；允许最多 100 个任务等待，避免后来的发布挤掉前一项。
   queue: max
@@ -124,23 +124,9 @@ jobs:
                 .head_branch == "main" and .event == "push" and
                 .head_repository.full_name == "ixiaoyy/parallel-lines-tools" and
                 (.status != "completed" or .conclusion == "success"))' >/dev/null
-      # 排到生产发布锁后再取主站 main 的配置；只读文件，不在主站检出目录运行脚本。
-      # 已带摘要的旧调用仍须匹配原值，不能在不匹配时自动改用新摘要。
-      - name: Read the approved gateway configuration for this Tools push
-        id: gateway
-        if: steps.verify_tools.outcome == 'success' && inputs.expected_config_sha256 == ''
-        uses: actions/checkout@v4
-        with:
-          ref: refs/heads/main
-          path: approved-main
-          sparse-checkout: deploy/nginx/default.conf
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
       - name: Prepare the reviewed explicit operation
         id: payload
         shell: bash
-        env:
-          GATEWAY_CHECKOUT: ${{ steps.gateway.outcome }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -158,6 +144,7 @@ jobs:
           scripts.update({name: "catalog_release_inventory.py" for name in backend_ops})
           if operation not in scripts:
               raise SystemExit("Unsupported tools operation")
+          image_only = False
           arguments = operation
           backend_revision = os.environ.get("BACKEND_REVISION", "")
           rebuilt = os.environ.get("REBUILT_BACKEND_SERVICE", "")
@@ -177,13 +164,9 @@ jobs:
               raise SystemExit("Previous tools release inputs are only allowed for deploy")
           if operation in ("prepare-tls", "reconcile-vhost-record", "restore-reviewed-vhost", "cleanup-reviewed-vhost", "deploy", "deploy-main-web"):
               expected = os.environ.get("EXPECTED_CONFIG_SHA256", "")
-              # 自动发布只信任本仓主线的完整前像。现场配置和容器挂载仍由 gateway_guard 独立核对。
-              if operation == "deploy" and tools_only and not expected and os.environ["GATEWAY_CHECKOUT"] == "success":
-                  config = Path("approved-main/deploy/nginx/default.conf")
-                  if config.is_symlink() or not config.is_file() or not 0 < config.stat().st_size <= 2 * 1024 * 1024:
-                      raise SystemExit("Missing or invalid main gateway configuration")
-                  expected = hashlib.sha256(config.read_bytes()).hexdigest()
-              if not re.fullmatch(r"[0-9a-f]{64}", expected):
+              # 纯工具站发版不读取主站配置；明确提供网关前像时仍走原受控入口。
+              image_only = operation == "deploy" and tools_only and not expected
+              if not image_only and not re.fullmatch(r"[0-9a-f]{64}", expected):
                   raise SystemExit("A trusted complete preimage is required")
           if operation in ("deploy", "rollback", "cleanup-reviewed-vhost"):
               tag = os.environ.get("RELEASE_TAG", "")
@@ -203,7 +186,7 @@ jobs:
                           or not re.fullmatch(r"[0-9a-f]{64}", prior_receipt)):
                       raise SystemExit("Provide both a different previous tools release tag and its trusted receipt digest")
                   arguments += " " + prior_tag + " " + prior_receipt
-              if tools_only:
+              if tools_only and not image_only:
                   arguments += " --tools-only"
           elif operation == "rollback":
               arguments += " " + tag[5:]
@@ -230,14 +213,16 @@ jobs:
                   dependencies += ["deploy_artifacts", "health", "tls"]
               elif operation in ("reconcile-vhost-record", "restore-reviewed-vhost", "cleanup-reviewed-vhost", "deploy", "rollback"):
                   dependencies += ["release_contract", "health", "tls"]
-              if operation == "rollback":
+              if image_only or operation == "rollback":
                   dependencies += ["deploy"]
+                  scripts[operation] = "site_release.py"
+                  bundle["site_release.py"] = Path("deploy/tools/site_release.py").read_text(encoding="utf-8")
               # 只打包此提交中已审核的公开 source；不是生产响应的编码/脱敏替代通道。
               prefix = "import sys, types\nOPS_SOURCES = " + repr(bundle) + "\n"
               prefix += "for _name in " + repr(dependencies) + ":\n"
               prefix += "    _module = types.ModuleType(_name)\n"
               prefix += "    _module.__file__ = '/opt/parallellines-tools/ops/' + _name + '.py'\n"
-              prefix += "    _module.OPS_SOURCES = OPS_SOURCES\n"
+              prefix += "    _module.OPS_SOURCES = {k: v for k, v in OPS_SOURCES.items() if k != 'site_release.py'}\n"
               prefix += "    sys.modules[_name] = _module\n"
               prefix += "    exec(compile(OPS_SOURCES[_name + '.py'], _module.__file__, 'exec'), _module.__dict__)\n"
               # 选定入口已在静态 source 包内，直接执行，避免重复携带约31KB突破 SSH exec 单串限制。
