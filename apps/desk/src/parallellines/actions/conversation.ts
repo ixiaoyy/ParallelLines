@@ -1,6 +1,6 @@
 import { prepareProduct, pdfContinuation, listPdf, usesPublishedFile } from './wordProduct'
 import { executeStages, nextBatch, repeatsTask, type Work, type Replay } from './resultReplay'
-import { batchTurn } from './batchRevision'
+import { batchTurn, hasRevision, recordTurn } from './batchRevision'
 import { listIntent, listMessages, listQuery } from './listQuery'
 import { isResultAction, prepareResult, readResultPlan } from './resultPlan'
 import { folderText } from './folderSource'
@@ -47,6 +47,7 @@ export function useConversation(owner: string, close: () => void) {
   const { projects, tools } = publicSearchCatalog
   const history: string[] = []
   const fileHistory: string[] = []
+  const fileBatch:{upcoming?:string}={}
   const versions = fileVersions<Interpretation,SheetRecipe>()
   let files: File[] = []
   let previous: Execution | undefined
@@ -73,6 +74,7 @@ export function useConversation(owner: string, close: () => void) {
   const busy=computed(()=>working.value || todos.saving.value || ai.pending.value || handoff.opening.value)
   function stop() {
     afterSheet=awaitingRepeat=undefined
+    fileBatch.upcoming=undefined
     handoff.stop()
     controller?.abort()
     ai.stop()
@@ -134,7 +136,9 @@ export function useConversation(owner: string, close: () => void) {
         add({scope:context,text:'可以使用一次你的模型额度吗？只发送下方要求、文件类型和字段结构，不发送文件名、原件或记录值。'})
         return
       }
-      say('我需要进一步理解这次要求。可以使用一次你的模型额度吗？只发送对话要求和文件类型，不发送文件内容。')
+      // 局部改写也应让本人核实沿用了哪些要求，即使本批不包含 JSON 结构。
+      add({scope:hasRevision(context.messages)?context:undefined,
+        text:'我需要进一步理解这次要求。可以使用一次你的模型额度吗？只发送对话要求和文件类型，不发送文件内容。'})
       return
     }
     if (result.file) {
@@ -414,6 +418,7 @@ export function useConversation(owner: string, close: () => void) {
       const restored = !incoming.length && versions.restore(text)
       if (restored) {
         naming = false
+        fileBatch.upcoming=undefined
         if (!restored.item) return say(restored.text)
         const item = restored.item
         afterSheet=awaitingRepeat=resultWork=undefined
@@ -433,6 +438,25 @@ export function useConversation(owner: string, close: () => void) {
         }
         return
       }
+      // 普通文件的下一批先等待原件。只将旧计划交给本机执行器，不能把上批结果当作新附件。
+      if (!resultWork && !pendingMerge && !needFiles && !follow && !publication && lastResult && filePlan && 'steps' in filePlan) {
+        const turn=recordTurn(fileBatch,filePlan,files,incoming,text,fileHistory)
+        if (turn && 'wait' in turn) return say('把要处理的文件发来吧。')
+        if (turn && 'cancel' in turn) return say('已取消。')
+        if (turn && 'ask' in turn) {
+          files=incoming
+          lastResult=filePlan=savable=undefined
+          fileHistory.length=0
+          return say('你想怎么处理这些文件？')
+        }
+        if (turn && turn.reuse) {
+          files=incoming
+          lastResult=savable=undefined
+          fileHistory.splice(0,fileHistory.length,...turn.messages)
+          return await perform(turn.goal,active.signal)
+        }
+        if (turn) text=turn.goal
+      } else fileBatch.upcoming=undefined
       // 在改当前清单之前识别明确指向下一批的要求。只等附件，不读取旧文件、不提前申请额度。
       if (!pendingMerge && !awaitingRepeat && !resultWork?.asking && !resultWork?.resume &&
           !resultWork?.listTrail && resultWork?.stages.length) {
