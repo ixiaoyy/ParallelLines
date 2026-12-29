@@ -82,7 +82,7 @@ async def share_request(request: Request, settings: Settings) -> tuple[bytes, di
 
 
 def _service(session: AsyncSession):
-    """只有开发组合入口和工作台进程执行本地业务，主站生产镜像仅保留转发合同。"""
+    """分享未交接时在主站执行，交接后只在工作台进程加载实现。"""
     from desk_api.shares import MiniShareService
 
     return MiniShareService(session)

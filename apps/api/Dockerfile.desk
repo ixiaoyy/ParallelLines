@@ -27,7 +27,7 @@ COPY app/services/todo_schedule.py app/services/workspace_hot_lists.py \
 # 城市、IPv4/IPv6 索引与许可使用同一版本；请求定位不下载数据或连接外部地理服务。
 COPY app/weather_data/ ./app/weather_data/
 COPY desk_api/__init__.py desk_api/access.py desk_api/config.py desk_api/devices.py desk_api/endpoints.py \
-    desk_api/identity.py desk_api/runtime.py desk_api/runtime_config.py desk_api/todos.py \
+    desk_api/identity.py desk_api/login.py desk_api/runtime.py desk_api/runtime_config.py desk_api/todos.py \
     desk_api/weather.py desk_api/share_endpoints.py desk_api/shares.py desk_api/share_policy.py \
     desk_api/research_endpoints.py desk_api/research.py ./desk_api/
 USER 10002:10002

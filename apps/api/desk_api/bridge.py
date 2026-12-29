@@ -195,11 +195,16 @@ class ResearchBridgeRoute(_Bridge, ResearchRoute):
     """沿用订阅路径和游标的脱敏校验错误，不将请求原文透出。"""
 
 
-def route_classes() -> tuple[type[APIRoute], type[APIRoute], type[APIRoute]]:
-    """只有显式启用 socket 才切换；默认组合入口不访问交接文件或独立服务。"""
+def route_classes() -> tuple[type[APIRoute], type[APIRoute], type[APIRoute], type[APIRoute]]:
+    """按部署时确定的归属装配配置、待办、分享、订阅；不按请求或服务健康临时切换。"""
     mode = os.environ.get("WORKSPACE_TRANSPORT", "embedded")
-    if mode == "embedded":
-        return _PrivateWorkspaceRoute, TodoRoute, ResearchRoute
+    extended = os.environ.get("WORKSPACE_EXTENDED_TRANSPORT", "embedded")
+    if mode == "embedded" and extended == "embedded":
+        return _PrivateWorkspaceRoute, TodoRoute, _PrivateWorkspaceRoute, ResearchRoute
     if mode == "socket":
-        return WorkspaceBridgeRoute, TodoBridgeRoute, ResearchBridgeRoute
+        # 现网工作台只承接原 7 项。分享和研究订阅必须在独立服务就绪后一起显式交接。
+        if extended == "embedded":
+            return WorkspaceBridgeRoute, TodoBridgeRoute, _PrivateWorkspaceRoute, ResearchRoute
+        if extended == "socket":
+            return WorkspaceBridgeRoute, TodoBridgeRoute, WorkspaceBridgeRoute, ResearchBridgeRoute
     raise RuntimeError("invalid_workspace_transport")

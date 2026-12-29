@@ -50,7 +50,7 @@ FORUM_PAGES = (
     "apps/web/src/pages/topic/TopicDetailPage.vue", "apps/web/src/pages/topic/TopicDetailPage.scss",
 )
 FORUM_ASSETS = Path(".deployment/forum-assets-enabled")
-DESK_PRIVATE = ("access runtime runtime_config config weather todos devices identity shares share_policy research").split()
+DESK_PRIVATE = ("access runtime runtime_config config weather todos devices identity").split()
 RELEASE_PATHS = {
     # 目录单独构建。圈子尚未交接，只排除私有进程文件；接口和空间实现仍须更新主站。
     "backend": ("apps/api", *(":(exclude)apps/api/" + path for path in (

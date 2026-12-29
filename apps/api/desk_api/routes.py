@@ -9,14 +9,14 @@ from desk_api.endpoints import build_routers
 from desk_api.research_endpoints import build_research_router
 from desk_api.share_endpoints import build_share_router
 
-workspace_route, todo_route, research_route = route_classes()
+workspace_route, todo_route, share_route, research_route = route_classes()
 router, todos_router = build_routers(
     get_session, get_settings, oauth2_scheme, resolve_main_bearer_session,
     route_class=workspace_route, todo_route_class=todo_route,
 )
 shares_router = build_share_router(
     get_session, get_settings, oauth2_scheme, resolve_main_bearer_session,
-    route_class=workspace_route,
+    route_class=share_route,
 )
 
 research_router = build_research_router(

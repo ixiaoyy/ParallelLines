@@ -7,8 +7,7 @@ import sys
 SERVICE = {
     "apps/api/Dockerfile.desk",
     *("apps/api/desk_api/" + name + ".py" for name in (
-        "access", "runtime", "runtime_config", "config", "weather", "todos", "devices", "identity",
-        "shares", "share_policy", "research")),
+        "access", "runtime", "runtime_config", "config", "weather", "todos", "devices", "identity")),
 }
 FIRST = {
     ".github/ops-domains.json", ".github/workflows/ci.yml", ".github/workflows/desk-api.yml",

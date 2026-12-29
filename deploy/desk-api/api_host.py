@@ -141,11 +141,20 @@ def enabled_flags(values):
     return {key for key, enabled in flags.items() if enabled}
 
 
+def forwards_extended(values):
+    """新协议标签只表示具备能力，主站显式选择 socket 才把分享与订阅交给工作台。"""
+    mode = values.get("WORKSPACE_EXTENDED_TRANSPORT", "embedded")
+    require(mode in ("embedded", "socket"), "invalid_extended_transport")
+    return mode == "socket"
+
+
 def check_pair(platform_contract, platform_env, record):
     """旧主站仍自行处理分享和订阅；新主站只能接入同代协议且开关一致的工作台。"""
     if platform_contract is None:
         return
     require(platform_contract == VERSION, "unknown_platform_contract")
+    if not forwards_extended(platform_env):
+        return
     labels = json.loads(command("docker", "image", "inspect", "--format",
                                 "{{json .Config.Labels}}", record["image"]))
     require(labels and labels.get(CONTRACT) == VERSION
@@ -158,10 +167,13 @@ def before_platform_switch(candidate, platform_env, current_api=None):
     """主站停机前核对真实服务、开关、原始版本回执和套接字，禁止先换主站再补服务。"""
     labels = candidate["Config"]["Labels"]
     require(labels.get(CONTRACT) == VERSION, "missing_platform_contract")
+    if not forwards_extended(platform_env):
+        # 现网 7 项的接口与首切前相同，不因主站先具备新版转发能力而要求旧服务提前增权。
+        return
     if current_api and current_api["Labels"].get(CONTRACT) == VERSION:
         # 同代且开关完全相同的发布不需要等待独立服务恢复。
         previous = dict(item.split("=", 1) for item in current_api["Env"] if "=" in item)
-        if enabled_flags(previous) == enabled_flags(platform_env):
+        if forwards_extended(previous) and enabled_flags(previous) == enabled_flags(platform_env):
             return
     check_root()
     data = json.loads(private_file(ROOT / "state.json"))

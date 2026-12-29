@@ -26,7 +26,7 @@ from app.services.research_subscription_policy import (
     next_research_slot,
     transition_research_status,
 )
-from desk_api.identity import DeskLogin
+from desk_api.login import DeskLogin
 
 HISTORY_PAGE = 30
 
@@ -52,7 +52,7 @@ class WorkspaceResearchService:
         """独立入口只接收主站复核过的资格，实际投递仍由原任务再次验证。"""
         if isinstance(self.login, DeskLogin):
             return self.login.email_available
-        # 仅组合开发入口读取账号邮箱，独立镜像不含邮箱证明或投递模块。
+        # 仅主站本地处理时读取账号邮箱，独立镜像不含邮箱证明或投递模块。
         from app.services.workspace_email import verified_mail
 
         return bool(await verified_mail(self.session, self.settings, self.user_id))

@@ -27,10 +27,11 @@ COPY app ./app
 COPY community_api/__init__.py community_api/bridge.py ./community_api/
 COPY community_api/space/__init__.py community_api/space/endpoints.py \
     community_api/space/routes.py ./community_api/space/
-# 生产工作台只交付路由协议及主站认证转发，不含工作台写入实现或专属存储配置。
+# 保持现网 7 项独立转发。分享与订阅在明确交接前仍由主站处理，不携带工作台专户配置。
 COPY --from=catalog-package /catalog_api/ ./catalog_api/
 COPY desk_api/__init__.py desk_api/bridge.py desk_api/endpoints.py \
     desk_api/routes.py desk_api/share_endpoints.py desk_api/research_endpoints.py ./desk_api/
+COPY desk_api/login.py desk_api/shares.py desk_api/share_policy.py desk_api/research.py ./desk_api/
 # 受控运维命令只读标准输入，不将其他采集工具、批次文件或凭据打包进镜像。
 COPY scripts/publish_dongjing.py scripts/dongjing_daily.py ./scripts/
 
@@ -52,4 +53,4 @@ COPY community_api/space/service.py community_api/space/comments.py \
 # 开发和未切流的部署仍按默认目标运行组合路由，不引入私有进程或连接前置要求。
 FROM platform AS embedded
 COPY desk_api/config.py desk_api/devices.py desk_api/identity.py desk_api/todos.py \
-    desk_api/weather.py desk_api/shares.py desk_api/share_policy.py desk_api/research.py ./desk_api/
+    desk_api/weather.py ./desk_api/

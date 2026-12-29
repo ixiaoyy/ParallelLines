@@ -3,7 +3,7 @@
 import math
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import Request
 from sqlalchemy import select, text
@@ -16,6 +16,8 @@ from app.core.exceptions import AuthenticationError
 from app.db.base import as_utc_datetime, utcnow
 from app.models.email import UserEmailPreference
 from app.models.user import User, UserSession
+from desk_api.login import DeskLogin as DeskLogin
+from desk_api.login import _Reference
 from desk_api.research_endpoints import research_action
 from desk_api.share_endpoints import SHARE_AUTH
 
@@ -31,25 +33,6 @@ class UserContext:
     user_version: str | None = None
     email_available: bool = False
     push_key: str | None = None
-    sending_window: float | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _Reference:
-    """业务只需当前账号或会话的主键。"""
-
-    id: str
-
-
-@dataclass(frozen=True, slots=True)
-class DeskLogin:
-    """独立业务事务内复核后的会话及展示、勾选资格，不代表已获实际投递许可。"""
-
-    user: User
-    session: _Reference
-    expires_at: datetime
-    email_available: bool
-    push_key: str | None
     sending_window: float | None = None
 
 

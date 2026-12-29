@@ -71,9 +71,10 @@ class DeskServicePlanTests(unittest.TestCase):
     def test_platform_accepts_a_mixed_independent_push(self):
         # 使用现有主站候选判断器解析真实 CI 表；独立服务与游戏同时变更不能取消主站候选。
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        paths = [CONFIG, DELIVERY, RESEARCH, *SHARES, "apps/desk/src/App.vue", "apps/games/minesweeper/src/index.ts",
+        paths = [CONFIG, DELIVERY, "apps/desk/src/App.vue", "apps/games/minesweeper/src/index.ts",
                  "apps/api/app/weather_data/ipv4.bin"]
-        for extra, keep in (([], True), ([SHARE_HTTP], False), ([SHARE_SCHEMA], False),
+        for extra, keep in (([], True), ([RESEARCH], False), ([*SHARES], False),
+                            ([SHARE_HTTP], False), ([SHARE_SCHEMA], False),
                             (["apps/api/desk_api/routes.py"], False),
                             (["apps/api/app/api/workspace_contract.py"], False)):
             delta = (chr(0).join(paths + extra) + chr(0)).encode()
@@ -82,15 +83,16 @@ class DeskServicePlanTests(unittest.TestCase):
             ):
                 self.assertEqual(main_release_current.is_current(TARGET, OPERATOR), keep)
 
-    def test_share_contract_first_cut_and_independent_updates(self):
-        """首次装入共有声明必须走联合发布，此后两份专属实现只影响工作台。"""
+    def test_share_contract_during_compatibility(self):
+        """主站仍运行分享逻辑，其实现与接口均不能被工作台独占。"""
         mode = runpy.run_path(str(ROOT / "deploy/desk-api/scope.py"))["mode"]
-        self.assertEqual(mode(SHARES, False), "service")
+        self.assertEqual(mode(SHARES, False), "platform")
         excludes = set(RELEASE_PATHS["backend"])
         for path in SHARES:
-            self.assertIn(":(exclude)" + path, excludes)
+            self.assertNotIn(":(exclude)" + path, excludes)
             self.diffs[LIVE, TARGET] = {path}
-            self.check()
+            with self.assertRaisesRegex(ValueError, "shared_contract"):
+                self.check()
         for contract in (SHARE_HTTP, SHARE_SCHEMA):
             self.assertNotIn(":(exclude)" + contract, excludes)
             self.assertEqual(mode(SHARES | {contract}, False), "platform")
@@ -108,17 +110,18 @@ class DeskServicePlanTests(unittest.TestCase):
             self.check()
         self.check(action="rollback-service")
 
-    def test_research_logic_does_not_redeploy_the_scheduler(self):
-        """计划接口可独立选版，调度合同或 HTTP 声明不同步则拒绝单发。"""
+    def test_research_implementation_stays_shared_until_handoff(self):
+        """计划实现在过渡期仍属共享输入，调度和 HTTP 合同也不能混入独立发布。"""
         mode = runpy.run_path(str(ROOT / "deploy/desk-api/scope.py"))["mode"]
-        self.assertEqual(mode({RESEARCH}, False), "service")
-        self.assertIn(":(exclude)" + RESEARCH, RELEASE_PATHS["backend"])
-        self.diffs[LIVE, TARGET] = {RESEARCH, "apps/api/app/services/research_jobs.py"}
-        self.check()
+        self.assertEqual(mode({RESEARCH}, False), "platform")
+        self.assertNotIn(":(exclude)" + RESEARCH, RELEASE_PATHS["backend"])
+        self.diffs[LIVE, TARGET] = {RESEARCH}
+        with self.assertRaisesRegex(ValueError, "shared_contract"):
+            self.check()
         for shared in ("apps/api/desk_api/research_endpoints.py",
                        "apps/api/app/services/research_subscription_policy.py",
                        "apps/api/app/schemas/workspace_research.py"):
-            self.diffs[LIVE, TARGET] = {RESEARCH, shared}
+            self.diffs[LIVE, TARGET] = {CONFIG, shared}
             with self.assertRaisesRegex(ValueError, "shared_contract"):
                 self.check()
 
@@ -193,24 +196,35 @@ class DeskSwitchTests(unittest.TestCase):
         host = release["host"]
         record = {"image": "fixture", "revision": LIVE}
         platform = {"Config": {"Labels": {host.CONTRACT: host.VERSION}}}
-        flags = {"WORKSPACE_RESEARCH_ENABLED": "true"}
+        flags = {"WORKSPACE_RESEARCH_ENABLED": "true", "WORKSPACE_EXTENDED_TRANSPORT": "socket"}
         service = {host.REVISION_LABEL: LIVE}
         with patch.multiple(host, check_root=lambda: None, environment=lambda data: flags,
                             private_file=lambda path: json.dumps({"current": record, "pending": None}),
                             command=lambda *args: json.dumps(service)), patch.object(host, "ready") as ready:
             # 先部署工作台时旧主站仍可使用旧功能；新主站切换前必须能认领新合同。
-            host.check_pair(None, flags, record)
+            local = {"WORKSPACE_RESEARCH_ENABLED": "true"}
+            host.check_pair(None, local, record)
+            host.check_pair(host.VERSION, local, record)
+            host.before_platform_switch(platform, local)
+            ready.assert_not_called()
+            with self.assertRaisesRegex(host.ContractError, "invalid_extended_transport"):
+                host.before_platform_switch(platform, {"WORKSPACE_EXTENDED_TRANSPORT": "invalid"})
+            # 新旧主站可用同一代镜像；首次显式启用不能因为业务开关相同跳过服务核验。
+            same_image = {**platform["Config"], "Env": ["WORKSPACE_RESEARCH_ENABLED=on"]}
+            with self.assertRaisesRegex(host.ContractError, "desk_upgrade_required"):
+                host.before_platform_switch(platform, flags, same_image)
             with self.assertRaisesRegex(host.ContractError, "desk_upgrade_required"):
                 host.before_platform_switch(platform, flags)
             service[host.CONTRACT] = host.VERSION
             with self.assertRaisesRegex(host.ContractError, "desk_switch_mismatch"):
-                host.before_platform_switch(platform, {})
+                host.before_platform_switch(platform, {"WORKSPACE_EXTENDED_TRANSPORT": "socket"})
             ready.assert_not_called()
-            host.before_platform_switch(platform, {"WORKSPACE_RESEARCH_ENABLED": "1"})
+            host.before_platform_switch(platform, {**flags, "WORKSPACE_RESEARCH_ENABLED": "1"})
             ready.assert_called_once_with(record)
 
         # 以后主站无关更新不应因为工作台不可用而被拦住。
-        current = {**platform["Config"], "Env": ["WORKSPACE_RESEARCH_ENABLED=on"]}
+        current = {**platform["Config"], "Env": ["WORKSPACE_RESEARCH_ENABLED=on",
+                                                   "WORKSPACE_EXTENDED_TRANSPORT=socket"]}
         with patch.object(host, "check_root", side_effect=AssertionError("unrelated check")):
             host.before_platform_switch(platform, flags, current)
 
