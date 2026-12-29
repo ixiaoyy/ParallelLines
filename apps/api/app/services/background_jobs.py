@@ -18,11 +18,19 @@ ACTIVE_JOB_STATUSES = {"queued", "running"}
 TERMINAL_JOB_STATUSES = {"succeeded", "dead"}
 
 
+class DeliveryUnconfirmed(RuntimeError):
+    """外部投递结果未知，必须保留 running，禁止通用重试器重新入队。"""
+
+
 class BackgroundJobService:
     """Database-backed queue used by the single project worker runtime."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, *, exclude: tuple[str, str] | None = None
+    ) -> None:
+        """exclude 只用于已交接的队列与任务对，默认不改变其他处理器及入队行为。"""
         self.session = session
+        self.exclude = exclude
 
     async def enqueue(
         self,
@@ -134,15 +142,16 @@ class BackgroundJobService:
         now: datetime | None = None,
     ) -> BackgroundJob | None:
         run_time = _queue_timestamp(now or utcnow())
-        statement = select(BackgroundJob.id).where(
-            BackgroundJob.status == "queued",
-            BackgroundJob.run_at <= run_time,
-        )
+        # 归属在排序和截断之前生效；条件更新必须再次核实同一组队列和任务条件。
+        eligible = [BackgroundJob.status == "queued", BackgroundJob.run_at <= run_time]
         if queues:
-            statement = statement.where(BackgroundJob.queue.in_(tuple(queues)))
+            eligible.append(BackgroundJob.queue.in_(tuple(queues)))
+        if self.exclude is not None:
+            queue, task = self.exclude
+            eligible.append((BackgroundJob.queue != queue) | (BackgroundJob.task_name != task))
         candidate_ids = list(
             await self.session.scalars(
-                statement.order_by(
+                select(BackgroundJob.id).where(*eligible).order_by(
                     BackgroundJob.priority.asc(),
                     BackgroundJob.run_at.asc(),
                     BackgroundJob.created_at.asc(),
@@ -153,11 +162,7 @@ class BackgroundJobService:
             # 原子 CAS 领取：仅当状态仍为 queued 且到期时抢占成功，避免双 worker 交接期重复消费。
             claim = await self.session.execute(
                 update(BackgroundJob)
-                .where(
-                    BackgroundJob.id == job_id,
-                    BackgroundJob.status == "queued",
-                    BackgroundJob.run_at <= run_time,
-                )
+                .where(BackgroundJob.id == job_id, *eligible)
                 .values(
                     status="running",
                     locked_at=run_time,
@@ -200,6 +205,8 @@ class BackgroundJobService:
 
         try:
             result = await handler(self.session, dict(job.payload or {}))
+        except DeliveryUnconfirmed:
+            raise
         except Exception as exc:
             return await self._mark_retry_or_dead(
                 job.id,

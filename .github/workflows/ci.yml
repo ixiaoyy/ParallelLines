@@ -164,7 +164,9 @@ jobs:
             fi
             # 首切由独立工作流加载两份镜像；工作台服务单独更新也不补发主站。
             desk_scope=$(python3 -I -B deploy/desk-api/scope.py "$BEFORE_SHA" "$GITHUB_SHA")
-            if [ "$desk_scope" = handoff ] || [ "$desk_scope" = service ]; then
+            # 同样仅按专属流程交接提醒，不能让普通发布提前重启 worker。
+            reminders_scope=$(python3 -I -B deploy/desk-reminders/scope.py "$BEFORE_SHA" "$GITHUB_SHA")
+            if [ "$desk_scope" != platform ] || [ "$reminders_scope" != platform ]; then
               export BACKEND_CHANGED=false FRONTEND_CHANGED=false
             fi
             if [ "$catalog_only" = true ]; then
@@ -172,7 +174,7 @@ jobs:
             fi
           fi
           python3 .github/scripts/deploy_artifacts.py plan --detect-inputs --platform-only --output "$plan" --github-output "$GITHUB_OUTPUT"
-          if [ "${desk_scope:-platform}" != platform ]; then
+          if [ "${desk_scope:-platform}" != platform ] || [ "${reminders_scope:-platform}" != platform ]; then
             jq -e 'if ([.scopes[]] | any) then error("unexpected desk scope")
                    else . + {desk_manual_only:true} end' "$plan" > "$plan.desk"
             mv "$plan.desk" "$plan"

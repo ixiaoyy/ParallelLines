@@ -225,6 +225,72 @@ def desk_live(role, row, enabled):
     desk_role(role, runtime_env(row["Config"]["Env"]), mounts, enabled)
 
 
+REMINDERS_OVERLAY = "deploy/desk-reminders/platform.yml"
+REMINDERS_ROOT = ROOT / ".deployment/desk-reminders"
+REMINDERS_TARGET = Path("/run/parallellines-reminders")
+REMINDERS_LABEL = "io.parallellines.reminders-owner"
+
+
+def reminders_mode(*, base=False):
+    """在任意普通发布前核实提醒调度权。恢复入口仅在持锁时使用原始配方。"""
+    directory = ROOT / ".deployment"
+    if os.geteuid() or directory.resolve(strict=True) != directory:
+        raise ValueError("invalid_reminders_parent")
+    if base:
+        return "embedded"
+    if catalog_file(directory / "reminders-handoff-pending.json", 0o600):
+        raise ValueError("reminders_handoff_pending")
+    if not catalog_file(directory / "reminders-handoff.json", 0o600):
+        if os.path.lexists(REMINDERS_ROOT):
+            raise ValueError("reminders_registration_missing")
+        return "embedded"
+    control = REMINDERS_ROOT / "control"
+    for folder, mode in ((REMINDERS_ROOT, 0o700), (control, 0o755)):
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid or info.st_gid or stat.S_IMODE(info.st_mode) != mode:
+            raise ValueError("unsafe_reminders_control")
+    if not catalog_file(control / "owner", 0o644) or (control / "owner").read_bytes().strip() not in (
+        b"paused", b"platform", b"reminders"
+    ):
+        raise ValueError("unknown_reminders_owner")
+    return "managed"
+
+
+def reminders_role(role, env, mounts, enabled, labels):
+    """只有通用任务容器可以只读获取调度标记，禁止暴露专户和交付目录。"""
+    managed = enabled and role == "worker"
+    if (env.get("WORKSPACE_REMINDER_HANDOFF", "embedded") != ("managed" if managed else "embedded")
+            or managed and labels is not None and labels.get(REMINDERS_LABEL) != "v1"):
+        raise ValueError("invalid_reminder_worker")
+    count = 0
+    for src, dst, kind, readonly in mounts:
+        src, dst = Path(src or ""), Path(dst)
+        if not (src == REMINDERS_ROOT or src in REMINDERS_ROOT.parents or REMINDERS_ROOT in src.parents
+                or dst == REMINDERS_TARGET or dst in REMINDERS_TARGET.parents or REMINDERS_TARGET in dst.parents):
+            continue
+        if not managed or src != REMINDERS_ROOT / "control" or dst != REMINDERS_TARGET or kind != "bind" or not readonly:
+            raise ValueError("unsafe_reminders_mount")
+        count += 1
+    if count != int(managed):
+        raise ValueError("reminders_mount_count")
+
+
+def reminders_recipe(services, enabled, image=None):
+    """同时约束本次目标镜像与合成后的角色配置。"""
+    for role in ROLE_POOLS:
+        spec = services[role]
+        mounts = ((m.get("source"), m["target"], m["type"], m.get("read_only") is True)
+                  for m in spec.get("volumes", []))
+        reminders_role(role, merged_env(spec, {}), mounts, enabled, image["Config"]["Labels"] if image else None)
+
+
+def reminders_live(role, row, enabled):
+    """核对实际运行的 worker 已获得受控文件，不能仅看待部署文本。"""
+    mounts = ((m.get("Source"), m["Destination"], m["Type"], m.get("RW") is False)
+              for m in row.get("Mounts", []))
+    reminders_role(role, runtime_env(row["Config"]["Env"]), mounts, enabled, row["Config"]["Labels"])
+
+
 def check_catalog_role(role, env, mounts, *, enabled):
     """按真实角色约束两个开关与唯一只读套接字挂载，拒绝父目录、子路径或别名泄漏。"""
     if "CATALOG_DATABASE_URL" in env:
@@ -406,12 +472,15 @@ def guard_switch(live, services, target):
     check_catalog_recipe(services, enabled=enabled, image=image)
     desk = desk_mode() == "socket"
     desk_recipe(services, desk, image)
+    managed = reminders_mode() == "managed"
+    reminders_recipe(services, managed, image)
     for role in ROLE_POOLS:
         if role in live:
             row, = json.loads(run("docker", "inspect", live[role]))
             check_running_role(role, live[role], row)
             check_catalog_runtime(role, row, enabled=enabled)
             desk_live(role, row, desk)
+            reminders_live(role, row, managed)
 
 
 # 仅在新镜像中导入实际会话工厂；不启动服务、不取连接、不读取数据库容量。
@@ -474,6 +543,8 @@ def compose_args():
             raise ValueError("catalog_overlay_selection_mismatch")
         if files.count(DESK_OVERLAY) != int(desk_mode() == "socket"):
             raise ValueError("desk_overlay_selection_mismatch")
+        if files.count(REMINDERS_OVERLAY) != int(reminders_mode() == "managed"):
+            raise ValueError("reminders_overlay_mismatch")
     return ["docker", "compose", *files]
 
 
@@ -488,6 +559,7 @@ def check_backend(live, compose, policy=None, *, target=None):
     enabled = CATALOG_OVERLAY in compose
     check_catalog_recipe(services, enabled=enabled, image=candidate)
     desk_recipe(services, DESK_OVERLAY in compose, candidate)
+    reminders_recipe(services, REMINDERS_OVERLAY in compose, candidate)
     actual, defaults, issues = {}, {}, []
     for name in ("api", "worker"):
         # 只在进程内取参与比对的字段。不要将 inspect、配置值或差异内容写入输出。
@@ -496,6 +568,7 @@ def check_backend(live, compose, policy=None, *, target=None):
         check_running_role(name, live[name], row)
         check_catalog_runtime(name, row, enabled=enabled)
         desk_live(name, row, DESK_OVERLAY in compose)
+        reminders_live(name, row, REMINDERS_OVERLAY in compose)
         if enabled and name == "api" and (image["Config"].get("Labels") or {}).get(BRIDGE_LABEL) != BRIDGE_VERSION:
             raise ValueError("running_image_missing_catalog_bridge")
         if candidate:
@@ -645,7 +718,8 @@ def main():
     """本地预检、Deploy 读检和锁内复核共用一个入口，任何失败均不写生产记录。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["pack", "probe", "push", "guard", "verify",
-                                         "catalog-mode", "catalog-base", "desk-mode", "desk-base"])
+                                         "catalog-mode", "catalog-base", "desk-mode", "desk-base",
+                                         "reminders-mode", "reminders-base"])
     parser.add_argument("--target")
     parser.add_argument("--before")
     args = parser.parse_args()
@@ -653,6 +727,8 @@ def main():
         print(catalog_mode(recovery=args.mode == "catalog-base"))
     elif args.mode in ("desk-mode", "desk-base"):
         print(desk_mode(base=args.mode == "desk-base"))
+    elif args.mode in ("reminders-mode", "reminders-base"):
+        print(reminders_mode(base=args.mode == "reminders-base"))
     elif args.mode == "pack":
         pack(args.target, None)
     elif args.mode == "probe":

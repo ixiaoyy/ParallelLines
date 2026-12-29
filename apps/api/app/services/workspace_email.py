@@ -10,7 +10,6 @@ from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.db.base import utcnow
 from app.models.email import UserEmailPreference
-from app.services.chat_sso import SqlChatSsoRepository
 from app.services.email import EmailService
 
 MailOutcome = Literal["accepted", "unknown"]
@@ -34,6 +33,9 @@ async def verified_mail(
         start, end, hour = pref.quiet_hours_start, pref.quiet_hours_end, utcnow().hour
         if start <= hour < end or (start >= end and (hour >= start or hour < end)):
             return None
+    # 独立提醒改用数据库证明视图，复用发信方法不应把令牌仓储引入其运行包。
+    from app.services.chat_sso import SqlChatSsoRepository
+
     account = await SqlChatSsoRepository(session).get_user(uid)
     if account and account.status == "active" and account.email_verified:
         return account.email

@@ -4,6 +4,8 @@ FROM scratch AS catalog-package
 COPY catalog_api/ /catalog_api/
 
 FROM python:3.12-slim AS platform
+# 新版通用任务支持从控制挂载读取提醒调度归属。
+LABEL io.parallellines.reminders-owner=v1
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

@@ -1,0 +1,39 @@
+# 仅由经授权的独立发布入口配合专用 raw 环境文件使用，不注入主站环境文件。
+name: parallellines-desk-reminders
+services:
+  desk-reminders:
+    image: parallellines-desk-reminders:${REMINDER_REVISION:?revision required}
+    container_name: parallellines-desk-reminders
+    pull_policy: never
+    # 异常退出需先确认在途结果，禁止自动重启抢回调度权。
+    restart: "no"
+    stop_grace_period: 90s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=4m,mode=0700,uid=10001,gid=10001
+    env_file:
+      - path: /opt/parallellines/.deployment/desk-reminders/runtime.env
+        format: raw
+        required: true
+    environment:
+      ENVIRONMENT: production
+      REMINDER_REVISION: "${REMINDER_REVISION:?revision required}"
+    volumes:
+      - type: bind
+        source: /opt/parallellines/.deployment/desk-reminders/control
+        target: /run/parallellines-reminders
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD", "python", "-B", "-m", "desk_reminders.health"]
+      start_period: 20s
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    networks: [main]
+networks:
+  main:
+    external: true
+    name: parallellines_default

@@ -443,6 +443,25 @@ select_parallellines_compose_files() {
             *) return 1 ;;
         esac
     fi
+    # 提醒首切后每次重建 worker 都必须继承调度权控制；丢失标记时禁止双重领取。
+    if test -e .deployment/desk-reminders || test -L .deployment/desk-reminders ||
+       test -e .deployment/reminders-handoff.json || test -L .deployment/reminders-handoff.json ||
+       test -e .deployment/reminders-handoff-pending.json || test -L .deployment/reminders-handoff-pending.json; then
+        if test "$(id -u)" = 0; then
+            reminders_check=reminders-mode
+            if test "${DEPLOY_JOB:-}" = reminders-handoff-base; then reminders_check=reminders-base; fi
+            reminders_mode=$(python3 -I -B .github/scripts/release_preflight.py "$reminders_check") || return 1
+        else
+            reminders_mode=$(sudo -n python3 -I -B .github/scripts/release_preflight.py reminders-mode) || return 1
+        fi
+        case "$reminders_mode" in
+            managed)
+                test -s deploy/desk-reminders/platform.yml && test ! -L deploy/desk-reminders/platform.yml || return 1
+                COMPOSE_FILES="$COMPOSE_FILES -f deploy/desk-reminders/platform.yml" ;;
+            embedded) ;;
+            *) return 1 ;;
+        esac
+    fi
 }
 
 select_parallellines_compose_files

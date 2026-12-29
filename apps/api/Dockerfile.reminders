@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+# 与主站使用同一依赖锁，不包含 API 服务入口、迁移或通用任务调度器。
+FROM python:3.12-slim AS dependencies
+WORKDIR /app
+RUN pip install --no-cache-dir uv
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,id=parallellines-uv-py312,target=/root/.cache/uv \
+    UV_LINK_MODE=copy uv sync --frozen --no-dev
+
+FROM python:3.12-slim
+WORKDIR /app
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY --from=dependencies /app/.venv /app/.venv
+COPY app/__init__.py ./app/
+# 使用专用只读证明视图，不装配主站的凭据、会话仓储或通用任务处理器。
+COPY app/core/config.py app/core/exceptions.py app/core/growth.py \
+    app/core/permissions.py app/core/personas.py app/core/trust.py ./app/core/
+COPY app/db/base.py app/db/capacity.py app/db/reminder_owner.py app/db/schema_comments.py ./app/db/
+COPY app/models/ ./app/models/
+COPY app/schemas/common.py app/schemas/push.py app/schemas/workspace_todos.py ./app/schemas/
+COPY app/services/email.py \
+    app/services/reminder_contract.py app/services/todo_channels.py app/services/todo_schedule.py \
+    app/services/workspace_email.py ./app/services/
+COPY desk_reminders/__init__.py desk_reminders/__main__.py desk_reminders/queue.py \
+    desk_reminders/delivery.py desk_reminders/health.py desk_reminders/runtime.py ./desk_reminders/
+USER 10001:10001
+# 只验证导入闭包；构建不启动消费循环，也不连接数据库。
+RUN python -B -c 'import sys, desk_reminders.runtime; assert not {"app.main","app.db.session","app.workers.background_jobs","app.services.chat_sso","app.services.background_jobs"} & sys.modules.keys()'
+CMD ["python", "-B", "-m", "desk_reminders"]

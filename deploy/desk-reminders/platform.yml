@@ -1,0 +1,11 @@
+# 只有通过原版检查且 owner=platform 的第一阶段才允许单独给 worker 挂接控制面。
+services:
+  worker:
+    environment:
+      WORKSPACE_REMINDER_HANDOFF: managed
+    volumes:
+      - type: bind
+        source: /opt/parallellines/.deployment/desk-reminders/control
+        target: /run/parallellines-reminders
+        read_only: true
+        bind: {create_host_path: false}

@@ -15,6 +15,7 @@ WEB = "parallellines-web"
 ADMIN = "parallellines-admin-web"
 CATALOG_API = "parallellines-catalog-api"
 DESK_API = "parallellines-desk-api"
+DESK_REMINDERS = "parallellines-desk-reminders"
 BACKEND = "parallellines-backend"
 METADATA_LIMIT = 4 * 1024 * 1024
 REVISION_LABEL = "org.opencontainers.image.revision"
@@ -30,8 +31,8 @@ LAYER_TYPES = {"application/vnd.oci.image.layer.v1.tar",
 
 
 def image_tags(sha: str, image: str) -> list[str]:
-    """主站沿用双标签；独立后台、工作台、目录和主 API 交接只接受各自的完整提交标签。"""
-    if image not in (WEB, ADMIN, CATALOG_API, DESK_API, BACKEND):
+    """主站沿用双标签；后台、独立 API 和执行器只接受各自的完整提交标签。"""
+    if image not in (WEB, ADMIN, CATALOG_API, DESK_API, DESK_REMINDERS, BACKEND):
         raise ValueError("invalid_image_family")
     tags = [f"{image}:{revision(sha)}"]
     return tags if image != WEB else tags + [f"{image}:latest"]

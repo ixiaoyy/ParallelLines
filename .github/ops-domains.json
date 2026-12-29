@@ -14,6 +14,7 @@
         "catalog-stage.yml",
         "catalog-handoff.yml",
         "desk-api.yml",
+        "reminders.yml",
         "catalog-cover-check.yml",
         "forum-site.yml",
         "dongjing.yml",
