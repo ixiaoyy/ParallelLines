@@ -132,6 +132,8 @@
             添加文件
             <input type="file" aria-label="添加文件" multiple :disabled="aiPending || ocrBusy || preparingImage" @change="attach">
           </label>
+          <button v-if="activeMode === 'ai' && canUseDirectResult && voiceDraft === null" type="button"
+            class="media-btn" :disabled="aiPending || ocrBusy || preparingImage || listening" @click="openFolder(queryText)">选择文件夹</button>
           <input ref="imagePicker" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden @change="onImageFile">
           <button type="button" class="media-btn" :disabled="aiPending || ocrBusy || listening"
             @click="imagePicker?.click()">添加图片</button>
@@ -364,7 +366,8 @@
     </easy-dialog>
 
     <Teleport to="body">
-      <ActionDialog v-if="conversation" :initial="conversation.goal" :owner="conversation.owner"
+      <FolderPicker v-if="folder" :open="folder" @added="acceptFolder" @close="folder = undefined" />
+      <ActionDialog v-if="conversation" :rule="conversation.rule" :initial="conversation.goal" :owner="conversation.owner"
         :files="conversation.files" :send="conversation.send" @close="conversation = undefined" />
       <MiniAppDialog v-if="miniAppRequest" :initial="miniAppRequest.text" :initial-owner="miniAppRequest.owner"
         @close="miniAppRequest = null" />

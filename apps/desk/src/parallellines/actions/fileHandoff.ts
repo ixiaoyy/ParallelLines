@@ -2,6 +2,7 @@ import { ref, watch } from 'vue'
 import { aiOwner, deskAccess } from '../deskAccess'
 import { cloudSyncState } from '../cloudSync'
 import { currentToolOwner } from '../my-tools/workflowStorage'
+import { sourceName } from './folderSource'
 import { launchFileWindow } from '../my-tools/myToolsLaunch'
 import type { VersionLink } from './fileVersions'
 
@@ -41,7 +42,13 @@ export function useFileHandoff(owner:string,session:string|null,owned:()=>boolea
       if (!owned()) return
       if (!ok) say(sent?'无法完成处理，请重新选择文件或重试。':'未能准备本次请求，尚未发送。')
     }
-    cancel=launchFileWindow('task',()=>owned()?branch(file):null,done,port=>observeOwner(port,owner,session))
+    cancel=launchFileWindow('task',()=>{
+      const task=owned()?branch(file):null
+      if (!task || !('files' in task) || !Array.isArray(task.files)) return task
+      // 只沿本版原件顺序传已显示的来源名，绝不串入目录句柄、筛选记录或其他文件。
+      const sources=task.files.map((item:File)=>sourceName(item)===item.name?null:sourceName(item))
+      return sources.some(Boolean)?{...task,sources}:task
+    },done,port=>observeOwner(port,owner,session))
     if (!cancel) done(false,false)
   }
   return {opening,open,stop:()=>cancel?.()}

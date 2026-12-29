@@ -1,9 +1,11 @@
 import { shallowRef } from 'vue'
 import { aiOwner } from '../deskAccess'
 import { currentToolOwner } from '../my-tools/workflowStorage'
+import { useFolderSource } from './useFolderSource'
+import type {Added} from './folderSource'
 import { expectsFiles } from './fileIntent'
 
-type Entry = { goal: string; owner: string; files: File[]; send: boolean }
+type Entry = { goal: string; owner: string; files: File[]; send: boolean; rule?:string }
 
 /** 原输入框是唯一发起点。附件只随明确提交交给执行页，打开文件选择本身不请求模型。 */
 export function useConversationEntry(
@@ -11,14 +13,15 @@ export function useConversationEntry(
   dismiss: () => void,
 ) {
   const conversation = shallowRef<Entry>()
-  function start(files: File[], send: boolean) {
+  const {folder,openFolder}=useFolderSource()
+  function start(files: File[], send: boolean, selection?:Added) {
     const { text, enabled } = read()
     const owner = currentToolOwner()
     if (!enabled || !owner || conversation.value) return false
     if (!files.length && !expectsFiles(text) &&
         (!owner.startsWith('account:') || !aiOwner() || !navigator.locks)) return false
     dismiss()
-    conversation.value = { goal: text.trim(), owner, files, send }
+    conversation.value = { goal: selection?.goal ?? text.trim(), owner, files, send, rule:selection?.rule }
     return true
   }
   function attach(event: Event) {
@@ -37,5 +40,8 @@ export function useConversationEntry(
     const expected = expectsFiles(text)
     return !!expected && (!image || expected === 'pdf' || expected === 'images') && start(image ? [image] : [], true)
   }
-  return { conversation, attach, drop, directFile, ask: () => start([], true) }
+  function acceptFolder(selection:Added) {
+    if (folder.value?.draft===read().text) start(selection.files,false,selection)
+  }
+  return { conversation, folder, openFolder, acceptFolder, attach, drop, directFile, ask: () => start([], true) }
 }

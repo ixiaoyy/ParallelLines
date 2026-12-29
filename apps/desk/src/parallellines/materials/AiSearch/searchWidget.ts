@@ -34,6 +34,7 @@ export type { AiShortcutItem } from './useShortcutEditor'
 const ScreenshotDocumentDialog = defineAsyncComponent(() => import('./ScreenshotDocumentDialog.vue'))
 const CatalogRecommendations = defineAsyncComponent(() => import('./CatalogRecommendations.vue'))
 const MiniAppDialog = defineAsyncComponent(() => import('../../mini-apps/MiniAppDialog.vue'))
+const FolderPicker = defineAsyncComponent(() => import('../../actions/FolderPicker.vue'))
 const ActionDialog = defineAsyncComponent(() => import('../../actions/ActionDialog.vue'))
 
 const ENGINES = [
@@ -46,7 +47,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations, MiniAppDialog, ActionDialog },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations, MiniAppDialog, ActionDialog, FolderPicker },
   props: {
     element: {
       type: Object,
@@ -429,7 +430,7 @@ export default defineComponent({
       dismissFloatingPanels()
       inputRef.value?.focus()
     }
-    const { conversation, attach, drop, directFile, ask } = useConversationEntry(() => ({
+    const { conversation, folder, openFolder, acceptFolder, attach, drop, directFile, ask } = useConversationEntry(() => ({
       text: queryText.value, image: screenshotFile.value,
       enabled: props.element?.i !== 'preview-only' && activeMode.value === 'ai' && !followUp.value &&
         !aiPending.value && !ocrBusy.value && !preparingImage.value && !listening.value && voiceDraft.value === null,
@@ -696,7 +697,7 @@ export default defineComponent({
 
     return {
       engines: ENGINES,
-      conversation, attach, drop, canUseDirectResult,
+      conversation, folder, openFolder, acceptFolder, attach, drop, canUseDirectResult,
       searchContent,
       shortcutBar,
       inputRef,

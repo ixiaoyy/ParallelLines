@@ -6,7 +6,8 @@
         @send="send" @done="deliver" @failed="failed" @cancel="close" />
       <template v-else>
       <template v-if="context">
-        <p v-if="lists">模型只接收下方追问和清单分节数。确认后，本机工作台会用清单中的标题和链接计算结果，不重新读取文件。</p>
+        <p v-if="folder">只发送下方筛选要求，不发送目录、文件清单或原件。返回的条件由本机核对。</p>
+        <p v-else-if="lists">模型只接收下方追问和清单分节数。确认后，本机工作台会用清单中的标题和链接计算结果，不重新读取文件。</p>
         <p v-else-if="repeat">按上次的要求处理新文件，结果会返回文件处理中心。</p>
         <p v-else-if="workspace">模型只接收下方内容，不接收文件或记录值。文件留在文件中心，本机工作台会使用所需条目完成处理。</p>
         <p v-else-if="context.layout">只发送下面的要求、文件类型和字段结构，不发送文件名、原件或记录值。</p>
@@ -39,6 +40,7 @@ import WorkspaceReview from './WorkspaceReview.vue'
 import { publicSearchCatalog, loadPublicSearchCatalog } from '../publicShortcutCatalog'
 import type { Plan, Available, Inputs } from './actionPlan'
 import { windowLists, readListChanges, type ListChange } from './listQuery'
+import { folderPrompt, parseFolderPlan } from './folderPlan'
 import { hasRevision } from './batchRevision'
 import { wantsWorkspace } from './fileIntent'
 import { readResultPlan, repeatResult, resultRequest } from './resultPlan'
@@ -75,6 +77,7 @@ const context = shallowRef<FileContext>()
 const session = aiOwner()
 const workspace=ref(false)
 const lists=ref(false)
+const folder=ref(false)
 const repeat=shallowRef<{plan:unknown;changes?:ListChange[]}>()
 // 核对时显示全部追加要求，不把它们拼入首轮字段许可或模型请求。
 const preview=computed(()=>{
@@ -173,6 +176,14 @@ async function interpret(payload?:unknown) {
   const current=()=>phase.value==='submitted' && context.value===snapshot && session===aiOwner() &&
     verified.value && owner===currentToolOwner()
   let result:Interpretation|undefined
+  if (folder.value) {
+    const filter=await request(folderPrompt(snapshot.messages[0]),parseFolderPlan,current)
+    if (!current() || !port) return
+    if (!filter) return disconnect(held.value?'close':'not-sent',status.value||unavailable)
+    phase.value='returning'
+    port.postMessage({type:'folder-result',filter})
+    return
+  }
   if (lists.value) {
     // 只接收用户确认后本次端口传入的清单，不向普通文件规划降级。
     let query:ReturnType<typeof windowLists>
@@ -235,12 +246,16 @@ onMounted(() => {
     const rerun=revised || data?.type==='workspace-repeat-v1' && Object.keys(data).length===3 && 'plan' in data
     const updating=data?.type==='workspace-revise-v1' && Object.keys(data).length===2
     const query=data?.type==='workspace-lists-v1' && Object.keys(data).length===2
-    let input = readContext(supported || rerun || query || updating ? data.context : data)
+    const picking=data?.type==='folder-filter-v1' && Object.keys(data).length===2
+    let input = readContext(supported || rerun || query || updating || picking ? data.context : data)
     if (!input) return disconnect('not-sent', unavailable)
     if (!session || session !== aiOwner()) return disconnect('not-sent', login)
     const latest=input.messages.at(-1)?.replace(/^用户：/,'') ?? ''
     const revision=hasRevision(input.messages)
-    if (updating) {
+    if (picking) {
+      if (input.last || input.layout || input.formats.length || input.messages.length!==1) return disconnect('not-sent',unavailable)
+      folder.value=true
+    } else if (updating) {
       // 只有新一批的结构或新建的工作簿可用于改写。不能把第一次授权过的结构拼回来。
       const sheet=input.last==='xlsx' && !input.formats.length && !input.layout
       const fresh=!input.last && input.formats.length &&
@@ -264,7 +279,7 @@ onMounted(() => {
       if (data.sheet) input={messages:[input.messages.at(-1)!],formats:[],last:'xlsx'}
     }
     if (workspace.value && /游戏|工具目录|工具箱/.test(revision ? input.messages.join('\n') : latest)) loadPublicSearchCatalog()
-    if (!lists.value && !workspace.value && new TextEncoder().encode(filePrompt(input)).length > 8192) {
+    if (!folder.value && !lists.value && !workspace.value && new TextEncoder().encode(filePrompt(input)).length > 8192) {
       return disconnect('not-sent', '发送内容超过一次请求上限，请减少片段。')
     }
     context.value = input
@@ -272,6 +287,7 @@ onMounted(() => {
     message.value = ''
   }
   // 新旧客户端共用原确认入口；只有明确协商后才启用条目交接。
+  window.opener?.postMessage('file-review-folder-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-revise-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-lists-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-repeat-v2','https://tools.pingxingxian.space')
