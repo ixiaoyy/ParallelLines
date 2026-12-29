@@ -106,5 +106,5 @@ export function fileVersions<P,R>() {
     }
     versions.length=current=0
   }
-  return {record,restore,takePhoto,branch,clear}
+  return {record,restore,takePhoto,branch,clear,get current(){return current}}
 }

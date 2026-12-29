@@ -1,7 +1,7 @@
 import type { Finding, Section, WorkProduct } from './actionPlan'
 
 type Difference = { added: string[]; removed: string[]; changed: string[] }
-const sources = { games: '游戏目录', tools: '工具目录', bookmarks: '我的书签', material: '补充材料' }
+const sources = { games: '游戏目录', tools: '工具目录', bookmarks: '我的书签', material: '补充材料', result:'文件成品' }
 
 /** 按从强到弱的对应关系配对；同键的每次出现只用一次，逆序入栈以保留原有先后。 */
 function match<T>(before: T[], after: T[], exact: (item: T) => string, ...keys: ((item: T) => string | undefined)[]) {

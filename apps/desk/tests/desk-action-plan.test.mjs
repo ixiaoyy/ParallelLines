@@ -408,3 +408,27 @@ test('核对组可以继续选列；必须引用本次范围，不能从旧要�
   for (const take of ['只保留差异，附上双方原始数据','只保留待复核','差异',true])
     assert.throws(()=>run([{...check,take},...steps.slice(1)]))
 })
+
+test('工作台可组合当前成品、书签与排序，模型不见上一版的原文和表头',()=>{
+  const request='用项目和网址比对我的书签，输出未收藏的 Word 清单'
+  const scope={...available,delivery:{request,instructions:request},bookmarks:true,localOnly:true}
+  const items=['B','A','A'].map((title,i)=>({source:'result',url:'https://example.org/'+i,title,evidence:['原行私密信息'+i]}))
+  const sources={...inputs,delivered:items,bookmarks:()=>[items[0]]}
+  const prompt=planningPrompt(request,scope,today)
+  assert.match(prompt,/result：/)
+  assert.doesNotMatch(prompt,/原行私密信息|example.org|unique：|extract：/)
+  const read=['result',['项目'],'网址']
+  const {product}=executePlan(plan([read,['bookmarks'],['combine',1,2,'url','except'],['sort',3,'title','asc']]),scope,sources)
+  assert.deepEqual(product.sections[0].items,items.slice(1))
+  const run=(steps,options)=>executePlan(plan(steps,options),scope,sources)
+  for(const steps of [[['bookmarks']],[['result',['其他列'],'网址']],[read,['unique',1,'title']],
+    [read,['bookmarks'],['combine',1,2,'url','union']],[read,read,['combine',1,2,'url','except']]]){
+    assert.throws(()=>run(steps))
+  }
+  assert.throws(()=>run([read],{todo:[1,'2027-04-02','',1]}))
+  assert.throws(()=>executePlan(plan([read]),available,sources))
+  const todo=plan([read],{todo:[1,'2027-01-05','',1]})
+  const draft=request=>executePlan(todo,{...scope,delivery:{request,instructions:'项目和网址'}},sources)
+  assert.throws(()=>draft('不要添加待办'))
+  assert.equal(draft('把项目列安排成待办\n1 月 5 日开始').product.todo.items.length,3)
+})

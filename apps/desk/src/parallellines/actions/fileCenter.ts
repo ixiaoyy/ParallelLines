@@ -1,6 +1,7 @@
 import type { PhotoOutput } from './fileVersions'
 import { readLayout } from './jsonLayout'
-import { toolboxUrl } from '../shortcutCatalog'
+import type { Finding } from './actionPlan'
+import { shortcutUrl, toolboxUrl } from '../shortcutCatalog'
 import type { Interpretation, FileContext } from './fileInterpretation'
 import { readSheetRecipe, type SheetRecipe } from '../my-tools/sheetRecipe'
 
@@ -33,7 +34,7 @@ export function readRules(input: unknown): Check | undefined {
 }
 
 /** 固定站点的专用静态执行页。在浏览器内复制 File，无文件上传、查询参数、凭据或页面跳转。 */
-function processHere(files: File[], operation: Message, signal: AbortSignal): Promise<unknown> {
+function processHere(files: File[], operation: Message | {op:'result';columns:string[];link:string}, signal: AbortSignal): Promise<unknown> {
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe')
@@ -157,4 +158,19 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
     return {text:data.text,file:message.last,plan:message.previous,reissued:true}
   }
   return { text: data.text, file: data.file, pages, details, plan, photos, recipe: recipe ?? undefined }
+}
+
+/** 只传入当前已交付的工作簿，不重算原文件。返回的引用地址必须是本地读到的公开网页链接。 */
+export async function deliveredItems(file:File,version:number,columns:string[],link:string,signal:AbortSignal):Promise<Finding[]> {
+  const data=await processHere([file],{op:'result',columns,link},signal)
+  if (!data || typeof data!=='object' || !('ok' in data) || data.ok!==true ||
+      !('items' in data) || !Array.isArray(data.items)) throw new Error('invalid_file_action')
+  return Array.from(data.items,(row,i)=>{
+    if (!row || typeof row.title!=='string' || !row.title.trim() || typeof row.url!=='string' ||
+        !Array.isArray(row.origins) || !row.origins.length || !row.origins.every((v:unknown)=>typeof v==='string' && v))
+      throw new Error('invalid_file_action')
+    const url=link && /^https?:\/\//i.test(row.url) ? shortcutUrl(row.url) : null
+    if (link ? !url : row.url) throw new Error('invalid_result_url')
+    return {source:'result',title:row.title,url:url ?? '',evidence:['第 '+version+' 版 · 结果第 '+(i+2)+' 行',...row.origins]}
+  })
 }
