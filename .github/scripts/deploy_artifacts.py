@@ -50,13 +50,13 @@ FORUM_PAGES = (
 )
 FORUM_ASSETS = Path(".deployment/forum-assets-enabled")
 RELEASE_PATHS = {
-    # 目录候选由 Catalog API 单独构建，不能因预置或回退触发主站重建。首次交接必须显式改主站配方。
-    "backend": ("apps/api", ":(exclude)apps/api/tests/", ":(exclude)apps/api/catalog_api/",
-                ":(exclude)apps/api/desk_reminders/", ":(exclude)apps/api/Dockerfile.reminders",
-                ":(exclude)apps/api/Dockerfile.catalog", ":(exclude)apps/api/Dockerfile.desk",
-                *(":(exclude)apps/api/desk_api/" + f + ".py" for f in (
-                    "access", "runtime", "runtime_config", "config", "weather", "todos", "devices", "identity")),
-                ":(exclude)apps/api/app/weather_data/", "deploy/docker-compose.worker-isolation.yml"),
+    # 目录单独构建。圈子尚未交接，只排除私有进程文件；接口和空间实现仍须更新主站。
+    "backend": ("apps/api", *(":(exclude)apps/api/" + path for path in (
+        "tests/", "catalog_api/", "desk_reminders/", "app/weather_data/", "community_api/README.md",
+        "Dockerfile.catalog", "Dockerfile.desk", "Dockerfile.reminders", "Dockerfile.community",
+        *("community_api/" + f + ".py" for f in ("access", "application", "grants", "runtime")),
+        *("desk_api/" + f + ".py" for f in "access runtime runtime_config config weather todos devices identity".split()),
+    )), "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
                  ":(exclude,glob)apps/web/scripts/*.test.mjs",
                  *(":(exclude)" + page for page in FORUM_PAGES),

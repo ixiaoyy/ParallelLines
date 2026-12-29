@@ -20,9 +20,9 @@ from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.space import SpaceJournalCreateRequest, SpaceJournalUpdateRequest
 from app.services.admin import SiteSettingService
-from app.services.space import SpaceService
 from app.services.spam import SpamPreventionService
 from app.services.uploads import UploadService
+from community_api.space.service import SpaceWorkspaceService
 
 URL = "/uploads/12/content"
 
@@ -101,7 +101,7 @@ async def test_private_storage_even_with_public_s3(
     assert preview.body == data and preview.headers["cache-control"] == "private, no-store"
 
     session.scalars.return_value = [image]
-    created = await SpaceService(session).create_journal(
+    created = await SpaceWorkspaceService(session).create_journal(
         owner, SpaceJournalCreateRequest(
             entry_date="2026-12-12", content="新动态", visibility="public", media_urls=[URL]
         ),
@@ -174,13 +174,14 @@ async def test_only_own_new_files_may_bind(session, owner, pending):
     payload = SpaceJournalCreateRequest(
         entry_date="2026-12-12", content="图文", media_urls=[URL, "/uploads/13/content"]
     )
-    service = SpaceService(session)
+    service = SpaceWorkspaceService(session)
     # 其他用户或用途的图片由数据库条件过滤；首图也不能在第二张失败前提交。
     session.scalars.return_value = [pending]
     with pytest.raises(ValidationError):
         await service.create_journal(owner, payload)
     query = sql(session.scalars.await_args.args[0])
     assert "uploads.id IN (12, 13)" in query and "FOR UPDATE" in query
+    assert "uploads.storage_key" not in query and "uploads.original_filename" not in query
     assert "uploads.user_id = 7" in query and "uploads.kind = 'space_image'" in query
     assert pending.status == "temporary" and pending.space_journal_id is None
     payload.media_urls = [URL]
@@ -200,7 +201,7 @@ async def test_replacement_and_delete_preserve_legacy(session, owner, pending, e
     legacy = "https://example.invalid/old.jpg"
     entry.media_urls = [legacy]
     session.get.return_value = entry
-    service = SpaceService(session)
+    service = SpaceWorkspaceService(session)
     session.scalars.return_value = [pending]
     await service.update_journal(
         owner, entry.id, SpaceJournalUpdateRequest(media_urls=[legacy, URL])

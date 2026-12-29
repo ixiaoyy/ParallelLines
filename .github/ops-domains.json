@@ -32,6 +32,7 @@
         "deploy.yml",
         "build-ai-rollback.yml",
         "community-ops.yml",
+        "community-api.yml",
         "desk-ops.yml",
         "admin-web.yml",
         "read-capacity.yml",

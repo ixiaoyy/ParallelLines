@@ -3,7 +3,7 @@
 FROM scratch AS catalog-package
 COPY catalog_api/ /catalog_api/
 
-FROM python:3.12-slim AS platform
+FROM python:3.12-slim AS platform-base
 # 新版通用任务支持从控制挂载读取提醒调度归属。
 LABEL io.parallellines.reminders-owner=v1
 
@@ -22,6 +22,10 @@ RUN --mount=type=cache,id=parallellines-uv-py312,target=/root/.cache/uv \
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+# 主站保留登录、评论限频和个人空间接口；私有进程才需要独立数据库权限。
+COPY community_api/__init__.py community_api/bridge.py ./community_api/
+COPY community_api/space/__init__.py community_api/space/endpoints.py \
+    community_api/space/routes.py ./community_api/space/
 # 生产工作台只交付路由协议及主站认证转发，不含工作台写入实现或专属存储配置。
 COPY --from=catalog-package /catalog_api/ ./catalog_api/
 COPY desk_api/__init__.py desk_api/bridge.py desk_api/endpoints.py desk_api/routes.py ./desk_api/
@@ -33,6 +37,15 @@ ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+# 仅显式交接才构建此目标。缺少接管标记时拒绝转交，不在主站回放请求。
+FROM platform-base AS community-bridge
+ENV COMMUNITY_TRANSPORT=socket
+
+# 既有生产目标继续在主进程服务空间，保持工作台的原有独立转发方式。
+FROM platform-base AS platform
+COPY community_api/space/service.py community_api/space/comments.py \
+    community_api/space/images.py community_api/space/projections.py ./community_api/space/
 
 # 开发和未切流的部署仍按默认目标运行组合路由，不引入私有进程或连接前置要求。
 FROM platform AS embedded

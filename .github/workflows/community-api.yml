@@ -1,0 +1,95 @@
+name: Community API
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - 'apps/api/community_api/**'
+      - 'apps/api/Dockerfile.community'
+      - 'apps/api/.dockerignore'
+      - 'apps/api/pyproject.toml'
+      - 'apps/api/uv.lock'
+      - 'apps/api/app/__init__.py'
+      - 'apps/api/app/core/exceptions.py'
+      - 'apps/api/app/core/growth.py'
+      - 'apps/api/app/core/permissions.py'
+      - 'apps/api/app/core/personas.py'
+      - 'apps/api/app/core/trust.py'
+      - 'apps/api/app/db/base.py'
+      - 'apps/api/app/db/capacity.py'
+      - 'apps/api/app/db/schema_comments.py'
+      - 'apps/api/app/models/**'
+      - 'apps/api/app/schemas/common.py'
+      - 'apps/api/app/schemas/space.py'
+      - 'apps/api/app/services/content_safety.py'
+      - 'apps/api/app/services/space.py'
+      - 'deploy/community-api/**'
+      - '.github/scripts/frontend_images.py'
+      - '.github/scripts/deploy_artifacts.py'
+      - '.github/workflows/community-api.yml'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+
+# 只做候选；不访问部署主机、生产密钥、线上数据库及其他项目制品。
+permissions:
+  contents: read
+
+concurrency:
+  group: community-api-build-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  candidate:
+    name: Build the community service and verify its delivery boundary
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build isolated community runtime
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/api
+          file: ./apps/api/Dockerfile.community
+          platforms: linux/amd64
+          provenance: false
+          load: true
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          tags: parallellines-community-api:${{ github.sha }}
+          cache-from: type=gha,scope=community-api
+          cache-to: type=gha,scope=community-api,mode=max
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        if: github.event_name == 'pull_request'
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+          cache-suffix: python-3.12
+      - name: Check the limited account and 14 operations on temporary MySQL 8.4
+        if: github.event_name == 'pull_request'
+        working-directory: apps/api
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          uv sync --frozen --no-dev
+          uv run --no-sync python -I -B ../../deploy/community-api/ci_access.py
+      - name: Bind this archive to the exact build attempt
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/community-bundle"
+          mkdir "$dir"
+          docker save "parallellines-community-api:$GITHUB_SHA" | gzip -1 > "$dir/community-api.tar.gz"
+          python3 -I -B deploy/community-api/candidate.py "$dir"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: community-api-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/community-bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

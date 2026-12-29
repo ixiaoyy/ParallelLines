@@ -14,6 +14,7 @@ from deploy_artifacts import checksum, content_digest, revision, write_json
 WEB = "parallellines-web"
 ADMIN = "parallellines-admin-web"
 CATALOG_API = "parallellines-catalog-api"
+COMMUNITY_API = "parallellines-community-api"
 DESK_API = "parallellines-desk-api"
 DESK_REMINDERS = "parallellines-desk-reminders"
 BACKEND = "parallellines-backend"
@@ -32,7 +33,7 @@ LAYER_TYPES = {"application/vnd.oci.image.layer.v1.tar",
 
 def image_tags(sha: str, image: str) -> list[str]:
     """主站沿用双标签；后台、独立 API 和执行器只接受各自的完整提交标签。"""
-    if image not in (WEB, ADMIN, CATALOG_API, DESK_API, DESK_REMINDERS, BACKEND):
+    if image not in (WEB, ADMIN, CATALOG_API, COMMUNITY_API, DESK_API, DESK_REMINDERS, BACKEND):
         raise ValueError("invalid_image_family")
     tags = [f"{image}:{revision(sha)}"]
     return tags if image != WEB else tags + [f"{image}:latest"]

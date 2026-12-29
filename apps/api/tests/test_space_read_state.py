@@ -10,11 +10,11 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import get_current_user, get_optional_current_user
-from app.api.v1.space import router
 from app.core.exceptions import AppError, NotFoundError
 from app.db.session import get_session
 from app.models.space import SpaceJournalEntry
 from app.models.user import User
+from community_api.space.routes import router
 
 ME = "/api/v1/space/me?month=2026-12"
 PROFILE = "/api/v1/space/users/river"
@@ -168,7 +168,7 @@ async def test_status_failure_after_commit_keeps_the_reaction_receipt(
     )
     session.get.side_effect = [entry, member]
 
-    async def refresh(row):
+    async def refresh(row, *, attribute_names):
         """点赞通过 SQL 自增，刷新时才读回；表情则由服务直接累加。"""
         session.commit.assert_awaited_once_with()
         if action == "like":
@@ -198,6 +198,8 @@ async def test_status_failure_after_commit_keeps_the_reaction_receipt(
     assert data["reactions"] == {"spark": 2 if action == "react" else 1}
     assert session.execute.await_count == (1 if action == "like" else 0)
     session.commit.assert_awaited_once_with()
-    session.refresh.assert_awaited_once_with(entry)
+    session.refresh.assert_awaited_once_with(
+        entry, attribute_names=SpaceJournalEntry.__table__.columns.keys()
+    )
     session.scalar.assert_awaited_once()
     session.rollback.assert_awaited_once_with()
