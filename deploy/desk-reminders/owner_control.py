@@ -214,7 +214,7 @@ def check_instance(cid, versions):
 def capabilities(cid):
     """核对现有账号站地址、有效会话时长、轮询规则、邮件能力及推送公钥。"""
     result = json.loads(command("docker", "exec", "-i", cid, "python", "-B", "-",
-                                data=CAPABILITIES.encode(), seconds=20))
+                                data=CAPABILITIES.encode(), seconds=55))
     require(len(result) == 8 and type(result[0]) is bool, "invalid_channels")
     return result
 
@@ -243,11 +243,11 @@ def wait_ack(cid, sha, desired, primary, *, managed=True):
         try:
             if managed:
                 ack = command("docker", "exec", primary, "python", "-B", "-m", "app.workers.worker_state",
-                              "ready", desired, seconds=8)
+                              "ready", desired, seconds=35)
                 require(ack.strip() == b"worker_state_verified", "platform_heartbeat_missing")
             data = json.loads(command("docker", "exec", cid, "python", "-B", "-m",
-                                      "desk_reminders.health", desired, seconds=8))
-        except subprocess.CalledProcessError:
+                                      "desk_reminders.health", desired, seconds=15))
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             # 只等待运行中的进程刷新心跳，不重启退出的执行器或重试真实任务。
             require(command("docker", "inspect", "--format", "{{.State.Running}}", cid).strip() == b"true",
                     "reminder_exited")
@@ -266,9 +266,14 @@ def confirm(version, *, managed=True):
     require(cid and check_instance(cid, [version]) == "running", "reminder_worker_stopped")
     before = owner()
     primary = platform(managed=managed)
-    features = capabilities(primary)
-    require(capabilities(cid) == features, "delivery_channels_changed")
-    heartbeat = wait_ack(cid, version["revision"], before, primary, managed=managed)
+    # 首次加载依赖时先等轻量心跳；不要让两个渠道探测和进程冷启动争用同一批资源。
+    with step("heartbeat"):
+        heartbeat = wait_ack(cid, version["revision"], before, primary, managed=managed)
+    with step("primary_channels"):
+        features = capabilities(primary)
+    with step("reminder_channels"):
+        require(capabilities(cid) == features, "delivery_channels_changed")
+    require(platform(managed=managed) == primary and container() == cid and owner() == before, "owner_drift")
     require((heartbeat["enabled"], heartbeat["smtp"], heartbeat["push"])
             == (features[0], features[6], bool(features[7])), "delivery_heartbeat_changed")
     return cid

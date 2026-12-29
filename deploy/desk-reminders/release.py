@@ -10,6 +10,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / ".github/scripts")]
@@ -129,11 +130,20 @@ def retire(versions, required_owner):
     if cid is None:
         return
     require(owner() == required_owner and required_owner != "reminders", "pause_required")
-    status = check_instance(cid, versions)
-    if status == "running":
-        command("docker", "stop", "--timeout", "-1", cid, seconds=110)
-    require(container() == cid and check_instance(cid, versions) in ("exited", "created"),
-            "worker_stop_unconfirmed")
+    # Compose 退出后运行状态可能仍在刷新；只等待原实例，不另启、不强制删除。
+    deadline = time.monotonic() + 145
+    requested = False
+    while True:
+        require(container() == cid and owner() == required_owner, "retiring_worker_changed")
+        status = check_instance(cid, versions)
+        if status in ("exited", "created"):
+            break
+        require(time.monotonic() < deadline and status in ("running", "restarting"), "worker_stop_unconfirmed")
+        if not requested:
+            requested = True
+            with step("retire"):
+                command("docker", "stop", "--timeout", "-1", cid, seconds=110)
+        time.sleep(1)
     command("docker", "rm", cid)
     require(container() is None, "worker_still_present")
 
@@ -261,6 +271,7 @@ def operate(args, sender):
                 with step("restore"):
                     recover(data)
                 raise ContractError("previous_restored_" + reason(exc)) from None
+            print("reminders_release_failed:" + reason(exc), file=sys.stderr, flush=True)
             retire([target], prior)
         raise
 

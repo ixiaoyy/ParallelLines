@@ -96,7 +96,17 @@ def prepare(sha, previous, archive, digest):
                  api_image=desk["bridge"]["image"], worker_before=dict(revision=previous, image=before["Id"],
                  config=worker.recipe(base, before, False)))
     worker.verify(state, base, old, False)
-    require(not os.path.lexists(ROLLED), "already_restored")
+    if os.path.lexists(ROLLED):
+        # 上次仅预置失败，未接触原任务。仅用完整撤回回执接续，无未决结果时才允许新版本。
+        parent = run("git", "rev-parse", sha + "^")
+        restored = handoff.load(ROLLED, {"platform": parent, "previous": previous, "restored": old, "api": api})
+        require(not restored.get("draining") and not restored.get("transferring") and restored["old"] == old,
+                "different_preimage")
+        run("git", "diff", "--quiet", parent, sha, "--", ".", ":(exclude)deploy/desk-reminders/")
+        history = DEPLOYMENT / ("reminders-handoff-" + parent + ".restored.json")
+        if not os.path.lexists(history):
+            handoff.write(history, handoff.host.encode(restored))
+        require(handoff.load(history, {}) == restored, "archive_changed")
     phase("load_worker")
     image = host.load_bridge(sha, archive, digest)
     target = [*base, "-f", pre.REMINDERS_OVERLAY]
