@@ -67,3 +67,14 @@ export function readResultPlan(raw:string,scope:Available,input:Inputs,context?:
   const decision=fileDecision(JSON.stringify({steps:[...read,handoff]}),context,true)
   return {plan:parsed.plan,decision}
 }
+
+/** 重做只接受已交付的工作台操作。文件读取计划留在工具箱，空输入预检不能触碰书签或外部模型。 */
+export function repeatResult(data:unknown,scope:Available,input:Inputs) {
+  if (!scope.delivery || scope.previous || scope.material.length || !scope.localOnly)
+    throw new Error('invalid_action_plan')
+  const replay={...scope,delivery:{...scope.delivery,replay:true}}
+  const result=executePlan(JSON.stringify(data),replay,{...input,delivered:[],bookmarks:()=>[]})
+  if (!('product' in result) || !result.plan.steps.some(step=>step[0]==='result'))
+    throw new Error('invalid_action_plan')
+  return {plan:result.plan,scope:replay}
+}

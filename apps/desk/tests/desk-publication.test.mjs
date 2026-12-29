@@ -7,7 +7,7 @@ const {buildSync}=createRequire(createRequire(import.meta.url).resolve('vite'))(
 const src=fileURLToPath(new URL('../src/',import.meta.url))
 const {outputFiles}=buildSync({
   stdin:{resolveDir:src,contents:[
-    "export {resultRequest,readResultPlan} from './parallellines/actions/resultPlan'",
+    "export {resultRequest,repeatResult,readResultPlan} from './parallellines/actions/resultPlan'",
     "export {reviewItems} from './parallellines/actions/fileCenter'",
     "export {executePlan,planningPrompt} from './parallellines/actions/actionPlan'",
     "export {listPdf,pdfContinuation} from './parallellines/actions/wordProduct'",
@@ -15,7 +15,7 @@ const {outputFiles}=buildSync({
   ].join('\n')},
   alias:{'@':src},bundle:true,platform:'node',format:'esm',write:false,
 })
-const {resultRequest,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
+const {resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 
 test('区分最终交付、输入文件和原样处理；有独立材料时才等附件',()=>{
@@ -80,4 +80,18 @@ test('工作台拒收附带原件路径或伪造地址的跨页条目',()=>{
     assert.throws(()=>reviewItems(rows,'网址'))
   }
   assert.throws(()=>reviewItems([['标题','https://example.org/','']],''))
+})
+
+test('换批预检不用旧结果或真实书签，拒绝变更取数范围、去重和伪造写入',()=>{
+  const {scope}=resultRequest({messages:['用户：把项目与我的书签比对'],formats:['json'],last:null},'2026-12-29',{games:false,tools:false})
+  const plan={steps:[['result',['项目'],''],['bookmarks'],['combine',1,2,'title','except']],
+    title:'待看',sections:[['待看',3]],format:'list',end:true,todo:null}
+  assert.deepEqual(repeatResult(plan,scope,input).plan,plan)
+  const rerun=repeatResult({...plan,format:'word'},{...scope,delivery:{...scope.delivery,request:'生成 PDF'}},input)
+  assert.equal(rerun.plan.format,'word')
+  assert.equal(executePlan(JSON.stringify(rerun.plan),rerun.scope,{...input,bookmarks:()=>[]}).product.format,'word')
+  for(const change of [{todo:[3,'2027-01-01','',1]},{read:[]},{steps:[['result',['密码'],''],...plan.steps.slice(1)]},
+      {steps:[['previous',1],...plan.steps.slice(1)]},{steps:[...plan.steps.slice(0,2),['combine',1,2,'title','union']]}])
+    assert.throws(()=>repeatResult({...plan,...change},scope,input))
+  assert.throws(()=>repeatResult({question:'跳过'},scope,input))
 })

@@ -6,18 +6,20 @@
         @send="send" @done="deliver" @failed="failed" @cancel="close" />
       <template v-else>
       <template v-if="context">
-        <p v-if="workspace">模型只接收下方内容，不接收文件或记录值。文件留在文件中心，本机工作台会使用所需条目完成处理。</p>
+        <p v-if="repeat">按上次的要求处理新文件，结果会返回文件处理中心。</p>
+        <p v-else-if="workspace">模型只接收下方内容，不接收文件或记录值。文件留在文件中心，本机工作台会使用所需条目完成处理。</p>
         <p v-else-if="context.layout">只发送下面的要求、文件类型和字段结构，不发送文件名、原件或记录值。</p>
         <p v-else>只发送下面的对话要求和文件类型，不发送原件、文件名或表格内容。</p>
         <FileScope :context="context" />
-        <p v-if="verified" class="cost">使用当前主站账号（{{ cloudSyncState.username || '已登录' }}）的额度，按实际用量扣费。结果将返回原来的文件对话。</p>
+        <p v-if="repeat && verified">当前账号：{{ cloudSyncState.username || '已登录' }}</p>
+        <p v-else-if="verified" class="cost">使用当前主站账号（{{ cloudSyncState.username || '已登录' }}）的额度，按实际用量扣费。结果将返回原来的文件对话。</p>
       </template>
       <p v-if="notice" role="status">{{ notice }}</p>
       <footer>
         <button type="button" autofocus @click="close">{{ pending ? '停止并关闭' : context ? '取消' : '关闭' }}</button>
-        <button v-if="context && held && !pending" type="button" @click="reviewed">已核对钱包，允许新请求</button>
+        <button v-if="context && !repeat && held && !pending" type="button" @click="reviewed">已核对钱包，允许新请求</button>
         <button v-else-if="context" type="button" class="primary" :disabled="!canConfirm" @click="approve">
-          确认使用本人额度生成一次
+          {{ repeat ? '继续处理' : '确认使用本人额度生成一次' }}
         </button>
       </footer>
       </template>
@@ -36,7 +38,7 @@ import WorkspaceReview from './WorkspaceReview.vue'
 import { publicSearchCatalog, loadPublicSearchCatalog } from '../publicShortcutCatalog'
 import type { Plan, Available, Inputs } from './actionPlan'
 import { wantsWorkspace } from './fileIntent'
-import { readResultPlan, resultRequest } from './resultPlan'
+import { readResultPlan, repeatResult, resultRequest } from './resultPlan'
 import { readLayout } from './jsonLayout'
 import { fileDecision, filePrompt, type FileContext, type Interpretation } from './fileInterpretation'
 import { usePlanningRequest } from './usePlanningRequest'
@@ -69,6 +71,7 @@ const dialog = ref<HTMLDialogElement>()
 const context = shallowRef<FileContext>()
 const session = aiOwner()
 const workspace=ref(false)
+const repeat=shallowRef<{plan:unknown}>()
 const runner=ref<InstanceType<typeof WorkspaceReview>>()
 const job=shallowRef<{plan:Plan;decision?:Interpretation;scope:Available;input:Inputs}>()
 let owner:string|null=null
@@ -83,10 +86,11 @@ let timeout: number | undefined
 
 const verified = computed(() => !!session && deskAccess.value?.owner === session && !!deskAccess.value.subject &&
   !!cloudSyncState.userId && currentToolOwner()?.startsWith('account:')===true)
-const canConfirm = computed(() => phase.value === 'review' && verified.value && !held.value && !pending.value)
+const canConfirm = computed(() => phase.value === 'review' && verified.value && (repeat.value || !held.value) && !pending.value)
 const notice = computed(() => {
   if (message.value || !context.value) return message.value
   if (!verified.value) return cloudSyncState.status === 'checking' ? '正在检查主站云配置…' : login
+  if (repeat.value) return ''
   return held.value ? '上一笔请求请先核对本人钱包。' : status.value
 })
 
@@ -152,7 +156,7 @@ async function interpret() {
   checkOwner()
   const snapshot = context.value
   if (!port || !snapshot || phase.value !== 'confirming') return
-  if (!verified.value || held.value) return disconnect('not-sent', notice.value || login)
+  if (!verified.value || (!repeat.value && held.value)) return disconnect('not-sent', notice.value || login)
   phase.value = 'submitted'
   owner=currentToolOwner()
   const current=()=>phase.value==='submitted' && context.value===snapshot && session===aiOwner() &&
@@ -163,6 +167,15 @@ async function interpret() {
     const input={games:projects.entries,tools:tools.entries,bookmarks:()=>[]}
     const {scope,prompt}=resultRequest(snapshot,dayjs().format('YYYY-MM-DD dddd'),
       {games:projects.status==='ready',tools:tools.status==='ready'})
+    // 独立协议：无论重做计划是否合法，都不能落入收费规划分支。
+    if (repeat.value) {
+      try {
+        const replay=repeatResult(repeat.value.plan,scope,input)
+        phase.value='working'
+        job.value={...replay,input}
+      } catch { disconnect('not-sent',unavailable) }
+      return
+    }
     const proposal=await request(prompt,raw=>readResultPlan(raw,scope,input,snapshot),current)
     if (!current() || !port) return
     if (proposal && 'plan' in proposal) {
@@ -186,7 +199,7 @@ onMounted(() => {
   window.addEventListener('storage', storage)
   const channel = new MessageChannel()
   port = channel.port1
-  port.onmessageerror = () => disconnect('close', expired)
+  port.onmessageerror = () => disconnect('close', repeat.value?'已停止':expired)
   port.onmessage = ({ data }) => {
     if (!port) return
     if (data === 'close' || (data === 'received' && phase.value === 'returning')) return close()
@@ -194,11 +207,19 @@ onMounted(() => {
     if (phase.value==='working') return void runner.value?.receive(data)
     if (phase.value !== 'opening') return
     const supported=data?.type==='workspace-v1' && typeof data.sheet==='boolean' && Object.keys(data).length===3
-    let input = readContext(supported ? data.context : data)
+    const rerun=data?.type==='workspace-repeat-v1' && Object.keys(data).length===3 && 'plan' in data
+    let input = readContext(supported || rerun ? data.context : data)
     if (!input) return disconnect('not-sent', unavailable)
     if (!session || session !== aiOwner()) return disconnect('not-sent', login)
     const latest=input.messages.at(-1)?.replace(/^用户：/,'') ?? ''
-    if (supported && wantsWorkspace(latest) && (data.sheet && input.last==='xlsx' ||
+    if (rerun) {
+      if (input.last || input.layout || !input.formats.length || !wantsWorkspace(latest) ||
+          !input.formats.every(type=>['json','csv','xlsx','docx','txt','pdf'].includes(type)))
+        return disconnect('not-sent',unavailable)
+      repeat.value={plan:data.plan}
+      workspace.value=true
+      if (/游戏|工具目录|工具箱/.test(latest)) loadPublicSearchCatalog()
+    } else if (supported && wantsWorkspace(latest) && (data.sheet && input.last==='xlsx' ||
         !input.last && input.formats.length && input.formats.every(type=>['json','csv','xlsx','docx','txt','pdf'].includes(type)))) {
       workspace.value=true
       // 只针对上次交付的表格时，不向模型发送更早 JSON 的字段结构或原材料上下文。
@@ -213,10 +234,11 @@ onMounted(() => {
     message.value = ''
   }
   // 新旧客户端共用原确认入口；只有明确协商后才启用条目交接。
+  window.opener?.postMessage('file-review-repeat-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-workspace-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-ready-v1', 'https://tools.pingxingxian.space', [channel.port2])
   window.opener = null
-  timeout = window.setTimeout(() => disconnect('close',phase.value==='working'?'已停止':expired), 300000)
+  timeout = window.setTimeout(() => disconnect('close',phase.value==='working' || repeat.value?'已停止':expired), 300000)
 })
 onUnmounted(() => {
   disconnect()

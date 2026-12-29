@@ -15,7 +15,7 @@ export type Finding = {
 export type Available = {
   games: boolean; tools: boolean; bookmarks: boolean; material: string[]
   localOnly?: boolean; previous?: Section[]
-  delivery?: { request:string; instructions:string; reading?:string[]; previousOnly?:boolean }
+  delivery?: { request:string; instructions:string; reading?:string[]; previousOnly?:boolean; replay?:boolean }
 }
 export type Inputs = {
   delivered?:Finding[]
@@ -333,7 +333,8 @@ export function executePlan(raw: string, available: Available, input: Inputs): A
   check(used.size === outputs.length)
   // 文件交付格式以用户的本轮要求为准。旧模型仍返回清单时，排版也只取已算出的结果。
   const request=available.delivery?.request ?? (available.localOnly ? '' : available.material[0] ?? '')
-  const format=wantsProductPdf(request) ? 'pdf' : data.format==='pdf' && declinesPdf(request) ? 'list' : data.format
+  // 新规划按用户要求纠正模型格式；重做时以清单最后一次另存的格式为准，不能被最早的请求覆盖。
+  const format=available.delivery?.replay ? data.format : wantsProductPdf(request) ? 'pdf' : data.format==='pdf' && declinesPdf(request) ? 'list' : data.format
   return {
     product: { title, sections, format, trace, todo },
     plan: { steps: data.steps, format, title, sections: refs, todo: schedule, end: true },

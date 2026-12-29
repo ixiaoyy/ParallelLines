@@ -93,7 +93,8 @@ async function run(allowed:boolean) {
     const result=await prepareProduct(product,undefined,valid,controller.signal)
     if (!valid()) return
     if (!result || result.wordFailed) return emit('failed')
-    delivery={title:product.title,groups,file:result.file}
+    // 只交还已验证的步骤；本次书签内容、许可和写入状态不进入可复用计划。
+    delivery={title:product.title,groups,file:result.file,plan}
     if (product.todo) {
       message.value=todos.prepare(product.todo)
       if (todos.waiting.value) { phase.value='todo';return }
