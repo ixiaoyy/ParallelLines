@@ -1,10 +1,11 @@
 <template>
   <div class="files" :class="{ attached: !draft }">
-    <div v-for="(item, index) in list" :key="index" class="item">
+    <div v-for="(item, index) in list" :key="item.key" class="item">
       <img v-if="item.preview" :src="item.preview" alt="" loading="lazy"
         @error="item.preview = ''">
       <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8l-5-5Zm0 0v5h5M8 12h8M8 16h5" /></svg>
-      <span :title="item.name">{{ item.name }}</span>
+      <WebClip v-if="item.web" :file="files[index]" :label="item.web"/>
+      <span v-else :title="item.name">{{ item.name }}</span>
       <template v-if="draft && movable && list.length>1">
         <button type="button" :disabled="!index" :aria-label="'上移 '+item.name" @click="emit('move',index,-1)">↑</button>
         <button type="button" :disabled="index===list.length-1" :aria-label="'下移 '+item.name" @click="emit('move',index,1)">↓</button>
@@ -17,21 +18,24 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { sourceName } from './folderSource'
+import {webLabel} from './webCapture'
+import WebClip from './WebClip.vue'
 
 const props = defineProps<{ files: File[]; draft?: boolean; movable?: boolean }>()
 const emit = defineEmits<{ (event: 'remove', index: number): void; (event:'move',index:number,delta:number):void }>()
-const list = ref<{ name: string; preview: string }[]>([])
+const list = ref<{ name:string; preview:string; web?:string; key:string }[]>([])
 
 /** 缩略图只取当前对话里的小图，失败时仍显示文件名。删除附件、换号和卸载均回收临时预览。 */
 watch(() => props.files, (files, _, cleanup) => {
   const urls: string[] = []
-  list.value = files.map(file => {
+  list.value = files.map((file,index) => {
     let preview = ''
     if (urls.length < 6 && file.size <= 2 * 1024 * 1024 && /^image\/(png|jpeg|webp)$/.test(file.type)) {
       preview = URL.createObjectURL(file)
       urls.push(preview)
     }
-    return { name: sourceName(file), preview }
+    const web=webLabel(file)
+    return { name:sourceName(file),preview,web,key:web||String(index) }
   })
   cleanup(() => urls.forEach(url => URL.revokeObjectURL(url)))
 }, { immediate: true })

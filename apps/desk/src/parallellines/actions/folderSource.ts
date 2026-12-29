@@ -7,6 +7,8 @@ type Entry = { row:Row; handle:FileSystemFileHandle; root:string }
 export type Selection = {ids:number[]; rule:string; goal:string}
 export type Added = {files:File[]; rule:string; goal:string}
 const sources=new WeakMap<File,Entry>()
+// 网页快照只附带本机显示标签，不持有文件系统权限。
+export const importedLabels=new WeakMap<File,string>()
 
 /** 必须从顶层页面的点击事件直接唤起；用户取消不产生提示。 */
 export async function chooseDirectory() {
@@ -19,7 +21,7 @@ export async function chooseDirectory() {
 /** 同名文件按当前对象区分；普通附件维持原始名称。 */
 export function sourceName(file:File) {
   const item=sources.get(file)
-  return item ? item.root+'/'+item.row.path : file.name
+  return item ? item.root+'/'+item.row.path : importedLabels.get(file)??file.name
 }
 
 /** 用户在选件之后仍可编辑草稿；发送前再把目录来源和明确路径换成本批引用。 */

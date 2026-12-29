@@ -134,6 +134,9 @@
           </label>
           <button v-if="activeMode === 'ai' && canUseDirectResult && voiceDraft === null" type="button"
             class="media-btn" :disabled="aiPending || ocrBusy || preparingImage || listening" @click="openFolder(queryText)">选择文件夹</button>
+          <button v-if="activeMode === 'ai' && canUseDirectResult && voiceDraft === null" type="button"
+            data-px-receive class="media-btn" :disabled="aiPending || ocrBusy || preparingImage || listening"
+            @click="receiveWeb"><span class="px-installed">接收网页</span><span class="px-manual">粘贴网页</span></button>
           <input ref="imagePicker" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden @change="onImageFile">
           <button type="button" class="media-btn" :disabled="aiPending || ocrBusy || listening"
             @click="imagePicker?.click()">添加图片</button>
@@ -367,7 +370,7 @@
 
     <Teleport to="body">
       <FolderPicker v-if="folder" :open="folder" @added="acceptFolder" @close="folder = undefined" />
-      <ActionDialog v-if="conversation" :rule="conversation.rule" :initial="conversation.goal" :owner="conversation.owner"
+      <ActionDialog v-if="conversation" :receive="conversation.receive" :rule="conversation.rule" :initial="conversation.goal" :owner="conversation.owner"
         :files="conversation.files" :send="conversation.send" @close="conversation = undefined" />
       <MiniAppDialog v-if="miniAppRequest" :initial="miniAppRequest.text" :initial-owner="miniAppRequest.owner"
         @close="miniAppRequest = null" />
