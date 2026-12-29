@@ -35,7 +35,7 @@ function fileCatalog(context: FileContext) {
     catalog.set('extract', '从一份 PDF 提取指定页，pages 为正整数或范围的逗号串，如 "2,4-6"，按原顺序去重，输出 PDF。')
   }
   if (types.has('csv') || types.has('xlsx')) {
-    catalog.set('collect', catalog.get('collect') + ' 仅当输入全部是原始表格时，可附加 align 数组，元素为 [原件引用,原列名,目标列名]。按用户给出的来源先分别对齐再汇合，同一份表里不允许覆盖其他列。来源或对应关系不明先追问。')
+    catalog.set('collect', catalog.get('collect') + ' 原始表格可与已读的记录集混合输入。可附加只作用于原始表格的 align 数组，元素为 [原件引用,原列名,目标列名]。按用户给出的来源先分别对齐再汇合，同一份表里不允许覆盖其他列。要筛选或交付的列先按来源核对，不可只处理恰好同名的那份。')
     catalog.set('monthly', '一个表格记录集→最终月报 Excel，含自然月汇总、分组、环比、图表、原行与排除项。字段 date、amount、group 只用本人明确说出的列名，没指定日期或金额填空串交给本机核实，不分组时 group 为空串。需要合并、筛选、去重则先做。仅同单位金额求和，不支持预测、同比、换汇、平均或按百分比排名。')
     catalog.set('check', '两份 CSV 或 XLSX 首表核对→多表 XLSX。rules 为 {"keys":[["左关联列","右关联列"]],"values":[["左对照列","右对照列"]],"trimKeys":false,"literal":false}。1至3个关联列，至少一对对照列。只用对话提供的列名。仅明确去除键边缘空格或允许数字和文本按字面一致时对应开关设为 true。明确金额绝对差容限才加 tolerance（最多两位小数的非负十进制字符串），严格大于该值才算异常。')
   }

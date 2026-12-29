@@ -296,3 +296,15 @@ test('JSON 直接进文件对话，允许展开、筛选和按要求交付列，
   for(const op of [{...steps[0],script:'run'},{...steps[0],each:'未提到的字段'}])assert.throws(()=>plan([op,...steps.slice(1)]))
   for(const op of [{op:'unique',from:['s2']},{op:'tidy',from:['s2'],key:'姓名',trim:false}])assert.throws(()=>plan([...steps.slice(0,2),op,steps[3]]))
 })
+
+test('已读取的 JSON 记录能与原表汇合，按原件指定的列映射不能套到中间记录上',()=>{
+  const context={formats:['json','csv'],messages:['用户：第二份的标识对应编号，按编号筛选 001'],last:null}
+  const parse=ref=>fileDecision(JSON.stringify({steps:[
+    {op:'json',from:['f1'],each:'',columns:[]},
+    {op:'collect',from:['s1','f2'],align:[[ref,'标识','编号']]},
+    {op:'filter',from:['s2'],field:'编号',test:'equals',value:'001'},
+    {op:'export',from:['s3'],as:'xlsx'}
+  ]}),context)
+  assert.equal(parse('f2').steps[1].align[0][0],'f2')
+  for(const ref of ['s1','f1','f3'])assert.throws(()=>parse(ref))
+})

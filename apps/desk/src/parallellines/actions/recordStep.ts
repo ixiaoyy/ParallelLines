@@ -31,12 +31,12 @@ export function recordStep(raw: Record<string, unknown>, from: string[], inputs:
     s.trim() === s && !/[\x00-\x1f\x7f]/.test(s) && (!phrases || phrases.some(line => line.includes(s)))
   // 逐份对齐限原始表格，不能把一个来源列分给多列或把同一份数据中的两列合成一列。
   if (op === 'collect' && size === 3 && Array.isArray(raw.align) && raw.align.length &&
-      raw.align.length <= from.length * 100 && inputs.every(type => type === 'csv' || type === 'xlsx')) {
+      raw.align.length <= from.length * 100 && inputs.every(type => type === 'csv' || type === 'xlsx' || type === 'rows')) {
     const align: [string, string, string][] = []
     for (const item of raw.align) {
       if (!Array.isArray(item) || item.length !== 3) return
       const [ref, before, after] = item
-      if (typeof ref !== 'string' || !from.includes(ref) || !/^f[1-9]\d*$/.test(ref) ||
+      if (typeof ref !== 'string' || (!['csv','xlsx'].includes(inputs[from.indexOf(ref)])) || !/^f[1-9]\d*$/.test(ref) ||
           !named(before) || !named(after) || before === after ||
           align.some(([source, a, b]) => source === ref && (a === before || b === after))) return
       align.push([ref, before, after])
