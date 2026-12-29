@@ -104,7 +104,8 @@ def prepare(sha, previous, archive, digest):
         run("git", "merge-base", "--is-ancestor", parent, sha)
         require(not restored.get("draining") and not restored.get("transferring") and restored["old"] == old,
                 "different_preimage")
-        run("git", "diff", "--quiet", parent, sha, "--", ".", ":(exclude)deploy/desk-reminders/")
+        run("git", "diff", "--quiet", parent, sha, "--", ".", ":(exclude)deploy/desk-reminders/",
+            ":(exclude)apps/api/desk_reminders/")
         history = DEPLOYMENT / ("reminders-handoff-" + parent + ".restored.json")
         if not os.path.lexists(history):
             handoff.write(history, handoff.host.encode(restored))

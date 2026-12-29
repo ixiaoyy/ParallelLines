@@ -140,6 +140,10 @@ def failed_start(target):
                    "reminder_settings_invalid", "reminder_smtp_invalid", "reminder_vapid_invalid",
                    "reminder_pool_invalid", "reminder_identity_invalid", "ModuleNotFoundError",
                    "ImportError", "AttributeError", "NameError", "KeyError", "TypeError")
+        for line in data:
+            match = re.fullmatch(rb"reminder_db=((connect|identity|jobs|email|push)_([0-9]{1,4}))", line)
+            if match:
+                return "db_" + match[1].decode("ascii")
         for code in allowed:
             if ("desk_reminders_stopped reason=" + code).encode() in data:
                 return code

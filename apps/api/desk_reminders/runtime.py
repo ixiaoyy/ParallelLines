@@ -6,6 +6,7 @@ import signal
 from pathlib import Path
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, create_async_engine
 
@@ -75,17 +76,29 @@ async def _check_access(engine: AsyncEngine) -> None:
             or getattr(pool, "_max_overflow", None) != 0 or pool.timeout() != POOL_TIMEOUT
             or getattr(pool, "_pre_ping", None) is not True):
         raise RuntimeError("reminder_pool_invalid")
-    async with asyncio.timeout(15), engine.connect() as connection:
-        user, role = (await connection.execute(text("SELECT CURRENT_USER(),CURRENT_ROLE()"))).one()
-        if not user.startswith("pl_reminders@") or role != "NONE":
-            raise RuntimeError("reminder_identity_invalid")
-        for sql in (
-            "SELECT id,payload,attempts,max_attempts FROM pl_reminders_jobs WHERE 1=0",
-            "SELECT user_id,email FROM pl_reminders_email WHERE 1=0",
-            "SELECT id,user_id,endpoint,p256dh,auth_secret,enabled,updated_at "
-            "FROM pl_reminders_push WHERE 1=0",
-        ):
-            await connection.exec_driver_sql(sql)
+    queries = {
+        "jobs": "SELECT id,payload,attempts,max_attempts FROM pl_reminders_jobs LIMIT 0",
+        "email": "SELECT user_id,email FROM pl_reminders_email LIMIT 0",
+        "push": ("SELECT id,user_id,endpoint,p256dh,auth_secret,enabled,updated_at "
+                 "FROM pl_reminders_push LIMIT 0"),
+    }
+    stage = "connect"
+    try:
+        async with asyncio.timeout(15), engine.connect() as connection:
+            stage = "identity"
+            user, role = (await connection.execute(text("SELECT CURRENT_USER(),CURRENT_ROLE()"))).one()
+            if not user.startswith("pl_reminders@") or role != "NONE":
+                raise RuntimeError("reminder_identity_invalid")
+            for stage, sql in queries.items():
+                await connection.exec_driver_sql(sql)
+    except DBAPIError as exc:
+        # 只保留失败的固定接口和数据库错误号；原异常可能带有连接配置。
+        code = exc.orig.args[0] if exc.orig.args else 0
+        if type(code) is not int or not 1000 <= code <= 9999:
+            code = 0
+        print(f"reminder_db={stage}_{code}", flush=True)
+        raise RuntimeError("reminder_database_unavailable") from None
+
 
 
 async def _require_drained(connection: AsyncConnection) -> None:

@@ -22,7 +22,7 @@ def mode(changes, initial):
     service = {p for p in changes if p.startswith("apps/api/desk_reminders/")
                or p == "apps/api/Dockerfile.reminders"}
     if not initial:
-        if changes and changes == control:
+        if changes and (changes == control or CONTROL in control and service | control == changes):
             return "handoff"
         return "service" if service and service | control == changes else "platform"
     if (not {CONTROL, "apps/api/app/workers/background_jobs.py", "apps/api/Dockerfile.reminders"}
