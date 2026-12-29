@@ -1,11 +1,12 @@
 import type { SheetRecipe } from './sheetRecipe'
+import { fileCenterUrl } from '../shortcutCatalog'
 
 const toolsOrigin='https://tools.pingxingxian.space'
 
 /** 只对本次打开的工具页交付规则。打开前和收到 ready 时都由调用者复核账号和记录。 */
 export function launchSheetRecipe(read: () => { name:string; recipe:SheetRecipe }|null, result: (ok:boolean)=>void) {
   if (window.location.origin !== 'https://pingxingxian.space' || !read()) return null
-  const popup=window.open(toolsOrigin+'/office/excel-merge#desk-sheet-recipe-v1','_blank')
+  const popup=window.open(fileCenterUrl+'#desk-sheet-recipe-v1','_blank')
   if (!popup) return null
   let open=true
   let port:MessagePort|undefined

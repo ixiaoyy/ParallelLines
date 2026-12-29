@@ -30,6 +30,7 @@ async function result(page) {
 }
 try {
   const ctx=await browser.newContext({locale:'zh-CN',viewport:{width:1280,height:900},acceptDownloads:true,serviceWorkers:'block'})
+  ctx.setDefaultTimeout(10000)
   ctx.on('page',page=>page.on('pageerror',e=>errors.push(e.message)))
   await ctx.addInitScript(([main,tools])=>{
     if(location.origin===main || location.origin===tools) localStorage.setItem('lang','zh')
@@ -105,44 +106,107 @@ try {
   await openLibrary()
   const library=workbench.getByRole('dialog',{name:'我的工具'})
   const [rerun]=await Promise.all([ctx.waitForEvent('page'),btn(library,'重跑 '+workflow).click()])
-  assert.equal(rerun.url(),toolbox+'/office/excel-merge#desk-sheet-recipe-v1')
+  await rerun.waitForURL(toolbox+'/?view=files#desk-sheet-recipe-v1')
   await rerun.getByText(/我的工具：每周订单清洗/).waitFor()
-  await pick(rerun).setInputFiles([
-    csv('新批次1.csv',['客户编号,金额,摘要',' A1,701,新一批首项','Q3,203,此批新增']),
-    csv('新批次2.csv',['工号,金额,摘要','A1 ,901,新一批末项'])
+  const files = rerun.locator('.file-center input[type=file]')
+  const field = rerun.getByRole('textbox',{name:'消息'})
+  const links = rerun.locator('.fc-download')
+  const say = async value => {
+    await field.fill(value)
+    await btn(rerun,'发送').click()
+    await btn(rerun,'发送').waitFor()
+  }
+  const rows = async (index,name) => {
+    const [download] = await Promise.all([rerun.waitForEvent('download'),links.nth(index).click()])
+    if(output) await download.saveAs(join(output,name+'.xlsx'))
+    const book=read(await readFile(await download.path()))
+    return utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1,defval:null})
+  }
+  await files.setInputFiles([
+    csv('新批次2.csv',['工号,金额,摘要','A1 ,901,新一批末项']),
+    csv('新批次1.csv',['客户编号,金额,摘要',' A1,701,新一批首项','Q3,203,此批新增'])
   ])
-  await merge(rerun).click()
-  await rerun.getByText(/上次选择：每组保留末行/).waitFor()
-  assert.ok(await btn(rerun,'下载合并后的 Excel').isDisabled(),'New conflicts must be decided explicitly')
-  await combo(rerun,'去重列相同、其他内容不同时').selectOption('first')
-  assert.deepEqual(await result(rerun),[['客户编号','金额','摘要','来源文件'],['A1','701','新一批首项','新批次1.csv'],['Q3','203','此批新增','新批次1.csv']])
+  await btn(rerun,'上移 新批次1.csv').click()
+  assert.equal(await links.count(),0)
+  await say('')
+  await rerun.getByText(/有 1 组内容冲突/).waitFor()
+  await rerun.getByText(/701/).first().waitFor()
+  await rerun.getByText(/901/).first().waitFor()
+  await say('确认导出')
+  assert.equal(await links.count(),0,'上批保留末行不能自动应用')
+  await say('每组保留第一条')
+  await rerun.getByText(/预览共 2 行/).waitFor()
+  assert.equal(await links.count(),0)
+  if(output)await rerun.screenshot({path:join(output,'my-tools-preview.png')})
+  await say('确认导出')
+  assert.deepEqual(await rows(0,'旧规则换批'),[['客户编号','金额','摘要','来源文件'],['A1','701','新一批首项','新批次1.csv'],['Q3','203','此批新增','新批次1.csv']])
   assert.equal(await rerun.getByText(/上一批冲突值/).count(),0)
+  // 顺序变化不猜列位。明确按名字对齐后，也必须再次确认导出。
+  await files.setInputFiles([
+    csv('次序变更.csv',['金额,客户编号,摘要','120,Z1,第一行']),
+    csv('次序不变.csv',['工号,金额,摘要','Z2,230,第二行'])
+  ])
+  await say('')
+  await rerun.getByText(/字段顺序不同/).waitFor()
+  assert.equal(await links.count(),1)
+  await say('按列名对齐')
+  assert.equal(await links.count(),1)
+  await say('导出')
+  const ordered=await rows(1,'列名重新对齐')
+  assert.equal(ordered[1][ordered[0].indexOf('客户编号')],'Z1')
+  assert.equal(ordered[2][ordered[0].indexOf('金额')],'230')
 
-  // Change the schema on the next attempt. Both preview and download stay blocked until remapping is requested.
-  await btn(rerun,'移除 新批次1.csv').click()
-  await btn(rerun,'移除 新批次2.csv').click()
-  await pick(rerun).setInputFiles([
+  await files.setInputFiles([
     csv('变更后的表.csv',['客户编码,金额,摘要','A1,340,字段已改名']),
     csv('另一张新表.csv',['工号,金额,摘要','B2,413,记录'])
   ])
   await rerun.setViewportSize({width:390,height:850})
-  await merge(rerun).click()
-  await rerun.getByText('表头或文件槽位有变化，已暂停套用规则。',{exact:true}).waitFor()
-  assert.equal(await btn(rerun,'下载合并后的 Excel').count(),0)
-  const gate=rerun.getByText('表头或文件槽位有变化，已暂停套用规则。',{exact:true})
-  await rerun.waitForFunction(()=>document.activeElement?.textContent?.includes('表头或文件槽位有变化'))
+  await say('')
+  const gate=rerun.getByText('表头或文件槽位有变化，已暂停套用规则。',{exact:true}).last()
+  await gate.waitFor()
+  await rerun.getByText(/缺少：客户编号.*新增：客户编码/).waitFor()
+  assert.equal(await links.count(),2)
   const bounds=await gate.boundingBox()
   assert.ok(bounds.x>=0&&bounds.x+bounds.width<=391&&bounds.y>=0&&bounds.y+bounds.height<=850)
   if(output)await rerun.screenshot({path:join(output,'my-tools-schema-change.png')})
+  await say('第1份的客户编码对应客户编号')
+  assert.equal(await links.count(),2)
+  await say('确认导出')
+  const changed=await rows(2,'本次改名')
+  assert.equal(changed[0][0],'客户编号')
+  assert.equal(changed[1][0],'A1')
+  // 再次换件不继承刚才的临时改名。选择不用旧规则后，按本次要求重算。
+  await files.setInputFiles([
+    csv('变更后的表.csv',['客户编码,金额,摘要','A1,340,字段已改名']),
+    csv('另一张新表.csv',['工号,金额,摘要','B2,413,记录'])
+  ])
+  await say('')
   await btn(rerun,'按新表头重新核对').click()
-  assert.ok(await rerun.getByText('核对列映射',{exact:true}).evaluate(el=>el.parentElement.open))
-  assert.equal(await combo(rerun,'去重依据').inputValue(),'-2')
-  assert.equal(await btn(rerun,'下载合并后的 Excel').count(),0)
-  const disable=await combo(rerun,'去重依据').locator('option[value="-1"]').textContent()
-  assert.ok(disable)
-  await combo(rerun,'去重依据').selectOption('-1')
-  const remapped=await result(rerun)
+  await say('按表头合并')
+  const remapped=await rows(3,'放弃映射')
   assert.equal(remapped[0][0],'客户编码')
+  assert.equal(await workbench.evaluate(key=>localStorage.getItem(key),key),raw)
+
+  // 文件和新要求一同到达时不得暗中丢弃条件，也不能把旧映射套到新任务上。
+  const [fresh]=await Promise.all([ctx.waitForEvent('page'),btn(library,'重跑 '+workflow).click()])
+  await fresh.getByText(/我的工具：每周订单清洗/).waitFor()
+  await fresh.locator('.file-center input[type=file]').setInputFiles([
+    csv('今期.csv',['客户编号,金额,摘要','C1,25,首项']),
+    csv('收款.csv',['工号,金额,摘要','C1,36,次项'])
+  ])
+  const extra=async text=>{
+    await fresh.getByRole('textbox',{name:'消息'}).fill(text)
+    await btn(fresh,'发送').click()
+    await btn(fresh,'发送').waitFor()
+  }
+  await extra('按表头合并')
+  await fresh.getByText(/要按原规则预览/).waitFor()
+  assert.equal(await fresh.locator('.fc-download').count(),0)
+  await extra('按新要求')
+  await fresh.locator('.fc-download').waitFor()
+  const [copy]=await Promise.all([fresh.waitForEvent('download'),fresh.locator('.fc-download').click()])
+  const updated=read(await readFile(await copy.path()))
+  assert.deepEqual(utils.sheet_to_json(updated.Sheets['结果'],{header:1})[0],['客户编号','金额','摘要','工号'])
   assert.equal(await workbench.evaluate(key=>localStorage.getItem(key),key),raw)
 
   await workbench.reload()

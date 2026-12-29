@@ -1,4 +1,4 @@
-import { toolboxUrl } from '../../shortcutCatalog'
+import { fileCenterUrl } from '../../shortcutCatalog'
 
 const fields = new Map([
   ['手机号', 'phone'], ['手机号码', 'mobile'], ['邮箱', 'email'], ['编号', 'id'],
@@ -69,10 +69,10 @@ export function parseSheetTask(input: string) {
   }
   if (!hasSource || (!cleaning && !trim && column === undefined)) return clarify
   const key = column === undefined ? 'none' : fields.get(column) ?? 'manual'
-  const url = new URL('office/excel-merge', toolboxUrl)
+  const url = new URL(fileCenterUrl)
   url.hash = 'desk-sheet-v1?' + new URLSearchParams({ key, trim: trim ? '1' : '0' })
   const detail = key === 'none' ? '按表头对齐，不自动去重' :
-    key === 'manual' ? '在工具箱选择一列去重' : '按「' + column + '」去重'
+    key === 'manual' ? '在文件对话里说明按哪一列去重' : '按「' + column + '」去重'
   return { tool: 'sheet', kind: 'ready', title, href: url.href,
     detail: detail + (trim ? '，去掉文本首尾空格。' : '。') } as const
 }

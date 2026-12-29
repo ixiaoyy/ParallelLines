@@ -3,7 +3,8 @@ import dayjs from 'dayjs'
 import { useStore } from '@/store'
 import { cloudSyncState } from '../cloudSync'
 import { aiOwner, deskAccess } from '../deskAccess'
-import { currentToolOwner } from '../my-tools/workflowStorage'
+import type { SheetRecipe } from '../my-tools/sheetRecipe'
+import { addMyTool, currentToolOwner } from '../my-tools/workflowStorage'
 import { loadPublicSearchCatalog, publicSearchCatalog } from '../publicShortcutCatalog'
 import { bookmarkChoices } from '../components/smart-collection/collectionSources'
 import { executePlan, planningPrompt, type Available, type Execution, type WorkProduct } from './actionPlan'
@@ -54,6 +55,8 @@ export function useConversation(owner: string, close: () => void) {
   let files: File[] = []
   let previous: Execution | undefined
   let filePlan: Interpretation | undefined
+  let savable: SheetRecipe | undefined
+  let naming = false
   let pendingMerge: unknown
   let lastResult: File | undefined
   let controller: AbortController | undefined
@@ -78,7 +81,8 @@ export function useConversation(owner: string, close: () => void) {
     for (const turn of turns.value) if (turn.attachment) URL.revokeObjectURL(turn.attachment.url)
     turns.value = []
     files = []
-    filePlan = lastResult = previous = undefined
+    savable = filePlan = lastResult = previous = undefined
+    naming = false
     pendingMerge = undefined
     history.length = fileHistory.length = 0
   }
@@ -121,11 +125,37 @@ export function useConversation(owner: string, close: () => void) {
     if (result.file) {
       lastResult = result.file
       filePlan = result.plan
+      savable = result.recipe
     }
     const attachment = result.file ? {
       url: URL.createObjectURL(result.file), name: result.file.name, size: result.file.size, pages: result.pages,
     } : undefined
     add({ text: result.text, details: result.details, attachment, pendingMerge:!!result.pending })
+  }
+
+  /** 保存请求只针对当前成品。确认前后都核实归属，不把规则名称、表头或回答交给模型。 */
+  function offerSave(name: string) {
+    const recipe = savable
+    if (!recipe) return say('当前字段名或映射超出可保存的规则范围，成品仍可下载。')
+    if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name)) return say('请检查工具名称或规则格式。')
+    const fields = recipe.slots.map((slot, i) => '第 ' + (i + 1) + ' 份：' +
+      slot.from.map((field,j) => field === slot.to[j] ? field : field + ' → ' + slot.to[j]).join('、'))
+    const key = recipe.key ? '按「' + recipe.key + '」去重' : '不去重'
+    const trim = recipe.trim ? '去掉首尾空格' : '保留空格'
+    add({text:'把「' + name + '」保存到本机？' + key + '，' + trim +
+      '。只保存字段和规则，新冲突会重新询问。', details:fields})
+    permission = () => {
+      if (!owned() || savable !== recipe) return
+      try {
+        const state = addMyTool(owner, name, recipe)
+        if (state === 'saved') say('已保存。下次从「快捷库 → 我的工具」打开。')
+        else if (state === 'same') say('已有同名同规则的工具，未重复保存。')
+        else if (state === 'owner') say('账号已变化，未保存。请从原工具重新打开。')
+        else say('请检查工具名称或规则格式。')
+      } catch {
+        say('本机存储不可用，未能保存。可检查浏览器设置或删除不用的工具。')
+      }
+    }
   }
 
   function show(execution: Execution) {
@@ -227,6 +257,18 @@ export function useConversation(owner: string, close: () => void) {
       const wasWaiting = !!follow || todos.waiting.value
       todos.cancel()
       if (wasWaiting && declined) return say('已取消。')
+      // 只有明确的保存指令才准备本地写入；未决冲突、新一批文件和其他任务均使上一版授权失效。
+      const save = !incoming.length && lastResult && !pendingMerge &&
+        /^(?:请)?(?:把|将)?(?:这次|本次|这套)?(?:合并|清洗)?(?:规则保存为|保存规则为|保存为我的工具)[:：]?\s*(.*?)\s*$/.exec(text)
+      const supplyingName = naming && !incoming.length
+      naming = false
+      if (supplyingName && declined) return say('已取消。')
+      if (savable && !incoming.length && /^(?:请)?保存(?:这次|这套|本次)?(?:合并)?规则[。!！]?$/.test(text)) {
+        naming = true
+        return say('这条规则叫什么名字？')
+      }
+      if (save || supplyingName) return offerSave(save ? save[1] : text)
+      savable = undefined
       if (!incoming.length && files.length) needFiles = ''
       if (incoming.length) {
         // 冲突授权只属于这一批，换件后不能按上次的取舍覆盖原行。

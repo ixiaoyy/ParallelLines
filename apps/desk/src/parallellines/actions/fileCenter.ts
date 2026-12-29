@@ -1,5 +1,6 @@
 import { toolboxUrl } from '../shortcutCatalog'
 import type { Interpretation, FileContext } from './fileInterpretation'
+import { readSheetRecipe, type SheetRecipe } from '../my-tools/sheetRecipe'
 
 const handshake = 'pingx-file-center:v1'
 const origin = new URL(toolboxUrl).origin
@@ -7,6 +8,7 @@ const failed = '无法完成处理，请重新选择文件或重试。'
 type Check = { keys: [string,string][]; values: [string,string][]; trimKeys: boolean; literal: boolean; tolerance?: string }
 type Message = { op:'conversation'; text:string; messages:string[]; last?:File; previous?:Interpretation; decision?:Interpretation; pending?:unknown }
 type FileAnswer = {
+  recipe?: SheetRecipe
   pending?: unknown
   text: string; file?:File; pages?:number; details?:string[]; plan?: Interpretation; review?: FileContext
 }
@@ -110,5 +112,7 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
     ? data.pages : undefined
   const plan = 'plan' in data && data.plan && typeof data.plan === 'object' &&
     'steps' in data.plan && Array.isArray(data.plan.steps) ? { steps: data.plan.steps } : undefined
-  return { text: data.text, file: data.file, pages, details, plan }
+  // 只接收已完成 Excel 成品对应的 v1 规则；调用方另行确认后才会写入本机。
+  const recipe = 'recipe' in data && /\.xlsx$/i.test(data.file.name) ? readSheetRecipe(data.recipe) : null
+  return { text: data.text, file: data.file, pages, details, plan, recipe: recipe ?? undefined }
 }
