@@ -1,10 +1,10 @@
-import type { SheetRecipe } from './sheetRecipe'
+import type { FileRecipe } from './sheetRecipe'
 import { fileCenterUrl } from '../shortcutCatalog'
 
 const toolsOrigin='https://tools.pingxingxian.space'
 
 /** 只对本次打开的工具页交付规则。打开前和收到 ready 时都由调用者复核账号和记录。 */
-export function launchSheetRecipe(read: () => { name:string; recipe:SheetRecipe }|null, result: (ok:boolean)=>void) {
+export function launchSheetRecipe(read: () => { name:string; recipe:FileRecipe }|null, result: (ok:boolean)=>void) {
   return launchFileWindow('recipe',()=>{
     const item=read()
     return item ? {name:item.name,recipe:item.recipe} : null

@@ -7,6 +7,7 @@ const {buildSync}=createRequire(createRequire(import.meta.url).resolve('vite'))(
 const src=fileURLToPath(new URL('../src/',import.meta.url))
 const {outputFiles}=buildSync({
   stdin:{resolveDir:src,contents:[
+    "export {readFileRecipe} from './parallellines/my-tools/sheetRecipe'",
     "export {batchTurn,exactRepeat,changesBatch,recordTurn} from './parallellines/actions/batchRevision'",
     "export {nextBatch} from './parallellines/actions/resultReplay'",
     "export {resultRequest,repeatResult,readResultPlan} from './parallellines/actions/resultPlan'",
@@ -18,7 +19,7 @@ const {outputFiles}=buildSync({
   ].join('\n')},
   alias:{'@':src},bundle:true,platform:'node',format:'esm',write:false,
 })
-const {batchTurn,exactRepeat,changesBatch,recordTurn,nextBatch,windowLists,listQuery,applyListChanges,readListChanges,resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
+const {readFileRecipe,batchTurn,exactRepeat,changesBatch,recordTurn,nextBatch,windowLists,listQuery,applyListChanges,readListChanges,resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 
 test('区分最终交付、输入文件和原样处理；有独立材料时才等附件',()=>{
@@ -232,4 +233,22 @@ test('普通导出换批只保留明确的要求，取消或不兼容的材料�
   assert.ok(batch(request).wait)
   assert.ok(batch('取消').cancel)
   assert.equal(state.upcoming,undefined)
+})
+
+test('工作台只接收完整 JSON 字段规则，仍可读本地旧版合并规则',()=>{
+  const recipe={type:'pingx-json-export-v1',each:'$.lines[]',columns:[['$.store','店铺'],['$.lines[].id','编号']],as:'xlsx'}
+  assert.deepEqual(readFileRecipe(recipe),recipe)
+  const old={type:'pingx-excel-merge-v1',slots:[{from:['编号'],to:['编号']}],trim:false,key:'',conflict:'ask'}
+  assert.deepEqual(readFileRecipe(old),old)
+  for(const change of [{prompt:'禁止保存'},{sample:[]},{columns:[['$.people[].id','编号']]},
+     {each:'$.lines[2]'},{as:'json'},{columns:[['$.id','名称'],['$.id','重复']]}])
+    assert.equal(readFileRecipe({...recipe,...change}),null)
+})
+
+test('JSON 转 TXT 在请求模型前等原件，保留说明、脚本、否定和多行正文问答',()=>{
+  for (const goal of ['把 JSON 里的店铺和单号导出为 TXT','JSON 转成文本文件','把这份 JSON 另存成一个 txt 文件'])
+    assert.equal(expectsFiles(goal),'sheets')
+  for(const goal of ['怎样把 JSON 转成 TXT','帮我写一个 JSON 转 TXT 的脚本','不要把 JSON 转成 TXT',
+    'JSON 转 TXT 吗？','JSON 转 TXT\n{"a":1}','说明 JSON 和 TXT 的区别'])
+    assert.equal(expectsFiles(goal),undefined)
 })

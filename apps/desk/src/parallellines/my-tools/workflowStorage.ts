@@ -1,8 +1,8 @@
 import { smartCollectionScope } from '../cloudSync'
-import { readSheetRecipe, type SheetRecipe } from './sheetRecipe'
+import { readFileRecipe, type FileRecipe } from './sheetRecipe'
 
 export const myToolStoragePrefix = 'pl-desk-private-tool-v1:'
-export type SavedTool = { id: string; name: string; created: number; recipe: SheetRecipe }
+export type SavedTool = { id: string; name: string; created: number; recipe: FileRecipe }
 
 export function currentToolOwner(): string | null {
   try { return smartCollectionScope()?.owner ?? null }
@@ -13,12 +13,14 @@ function prefix(owner: string) { return myToolStoragePrefix + encodeURIComponent
 const nameValid = (value: unknown): value is string => typeof value === 'string' && value.length <= 60 &&
   !!value.trim() && value === value.trim() && !/[\x00-\x1f\x7f]/.test(value)
 
-function decode(raw: string | null): SavedTool | null {
+function decode(raw: string | null,owner:string): SavedTool | null {
   try {
     const item = raw && JSON.parse(raw)
     if (!item || typeof item.id !== 'string' || !nameValid(item.name) ||
         !Number.isSafeInteger(item.created) || Object.keys(item).length !== 4) return null
-    const recipe = readSheetRecipe(item.recipe)
+    const recipe = readFileRecipe(item.recipe)
+    // 新 JSON 规则必须属于已核实的账号；现有访客表格规则仍可读取。
+    if (recipe?.type==='pingx-json-export-v1' && !owner.startsWith('account:')) return null
     return recipe ? { id:item.id,name:item.name,created:item.created,recipe } : null
   } catch { return null }
 }
@@ -32,7 +34,7 @@ export function listMyTools(owner: string) {
   for (let i = 0; i < window.localStorage.length; i++) {
     const key = window.localStorage.key(i)
     if (!key?.startsWith(start)) continue
-    const row = decode(window.localStorage.getItem(key))
+    const row = decode(window.localStorage.getItem(key),owner)
     if (row && key === start + row.id) items.push(row)
     else invalid++
   }
@@ -42,13 +44,14 @@ export function listMyTools(owner: string) {
 
 /** 从当前账号的单条记录重核规则。另一窗口撤下后，不再交接旧副本。 */
 export function getMyTool(owner: string, id: string) {
-  return currentToolOwner() === owner ? decode(window.localStorage.getItem(prefix(owner) + id)) : null
+  return currentToolOwner() === owner ? decode(window.localStorage.getItem(prefix(owner) + id),owner) : null
 }
 
-export function addMyTool(owner: string, name: string, input: SheetRecipe) {
+export function addMyTool(owner: string, name: string, input: FileRecipe) {
   if (currentToolOwner() !== owner) return 'owner'
   name = name.trim()
-  const recipe = readSheetRecipe(input)
+  const recipe = readFileRecipe(input)
+  if (recipe?.type==='pingx-json-export-v1' && !owner.startsWith('account:')) return 'owner'
   if (!recipe || !nameValid(name)) return 'invalid'
   const sameRules = JSON.stringify(recipe)
   if (listMyTools(owner).items.some(row => row.name === name && JSON.stringify(row.recipe) === sameRules)) return 'same'
