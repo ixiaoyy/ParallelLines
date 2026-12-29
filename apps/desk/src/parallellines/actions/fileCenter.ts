@@ -1,3 +1,4 @@
+import { documentReport, documentStep, readable } from './documentIntent'
 import type { DeskWordParagraph } from '../deskWordDocument'
 import type { PhotoOutput } from './fileVersions'
 import { isFieldPath, readLayout } from './jsonLayout'
@@ -143,7 +144,11 @@ export async function processFiles(files: File[], message: Omit<Message, 'op'>, 
     ? data.details : undefined
   // 未决冲突只把本地计划交回同一文件运行页；不作为下载件，也不并入模型上下文。
   if (!('file' in data)) return { text: data.text || failed, details, pending: 'pending' in data ? data.pending : undefined }
+  // 比对报告只作下载件，须来自本批原件的单步比对，不能由模型或清单计划交付。
+  const comparison=plan && !workspace && !message.decision && files.every(readable) &&
+    documentStep(plan.steps,files.map(file=>file.name.split('.').at(-1)!.toLowerCase()))
   if (!(data.file instanceof File) || !data.file.size || !(
+    (comparison && documentReport(data.file)) ||
     (data.file.type === 'image/jpeg' && /\.jpe?g$/i.test(data.file.name)) ||
     (data.file.type === 'image/png' && /\.png$/i.test(data.file.name)) ||
     (data.file.type === 'image/webp' && /\.webp$/i.test(data.file.name)) ||

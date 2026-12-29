@@ -1,3 +1,4 @@
+import { documentRequest } from './documentIntent'
 import { imageSpec } from './imageSpec'
 import { parsePdfTask } from '../materials/AiSearch/fileTask'
 import { parseSheetReconcileTask } from '../materials/AiSearch/sheetReconcileTask'
@@ -40,7 +41,8 @@ export function wantsWorkspace(text:string,continuing=false,asking=false) {
 }
 
 /** 这里只判断缺不缺附件。具体工具、格式、列名和执行顺序均由同一个文件中心处理。 */
-export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheets' | 'images' | undefined {
+export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheets' | 'images' | 'documents' | undefined {
+  if (documentRequest(value)) return 'documents'
   // 保留重复记录是对数据的要求，不是否定转表或合并。只从入口判定中去掉这段，执行仍使用原话。
   const text = value.normalize('NFKC').toLowerCase().replace(/\s/g, '')
     .replace(/(?:不需要|不要|不用|无需|别|不)去重|保留(?:所有|全部)?重复(?:记录|行|项)?/g, '')

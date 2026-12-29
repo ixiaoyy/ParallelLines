@@ -115,15 +115,18 @@ try {
   if(evidence) await page.screenshot({path:join(evidence,'catalog-tool-matches.png')})
 
   // 「找出差异」与「找入口」走不同的本机路径，即使目录中也有 PDF 工具。
-  const comparison=card.getByRole('region',{name:'文档比对方案'})
-  await input.fill('帮我找出这两份 PDF 的差异')
-  await input.press('Enter')
-  await comparison.waitFor()
-  assert.equal(await comparison.getByRole('link').getAttribute('href'),toolsHost+'/office/document-compare')
-  await input.fill('帮我找出这两份 PDF 的第3到5页有什么不同')
-  await input.press('Enter')
-  await comparison.getByRole('button',{name:'返回修改'}).waitFor()
-  assert.equal(await comparison.getByRole('link').count(),0)
+  const comparison=page.getByRole('dialog',{name:'工作台对话'})
+  for (const [query,expected] of [
+    ['帮我找出这两份 PDF 的差异','请发来 2–6 份 PDF、DOCX、TXT 或 Markdown，默认以第一份为基准。'],
+    ['帮我找出这两份 PDF 的第3到5页有什么不同','目前只能比对整份可读正文，不能完整满足这次要求。请调整比对范围。'],
+  ]) {
+    await input.fill(query)
+    await input.press('Enter')
+    await comparison.getByText(expected,{exact:true}).waitFor()
+    assert.equal(await comparison.getByRole('link').count(),0)
+    await comparison.getByRole('button',{name:'关闭对话'}).click()
+    await comparison.waitFor({state:'hidden'})
+  }
 
   // 同一个「对照」在翻译请求里指双语排版，不能被前面的比对方案拦截。
   await input.fill('把 Word 翻译成英语，生成双语对照版')

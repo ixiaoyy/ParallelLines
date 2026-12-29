@@ -182,7 +182,6 @@
             <span v-else-if="fileTask.tool === 'resumeFit'">只在本机使用简历和岗位要求。原件不变，不评分，不调用模型。</span>
             <span v-else-if="fileTask.tool === 'study'">原件在本机读取。每批明确确认发送范围与本人额度，只导出已对照原文的要点。</span>
             <span v-else-if="fileTask.tool === 'docFields'">文件在浏览器内读取。核对原文位置、缺失项和不同候选后再导出 Excel。</span>
-            <span v-else-if="fileTask.tool === 'documents'">原件只在本机读取。图片、印章和版式差异需另行核对。</span>
             <span v-else-if="fileTask.tool === 'monthly'">在工具箱选 Excel 或 CSV，下载含图表和公式的报告。AI 解读需另行确认并使用本人额度。</span>
             <span v-else-if="fileTask.tool === 'fields'">到工具箱查看提取规则和示例，再粘贴原文。缺失和解析失败会分别标明。</span>
             <span v-else-if="fileTask.tool === 'list'">在工具箱粘贴两列名单，查看交集、各自独有项及重复项。只传匹配选项，不传名单。</span>

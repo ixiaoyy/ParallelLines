@@ -1,3 +1,4 @@
+import { documentRequest, needDocuments, readable, wholeBody } from './documentIntent'
 import { prepareProduct, pdfContinuation, listPdf, usesPublishedFile } from './wordProduct'
 import { executeStages, nextBatch, repeatsTask, type Work, type Replay } from './resultReplay'
 import { batchTurn, hasRevision, recordTurn } from './batchRevision'
@@ -374,16 +375,23 @@ export function useConversation(owner: string, close: () => void) {
       fileHistory.splice(0, fileHistory.length, '用户：' + text)
       return say('把文件发来吧。多张图片会按顺序合成一份 PDF。')
     }
+    const request = needFiles && text ? needFiles + '，' + text : needFiles || text
+    const comparison=documentRequest(request,files)
+    // 补齐正文前只等材料，不转普通问答；不支持的范围也不能交给清单规划器。
+    if (comparison==='unsupported') { needFiles=''; return say(wholeBody) }
+    if (comparison && files.length<2 && files.every(file=>readable(file) && file.size<=20*1024*1024)) {
+      needFiles=request
+      return say(needDocuments)
+    }
     if (!files.length) {
       needFiles = text
       const intent = expectsFiles(text)
       if (intent === 'pages' || intent === 'sheets' || intent === 'images') return say('把要处理的文件发来吧。')
       return say(intent === 'pdf' ? '把文件发来吧。多张图片会按顺序合成一份 PDF。' : '请把要核对的两份文件发来。')
     }
-    const request = needFiles && text ? needFiles + '，' + text : needFiles || text
     needFiles = ''
     if (!request && !filePlan) return say('你想怎么处理这些文件？')
-    if (!lastResult && !pendingMerge && files.every(file=>/\.(?:json|csv|xlsx|txt|docx|pdf)$/i.test(file.name)) &&
+    if (!comparison && !lastResult && !pendingMerge && files.every(file=>/\.(?:json|csv|xlsx|txt|docx|pdf)$/i.test(file.name)) &&
         wantsWorkspace(request,!!resultWork?.prior,resultWork?.asking)) return planFromResult(request,signal)
     if (resultWork?.asking) resultWork=undefined
     await perform(request, signal)
@@ -532,7 +540,9 @@ export function useConversation(owner: string, close: () => void) {
         : !incoming.length && repeatsTask(text) ? awaitingRepeat : undefined
       const reuse=!!(text || needFiles)
       awaitingRepeat=undefined
-      if ((!incoming.length && files.length) || (text && repeatsTask(needFiles))) needFiles = ''
+      // 仅当明确等第二份时拼接两次发送。一次发齐一组则始终替换，不能混入旧材料。
+      const waiting=needFiles && documentRequest(needFiles,files)
+      if (!waiting && ((!incoming.length && files.length) || (text && repeatsTask(needFiles)))) needFiles = ''
       if (incoming.length) {
         publication=undefined
         afterSheet=undefined
@@ -540,7 +550,7 @@ export function useConversation(owner: string, close: () => void) {
         // 冲突授权只属于这一批，换件后不能按上次的取舍覆盖原行。
         pendingMerge = undefined
         resultWork=undefined
-        files = incoming
+        files = waiting && files.length===1 && incoming.length===1 ? [...files,...incoming] : incoming
         // 只给明确追加的请求传递上一版。旧计划引用的是上一批原件，不能拿来解释新附件。
         if (lastResult?.type === 'application/pdf' && continuesPdf(needFiles + text)) filePlan = undefined
         else lastResult = undefined
@@ -580,7 +590,7 @@ export function useConversation(owner: string, close: () => void) {
       // 转到清单、书签或待办时优先承接当前版本；在途文件问题仍由原任务处理。
       if (!incoming.length && !pendingMerge && lastResult &&
           isResultAction(text,filePlan,!!resultWork?.prior,resultWork?.asking)) return await planFromResult(text,active.signal,lastResult)
-      if (files.length || expectsFiles(text)) await withFiles(text, active.signal)
+      if (files.length || waiting || expectsFiles(text)) await withFiles(text, active.signal)
       else await converse(text, active.signal)
     } catch (error) {
       afterSheet=undefined
