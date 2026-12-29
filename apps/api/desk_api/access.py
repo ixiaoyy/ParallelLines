@@ -55,7 +55,48 @@ EXPECTED = {
 }
 
 
-def validate_privileges(rows: list[str]) -> None:
+# 0134 的 ORM 整行读取；INSERT 也显式绑定未审核、未撤回的空值，不含自增主键。
+# 仅投稿、审核、撤回及 ORM 维护时间戳可更新；链接、作者、请求号和模板内容不可改。
+_SHARE = "workspace_mini_app_shares"
+_SHARE_INSERT = set((
+    "author_id code request_id template_version config state submitted_at reviewed_by "
+    "reviewed_at revoked_at created_at updated_at"
+).split())
+_SHARE_UPDATE = set("state submitted_at reviewed_by reviewed_at revoked_at updated_at".split())
+
+
+# 0133 新建时 ORM 绑定完整初值和空值；计划修订不得改归属、基线、月度计数或投递回执。
+_RESEARCH = "workspace_research_subscriptions"
+_RESEARCH_INSERT = set((
+    "user_id repository revision status plan next_at usage_month checks_used latest "
+    "created_at updated_at"
+).split())
+_RESEARCH_UPDATE = {"revision", "status", "plan", "next_at", "updated_at"}
+# 历史查询读取完整事件模型。email 是投递状态，不是收件地址；不增加账号、令牌访问权。
+_RESEARCH_EVENTS = set((
+    "id subscription_id revision scheduled_at checked_at finding source_issue "
+    "registered_release_id previous release email email_at created_at updated_at"
+).split())
+
+
+def expected_privileges(*, mini_share_enabled: bool = False, research_enabled: bool = False):
+    """按本版明确启用的功能增量选表，复制各操作清单，避免一次启用污染旧版授权。"""
+    expected = {verb: tables.copy() for verb, tables in EXPECTED.items()}
+    if mini_share_enabled:
+        expected["SELECT"][_SHARE] = {"id", *_SHARE_INSERT}
+        expected["INSERT"][_SHARE] = _SHARE_INSERT
+        expected["UPDATE"][_SHARE] = _SHARE_UPDATE
+    if research_enabled:
+        expected["SELECT"][_RESEARCH] = {"id", *_RESEARCH_INSERT}
+        expected["INSERT"][_RESEARCH] = _RESEARCH_INSERT
+        expected["UPDATE"][_RESEARCH] = _RESEARCH_UPDATE
+        expected["SELECT"]["workspace_research_events"] = _RESEARCH_EVENTS
+    return expected
+
+
+def validate_privileges(
+    rows: list[str], *, mini_share_enabled: bool = False, research_enabled: bool = False
+) -> None:
     """核对 SHOW GRANTS 的完整表和列集合，防止全库、角色、转授权或意外增权。"""
     actual: dict[str, dict[str, set[str] | None]] = {key: {} for key in EXPECTED}
     routine = False
@@ -84,16 +125,23 @@ def validate_privileges(rows: list[str]) -> None:
             actual[grant[1]][table] = (
                 {c.strip().strip("`") for c in columns.split(",")} if columns else None
             )
-    if actual != EXPECTED or not routine:
+    if not routine or actual != expected_privileges(
+        mini_share_enabled=mini_share_enabled, research_enabled=research_enabled,
+    ):
         raise ValueError("desk_grant_set")
 
 
-async def verify_access(conn: AsyncConnection) -> None:
+async def verify_access(
+    conn: AsyncConnection, *, mini_share_enabled: bool = False, research_enabled: bool = False
+) -> None:
     """核对实际账号、权限及原写入锁的可用性；零行探测不锁定业务记录。"""
     identity = (await conn.exec_driver_sql("SELECT CURRENT_USER(), CURRENT_ROLE()")).one()
     if not identity[0].startswith("pl_desk@") or identity[1] != "NONE":
         raise ValueError("desk_identity_invalid")
-    validate_privileges(list((await conn.exec_driver_sql("SHOW GRANTS")).scalars()))
+    validate_privileges(
+        list((await conn.exec_driver_sql("SHOW GRANTS")).scalars()),
+        mini_share_enabled=mini_share_enabled, research_enabled=research_enabled,
+    )
     # NULL 不可能命中主键。验证调用者的执行权与定义者的加锁权限，不读取或锁住业务行。
     await conn.exec_driver_sql("CALL parallellines.pl_desk_lock(NULL, NULL)")
 

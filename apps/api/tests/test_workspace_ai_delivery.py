@@ -1,10 +1,11 @@
 import base64
 import json
 import time
+from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -13,9 +14,12 @@ from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import SecretStr
 
-from app.api.v1 import workspace_ai
+from app.api import ai_stream
+from app.api.v1 import ai_exchange, resume_review, workspace_ai
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
+from app.db.session import get_session
+from app.services import ai_gateway
 from app.services import workspace_ai as workspace_ai_service
 
 
@@ -24,6 +28,7 @@ def isolated_ai(monkeypatch):
     """用真实路由和流式审核验证，模型网关、票据及登录均用隔离替身。"""
     application = FastAPI()
     application.include_router(workspace_ai.router)
+    application.include_router(resume_review.router)
     observed = SimpleNamespace(
         wires=[], status=200, error_code=None, releases=0, vision=False,
         issued=0, todo=False, text="Here is a small example.", finish=None,
@@ -32,21 +37,24 @@ def isolated_ai(monkeypatch):
         workspace_ai_vision_enabled=observed.vision,
         workspace_ai_todo_enabled=observed.todo,
     )
-    application.dependency_overrides[workspace_ai.get_session] = lambda: None
+    application.dependency_overrides[get_session] = lambda: None
 
     @application.exception_handler(AppError)
     async def app_error(_request: Request, exc: AppError):
         return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code}})
 
-    login = SimpleNamespace(user=SimpleNamespace(id=7))
-    monkeypatch.setattr(workspace_ai, "resolve_main_bearer_session", AsyncMock(return_value=login))
+    login = SimpleNamespace(user=SimpleNamespace(id=7), session=SimpleNamespace(id="fixture"))
+    resolve = AsyncMock(return_value=login)
+    monkeypatch.setattr(workspace_ai, "resolve_main_bearer_session", resolve)
+    monkeypatch.setattr(ai_gateway, "resolve_main_bearer_session", resolve)
     monkeypatch.setattr(
-        workspace_ai, "decode_token",
+        ai_gateway, "decode_token",
         lambda *args, **kwargs: {"sid": "fixture", "exp": int(time.time()) + 60},
     )
 
     def gateway(request: httpx.Request):
         assert request.url.path == "/workspace-ai/internal/v1/chat/completions"
+        assert request.content == observed.signed_body
         observed.wires.append(json.loads(request.content))
         if observed.status != 200:
             return httpx.Response(observed.status, json={"error": {"code": observed.error_code}})
@@ -78,7 +86,8 @@ def isolated_ai(monkeypatch):
         async def acquire(self, _sub, _owner):
             pass
 
-        async def issue(self, _claims, _wire):
+        async def issue(self, claims, wire):
+            observed.signed_body, observed.claims = wire, claims
             observed.issued += 1
             return "fixture-ticket"
 
@@ -86,6 +95,7 @@ def isolated_ai(monkeypatch):
             observed.releases += 1
 
     monkeypatch.setattr(workspace_ai, "WorkspaceAi", Broker)
+    monkeypatch.setattr(ai_stream, "WorkspaceAi", Broker)
     return application, observed
 
 
@@ -93,7 +103,7 @@ def isolated_ai(monkeypatch):
 async def test_todo_draft_requires_opt_in_and_one_reviewed_answer(isolated_ai):
     """复用真实 Agent 与解析链，网关只回模拟帧；异常和截断都不得重发。"""
     application, observed = isolated_ai
-    application.dependency_overrides[workspace_ai.get_session] = lambda: AsyncMock()
+    application.dependency_overrides[get_session] = lambda: AsyncMock()
     body = {
         "text": "明天开会，后天交稿", "local_date": "2026-12-31",
         "selected_date": "2026-12-28", "timezone": "Asia/Shanghai",
@@ -133,7 +143,7 @@ async def test_todo_draft_requires_opt_in_and_one_reviewed_answer(isolated_ai):
 async def test_todo_reminder_preview(isolated_ai):
     """时间草稿与旧版共享审核、计费；非法固定时间和无依据提醒均不可发布。"""
     application, observed = isolated_ai
-    application.dependency_overrides[workspace_ai.get_session] = lambda: AsyncMock()
+    application.dependency_overrides[get_session] = lambda: AsyncMock()
     observed.todo = True
     observed.finish = "stop"
     body = {
@@ -161,6 +171,37 @@ async def test_todo_reminder_preview(isolated_ai):
             observed.text = json.dumps({"items": [{**item, **change}]})
             assert (await client.post(path, json=body)).status_code == 502
         assert observed.issued == observed.releases == len(observed.wires) == 6
+
+
+@pytest.mark.asyncio
+async def test_reading_models_and_resume_cookie_remain_separate(isolated_ai, monkeypatch):
+    """模型目录不计费；简历只使用通过来源与版本校验的中央会话，不接受工作台令牌替换。"""
+    app, seen = isolated_ai
+    epoch = "a" * 64
+    login = SimpleNamespace(
+        user=SimpleNamespace(id="9"), session=SimpleNamespace(id="15"),
+        expires_at=datetime.fromtimestamp(int(time.time()) + 60, UTC),
+    )
+    service = Mock()
+    service.cookie_login = AsyncMock(return_value=login)
+    service.state_for.return_value.auth_epoch = epoch
+    monkeypatch.setattr(resume_review, "UnifiedAuthService", lambda *_: service)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://isolated.invalid",
+        headers={"Authorization": "Bearer fixture"},
+    ) as client:
+        assert (await client.get("/workspace/ai/models")).json()["default_model"] == "text-only"
+        path = "/workspace/ai/resume-review"
+        body = {"prompt": "Review", "auth_epoch": epoch}
+        assert (await client.post(path, json=body)).status_code == 503
+        app.dependency_overrides[get_settings] = lambda: Settings(
+            workspace_resume_review_enabled=True
+        )
+        stale = await client.post(path, json={**body, "auth_epoch": "b" * 64})
+        assert stale.status_code == 401 and seen.issued == 0
+        assert "event: done" in (await client.post(path, json=body)).text
+        assert seen.issued == seen.releases == 1 and service.require_main_write.call_count == 2
+        assert seen.claims == {"sub": "9", "sid": "15", "exp": int(login.expires_at.timestamp())}
 
 
 @pytest.mark.asyncio
@@ -246,16 +287,16 @@ async def test_workspace_ai_redeem_binds_digest_and_checks_current_session(monke
         redis_url="redis://unused",
     )
     application = FastAPI()
-    application.include_router(workspace_ai.router, prefix="/api/v1")
+    application.include_router(ai_exchange.router, prefix="/api/v1")
     application.dependency_overrides[get_settings] = lambda: settings
-    application.dependency_overrides[workspace_ai.get_session] = lambda: None
+    application.dependency_overrides[get_session] = lambda: None
 
     @application.exception_handler(AppError)
     async def app_error(_request: Request, exc: AppError):
         return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code}})
 
     recheck = AsyncMock()
-    monkeypatch.setattr(workspace_ai, "revalidate_main_session", recheck)
+    monkeypatch.setattr(ai_exchange, "revalidate_main_session", recheck)
     broker = workspace_ai_service.WorkspaceAi(settings)
     claims = {"sub": "200", "sid": "fixture-session", "exp": int(time.time()) + 60}
     digest = sha256(b"fixture-wire").hexdigest()
@@ -321,12 +362,12 @@ async def test_workspace_image_is_opt_in_canonical_and_never_loads_remote_urls(
                 path, json={**payload, "image_data_url": invalid}, headers=headers,
             )
             assert bad.status_code == 422
-        policy = type(workspace_ai.ai_content_policy())(
+        policy = type(ai_stream.ai_content_policy())(
             {"en": ["blocked-fixture"], "zh": ["测试策略词"]}, "fixture",
         )
         # Text review still runs before reviewing an accompanying JPEG.
         with monkeypatch.context() as patch:
-            patch.setattr(workspace_ai, "ai_content_policy", lambda: policy)
+            patch.setattr(ai_stream, "ai_content_policy", lambda: policy)
             blocked = await client.post(
                 path, json={**payload, "prompt": "blocked-fixture"}, headers=headers,
             )

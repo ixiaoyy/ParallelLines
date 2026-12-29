@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import desk_service
+from deploy_artifacts import DESK_PRIVATE
 from plan_desk_release import MAIN, REVISION, changed, git
 
 CONTROL = (
@@ -17,10 +18,7 @@ CONTROL = (
 )
 WORKFLOWS = {"api": ".github/workflows/desk-api.yml", "reminders": ".github/workflows/reminders.yml"}
 # 与工作台首切 scope 的专属实现一致。路由、端点声明和包入口同时被 platform 加载。
-API_PRIVATE = {
-    "desk_api/" + name + ".py"
-    for name in ("access", "runtime", "runtime_config", "config", "weather", "todos", "devices", "identity")
-}
+API_PRIVATE = {f"desk_api/{name}.py" for name in DESK_PRIVATE}
 
 
 def inputs(service, revision):

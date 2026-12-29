@@ -15,7 +15,7 @@ from app.schemas.workspace_mini_share import (
     ManagedShare,
     SharedTemplate,
 )
-from app.services.mini_share_policy import next_publication
+from desk_api.share_policy import next_publication
 
 SPLIT = {"version": 1, "kind": "split", "byDay": True, "chart": False, "budget": True}
 WORDS = {

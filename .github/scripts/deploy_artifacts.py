@@ -49,13 +49,13 @@ FORUM_PAGES = (
     "apps/web/src/pages/topic/TopicDetailPage.vue", "apps/web/src/pages/topic/TopicDetailPage.scss",
 )
 FORUM_ASSETS = Path(".deployment/forum-assets-enabled")
+DESK_PRIVATE = ("access runtime runtime_config config weather todos devices identity shares share_policy research").split()
 RELEASE_PATHS = {
     # 目录候选由 Catalog API 单独构建，不能因预置或回退触发主站重建。首次交接必须显式改主站配方。
     "backend": ("apps/api", ":(exclude)apps/api/tests/", ":(exclude)apps/api/catalog_api/",
                 ":(exclude)apps/api/desk_reminders/", ":(exclude)apps/api/Dockerfile.reminders",
                 ":(exclude)apps/api/Dockerfile.catalog", ":(exclude)apps/api/Dockerfile.desk",
-                *(":(exclude)apps/api/desk_api/" + f + ".py" for f in (
-                    "access", "runtime", "runtime_config", "config", "weather", "todos", "devices", "identity")),
+                *(f":(exclude)apps/api/desk_api/{f}.py" for f in DESK_PRIVATE),
                 ":(exclude)apps/api/app/weather_data/", "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
                  ":(exclude,glob)apps/web/scripts/*.test.mjs",

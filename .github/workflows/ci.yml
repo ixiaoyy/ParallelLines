@@ -44,6 +44,9 @@ on:
       - 'apps/api/desk_api/todos.py'
       - 'apps/api/desk_api/devices.py'
       - 'apps/api/desk_api/identity.py'
+      - 'apps/api/desk_api/shares.py'
+      - 'apps/api/desk_api/share_policy.py'
+      - 'apps/api/desk_api/research.py'
       - 'apps/admin/**'
       - 'apps/web/management/**'
       - 'apps/web/vite.admin.config.ts'
@@ -71,6 +74,7 @@ jobs:
       backend: ${{ steps.plan.outputs.check_backend }}
       frontend: ${{ steps.plan.outputs.check_frontend }}
       workflow: ${{ steps.plan.outputs.check_workflow }}
+      desk_contract: ${{ steps.filter.outputs.desk_contract }}
       forum_shell: ${{ steps.plan.outputs.forum_shell }}
       web: ${{ steps.plan.outputs.frontend }}
       compose: ${{ steps.plan.outputs.compose }}
@@ -253,13 +257,20 @@ jobs:
       - name: Install backend dependencies
         run: uv sync --frozen
       - name: Ruff
-        run: uv run ruff check app catalog_api tests
+        run: uv run ruff check app catalog_api desk_api tests
       - name: Alembic upgrade on MySQL
         env:
           DATABASE_URL: mysql+asyncmy://root:root@127.0.0.1:3306/parallellines_ci?charset=utf8mb4
           ENVIRONMENT: test
           JWT_SECRET_KEY: ci-test-secret-change-me-123456
-        run: uv run alembic upgrade head
+          DESK_CI_MYSQL: ${{ job.services.mysql.id }}
+          DESK_CONTRACT: ${{ needs.changes.outputs.desk_contract }}
+        run: |
+          set -eu
+          uv run alembic upgrade head
+          if [ "$DESK_CONTRACT" = true ]; then
+            uv run python -I -B ../../deploy/desk-api/ci_access.py
+          fi
       - name: Pytest
         env:
           DATABASE_URL: mysql+asyncmy://root:root@127.0.0.1:3306/parallellines_ci?charset=utf8mb4

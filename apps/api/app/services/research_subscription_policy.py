@@ -12,9 +12,28 @@ from app.schemas.workspace_research import (
     ResearchStatus,
     SourceIssue,
 )
-from app.services.research_release_source import ResearchRelease, UnreadRelease
 
 Finding = Literal["source_unread", "baseline", "unchanged", "already_seen", "changed"]
+
+
+CHECK_WINDOW = timedelta(hours=1)
+
+
+@dataclass(frozen=True, slots=True)
+class ResearchRelease:
+    """只保留上游发布编号、可对照的标签、公开时间及规范出处。"""
+
+    release_id: int
+    tag: str
+    published_at: datetime
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
+class UnreadRelease:
+    """本次未读到可验证发布的原因，不代表仓库没有更新。"""
+
+    reason: SourceIssue
 
 
 def transition_research_status(
