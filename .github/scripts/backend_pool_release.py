@@ -11,7 +11,10 @@ from deploy_artifacts import (
     RELEASE_PATHS, content_digest, read_release_state, record_release, revision,
     running_release_containers,
 )
-from release_preflight import ROOT, check_backend, compose_args, migration_chain, migration_status, run
+from release_preflight import (
+    BRIDGE_LABEL, BRIDGE_VERSION, ROOT, candidate_image, catalog_mode, check_backend,
+    compose_args, migration_chain, migration_status, run,
+)
 from static_slots import origin
 
 ROLE_FILES = {
@@ -136,6 +139,11 @@ def recover(target: str) -> None:
     new = image_id("parallellines-backend:" + target, target)
     if (old, new) != (saved["old_image"], saved["new_image"]):
         raise ValueError("backend_pool_image_drift")
+    # 连接池恢复不能绕过已接管的目录服务。必须在移动任何镜像标签前证实旧版会转交。
+    if catalog_mode() == "socket":
+        labels = candidate_image(previous)["Config"].get("Labels") or {}
+        if labels.get(BRIDGE_LABEL) != BRIDGE_VERSION:
+            raise ValueError("backend_pool_requires_catalog_bridge")
     compose = compose_args()
     # 对停止中的容器也校验来源；不能覆盖另一位操作人已交接的服务。
     for name in SERVICES:

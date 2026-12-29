@@ -1,0 +1,12 @@
+# 主站继续签发临时授权；独立目录的连接文件和进程挂载不得暴露给原 worker。
+services:
+  api:
+    environment:
+      CATALOG_TRANSPORT: socket
+      CATALOG_R2_SCOPED: "true"
+    volumes:
+      - type: bind
+        source: /opt/parallellines/.deployment/catalog-api/run
+        target: /run/parallellines-catalog
+        read_only: true
+        bind: {create_host_path: false}

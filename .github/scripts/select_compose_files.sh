@@ -396,6 +396,34 @@ select_parallellines_compose_files() {
             return 1
         fi
     fi
+
+    # 目录配置由 root 独占，不能因部署用户看不到 active 退回本地写入；追加顺序与首切一致。
+    if test -L .deployment || { test -d .deployment && ! test -x .deployment; }; then
+        echo "[deploy] invalid or inaccessible release registrations" >&2
+        return 1
+    fi
+    if test -e .deployment/catalog-api || test -L .deployment/catalog-api ||
+       test -e .deployment/catalog-handoff.json || test -L .deployment/catalog-handoff.json ||
+       test -e .deployment/catalog-handoff-enabled || test -L .deployment/catalog-handoff-enabled ||
+       test -e .deployment/catalog-api-upgrade-pending.json || test -L .deployment/catalog-api-upgrade-pending.json ||
+       test -e .deployment/catalog-handoff-pending.json || test -L .deployment/catalog-handoff-pending.json; then
+        if test "$(id -u)" = 0; then
+            # 只有主机恢复操作器可以在未决窗口重建原始选择链。
+            catalog_check=catalog-mode
+            if test "${DEPLOY_JOB:-}" = catalog-handoff-base; then catalog_check=catalog-base; fi
+            catalog_mode=$(python3 -I -B .github/scripts/release_preflight.py "$catalog_check") || return 1
+        else
+            catalog_mode=$(sudo -n python3 -I -B .github/scripts/release_preflight.py catalog-mode) || return 1
+        fi
+        case "$catalog_mode" in
+            socket)
+                test -s deploy/catalog-api/platform.yml && test ! -L deploy/catalog-api/platform.yml || return 1
+                COMPOSE_FILES="$COMPOSE_FILES -f deploy/catalog-api/platform.yml"
+                ;;
+            embedded) ;;
+            *) return 1 ;;
+        esac
+    fi
 }
 
 select_parallellines_compose_files

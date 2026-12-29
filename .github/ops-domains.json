@@ -12,6 +12,7 @@
         "catalog-account.yml",
         "catalog-volume.yml",
         "catalog-stage.yml",
+        "catalog-handoff.yml",
         "catalog-cover-check.yml",
         "forum-site.yml",
         "dongjing.yml",

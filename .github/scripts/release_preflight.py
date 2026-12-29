@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import runpy
 import shlex
+import stat
 import subprocess
 import sys
 import time
@@ -99,6 +100,112 @@ API_COMMAND = ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 WORKER_COMMAND = ["python", "-m", "app.workers.background_jobs"]
 ROLE_POOLS = {"api": (5, 10), "worker": (1, 0)}
 REVISION_LABEL = "org.opencontainers.image.revision"
+BRIDGE_LABEL = "io.parallellines.catalog-bridge"
+BRIDGE_VERSION = "r2-v1"
+CATALOG_OVERLAY = "deploy/catalog-api/platform.yml"
+CATALOG_TARGET = "/run/parallellines-catalog"
+CATALOG_ENV = {"CATALOG_TRANSPORT": "socket", "CATALOG_R2_SCOPED": "true"}
+
+
+def catalog_file(path, mode, *, marker=False):
+    """只接受 root 管理的单链接文件；权限错误或断链不是未登记。"""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_gid
+            or stat.S_IMODE(info.st_mode) != mode or info.st_nlink != 1 or not info.st_size
+            or (marker and (info.st_size != 3 or path.read_bytes() != b"v1\n"))):
+        raise ValueError("invalid_catalog_registration")
+    return True
+
+
+def catalog_mode(*, recovery=False):
+    """普通发版只能接续完整交接；恢复操作器在未决窗口单独取得切换前的基础链。"""
+    directory = ROOT / ".deployment"
+    if os.geteuid() != 0 or directory.resolve(strict=True) != directory:
+        raise ValueError("invalid_catalog_parent")
+    # 组合版升级和目录切流绝不同时在途；普通发布不能绕过任一操作的恢复记录。
+    switching = catalog_file(directory / "catalog-handoff-pending.json", 0o600)
+    upgrading = catalog_file(directory / "catalog-api-upgrade-pending.json", 0o600)
+    if switching and upgrading:
+        raise ValueError("conflicting_catalog_operations")
+    if switching or upgrading:
+        if recovery:
+            return "embedded"
+        raise ValueError("catalog_handoff_pending")
+    enabled = catalog_file(directory / "catalog-handoff-enabled", 0o644, marker=True)
+    recorded = catalog_file(directory / "catalog-handoff.json", 0o600)
+    run_dir = directory / "catalog-api/run"
+    for folder, uid in ((run_dir.parent, 0), (run_dir, 10001)):
+        try:
+            info = folder.lstat()
+        except FileNotFoundError:
+            if not enabled and not recorded:
+                return "embedded"
+            raise ValueError("catalog_handoff_directory_missing") from None
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or info.st_gid != uid
+                or stat.S_IMODE(info.st_mode) != 0o700):
+            raise ValueError("invalid_catalog_handoff_directory")
+    active = catalog_file(run_dir / "active", 0o600, marker=True)
+    if enabled != recorded or enabled != active:
+        raise ValueError("catalog_handoff_registration_drift")
+    if not enabled:
+        return "embedded"
+    sock = (run_dir / "api.sock").lstat()
+    if not stat.S_ISSOCK(sock.st_mode) or sock.st_uid != 10001 or sock.st_nlink != 1:
+        raise ValueError("invalid_catalog_socket")
+    return "socket"
+
+
+def check_catalog_role(role, env, mounts, *, enabled):
+    """按真实角色约束两个开关与唯一只读套接字挂载，拒绝父目录、子路径或别名泄漏。"""
+    if "CATALOG_DATABASE_URL" in env:
+        raise ValueError("platform_received_catalog_database")
+    bridge = enabled and role == "api"
+    if bridge:
+        if any(env.get(key) != val for key, val in CATALOG_ENV.items()):
+            raise ValueError("catalog_bridge_settings_missing")
+    elif role == "worker" and any(key in env for key in CATALOG_ENV):
+        raise ValueError("worker_received_catalog_settings")
+    elif env.get("CATALOG_TRANSPORT", "embedded") != "embedded" or env.get("CATALOG_R2_SCOPED", "false") != "false":
+        raise ValueError("unexpected_catalog_bridge_settings")
+    source = ROOT / ".deployment/catalog-api/run"
+    target = Path(CATALOG_TARGET)
+    count = 0
+    for item in mounts:
+        src, dst = Path(item.get("source") or ""), Path(item["target"])
+        # 不允许挂整个私有根、run 别名或用另一个卷覆盖 /run 下的固定入口。
+        if not (src in source.parents or source.parent in src.parents or dst == target
+                or target in dst.parents or dst in target.parents):
+            continue
+        if (not bridge or src != source or dst != target or item["type"] != "bind"
+                or item.get("read_only") is not True):
+            raise ValueError("unexpected_catalog_mount")
+        count += 1
+    if count != int(bridge):
+        raise ValueError("catalog_mount_count")
+
+
+def check_catalog_recipe(services, *, enabled, image=None):
+    """检查展开后的目标配方；只有实际接管目录时才要求新版桥接镜像。"""
+    defaults = runtime_env(image["Config"]["Env"]) if image else {}
+    if enabled and image and (image["Config"].get("Labels") or {}).get(BRIDGE_LABEL) != BRIDGE_VERSION:
+        raise ValueError("candidate_missing_catalog_bridge")
+    for role in ROLE_POOLS:
+        service = services[role]
+        check_catalog_role(role, merged_env(service, defaults), service.get("volumes", []), enabled=enabled)
+
+
+def check_catalog_runtime(role, row, *, enabled):
+    """同样检查 inspect 的最终容器身份、环境与实际挂载，不以 Compose 文本替代实况。"""
+    config = row["Config"]
+    if enabled and role == "api" and (config.get("Labels") or {}).get(BRIDGE_LABEL) != BRIDGE_VERSION:
+        raise ValueError("running_api_missing_catalog_bridge")
+    mounts = ({"source": m.get("Source"), "target": m["Destination"],
+               "type": m["Type"], "read_only": m.get("RW") is False}
+              for m in row.get("Mounts", []))
+    check_catalog_role(role, runtime_env(config["Env"]), mounts, enabled=enabled)
 
 
 def service_command(role, command):
@@ -228,10 +335,13 @@ def guard_switch(live, services, target):
     """锁内复核候选和旧进程。首次人工开站允许尚无旧容器，但不能绕过候选的配方限制。"""
     image = candidate_image(target)
     check_recipe(services, runtime_env(image["Config"]["Env"]))
+    enabled = services["api"]["environment"].get("CATALOG_TRANSPORT") == "socket"
+    check_catalog_recipe(services, enabled=enabled, image=image)
     for role in ROLE_POOLS:
         if role in live:
             row, = json.loads(run("docker", "inspect", live[role]))
             check_running_role(role, live[role], row)
+            check_catalog_runtime(role, row, enabled=enabled)
 
 
 # 仅在新镜像中导入实际会话工厂；不启动服务、不取连接、不读取数据库容量。
@@ -286,7 +396,13 @@ def compose_args():
     raw = run("sh", "-ec",
               'COMPOSE="docker compose"; . .github/scripts/select_compose_files.sh; '
               'printf "%s" "$COMPOSE_FILES"', seconds=45)
-    return ["docker", "compose", *raw.split()]
+    files = raw.split()
+    # probe 可通过 stdin 运行于旧工作树。旧选择器若遗漏已启用挂载，必须在重建前停止。
+    if (ROOT / ".deployment").exists():
+        enabled = catalog_mode(recovery=os.environ.get("DEPLOY_JOB") == "catalog-handoff-base") == "socket"
+        if files.count(CATALOG_OVERLAY) != int(enabled):
+            raise ValueError("catalog_overlay_selection_mismatch")
+    return ["docker", "compose", *files]
 
 
 def check_backend(live, compose, policy=None, *, target=None):
@@ -297,12 +413,17 @@ def check_backend(live, compose, policy=None, *, target=None):
     check_recipe(services)
     # 旧版预检和回退不要求镜像已有新工厂；仅对明确指定的新版交付核验其标签和实际池。
     candidate = candidate_image(target) if target is not None else None
+    enabled = CATALOG_OVERLAY in compose
+    check_catalog_recipe(services, enabled=enabled, image=candidate)
     actual, defaults, issues = {}, {}, []
     for name in ("api", "worker"):
         # 只在进程内取参与比对的字段。不要将 inspect、配置值或差异内容写入输出。
         row = json.loads(run("docker", "inspect", live[name]))[0]
         image = json.loads(run("docker", "image", "inspect", row["Image"]))[0]
         check_running_role(name, live[name], row)
+        check_catalog_runtime(name, row, enabled=enabled)
+        if enabled and name == "api" and (image["Config"].get("Labels") or {}).get(BRIDGE_LABEL) != BRIDGE_VERSION:
+            raise ValueError("running_image_missing_catalog_bridge")
         if candidate:
             if (image["Id"] != candidate["Id"] or row["Config"]["Labels"].get(REVISION_LABEL) != target
                     or image["Config"]["Labels"].get(REVISION_LABEL) != target):
@@ -449,11 +570,14 @@ def compare_scope(target, before, state):
 def main():
     """本地预检、Deploy 读检和锁内复核共用一个入口，任何失败均不写生产记录。"""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["pack", "probe", "push", "guard", "verify"])
+    parser.add_argument("mode", choices=["pack", "probe", "push", "guard", "verify",
+                                         "catalog-mode", "catalog-base"])
     parser.add_argument("--target")
     parser.add_argument("--before")
     args = parser.parse_args()
-    if args.mode == "pack":
+    if args.mode in ("catalog-mode", "catalog-base"):
+        print(catalog_mode(recovery=args.mode == "catalog-base"))
+    elif args.mode == "pack":
         pack(args.target, None)
     elif args.mode == "probe":
         print(json.dumps(inspect_live(globals().get("PREFLIGHT_INPUT"))))
@@ -476,7 +600,10 @@ def main():
         # 锁内使用已检出的真实配置链，手动恢复也不能把专用凭据交给 worker。
         from deploy_artifacts import running_release_containers
         if args.mode == "guard":
-            services = json.loads(run(*compose_args(), "config", "--format", "json"))["services"]
+            compose = compose_args()
+            services = json.loads(run(*compose, "config", "--format", "json"))["services"]
+            if (services["api"]["environment"].get("CATALOG_TRANSPORT") == "socket") != (CATALOG_OVERLAY in compose):
+                raise ValueError("catalog_transport_mismatch")
             if any(services["worker"]["environment"].get(key) is not None for key in PRIVATE):
                 raise ValueError("worker_would_inherit_api_settings")
             # 主流程已在锁内把 HEAD 对齐到候选；兼容已有不带 --target 的调用。

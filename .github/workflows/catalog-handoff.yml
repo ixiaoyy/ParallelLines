@@ -1,0 +1,140 @@
+name: Catalog traffic handoff
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [verify, reserve, upgrade, verify-api, recover-api, rollback-api, activate, recover, rollback, resume]
+        description: reserve 备份、upgrade 主 API 单独升级；只有 activate 才接管目录流量
+        required: true
+      platform:
+        type: string
+        description: 本轮主站桥接提交全号
+        required: true
+      catalog:
+        type: string
+        description: 私有目录提交全号；reserve 从同一提交单独构建主站备用镜像
+        required: true
+      previous:
+        type: string
+        description: 升级操作填升级前主 API 提交；接管操作填支持私有写入的主 API 提交
+        required: true
+      covers_confirmed:
+        type: boolean
+        description: 已实测私有卷写入、主站读取、匿名隔离、任务清理，确认回退版私有写入及开放窗口
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  handoff:
+    if: >-
+      github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      ACTION: ${{ inputs.operation }}
+      PLATFORM: ${{ inputs.platform }}
+      CATALOG: ${{ inputs.catalog }}
+      PREVIOUS: ${{ inputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Bind the handoff to these exact revisions
+        id: plan
+        run: |
+          set -euo pipefail
+          for revision in "$PLATFORM" "$CATALOG" "$PREVIOUS"; do
+            [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          done
+          build=none
+          case "$ACTION" in
+            reserve|upgrade|activate)
+              test "$PLATFORM" = "$GITHUB_SHA"
+              test "${{ inputs.covers_confirmed }}" = true
+              if [ "$ACTION" = reserve ]; then
+                build=$CATALOG
+              elif [ "$ACTION" = upgrade ] || [ "$PLATFORM" != "$PREVIOUS" ]; then
+                build=$PLATFORM
+              fi ;;
+            verify-api|recover-api|rollback-api|verify|rollback|recover|resume) ;;
+            *) exit 1 ;;
+          esac
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+      # 备用版使用独立提交和提交标签。只构建相同的受控主站源码，不能借备用版本执行其他配方。
+      - uses: actions/checkout@v4
+        if: inputs.operation == 'reserve'
+        with:
+          ref: ${{ inputs.catalog }}
+          path: reserve-source
+          persist-credentials: false
+          sparse-checkout: apps/api
+      - name: Verify the fallback API source
+        if: inputs.operation == 'reserve'
+        run: |
+          set -euo pipefail
+          test "$PLATFORM" != "$CATALOG"
+          test "$(git -C reserve-source rev-parse HEAD)" = "$CATALOG"
+          test "$(git rev-parse HEAD:apps/api)" = "$(git -C reserve-source rev-parse HEAD:apps/api)"
+      - uses: docker/setup-buildx-action@v3
+        if: steps.plan.outputs.build != 'none'
+      - name: Build one isolated API image without replacing the worker
+        if: steps.plan.outputs.build != 'none'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.operation == 'reserve' && './reserve-source/apps/api' || './apps/api' }}
+          platforms: linux/amd64
+          provenance: false
+          load: true
+          labels: |
+            org.opencontainers.image.revision=${{ steps.plan.outputs.build }}
+            io.parallellines.catalog-bridge=r2-v1
+          tags: parallellines-backend:${{ steps.plan.outputs.build }}
+          cache-from: type=gha,scope=main-backend
+          cache-to: type=gha,scope=main-backend,mode=max
+      - name: Run the explicit operation under the shared production lock
+        env:
+          BUILD: ${{ steps.plan.outputs.build }}
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -f -- "$work/key" "$work/hosts" "$work/image.gz"; rmdir "$work"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key"
+          unset DEPLOY_SSH_KEY
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$work/hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$work/hosts" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          remote=(ssh -T -p "$port" -i "$work/key" -o BatchMode=yes -o IdentitiesOnly=yes
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519
+            -o UserKnownHostsFile="$work/hosts" "$DEPLOY_USER@$DEPLOY_HOST")
+          digest=none
+          case "$ACTION" in
+            reserve|upgrade|activate)
+              test "$(timeout 25 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$PLATFORM" ;;
+          esac
+          if [ "$BUILD" != none ]; then
+            docker save "parallellines-backend:$BUILD" | gzip -1 > "$work/image.gz"
+            digest=$(sha256sum "$work/image.gz" | cut -d' ' -f1)
+          fi
+          # 通过同一会话交接；只引用已检出的受信脚本，审批字段经校验后从标准输入传递。
+          receiver=$(python3 -I -B -c 'import pathlib,shlex; print(shlex.join([
+            "sh", "-ec", pathlib.Path("deploy/catalog-api/handoff_transfer.sh").read_text()
+          ]))')
+          {
+            printf '%s %s %s %s %s\n' "$ACTION" "$PLATFORM" "$CATALOG" "$PREVIOUS" "$digest"
+            if [ "$BUILD" != none ]; then cat "$work/image.gz"; fi
+          } | timeout 3200 "${remote[@]}" "$receiver"

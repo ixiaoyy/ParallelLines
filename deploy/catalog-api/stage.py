@@ -74,7 +74,8 @@ def guard():
                 and stat.S_IMODE(info.st_mode) == 0o700, "directory")
     require(not os.path.lexists(ROOT / "run/active"), "live_traffic")
     # 交接中断时即便尚未写 active，也不能抢占主站正在核实的原实例。
-    for marker in ("catalog-handoff-enabled", "catalog-handoff.json", "catalog-handoff-pending.json"):
+    for marker in ("catalog-handoff-enabled", "catalog-handoff.json", "catalog-handoff-pending.json",
+                   "catalog-api-upgrade-pending.json"):
         require(not os.path.lexists(ROOT.parent / marker), "platform_handoff")
     fields = private(ROOT / "runtime.env", 65536).splitlines()
     require(len(fields) == 1 and fields[0].startswith(b"CATALOG_DATABASE_URL="), "runtime")

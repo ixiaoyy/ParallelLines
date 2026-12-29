@@ -158,6 +158,10 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$FULL_SCOPE" = false ]; then
             # 仅候选和自身的运维接线时不申请主站生产会话。混合更新保留原完整补发规则。
             catalog_only=$(python3 -I -B deploy/catalog-api/scope.py "$BEFORE_SHA" "$GITHUB_SHA")
+            if [ "$catalog_only" = handoff ]; then
+              # 仅发布控制脚本，普通 Web 修复制品不能触发一次主站补发。手动入口另核主机差异。
+              catalog_only=true
+            fi
             if [ "$catalog_only" = true ]; then
               export REPAIR_ARTIFACTS=false
             fi

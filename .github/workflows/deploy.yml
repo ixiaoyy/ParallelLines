@@ -289,7 +289,9 @@ jobs:
           platforms: linux/amd64
           load: true
           provenance: false
-          labels: org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
+          labels: |
+            org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
+            io.parallellines.catalog-bridge=r2-v1
           tags: parallellines-backend:${{ env.DEPLOY_SHA }}
           cache-from: type=gha,scope=main-backend
           cache-to: type=gha,mode=max,scope=main-backend
