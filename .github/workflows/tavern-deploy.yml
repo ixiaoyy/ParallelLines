@@ -144,6 +144,7 @@ jobs:
           ref: ${{ steps.lock.outputs.upstream_revision }}
           path: upstream-element
           persist-credentials: false
+          fetch-depth: 1
 
       - name: Setup pnpm
         if: matrix.element
@@ -161,6 +162,15 @@ jobs:
           cache: pnpm
           cache-dependency-path: upstream-element/pnpm-lock.yaml
 
+      - name: Cache Element Nx and Webpack build caches
+        if: matrix.element
+        uses: actions/cache@v4
+        with:
+          path: |
+            upstream-element/.nx/cache
+            upstream-element/.tavern-webpack-cache
+          key: tavern-element-build-v1-${{ steps.lock.outputs.upstream_revision }}-${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
+
       - name: Install upstream Element dependencies
         if: matrix.element
         working-directory: upstream-element
@@ -173,13 +183,35 @@ jobs:
           # 正式包在主站构建，不能只给娱乐仓库的手动候选传统计开关。
           VITE_UMAMI_ANALYTICS_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED || 'false' }}
         run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          cfg_path = Path("upstream-element/apps/web/webpack.config.ts")
+          text = cfg_path.read_text(encoding="utf-8")
+          # 发布包丢弃 *.map，跳过生产 source-map 生成并启用持久化文件缓存以压进 2 分钟上线红线。
+          old_devtool = '        development["devtool"] = "source-map";'
+          new_devtool = '        development["devtool"] = false;'
+          assert text.count(old_devtool) == 1, "unexpected webpack devtool block"
+          text = text.replace(old_devtool, new_devtool, 1)
+          old_return = '    return {\n        ...development,\n'
+          new_return = (
+              '    return {\n'
+              '        ...development,\n'
+              '        cache: {\n'
+              '            type: "filesystem",\n'
+              '            cacheDirectory: path.resolve(__dirname, "../../.tavern-webpack-cache"),\n'
+              '        },\n'
+          )
+          assert text.count(old_return) == 1, "unexpected webpack return block"
+          text = text.replace(old_return, new_return, 1)
+          cfg_path.write_text(text, encoding="utf-8")
+          PY
           bash entertainment/element-web-overlay/build.sh upstream-element
           args=(.)
           if [[ -n "$SOURCE_RUN" ]]; then
             # 自动发布只传本批次前端和版本化角色图，不覆盖独立配置。
             args=(index.html bundles media/tavern-characters)
           fi
-          tar -C upstream-element/apps/web/webapp --exclude='*.map' -czf "$RUNNER_TEMP/tavern-element-web.tar.gz" "${args[@]}"
+          GZIP=-1 tar -C upstream-element/apps/web/webapp --exclude='*.map' -czf "$RUNNER_TEMP/tavern-element-web.tar.gz" "${args[@]}"
 
       - name: Transfer and atomically deploy to production
         env:
