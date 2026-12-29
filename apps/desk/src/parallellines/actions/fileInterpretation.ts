@@ -32,7 +32,7 @@ function fileCatalog(context: FileContext) {
   if (imageInputs.some(type=>types.has(type))) {
     const phrase='一组静态 JPEG、PNG、WebP 原图或上一步图片组，输出同序图片组。request 逐字引用用户本轮完整动作短语（含单位及限制），不换算、不编造数值。最后交付单图或多图 ZIP，也可继续加工或合订 PDF。'
     catalog.set('resize',phrase+' 支持指定宽、高、长边、等比放入宽高框、百分比。只有用户明确要求拉伸才精确拉伸。')
-    catalog.set('compress',phrase+' 必须有单张大小目标，允许指定长边上限和 JPEG、PNG、WebP 格式；不等于整包或 PDF 的大小。')
+    catalog.set('compress',phrase+' 可指定单张容量上限、JPEG/PNG/WebP 输出格式、长边上限和 10–100 的编码质量；不把质量百分比解释为尺寸比例。转换 JPEG 的透明度确认只能由本人回答。不等于整包或 PDF 的大小。')
   }
   if (['png','jpg','jpeg','webp','docx','txt'].some(type => types.has(type))) {
     catalog.set('pdf', '图片组、PNG/JPG/JPEG/WebP、TXT、DOCX 可夹已有 PDF，按 from 顺序输出 PDF；至少一个非 PDF。TXT、DOCX 仅排版正文，转换的正文无文字层。')

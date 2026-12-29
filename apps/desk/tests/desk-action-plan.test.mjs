@@ -361,3 +361,16 @@ test('旧图片预填保留原单位、边长、格式和不放大约定',()=>{
   assert.equal(params.get('width'),'640')
   assert.equal(params.get('up'),'0')
 })
+
+test('只改图片输出格式或质量也先收图，模型不能替用户确认 JPEG 或扩写参数',()=>{
+  for(const input of ['把 PNG 转成 JPEG','照片转成 WebP，质量 80%','把图片质量调到 60%'])assert.equal(expectsFiles(input),'images')
+  assert.equal(expectsFiles('为什么要把 PNG 转成 JPEG'),undefined)
+  assert.equal(expectsFiles('把第二张照片排在前面，两张都转成 JPEG，质量 70%，长边不超过600像素'),'images')
+  assert.equal(expectsFiles('把商品图片抠图，然后长边不超过640像素'),undefined)
+  const context={formats:['png'],last:null,messages:['用户：把图片转成 JPEG，质量 80%']}
+  const step={op:'compress',from:['f1'],request:'转成 JPEG，质量 80%'}
+  const run=change=>fileDecision(JSON.stringify({steps:[{...step,...change}]}),context)
+  assert.deepEqual(run({}),{steps:[step]})
+  assert.throws(()=>run({consent:true}))
+  assert.throws(()=>run({request:'转成 JPEG，质量 20%'}))
+})

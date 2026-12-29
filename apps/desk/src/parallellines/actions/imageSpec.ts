@@ -115,13 +115,37 @@ export function parseResizeSpec(input: string) {
 export type ImageStep = ({op:'resize'} | {op:'compress'}) & {from:string[];request:string}
 export const imageInputs = ['png','jpg','jpeg','webp']
 
+const qualityWord = /(?:编码|压缩|输出)?质量(?:设为|设成|调到|调整为|改到|改为|改成|为|[:：])?\s*(\d{1,3})\s*%?(?![\d.])/i
+const formatWord = /(?:转成|转为|转换成|转换为|转|改成|改为|输出为?|另存为)\s*(webp|jpe?g|png)(?![a-z])/i
+const edgeWord = /长边(?:不超过|最多|至|为|限制为)?\s*(\d{1,5})\s*(?:px|像素)/
+
+/** 格式和质量可独立于容量指定。用户没要求压缩时，不套用 1920 像素和 1 MiB 的旧页面默认值。 */
+function encoding(text:string) {
+  const q=qualityWord.exec(text)
+  const quality=q ? Number(q[1]) : undefined
+  if (quality!==undefined && (quality<10 || quality>100)) return
+  const without=text.replace(qualityWord,'')
+  const compression=parseCompressionSpec(without.replace(/转为(?=\s*(?:jpe?g|png|webp))/i,'转成'))
+  if (compression?.kind==='ready') return {op:'compress' as const,...compression,quality}
+  const formatName=formatWord.exec(without)?.[1]?.toLowerCase()
+  if (!formatName && !q) return
+  const edge=Number(edgeWord.exec(without)?.[1] ?? 16384)
+  if (!edge || edge>16384) return
+  const rest=without.replace(formatWord,'').replace(edgeWord,'')
+    .replace(/请|帮我|把|将|这张|这些|这批|全部|所有|每张|批量|照片|图片|图像|都|格式|保持原尺寸|保留原尺寸|不改尺寸|并且|并|和|的|[,，。!！;；\s]/g,'')
+  if (rest) return
+  const format:Format=formatName==='png'||formatName==='webp' ? formatName : formatName ? 'jpeg':'keep'
+  return {op:'compress' as const,kind:'ready' as const,format,quality,edge,bytes:undefined}
+}
+
 /** 单步只处理一种明确动作，尺寸/字节单位仍由原解析器核定；附件已知时可以省略图片二字。 */
 export function imageSpec(input:string) {
   const request = input.trim().replace(/^先/,'').replace(/这(?:两|[一二三四五六七八九十\d]+)张(?=图片|照片|图像)/g,'这些')
   const text = /图片|照片|图像|压图/.test(request) ? request : '图片'+request
-  const compression = parseCompressionSpec(text)
+  const output=encoding(text.normalize('NFKC').replace(/(?:png|jpe?g|webp)(?:图片|照片|图像)?\s*(?=转)/i,''))
+  if (output) return output
+  if (/质量/.test(text)) return
   const resize = parseResizeSpec(text)
-  if (compression?.kind==='ready') return {op:'compress' as const,...compression}
   if (resize?.kind==='ready') return {op:'resize' as const,...resize}
 }
 
@@ -134,7 +158,7 @@ export function imageStep(raw:Record<string,unknown>,from:string[],inputs:string
   if (messages) {
     const current=messages.filter(value=>!value.startsWith('助手：')).at(-1)?.replace(/^用户：/,'') ?? ''
     const start=current.indexOf(request)
-    if (start<0 || /总大小|合计|总共|总计|总量|整包|不要压|不用压|不可压|不压缩|禁止压|不调整|不要缩|不要改|[?？]/.test(current)) return
+    if (start<0 || /总大小|合计|总共|总计|总量|整包|不要压|不用压|不可压|不压缩|禁止压|不调整|不要缩|不要改|不要转|别转|不要换|不转换|[?？]/.test(current)) return
     if (start>0 && /[\d.]/.test(current[start-1]) && /^[\d.]/.test(request)) return
     if (/\d$/.test(request) && /^[\d.]/.test(current.slice(start+request.length))) return
   }

@@ -22,8 +22,13 @@ export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheet
   if (/(?:转换?|生成|合成|合并|拼成|导出|另存)(?:成|为)?(?:一份|一个|1份|1个)?pdf/.test(text) ||
     /^convert(?:the|these|this)?(?:images?|files?|documents?)?topdf[.!]*$/.test(text)) return 'pdf'
   // 先说目标和已经附图走相同文件对话，保留原工具的纯搜索、参数澄清和非图片问答。
-  if (/图片|照片|图像|压图/.test(text) &&
-      (imageSpec(value) || /(?:然后|接着|再)/.test(text) && /长边|缩放|压缩|压到|调整尺寸/.test(text))) return 'images'
+  const picture=/图片|照片|图像|压图|(?:png|jpe?g|webp)转/.test(text)
+  // 调序和多条件不必带「然后」。不让旧尺寸提示截掉需要整体规划的请求。
+  const compound=/(?:然后|接着|再|排在|调换|放在|顺序|第.{1,3}张|[,;])/.test(text) &&
+    /长边|缩放|压缩|压到|调整尺寸|(?:转|转成|转为|转换为|转换成|输出为)(?:jpe?g|webp|png)/.test(text) &&
+    !/裁剪|补边|抠图|去背景|商品图|[?？]/.test(text)
+  if (picture && (imageSpec(value) || compound)) return 'images'
+  if (/^(?:请|帮我)?(?:转成|转为|转换为|转换成)(?:webp|png|jpe?g)(?:[,。!]|$)/.test(text) && imageSpec(value)) return 'images'
   // 系统导出件先收材料，不能把转换要求转给普通问答生成脚本。
   if (!/脚本|命令|代码|[?？]/.test(text)) {
     if (/json/.test(text) && /excel|xlsx|表格|提取|抽取|整理成表/.test(text)) return 'sheets'
