@@ -32,9 +32,10 @@ FEATURES = {"mini_share_enabled": True, "research_enabled": True}
 
 
 def runner():
-    """限定 GitHub 托管的后端 PR 作业，不能改用开发库、生产连接或外部容器。"""
+    """限定 GitHub 托管的手动后端测试作业，不能改用开发库、生产连接或外部容器。"""
     cid = os.environ.get("DESK_CI_MYSQL", "")
-    sql.require(os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+    sql.require(os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+                and os.environ.get("DEVELOPMENT_SUITE") == "backend"
                 and os.environ.get("GITHUB_JOB") == "backend"
                 and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
                 and os.environ.get("ENVIRONMENT") == "test"

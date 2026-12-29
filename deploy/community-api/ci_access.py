@@ -1,4 +1,4 @@
-"""仅在 GitHub 托管的圈子 PR 作业里运行。只创建本轮的临时网络、测试库和候选。"""
+"""仅在 GitHub 托管的圈子手动测试作业里运行。只创建本轮的临时网络、测试库和候选。"""
 
 import asyncio
 import ipaddress
@@ -36,12 +36,13 @@ def runner() -> str:
     sha = os.environ.get("GITHUB_SHA", "")
     if not (
         os.environ.get("GITHUB_REPOSITORY") == "ixiaoyy/ParallelLines"
-        and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+        and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        and os.environ.get("DEVELOPMENT_SUITE") == "community"
         and os.environ.get("GITHUB_JOB") == "candidate"
         and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
         and re.fullmatch(r"[a-f0-9]{40}", sha)
     ):
-        raise RuntimeError("not_community_pr")
+        raise RuntimeError("not_community_test")
     return sha
 
 

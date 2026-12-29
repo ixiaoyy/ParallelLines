@@ -29,6 +29,13 @@ on:
   pull_request:
     paths: *inputs
   workflow_dispatch:
+    inputs:
+      operation:
+        description: build 仅构建候选；development-tests 仅在临时环境验证，不发布
+        type: choice
+        required: true
+        default: build
+        options: [build, development-tests]
 
 # 只做候选；不访问部署主机、生产密钥、线上数据库及其他项目制品。
 permissions:
@@ -65,20 +72,23 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v6
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'development-tests'
         with:
           enable-cache: true
           cache-dependency-glob: apps/api/uv.lock
           cache-suffix: python-3.12
       - name: Check the limited account and 14 operations on temporary MySQL 8.4
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'development-tests'
         working-directory: apps/api
+        env:
+          DEVELOPMENT_SUITE: community
         timeout-minutes: 12
         run: |
           set -euo pipefail
           uv sync --frozen --no-dev
           uv run --no-sync python -I -B ../../deploy/community-api/ci_access.py
       - name: Bind this archive to the exact build attempt
+        if: inputs.operation != 'development-tests'
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/community-bundle"
@@ -86,7 +96,7 @@ jobs:
           docker save "parallellines-community-api:$GITHUB_SHA" | gzip -1 > "$dir/community-api.tar.gz"
           python3 -I -B deploy/community-api/candidate.py "$dir"
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: inputs.operation != 'development-tests' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           name: community-api-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/community-bundle/

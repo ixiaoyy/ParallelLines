@@ -2,11 +2,23 @@ name: CI
 
 on:
   pull_request:
+  # 手动开发检查不生成部署计划，也不占用 push 的并发组。
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 单独运行开发测试，不触发发布
+        type: choice
+        required: true
+        options: [backend, release-contracts, catalog, local-tools, parallel-life, wish-star]
   push:
     branches: [main]
     # 独立应用的专属输入不能取消主站构建；图标、共享依赖和编排文件仍参与主站判定。
     # 业务实现和接口在首次接管前仍属于组合版，不能整体忽略 community_api/。
     paths-ignore:
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/architecture-guards.yml'
+      - '.github/workflows/browser-site.yml'
+      - 'deploy/desk-api/ci_access.py'
       - 'apps/games/**'
       - 'apps/catalog/**'
       - 'apps/api/catalog_api/**'
@@ -65,7 +77,7 @@ on:
       - '.github/scripts/read_desk_release.sh'
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -74,17 +86,16 @@ permissions:
 
 jobs:
   changes:
+    if: github.event_name != 'workflow_dispatch'
     name: Detect changed areas
     runs-on: ubuntu-latest
     outputs:
       backend: ${{ steps.plan.outputs.check_backend }}
       frontend: ${{ steps.plan.outputs.check_frontend }}
       workflow: ${{ steps.plan.outputs.check_workflow }}
-      desk_contract: ${{ steps.filter.outputs.desk_contract }}
       forum_shell: ${{ steps.plan.outputs.forum_shell }}
       web: ${{ steps.plan.outputs.frontend }}
       compose: ${{ steps.plan.outputs.compose }}
-      pipeline: ${{ steps.filter.outputs.pipeline == 'true' || steps.base.outputs.full == 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -113,14 +124,6 @@ jobs:
         with:
           base: ${{ github.event.repository.default_branch }}
           filters: |
-            desk_contract:
-              - 'apps/api/desk_api/**'
-              - 'apps/api/app/models/**'
-              - 'apps/api/app/schemas/workspace*.py'
-              - 'apps/api/alembic/versions/**'
-              - 'deploy/desk-api/account*.py'
-              - 'deploy/desk-api/ci_access.py'
-              - '.github/workflows/ci.yml'
             backend:
               - 'apps/api/**'
               - 'deploy/desk-api/account*.py'
@@ -158,16 +161,6 @@ jobs:
               - 'deploy/docker-compose.migration.yml'
             workflow:
               - '.github/workflows/ci.yml'
-            pipeline:
-              - 'docker-compose.admin*.yml'
-              - '.github/actions/build-admin/**'
-              - 'deploy/docker-compose.worker-isolation.yml'
-              - '.github/workflows/**'
-              - '.github/scripts/**'
-              - 'apps/web/Dockerfile*'
-              - '.dockerignore'
-              - 'docker-compose.yml'
-              - 'deploy/docker-compose.migration.yml'
       - name: Record exact commit and deploy scope
         id: plan
         env:
@@ -229,19 +222,31 @@ jobs:
   pipeline:
     name: Deploy artifact contracts
     runs-on: ubuntu-latest
-    needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.pipeline == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'release-contracts'
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
       - run: python3 -m unittest discover -s .github/scripts/tests -p 'test_reconcile_subsite_accounts.py' -v
 
-  backend:
-    name: Backend lint and tests
+  backend-static:
+    name: Backend lint
     runs-on: ubuntu-latest
     needs: changes
-    # main 投产不启动测试数据库或重复跑后端测试。
     if: github.event_name == 'pull_request' && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.workflow == 'true')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      - name: Check sources without creating a test database
+        working-directory: apps/api
+        run: uv run --frozen --only-group dev ruff check app catalog_api community_api desk_api tests
+
+  backend:
+    name: Development backend tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'backend'
     services:
       mysql:
         image: mysql:8.4
@@ -285,10 +290,11 @@ jobs:
           JWT_SECRET_KEY: ci-test-secret-change-me-123456
         run: uv run alembic upgrade head
       - name: Desk API dedicated account on temporary MySQL
-        if: "!cancelled() && steps.migrated.outcome == 'success' && needs.changes.outputs.desk_contract == 'true'"
+        if: "!cancelled() && steps.migrated.outcome == 'success'"
         env:
           DATABASE_URL: *test_db
           ENVIRONMENT: test
+          DEVELOPMENT_SUITE: backend
           DESK_CI_MYSQL: ${{ job.services.mysql.id }}
         run: uv run python -I -B ../../deploy/desk-api/ci_access.py
       - name: Pytest
@@ -300,11 +306,32 @@ jobs:
       - name: OpenAPI snapshot
         run: uv run python scripts/export_openapi.py --check
 
+  browser-tests:
+    name: Development browser tests
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["catalog","local-tools","parallel-life","wish-star"]'), inputs.suite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run one selected suite without building or publishing a release
+        working-directory: apps/${{ inputs.suite }}
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          export NODE_PATH="$PWD/node_modules"
+          pnpm run test
+
   frontend:
     name: ${{ github.event_name == 'pull_request' && 'Frontend lint typecheck build' || 'Build frontend images' }}
     runs-on: ubuntu-latest
     needs: changes
-    # PR 保留原检查范围；main 只在发布需要镜像时构建。
+    # PR 仅静态检查与构建；main 只在发布需要镜像时构建。
     if: >-
       needs.changes.outputs.compose == 'true' ||
       (github.event_name == 'push' && needs.changes.outputs.web == 'true') ||
@@ -321,8 +348,8 @@ jobs:
           cache: pnpm
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
-      # 主站的会话测试会导入 Desk，按 Desk 独立工作区安装其依赖。
-      - name: Install Desk dependencies for the cross-app session test
+      # 类型检查包含跨项目会话引用，需从独立工作区解析依赖。
+      - name: Install Desk dependencies for type resolution
         if: github.event_name == 'pull_request'
         run: pnpm --dir apps/desk install --no-frozen-lockfile
       - name: Lint

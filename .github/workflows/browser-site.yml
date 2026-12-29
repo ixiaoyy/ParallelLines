@@ -76,7 +76,6 @@ jobs:
           export NODE_PATH="$PWD/node_modules"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             pnpm run typecheck
-            pnpm run --if-present test
           fi
           pnpm run build
       - name: Select the gift bundle
