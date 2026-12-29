@@ -11,6 +11,7 @@ import { executePlan, planningPrompt, type Available, type Execution, type WorkP
 import { compareProducts } from './compareProducts'
 import { usePlanningRequest } from './usePlanningRequest'
 import { useConversationTodos } from './useConversationTodos'
+import { fileVersions, type VersionLink } from './fileVersions'
 import { processFiles } from './fileCenter'
 import { fileDecision, filePrompt, type FileContext, type Interpretation } from './fileInterpretation'
 import { continuesPdf, expectsFiles } from './fileIntent'
@@ -20,7 +21,7 @@ export type Turn = {
   scope?: FileContext
   pendingMerge?: boolean
   mine?: boolean; text: string; files?: File[]
-  attachment?: { url: string; name: string; size: number; pages?: number }
+  attachment?: VersionLink
   product?: WorkProduct; details?: string[]
 }
 type Decision = { answer: string } | { question: string } | { permit: () => void } | Execution
@@ -53,6 +54,7 @@ export function useConversation(owner: string, close: () => void) {
   const { projects, tools } = publicSearchCatalog
   const history: string[] = []
   const fileHistory: string[] = []
+  const versions = fileVersions<Interpretation,SheetRecipe>()
   let files: File[] = []
   let previous: Execution | undefined
   let filePlan: Interpretation | undefined
@@ -79,7 +81,7 @@ export function useConversation(owner: string, close: () => void) {
     if (!live) return
     live = false
     stop()
-    for (const turn of turns.value) if (turn.attachment) URL.revokeObjectURL(turn.attachment.url)
+    versions.clear()
     turns.value = []
     files = []
     savable = filePlan = lastResult = previous = undefined
@@ -135,9 +137,9 @@ export function useConversation(owner: string, close: () => void) {
       lastResult = result.file
       filePlan = result.plan
     }
-    const attachment = result.file ? {
-      url: URL.createObjectURL(result.file), name: result.file.name, size: result.file.size, pages: result.pages,
-    } : undefined
+    const attachment = result.file ? versions.record({
+      files:result.plan ? files : [result.file], last:result.file, plan:result.plan, messages:fileHistory, recipe:savable
+    }, result.pages, result.reissued) : undefined
     add({ text: result.text, details: result.details, attachment, pendingMerge:!!result.pending })
   }
 
@@ -269,6 +271,23 @@ export function useConversation(owner: string, close: () => void) {
       if (wasWaiting && declined) {
         if (confirmingLayout) pendingMerge = undefined
         return say('已取消。')
+      }
+      // 明确回到旧版时只恢复已交付材料。未决问题和用量确认绝不能随版本复活。
+      const restored = !incoming.length && versions.restore(text)
+      if (restored) {
+        naming = false
+        if (!restored.item) return say(restored.text)
+        const item = restored.item
+        files = item.files
+        lastResult = item.last
+        filePlan = item.plan
+        savable = item.recipe
+        pendingMerge = previous = undefined
+        needFiles = ''
+        fileHistory.splice(0,fileHistory.length,...item.messages)
+        add({text:restored.text,attachment:item.attachment})
+        if (restored.tail) await withFiles(restored.tail, active.signal)
+        return
       }
       // 只有明确的保存指令才准备本地写入；未决冲突、新一批文件和其他任务均使上一版授权失效。
       const save = !incoming.length && lastResult && !pendingMerge &&

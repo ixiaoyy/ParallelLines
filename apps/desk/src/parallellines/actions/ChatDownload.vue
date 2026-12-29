@@ -8,7 +8,7 @@
     </svg>
     <div>
       <strong>{{ file.name }}</strong>
-      <small>{{ file.pages ? file.pages + ' 页 · ' : '' }}{{ size }}</small>
+      <small>{{ file.version ? '第 ' + file.version + ' 版 · ' : '' }}{{ file.pages ? file.pages + ' 页 · ' : '' }}{{ size }}</small>
     </div>
     <span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>下载
@@ -18,7 +18,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-const props = defineProps<{ file: { name: string; url: string; size: number; pages?: number } }>()
+const props = defineProps<{ file: { name: string; url: string; size: number; pages?: number; version?: number } }>()
 const ext = computed(() => props.file.name.split('.').at(-1)?.toUpperCase() ?? '')
 const size = computed(() => {
   const n = props.file.size
