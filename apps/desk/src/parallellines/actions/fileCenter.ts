@@ -84,7 +84,7 @@ const pdfErrors: Record<string, string> = {
 }
 
 function format(file: File) {
-  return /\.(csv|xlsx|png|jpe?g|webp|txt|docx|pdf)$/i.exec(file.name)?.[1].toLowerCase() ?? 'other'
+  return /\.(json|csv|xlsx|png|jpe?g|webp|txt|docx|pdf)$/i.exec(file.name)?.[1].toLowerCase() ?? 'other'
 }
 
 /** 只接受当前处理窗口的结果。需要模型时从工作台自己构造最小上下文，不转发窗口返回的任意数据。 */

@@ -278,3 +278,21 @@ test('模型可指定每份材料的列对应，但不能覆盖同表两列或�
   for (const value of [[],[['f4','编码','编号']],[['f2','编码','名称']],[['f1','金额','金额']],
     [...columns,['f2','实收','编号']],[...columns,['f2','编码','金额']]]) assert.throws(()=>parse(value))
 })
+
+test('JSON 直接进文件对话，允许展开、筛选和按要求交付列，不能额外删行或运行脚本',()=>{
+  const context={formats:['json'],last:null,messages:['用户：每个成员一行，只要有效为是的，导出部门和姓名到 Excel']}
+  const steps=[{op:'json',from:['f1'],each:'成员',columns:[]},
+    {op:'filter',from:['s1'],field:'有效',test:'equals',value:'是'},
+    {op:'pick',from:['s2'],fields:['部门','姓名']},{op:'export',from:['s3'],as:'xlsx'}]
+  const plan=(list=steps)=>fileDecision(JSON.stringify({steps:list}),context)
+  assert.equal(expectsFiles('把 JSON 转 Excel'),'sheets')
+  assert.equal(expectsFiles('把 JSON 转成 Excel，不要去重'),'sheets')
+  assert.equal(expectsFiles('合并两个 Excel，不需要去重'),'sheets')
+  assert.equal(expectsFiles('不要把 JSON 转成 Excel'),undefined)
+  assert.equal(expectsFiles('如何写一个 JSON 转 Excel 命令'),undefined)
+  assert.match(filePrompt(context),/json：/)
+  assert.doesNotMatch(filePrompt(context),/unique：|tidy：/)
+  assert.deepEqual(plan(),{steps})
+  for(const op of [{...steps[0],script:'run'},{...steps[0],each:'未提到的字段'}])assert.throws(()=>plan([op,...steps.slice(1)]))
+  for(const op of [{op:'unique',from:['s2']},{op:'tidy',from:['s2'],key:'姓名',trim:false}])assert.throws(()=>plan([...steps.slice(0,2),op,steps[3]]))
+})

@@ -60,7 +60,7 @@ try {
   await origin.waitForURL(toolbox+'/?view=files')
   const pick=page=>page.locator('.file-center input[type=file]')
   const draft=origin.getByRole('textbox',{name:'消息'})
-  assert.equal(await draft.inputValue(),'按表头合并')
+  assert.equal(await draft.inputValue(),'')
   const exported=btn(origin,'保存为我的工具')
   await pick(origin).setInputFiles([
     csv(filename,['客户编号,金额,摘要',' A1,100,不能进入规则的样本','B2,200,保留项']),

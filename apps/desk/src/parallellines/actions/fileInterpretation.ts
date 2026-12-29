@@ -1,4 +1,4 @@
-import { readable, recordStep } from './recordStep'
+import { allowsDedup, readable, recordStep } from './recordStep'
 import { readRules } from './fileCenter'
 import { continuesPdf } from './fileIntent'
 
@@ -11,13 +11,18 @@ function fileCatalog(context: FileContext) {
   const types = new Set(context.formats)
   if (context.last) types.add(context.last)
   const catalog = new Map<string, string>()
-  const rows = readable.some(type => types.has(type))
+  // 模型只理解用户给出的业务要求，真实字段路径与父子关系由本机核实。
+  if (types.has('json')) catalog.set('json', '一份 JSON 原件→记录集。each 是每行代表的明细列表名或点分路径，没说填空串由本机根据文件结构判断；columns 是 [字段路径或名称,输出列名] 对的数组，同名重复写，未指定用 []。嵌套明细自动带父级标量，不把并列列表相乘。只能使用用户提及的名字，不猜属性。筛选字段也须先读入，最后用 pick 去掉。')
+  const rows = types.has('json') || readable.some(type => types.has(type))
+  const current = context.messages.filter(s => !s.startsWith('助手：')).at(-1) ?? ''
+  const dedup = allowsDedup(current.replace(/^用户：/,''))
   if (rows) {
     catalog.set('rename', '一个记录集→记录集。columns 是用户明确给出的[原列名,新列名]对的数组。按不同列名汇合时先分别读取，对齐后再 collect，不能猜测列的含义。')
-    catalog.set('tidy', '一个记录集→记录集。key 为用户明确指定的单列去重键，空串表示不去重；trim 仅明确要求清除文本首尾空白时为 true。按键去重不能用整行 unique 代替。键为空保留，冲突由程序展示原行后追问，禁止自行决定保留哪行。')
+    if (dedup || /首尾空[格白]|trim/i.test(current)) catalog.set('tidy', '一个记录集→记录集。key 为用户明确指定的单列去重键，空串表示不去重；trim 仅明确要求清除文本首尾空白时为 true。按键去重不能用整行 unique 代替。键为空保留，冲突由程序展示原行后追问，禁止自行决定保留哪行。')
     catalog.set('collect', '按 from 顺序读 TXT 每行、DOCX 当前正文段落、PDF 文字层每行（列名为正文）、CSV/XLSX 首表每行，或合并中间记录集。同名列对齐，保留各自来源，输出记录集。不能读图片、扫描件或计算公式。')
     catalog.set('filter', '一个记录集→记录集。field 为用户明确的列名，空串表示整行任一单元格；test 取 contains、equals、excludes、differs，对应包含、全等、不包含、不等于；value 必须是用户原话中的非空字面字符串。区分大小写，排除条件对整行取反，不支持数值大小比较或正则。')
-    catalog.set('unique', '一个记录集→记录集。只有用户要求整行去重时使用，保留首次顺序和所有来源，不按单列去重。')
+    catalog.set('pick', '一个记录集→记录集。fields 为非空的输出列名数组，按原话指定的顺序保留这些列，在依赖其他列的操作之后使用。')
+    if (dedup) catalog.set('unique', '一个记录集→记录集。只有用户要求整行去重时使用，保留首次顺序和所有来源，不按单列去重。')
     catalog.set('export', '一个记录集→文件。as 为 xlsx（结果首表及来源表）或 txt（含来源的纯文本）。可继续引用该文件。')
     types.add('txt')
   }
@@ -43,7 +48,7 @@ export function filePrompt(context: FileContext) {
   return [
     '根据最新目标，从下列可用操作中自行选择、排序和组合。不要让用户选工具，不要猜数据或伪造成品。你没有读取原件。不能完整满足或缺少业务条件时只输出 {"question":"简短追问或说明真实边界"}，禁止静默省略条件或近似替代。',
     '否则仅输出 {"steps":[...]}，1至8步。每步只有 op、from 和该操作列出的额外参数。from 是按使用顺序排列的引用字符串数组，f1 起为原件，last 为上一份成品，s1 起为本计划已完成步骤的结果。同一步不得重复引用。可以分别处理再汇合。所有步骤必须被用到，最后一步必须是文件。',
-    '只在用户明确指定时更改顺序或只处理部分材料。补件必须同时使用 last 与新附件，缺少上版或位置不明时追问。区分先选原件页和合成后再选页。条件和参数只取用户明确给出的值。',
+    '只在用户明确指定时更改顺序或只处理部分材料。补件必须同时使用 last 与新附件，缺少上版或位置不明时追问。区分先选原件页和合成后再选页。条件和参数只取用户明确给出的值。默认保留原始记录和顺序，合并或检查重复不等于删除重复，没要求去重时不要询问或添加去重。',
     ...Array.from(catalog, ([op, description]) => op + '：' + description),
     JSON.stringify(context),
   ].join('\n')

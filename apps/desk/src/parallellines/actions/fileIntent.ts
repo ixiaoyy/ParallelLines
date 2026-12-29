@@ -14,10 +14,14 @@ export function continuesPdf(text: string) {
 
 /** 这里只判断缺不缺附件。具体工具、格式、列名和执行顺序均由同一个文件中心处理。 */
 export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheets' | undefined {
+  // 保留重复记录是对数据的要求，不是否定转表或合并。只从入口判定中去掉这段，执行仍使用原话。
   const text = value.normalize('NFKC').toLowerCase().replace(/\s/g, '')
+    .replace(/(?:不需要|不要|不用|无需|别|不)去重|保留(?:所有|全部)?重复(?:记录|行|项)?/g, '')
   if (/如何|怎样|怎么|为什么|介绍|教程|工具|方法|推荐|软件|不用|无需|别(?:再|把|将|提取|抽取|拆|合)|不要|请问|能否|能不能|吗[?？!。]*$/.test(text)) return
   if (/(?:转换?|生成|合成|合并|拼成|导出|另存)(?:成|为)?(?:一份|一个|1份|1个)?pdf/.test(text) ||
     /^convert(?:the|these|this)?(?:images?|files?|documents?)?topdf[.!]*$/.test(text)) return 'pdf'
+  // 系统导出件先收材料，不能把转换要求转给普通问答生成脚本。
+  if (/json/.test(text) && /excel|xlsx|表格|提取|抽取|整理成表/.test(text) && !/脚本|命令|代码|[?？]/.test(text)) return 'sheets'
   // 保持截图转 PDF 的原有优先级。其他任务只取材料意图，整句进对话，不裁掉多步条件。
   if (parseSheetReconcileTask(value)) return 'tables'
   if (parsePdfTask(value)) return 'pages'

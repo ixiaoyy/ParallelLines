@@ -1,6 +1,8 @@
 /** 两站独立部署，工作台与工具箱各自校验相同的记录操作。中间记录只存在于本次执行。 */
 export type RecordStep =
   | { op: 'collect'; from: string[]; align?: [string, string, string][] }
+  | { op: 'json'; from: string[]; each: string; columns: [string, string][] }
+  | { op: 'pick'; from: string[]; fields: string[] }
   | { op: 'rename'; from: string[]; columns: [string, string][] }
   | { op: 'tidy'; from: string[]; key: string; trim: boolean }
   | { op: 'filter'; from: string[]; field: string; test: 'contains' | 'equals' | 'excludes' | 'differs'; value: string }
@@ -9,6 +11,12 @@ export type RecordStep =
   | { op: 'export'; from: string[]; as: 'xlsx' | 'txt' }
 
 export const readable = ['docx', 'txt', 'pdf', 'csv', 'xlsx']
+
+/** 仅最后一次明确要求可以让模型移出重复记录；否定、咨询和查看重复均不算授权。 */
+export function allowsDedup(last?: string) {
+  return !!last && !/是否|要不要|为什么|如何|怎么|能否|检查.{0,6}去重|去重(?:了吗|吗|标识|标记|字段)|(?:不|别|无需|禁止|取消|保留(?:所有|全部)?重复|不要|do not|don't|keep all).{0,18}(?:去重|重复|删|移除|dedup|unique)|保留(?:所有|全部)?重复|keep (?:all|duplicates)|[?？]/i.test(last.replace(/分别|类别/g,'')) &&
+    /去重|(?:删除|去掉|去除|移除)重复|只(?:保)?留一(?:行|条|份记录)|\bdedup(?:licate)?\b|\bremove duplicates\b/i.test(last)
+}
 
 /** 根据已验证的来源推导输出，不接受模型指定类型、脚本或额外字段。换批复用已核实的字面条件。 */
 export function recordStep(raw: Record<string, unknown>, from: string[], inputs: string[], messages?: string[]): RecordStep | undefined {
@@ -35,7 +43,23 @@ export function recordStep(raw: Record<string, unknown>, from: string[], inputs:
     }
     return { op, from, align }
   }
+  // JSON 只声明记录层级和输出字段，不接受脚本、表达式、下标计算或下载地址。
+  if (op === 'json' && size === 4 && inputs.length === 1 && inputs[0] === 'json' &&
+      (raw.each === '' || named(raw.each)) && Array.isArray(raw.columns) && raw.columns.length <= 100) {
+    const columns: [string,string][] = []
+    for (const pair of raw.columns) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !named(pair[0]) || !named(pair[1]) ||
+          columns.some(([before,after]) => before === pair[0] || after === pair[1])) return
+      columns.push([pair[0],pair[1]])
+    }
+    return {op,from,each:raw.each,columns}
+  }
   if (inputs.length !== 1 || inputs[0] !== 'rows') return
+  // 筛选或去重所需列不一定在最终交付里；只按用户明确要求裁列并保持顺序。
+  if (op === 'pick' && size === 3 && Array.isArray(raw.fields) && raw.fields.length && raw.fields.length <= 100 &&
+      [...raw.fields].every(named) && new Set(raw.fields).size === raw.fields.length) {
+    return {op,from,fields:[...raw.fields]}
+  }
   if (op === 'monthly' && size === 5) {
     // 只接受本人提到的字段；没说清的日期、金额列交给本机读表后再确认，不能让模型猜。
     const fieldName = (name: unknown): name is string => name === '' || named(name)
@@ -54,16 +78,20 @@ export function recordStep(raw: Record<string, unknown>, from: string[], inputs:
     }
     return { op, from, columns }
   }
-  // 否定词须按语义判断，不能把「分别按编号去重」或「按类别去重」中的别当作否定。
+  // 整行与按键的移除范围不同，不能互相替代。
+  const last = phrases?.at(-1)
+  const dedup = allowsDedup(last)
   if (op === 'tidy' && size === 4 && typeof raw.trim === 'boolean' &&
       (named(raw.key) || (raw.key === '' && raw.trim))) {
-    if (phrases && raw.key && !phrases.some(line => /去重|重复|只留一|保留一|dedup|unique/i.test(line) &&
-        !/(?:不|(?:^|[，,。；;\s])(?:请)?别|取消|无需).{0,8}(?:去重|删除重复)/.test(line))) return
+    if (phrases && raw.key && (!dedup || !last?.includes(raw.key))) return
     if (phrases && raw.trim && !phrases.some(line => /首尾空[格白]|trim/i.test(line) &&
         !/(?:保留|不|(?:^|[，,。；;\s])(?:请)?别|取消).{0,8}首尾空[格白]/.test(line))) return
     return { op, from, key: raw.key, trim: raw.trim }
   }
-  if (op === 'unique' && size === 2) return { op, from }
+  if (op === 'unique' && size === 2) {
+    if (phrases && (!dedup || !last || !/整行|完全相同|相同行|重复行|identical rows|duplicate rows/i.test(last))) return
+    return { op, from }
+  }
   if (op === 'export' && size === 3 && (raw.as === 'xlsx' || raw.as === 'txt')) return { op, from, as: raw.as }
   if (op !== 'filter' || size !== 5 || typeof field !== 'string' || field.length > 128 ||
       typeof value !== 'string' || !value.trim() || value.length > 512 ||
