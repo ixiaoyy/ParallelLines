@@ -8,7 +8,7 @@ const src=fileURLToPath(new URL('../src/',import.meta.url))
 const {outputFiles}=buildSync({
   stdin:{resolveDir:src,contents:[
     "export {resultRequest,repeatResult,readResultPlan} from './parallellines/actions/resultPlan'",
-    "export {windowLists,listQuery} from './parallellines/actions/listQuery'",
+    "export {windowLists,listQuery,applyListChanges,readListChanges} from './parallellines/actions/listQuery'",
     "export {reviewItems} from './parallellines/actions/fileCenter'",
     "export {executePlan,planningPrompt} from './parallellines/actions/actionPlan'",
     "export {listPdf,pdfContinuation} from './parallellines/actions/wordProduct'",
@@ -16,7 +16,7 @@ const {outputFiles}=buildSync({
   ].join('\n')},
   alias:{'@':src},bundle:true,platform:'node',format:'esm',write:false,
 })
-const {windowLists,listQuery,resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
+const {windowLists,listQuery,applyListChanges,readListChanges,resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 
 test('区分最终交付、输入文件和原样处理；有独立材料时才等附件',()=>{
@@ -119,4 +119,30 @@ test('单批可继续排序和筛选，不能取原件、写入或使用不存�
   assert.ok(!query.prompt.includes('不外发'))
   for(const op of [['result',[],''],['earlier',1],['bookmarks'],['previous',1,2]])
     assert.throws(()=>query.run(JSON.stringify({...plan,steps:[op,...plan.steps.slice(1)]})))
+})
+
+test('单批追问回传经过校验的计划，重做可在新分节上连续调整，不沿用旧行、书签和排期',()=>{
+  const query=windowLists({type:'continue-lists',current:[[['旧行','']]],earlier:null},['用户：按名称降序'],'2026-12-29')
+  const first=query.run(JSON.stringify({steps:[['previous',1],['sort',1,'title','desc']],
+    format:'list',sections:[['项目',2]],title:'降序',todo:null,end:true}))
+  assert.ok(!JSON.stringify(first.plan).includes('旧行'))
+  const second={...first.plan,title:'精选',steps:[['previous',1,2]],sections:[['第二项',1]],format:'pdf'}
+  const changes=readListChanges([{request:'按名称降序',plan:first.plan},{request:'只要第二项',plan:second}])
+  const items=['A','C','B'].map(title=>({...input.delivered[0],title}))
+  const product=applyListChanges({sections:[{name:'新',items}],todo:{items}},changes)
+  assert.equal(product.sections[0].items[0],items[2])
+  assert.equal(product.format,'pdf')
+  assert.equal(product.todo,undefined)
+  assert.throws(()=>applyListChanges({sections:[{name:'新',items:items.slice(0,1)}]},changes))
+  assert.deepEqual(items.map(item=>item.title),['A','C','B'])
+})
+test('禁止把对比、取数、保存或无授权去重混入清单重做',()=>{
+  const plan={steps:[['previous',1]],title:'项目',sections:[['一',1]],format:'list',todo:null,end:true}
+  const read=p=>readListChanges([{plan:p,request:'用户：排序'}])
+  for(const op of ['result','bookmarks','earlier','subtract','lines','games']) assert.throws(()=>read({...plan,steps:[...plan.steps,[op,1]]}))
+  assert.throws(()=>read({...plan,todo:[1,'2027-01-01','',1]}))
+  const changes=read({...plan,steps:[['previous',1],['unique',1,'title']],sections:[['一',2]]})
+  assert.throws(()=>applyListChanges({sections:[{name:'一',items:input.delivered}]},changes))
+  const compare=windowLists({type:'continue-lists',current:[[]],earlier:[[]]},['用户：比较两批'],'2026-12-29')
+  assert.equal(compare.run(JSON.stringify({...plan,steps:[['previous',1],['earlier',1],['subtract',1,2,'title']],sections:[['新增',3]]})).plan,undefined)
 })

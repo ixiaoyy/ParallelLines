@@ -1,4 +1,4 @@
-import { executePlan, planningPrompt, type Available, type Finding, type Section } from './actionPlan'
+import { executePlan, planningPrompt, type Available, type Finding, type Section, type Plan, type WorkProduct } from './actionPlan'
 import { shortcutUrl } from '../shortcutCatalog'
 
 /** 仅定位当前对话中的材料。条件、操作、顺序和交付形式由规划器决定，原件、写入与选页另走原路径。 */
@@ -71,7 +71,8 @@ export function windowLists(data:unknown,messages:string[],today:string) {
       const answer=query.run(raw)
       if ('question' in answer) return answer
       const {product}=answer
-      return {title:product.title,format:product.format,groups:product.sections.map(section=>({
+      // 只交回本次执行过的单批计划；两批关系不能随下一批原件自动沿用。
+      return {...(!earlier ? {plan:answer.plan} : {}),title:product.title,format:product.format,groups:product.sections.map(section=>({
         name:section.name,rows:section.items.map(row=>{
           const index=lookup.get(row)
           if (index===undefined) throw invalid()
@@ -80,4 +81,35 @@ export function windowLists(data:unknown,messages:string[],today:string) {
       }))}
     },
   }
+}
+
+export type ListChange={request:string;plan:Plan}
+
+/** 窗口只负责展示原要求和逐次调整；整份计划在取得本批条目后还要按实际分节执行校验。 */
+export function readListChanges(raw:unknown):ListChange[] {
+  if (!Array.isArray(raw) || !raw.length) throw invalid()
+  return Array.from(raw,item=>{
+    if (!item || typeof item!=='object' || Object.keys(item).length!==2 || typeof item.request!=='string' ||
+        !item.request.trim() || !item.plan || item.plan.todo!==null || !Array.isArray(item.plan.steps) ||
+        !item.plan.steps.length || item.plan.steps.length>16 ||
+        !item.plan.steps.every((step:unknown)=>Array.isArray(step) &&
+          ['previous','filter','sort','take','unique','combine'].includes(step[0])) ||
+        !item.plan.steps.some((step:unknown[])=>step[0]==='previous')) throw invalid()
+    return {request:item.request,plan:item.plan}
+  })
+}
+
+/** 逐轮引用新批次的上一步。仅最后一步可生成附件，不允许访问旧行、再次查书签或沿用待办。 */
+export function applyListChanges(base:WorkProduct,changes:ListChange[]) {
+  let product=base
+  for (const {plan,request} of changes) {
+    const scope:Available={
+      games:false,tools:false,bookmarks:false,material:[],localOnly:true,previous:product.sections,
+      delivery:{request,instructions:request,previousOnly:true,replay:true},
+    }
+    const result=executePlan(JSON.stringify(plan),scope,{games:[],tools:[],bookmarks:()=>[]})
+    if (!('product' in result) || result.product.todo) throw invalid()
+    product=result.product
+  }
+  return product
 }

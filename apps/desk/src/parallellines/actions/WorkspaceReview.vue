@@ -34,19 +34,20 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useStore } from '@/store'
 import { bookmarkChoices } from '../components/smart-collection/collectionSources'
 import { executePlan, type Available, type Plan, type Inputs, type Finding } from './actionPlan'
+import { applyListChanges, type ListChange } from './listQuery'
 import { reviewItems } from './fileCenter'
 import type { Interpretation } from './fileInterpretation'
 import { prepareProduct } from './wordProduct'
 import { useConversationTodos } from './useConversationTodos'
 
-const props=defineProps<{ job:{plan:Plan;decision?:Interpretation;scope:Available;input:Inputs}; current:()=>boolean }>()
+const props=defineProps<{ job:{plan:Plan;decision?:Interpretation;changes?:ListChange[];scope:Available;input:Inputs}; current:()=>boolean }>()
 const emit=defineEmits<{cancel:[];send:[message:unknown];failed:[];done:[delivery:object]}>()
 const store=useStore()
 const todos=useConversationTodos()
 const phase=ref<'reading'|'question'|'bookmarks'|'running'|'todo'|'checking'|'saving'|'returned'>('reading')
 const message=ref(''),reply=ref(''),details=ref<string[]>([])
 const controller=new AbortController()
-const {plan,scope,input,decision}=props.job
+const {plan,scope,input,decision,changes}=props.job
 const source=plan.steps.find(step=>step[0]==='result')!
 let items:Finding[]=[]
 let delivery:object|undefined
@@ -78,7 +79,8 @@ async function run(allowed:boolean) {
     }
     const answer=executePlan(JSON.stringify(plan),scope,{...input,bookmarks,delivered:items})
     if (!('product' in answer)) throw new Error('invalid_action_plan')
-    const {product}=answer
+    // 先用新文件和本次允许的书签得到基础清单，只交付最后一次调整后的条目。
+    const product=changes ? applyListChanges(answer.product,changes) : answer.product
     const lookup=new Map(items.map((row,i)=>[row,i]))
     const groups=product.sections.map(part=>({name:part.name,rows:part.items.map(row=>{
       if(row.source==='result') {
@@ -94,7 +96,7 @@ async function run(allowed:boolean) {
     if (!valid()) return
     if (!result || result.wordFailed) return emit('failed')
     // 只交还已验证的步骤；本次书签内容、许可和写入状态不进入可复用计划。
-    delivery={title:product.title,groups,file:result.file,plan}
+    delivery={title:product.title,groups,file:result.file,plan,...(changes ? {applied:changes.length} : {})}
     if (product.todo) {
       message.value=todos.prepare(product.todo)
       if (todos.waiting.value) { phase.value='todo';return }

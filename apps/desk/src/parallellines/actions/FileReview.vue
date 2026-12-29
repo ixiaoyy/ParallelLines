@@ -11,7 +11,7 @@
         <p v-else-if="workspace">模型只接收下方内容，不接收文件或记录值。文件留在文件中心，本机工作台会使用所需条目完成处理。</p>
         <p v-else-if="context.layout">只发送下面的要求、文件类型和字段结构，不发送文件名、原件或记录值。</p>
         <p v-else>只发送下面的对话要求和文件类型，不发送原件、文件名或表格内容。</p>
-        <FileScope :context="context" />
+        <FileScope :context="preview" />
         <p v-if="repeat && verified">当前账号：{{ cloudSyncState.username || '已登录' }}</p>
         <p v-else-if="verified" class="cost">使用当前主站账号（{{ cloudSyncState.username || '已登录' }}）的额度，按实际用量扣费。结果将返回原来的文件对话。</p>
       </template>
@@ -38,7 +38,7 @@ import dayjs from 'dayjs'
 import WorkspaceReview from './WorkspaceReview.vue'
 import { publicSearchCatalog, loadPublicSearchCatalog } from '../publicShortcutCatalog'
 import type { Plan, Available, Inputs } from './actionPlan'
-import { windowLists } from './listQuery'
+import { windowLists, readListChanges, type ListChange } from './listQuery'
 import { wantsWorkspace } from './fileIntent'
 import { readResultPlan, repeatResult, resultRequest } from './resultPlan'
 import { readLayout } from './jsonLayout'
@@ -74,9 +74,16 @@ const context = shallowRef<FileContext>()
 const session = aiOwner()
 const workspace=ref(false)
 const lists=ref(false)
-const repeat=shallowRef<{plan:unknown}>()
+const repeat=shallowRef<{plan:unknown;changes?:ListChange[]}>()
+// 核对时显示全部追加要求，不把它们拼入首轮字段许可或模型请求。
+const preview=computed(()=>{
+  const initial=context.value!
+  const changes=repeat.value?.changes
+  if (!initial || !changes) return initial
+  return {...initial,messages:[...initial.messages,...changes.map(item=>item.request)]}
+})
 const runner=ref<InstanceType<typeof WorkspaceReview>>()
-const job=shallowRef<{plan:Plan;decision?:Interpretation;scope:Available;input:Inputs}>()
+const job=shallowRef<{plan:Plan;decision?:Interpretation;changes?:ListChange[];scope:Available;input:Inputs}>()
 let owner:string|null=null
 const { pending, held, status, request, reviewed, stop } = usePlanningRequest()
 const phase = ref<'opening' | 'review' | 'confirming' | 'submitted' | 'working' | 'returning' | 'closed'>('opening')
@@ -187,7 +194,7 @@ async function interpret(payload?:unknown) {
       try {
         const replay=repeatResult(repeat.value.plan,scope,input)
         phase.value='working'
-        job.value={...replay,input}
+        job.value={...replay,input,changes:repeat.value.changes}
       } catch { disconnect('not-sent',unavailable) }
       return
     }
@@ -223,7 +230,8 @@ onMounted(() => {
     if (phase.value==='working') return void runner.value?.receive(data)
     if (phase.value !== 'opening') return
     const supported=data?.type==='workspace-v1' && typeof data.sheet==='boolean' && Object.keys(data).length===3
-    const rerun=data?.type==='workspace-repeat-v1' && Object.keys(data).length===3 && 'plan' in data
+    const revised=data?.type==='workspace-repeat-v2' && Object.keys(data).length===4 && 'plan' in data && 'changes' in data
+    const rerun=revised || data?.type==='workspace-repeat-v1' && Object.keys(data).length===3 && 'plan' in data
     const query=data?.type==='workspace-lists-v1' && Object.keys(data).length===2
     let input = readContext(supported || rerun || query ? data.context : data)
     if (!input) return disconnect('not-sent', unavailable)
@@ -236,7 +244,8 @@ onMounted(() => {
       if (input.last || input.layout || !input.formats.length || !wantsWorkspace(latest) ||
           !input.formats.every(type=>['json','csv','xlsx','docx','txt','pdf'].includes(type)))
         return disconnect('not-sent',unavailable)
-      repeat.value={plan:data.plan}
+      try { repeat.value={plan:data.plan,changes:revised ? readListChanges(data.changes) : undefined} }
+      catch { return disconnect('not-sent',unavailable) }
       workspace.value=true
       if (/游戏|工具目录|工具箱/.test(latest)) loadPublicSearchCatalog()
     } else if (supported && wantsWorkspace(latest) && (data.sheet && input.last==='xlsx' ||
@@ -255,6 +264,7 @@ onMounted(() => {
   }
   // 新旧客户端共用原确认入口；只有明确协商后才启用条目交接。
   window.opener?.postMessage('file-review-lists-v1','https://tools.pingxingxian.space')
+  window.opener?.postMessage('file-review-repeat-v2','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-repeat-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-workspace-v1','https://tools.pingxingxian.space')
   window.opener?.postMessage('file-review-ready-v1', 'https://tools.pingxingxian.space', [channel.port2])
