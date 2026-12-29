@@ -98,8 +98,10 @@ def prepare(sha, previous, archive, digest):
     worker.verify(state, base, old, False)
     if os.path.lexists(ROLLED):
         # 上次仅预置失败，未接触原任务。仅用完整撤回回执接续，无未决结果时才允许新版本。
-        parent = run("git", "rev-parse", sha + "^")
-        restored = handoff.load(ROLLED, {"platform": parent, "previous": previous, "restored": old, "api": api})
+        restored = handoff.load(ROLLED, {"previous": previous, "restored": old, "api": api})
+        parent = revision(restored["platform"])
+        require(parent != sha, "same_attempt")
+        run("git", "merge-base", "--is-ancestor", parent, sha)
         require(not restored.get("draining") and not restored.get("transferring") and restored["old"] == old,
                 "different_preimage")
         run("git", "diff", "--quiet", parent, sha, "--", ".", ":(exclude)deploy/desk-reminders/")

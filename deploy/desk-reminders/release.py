@@ -124,6 +124,37 @@ def install(args, sender):
             "image": loaded["native_image_id"]}
 
 
+def failed_start(target):
+    """在本次实例退出现场就地识别固定错误类别，绝不输出日志、环境或任务信息。"""
+    import subprocess
+
+    try:
+        cid = container()
+        if not cid:
+            return "instance_gone"
+        status = check_instance(cid, [target])
+        data = subprocess.run(["docker", "logs", "--tail", "8", cid], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=10, check=True).stdout.splitlines()
+        allowed = ("ValidationError", "OperationalError", "ProgrammingError", "TimeoutError",
+                   "RuntimeError", "ValueError", "OSError", "PermissionError", "FileNotFoundError",
+                   "reminder_settings_invalid", "reminder_smtp_invalid", "reminder_vapid_invalid",
+                   "reminder_pool_invalid", "reminder_identity_invalid", "ModuleNotFoundError",
+                   "ImportError", "AttributeError", "NameError", "KeyError", "TypeError")
+        for code in allowed:
+            if ("desk_reminders_stopped reason=" + code).encode() in data:
+                return code
+        if any(b"ModuleNotFoundError:" in line for line in data):
+            return "module_missing"
+        info, = json.loads(command("docker", "inspect", "--type", "container", cid))
+        if info["State"].get("OOMKilled"):
+            return "oom"
+        if status in ("created", "running", "exited", "dead", "removing", "paused", "restarting", "exiting"):
+            return status + "_" + str(int(info["State"]["ExitCode"]))
+    except Exception:
+        return "inspection_unavailable"
+    return "unknown_state"
+
+
 def retire(versions, required_owner):
     """只移除已登记且不拥有投递权的实例；等待停止，不强杀或清理其他服务。"""
     cid = container()
@@ -134,12 +165,14 @@ def retire(versions, required_owner):
     deadline = time.monotonic() + 145
     requested = False
     while True:
+        if container() is None:
+            return
         require(container() == cid and owner() == required_owner, "retiring_worker_changed")
         status = check_instance(cid, versions)
         if status in ("exited", "created"):
             break
-        require(time.monotonic() < deadline and status in ("running", "restarting"), "worker_stop_unconfirmed")
-        if not requested:
+        require(time.monotonic() < deadline and status in ("running", "restarting", "exiting", "removing"), "worker_stop_unconfirmed")
+        if not requested and status in ("running", "restarting"):
             requested = True
             with step("retire"):
                 command("docker", "stop", "--timeout", "-1", cid, seconds=110)
@@ -194,6 +227,18 @@ def activate(target, versions, expected):
     with step("start"):
         command(*compose(target["revision"]), "up", "-d", "--no-deps",
                 "--no-build", "--pull", "never", "desk-reminders", seconds=90)
+    # Docker 已配置本版本心跳探针；冷启动前不再并发执行第二套 Python 导入。
+    with step("startup_health"):
+        deadline = time.monotonic() + 85
+        cid = container()
+        require(cid and check_instance(cid, [target]) == "running", "not_running")
+        while True:
+            status = command("docker", "inspect", "--format", "{{.State.Status}} {{.State.Health.Status}}",
+                             cid).strip()
+            if status == b"running healthy":
+                break
+            require(status == b"running starting" and time.monotonic() < deadline, "no_heartbeat")
+            time.sleep(2)
     with step("heartbeat"):
         confirm(target, managed=expected != "platform")
     require(owner() == expected, "handoff_changed")
@@ -272,6 +317,7 @@ def operate(args, sender):
                     recover(data)
                 raise ContractError("previous_restored_" + reason(exc)) from None
             print("reminders_release_failed:" + reason(exc), file=sys.stderr, flush=True)
+            print("reminders_release_failed:standby_" + failed_start(target), file=sys.stderr, flush=True)
             retire([target], prior)
         raise
 

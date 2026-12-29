@@ -83,7 +83,7 @@ def require(condition, code):
         raise ContractError(code)
 
 
-def command(*args, seconds=12, data=None):
+def command(*args, seconds=30, data=None):
     """只允许固定命令，原始诊断和 Docker 配置不进入日志。"""
     return subprocess.run(
         args, timeout=seconds, input=data, check=True,
