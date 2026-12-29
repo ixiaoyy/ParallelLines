@@ -1,7 +1,7 @@
 type PublicTool = Readonly<{ title: string; url: string; icon: string; color: string }>
 
 // 旧分享地址仍可请求固定，但固定对象始终是同一个文件中心。忽略链接里自带的标题和地址。
-const center = Object.freeze({
+export const center = Object.freeze({
   title:'文件处理中心', url:'https://tools.pingxingxian.space/?view=files', icon:'文', color:'#2763e9',
 })
 const publicTools = new Map<string, PublicTool>([['excel-merge',center],['file-center',center]])
@@ -45,7 +45,8 @@ function isAlreadyPinned(widget: ComponentOptions, request: PublicTool) {
         // 工具箱首页、目录等视图共享根路径，只按路径会误判。旧固定项不改写存储。
         const path = actual.pathname.replace(/\/$/, '') || '/'
         if (request.url === center.url) {
-          if (path === '/office/excel-merge' || path === '/' && actual.searchParams.get('view') === 'files') return true
+          if (['/office/excel-merge','/image-generic/compress','/office/sheet-reconcile','/pdf/merge-pdf','/pdf/split-pdf'].includes(path) ||
+              path === '/' && actual.searchParams.get('view') === 'files') return true
         } else if (path === expected.pathname) return true
       } catch { /* Ignore existing malformed links. */ }
     }

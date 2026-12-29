@@ -71,7 +71,7 @@ for (const width of [1360, 390]) {
       ['游戏', 'https://pingxingxian.space/games'],
       ['回廊', 'https://pingxingxian.space/play/hallway'],
       ['油管', 'https://www.youtube.com/'],
-      ['压缩图片', 'https://tools.pingxingxian.space/image-generic/compress'],
+      ['压缩图片', 'https://tools.pingxingxian.space/?view=files'],
     ]) {
       await input.fill(query)
       const first = entries.getByRole('link').first()

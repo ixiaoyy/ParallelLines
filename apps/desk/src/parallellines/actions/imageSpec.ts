@@ -141,6 +141,11 @@ function encoding(text:string) {
 /** 单步只处理一种明确动作，尺寸/字节单位仍由原解析器核定；附件已知时可以省略图片二字。 */
 export function imageSpec(input:string) {
   const request = input.trim().replace(/^先/,'').replace(/这(?:两|[一二三四五六七八九十\d]+)张(?=图片|照片|图像)/g,'这些')
+  // 只对明确要求压缩又未给数字的整句沿用旧页面初值，不给单独转格式、改尺寸等任务添加目标。
+  const plain=request.normalize('NFKC').replace(/\s/g,'').replace(/[。!]+$/,'')
+  if (/^(?:请)?(?:帮我|给我|麻烦)?(?:把|将)?(?:这张|这些|这批|所有|全部|批量)?(?:图片|照片|图像)?(?:都|批量)?(?:压缩|压小|压一压|压图)(?:一下)?(?:这些|这批|这张)?(?:图片|照片|图像)?(?:一下)?$|^compress(?:these)?(?:images|photos)$/i.test(plain)) {
+    return {op:'compress' as const,kind:'ready' as const,auto:true,format:'keep' as const,quality:80,bytes:1048576,edge:1920}
+  }
   const text = /图片|照片|图像|压图/.test(request) ? request : '图片'+request
   const output=encoding(text.normalize('NFKC').replace(/(?:png|jpe?g|webp)(?:图片|照片|图像)?\s*(?=转)/i,''))
   if (output) return output
@@ -158,6 +163,9 @@ export function imageStep(raw:Record<string,unknown>,from:string[],inputs:string
   if (messages) {
     const current=messages.filter(value=>!value.startsWith('助手：')).at(-1)?.replace(/^用户：/,'') ?? ''
     const start=current.indexOf(request)
+    // 不能从有明确容量或质量要求的原文里只取「压缩」，借此忽略参数。
+    const spec=imageSpec(request)
+    if (spec && 'auto' in spec && /\d|质量|格式|转为|转成/.test(current)) return
     if (start<0 || /总大小|合计|总共|总计|总量|整包|不要压|不用压|不可压|不压缩|禁止压|不调整|不要缩|不要改|不要转|别转|不要换|不转换|[?？]/.test(current)) return
     if (start>0 && /[\d.]/.test(current[start-1]) && /^[\d.]/.test(request)) return
     if (/\d$/.test(request) && /^[\d.]/.test(current.slice(start+request.length))) return

@@ -1,4 +1,4 @@
-import { toolboxUrl } from '../../shortcutCatalog'
+import { fileCenterUrl } from '../../shortcutCatalog'
 
 import { parseCompressionSpec } from '../../actions/imageSpec'
 
@@ -13,8 +13,8 @@ export function parseImageCompressionTask(input: string): ImageCompressionTask |
   if (!spec) return null
   if (spec.kind==='clarify') return {kind:'clarify',message:spec.message}
   const {bytes,edge,format}=spec
-  // 只传受控参数，片段不随 HTTP 请求发送；旧工具页可按面板中的数字手动填写。
-  const url = new URL('image-generic/compress', toolboxUrl)
+  // 只传受控参数，片段不随 HTTP 请求发送；中心只在收到图片后预填草稿。
+  const url = new URL(fileCenterUrl)
   url.hash = 'desk-image-v1?' + new URLSearchParams({ bytes: String(bytes), format, edge: String(edge) })
   return { kind: 'ready', href: url.href, bytes, format, edge }
 }

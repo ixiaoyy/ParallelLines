@@ -32,7 +32,7 @@ const plan = (steps, options = {}) => JSON.stringify({
 })
 
 test('工具目录先排除已收藏链接，再按域名去重、排序和限量；不受推荐卡四条上限影响', () => {
-  const tools = ['文件处理中心', '图片压缩', 'JSON 格式化', '二维码生成', 'Excel 公式速查']
+  const tools = ['文件处理中心', 'JSON 格式化', '二维码生成', '拼豆图纸工具', 'Excel 公式速查']
     .map(name => toolShortcuts.find(tool => tool.title === name))
   const bookmarks = mock.fn(() => [{ title: '私人别名', url: tools[0].url }])
   const access = { ...available, bookmarks: true }
@@ -45,8 +45,8 @@ test('工具目录先排除已收藏链接，再按域名去重、排序和限�
   ], { sections: [['各站一项', 4], ['第一项', 6]] }), access, { ...inputs, tools, bookmarks })
   assert.equal(bookmarks.mock.callCount(), 1)
   assert.deepEqual(product.trace.map(step => step.count), [5, 1, 4, 2, 2, 1])
-  assert.deepEqual(product.sections[0].items.map(item => item.url), [tools[1].url, tools[4].url])
-  assert.deepEqual(product.sections[1].items.map(item => item.url), [tools[4].url])
+  assert.deepEqual(product.sections[0].items.map(item => item.url), [tools[1].url, tools[3].url])
+  assert.deepEqual(product.sections[1].items.map(item => item.url), [tools[3].url])
 })
 
 test('同一份材料分节摘录，保留多行依据；仅将指定步骤交给待办草稿', () => {
@@ -352,6 +352,7 @@ test('工作台先收图片，模型只能按本人原话组合尺寸和压缩�
 
 test('旧图片预填保留原单位、边长、格式和不放大约定',()=>{
   const decimal=parseImageCompressionTask('把照片压到每张 .2 MB 以内，转成 WebP')
+  assert.equal(decimal.href.split('#')[0],'https://tools.pingxingxian.space/?view=files')
   assert.equal(new URL(decimal.href).hash,'#desk-image-v1?bytes=200000&format=webp&edge=1920')
   assert.equal(parseImageCompressionTask('把照片压到 200 KiB').bytes,204800)
   assert.deepEqual(parseImageCompressionTask('把照片压到 .2.4 MB'),{kind:'clarify',message:'请检查单张大小，例如 0.2 MB。小数最多保留 6 位。'})

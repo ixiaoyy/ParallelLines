@@ -332,7 +332,7 @@ import {
   parallelLifeUrl, pendulumShortcut, popularSearchShortcuts, searchShortcuts, shortcutUrl, siteShortcuts, toolShortcuts, toolboxUrl,
   type ShortcutCategory, type ShortcutEntry,
 } from '@/parallellines/shortcutCatalog'
-import { appendDeskBookmark } from '@/parallellines/publicToolPin'
+import { appendDeskBookmark, center as fileCenter, publicToolPinStatus } from '@/parallellines/publicToolPin'
 import { fetchProjectShortcuts } from '@/parallellines/publicShortcutCatalog'
 
 const props = defineProps<{ officePetEnabled: boolean; palette?: DeskPalette }>()
@@ -534,7 +534,9 @@ const pinnedUrls = computed(() => {
   const list: Array<{ url?: unknown }> = bookmarkComponent.value?.componentSetting?.bookmark || []
   return new Set(Array.isArray(list) ? list.map(bookmark => shortcutUrl(bookmark?.url)) : [])
 })
-const isPinned = (url: string) => pinnedUrls.value.has(shortcutUrl(url))
+// 文件中心的旧书签可能在文件夹或固定栏里。只在判重时识别旧地址，不改写个人链接。
+const centerPinned = computed(() => publicToolPinStatus(store,fileCenter) === 'duplicate')
+const isPinned = (url: string) => url===fileCenter.url ? centerPinned.value : pinnedUrls.value.has(shortcutUrl(url))
 
 const currentCatalogItems = computed(() => {
   const { games, tools, sites } = entriesByCategory.value

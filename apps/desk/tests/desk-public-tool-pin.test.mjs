@@ -44,6 +44,7 @@ test('detects duplicate in nested folders or affixed bookmarks, independent of t
   assert.equal(publicToolPinStatus({ list: [widget()], affix: [widget(folder)] }, request), 'duplicate')
   const check = url => publicToolPinStatus({list:[widget({url:'https://tools.pingxingxian.space/'+url})],affix:[]},request)
   assert.equal(check('office/excel-merge/?tracking=1'),'duplicate')
+  assert.equal(check('image-generic/compress#desk-image-v1?bytes=204800'),'duplicate')
   assert.equal(check(''),'ready')
   assert.equal(check('?view=catalog'),'ready')
   assert.equal(publicToolPinStatus({ list: [widget({ url: toolUrl + '-another' })], affix: [] }, request), 'ready')

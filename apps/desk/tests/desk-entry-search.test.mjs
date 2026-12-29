@@ -18,7 +18,7 @@ test('exact tool and game titles beat partial titles and description matches, in
     ['回廊', 'catalog', true], ['回廊故事', 'catalog', false], ['故事', 'catalog', false],
   ])
   assert.equal(searchDeskEntries('压缩图片', {}, toolShortcuts)[0].url,
-    'https://tools.pingxingxian.space/image-generic/compress')
+    'https://tools.pingxingxian.space/?view=files')
   assert.equal(searchDeskEntries('ＪＳＯＮ   格式化', {}, toolShortcuts)[0].exact, true)
 })
 

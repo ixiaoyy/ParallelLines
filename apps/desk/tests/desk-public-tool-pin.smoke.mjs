@@ -67,10 +67,13 @@ try {
     await page.getByRole('button', { name: '快捷库' }).click()
     const catalog = page.getByRole('dialog', { name: '添加快捷入口' })
     await catalog.getByRole('searchbox').fill('压缩图片')
-    await catalog.getByRole('button', { name: '固定图片压缩' }).click()
-    assert.ok(await catalog.getByRole('button', { name: '图片压缩已添加' }).isDisabled())
+    assert.ok(await catalog.getByRole('button', { name: '文件处理中心已添加' }).isDisabled())
+    assert.equal(await catalog.getByRole('button',{name:'固定图片压缩'}).count(),0)
+    await catalog.getByRole('searchbox').fill('二维码生成')
+    await catalog.getByRole('button', { name: '固定二维码生成' }).click()
+    assert.ok(await catalog.getByRole('button',{ name:'二维码生成已添加' }).isDisabled())
     await catalog.getByRole('button', { name: '关闭快捷库' }).click()
-    await page.locator('.material-bookmark .item[title="图片压缩"]').waitFor()
+    await page.locator('.material-bookmark .item[title="二维码生成"]').waitFor()
     assert.equal(external, 0)
 
     await page.evaluate(() => {

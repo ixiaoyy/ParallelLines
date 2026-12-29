@@ -22,6 +22,7 @@ export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheet
   if (/(?:转换?|生成|合成|合并|拼成|导出|另存)(?:成|为)?(?:一份|一个|1份|1个)?pdf/.test(text) ||
     /^convert(?:the|these|this)?(?:images?|files?|documents?)?topdf[.!]*$/.test(text)) return 'pdf'
   // 先说目标和已经附图走相同文件对话，保留原工具的纯搜索、参数澄清和非图片问答。
+  if (/^(?:图片压缩|压缩图片|照片压缩|压图)$/.test(text)) return
   const picture=/图片|照片|图像|压图|(?:png|jpe?g|webp)转/.test(text)
   // 调序和多条件不必带「然后」。不让旧尺寸提示截掉需要整体规划的请求。
   const compound=/(?:然后|接着|再|排在|调换|放在|顺序|第.{1,3}张|[,;])/.test(text) &&
