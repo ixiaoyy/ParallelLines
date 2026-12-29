@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECTS = ("community", "admin", "afei", "wish-star", "dongjing", "parallel-life")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from policy import PROJECTS, limit_sources
 PACKAGES = ("app", "community_api", "catalog_api", "desk_api")
 CONTROL = ("deploy/project-api/", ".github/workflows/project-api.yml", ".github/scripts/frontend_images.py",
            ".github/scripts/deploy_artifacts.py", "apps/project-api/v1/")
@@ -82,6 +84,7 @@ def collect(project: str) -> dict[str, bytes]:
         sources[path.relative_to(root).as_posix()] = path.read_bytes()
     sources["app/db/session.py"] = (runtime / "session.py").read_bytes()
     sources["project_service.py"] = (runtime / "project_service.py").read_bytes()
+    limit_sources(project, sources)
     result = {name: sources[name] for name in ("pyproject.toml", "uv.lock")}
     result.update({"Dockerfile": (runtime / "Dockerfile").read_bytes(),
                    "source/project-name": project.encode("ascii")})

@@ -102,8 +102,14 @@ class Project:
         self.sock = ROUTES / name / "run"
         self.marker = ROUTES / (name + ".active")
         self.mounts = {"/run/project": self.sock}
-        if name in ("admin", "dongjing"):
-            self.mounts["/var/lib/parallellines/uploads"] = Path("/data/uploads/parallellines")
+        # 私有图片只能看到自己的目录；反馈原件由主站写入，后台只读。
+        self.read_only = set()
+        folder = {"admin": "feedback", "wish-star": "wish-trees", "dongjing": "dongjing"}.get(name)
+        if folder:
+            dest = "/var/lib/parallellines/uploads/" + folder
+            self.mounts[dest] = Path("/data/uploads/parallellines") / folder
+            if name == "admin":
+                self.read_only.add(dest)
         if name == "admin":
             self.mounts["/var/lib/parallellines/backups"] = Path("/data/backups/parallellines")
 
@@ -194,7 +200,8 @@ class Project:
                 and not row["HostConfig"]["Privileged"] and set(row["NetworkSettings"]["Networks"]) == {"parallellines_default"}
                 and any(r and r["image"] == row["Image"] and r["revision"] == conf["Labels"].get(REVISION_LABEL)
                         for r in records), "unknown_instance")
-        mounts = {m["Destination"]: Path(m["Source"]) for m in row["Mounts"] if m["Type"] == "bind" and m["RW"]}
+        mounts = {m["Destination"]: Path(m["Source"]) for m in row["Mounts"] if m["Type"] == "bind"
+                  and m["RW"] == (m["Destination"] not in self.read_only)}
         require(mounts == self.mounts and all(m["Destination"] in mounts or
                 (m["Type"] == "tmpfs" and m["Destination"] == "/tmp") for m in row["Mounts"]), "mount_changed")
         return row
@@ -249,7 +256,8 @@ class Project:
             return
         options = []
         for path, src in self.mounts.items():
-            options.extend(["--mount", f"type=bind,source={src},target={path}"])
+            flags = ",readonly" if path in self.read_only else ""
+            options.extend(["--mount", f"type=bind,source={src},target={path}{flags}"])
         run("docker", "run", "-d", "--name", self.image, "--pull", "never", "--restart", "unless-stopped",
             "--read-only", "--network", "parallellines_default", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges:true", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m",

@@ -6,11 +6,11 @@ on:
       project:
         type: choice
         required: true
-        options: [community, admin, afei, wish-star, dongjing, parallel-life]
+        options: [community, admin, afei, wish-star, dongjing, parallel-life, platform]
       operation:
         type: choice
         required: true
-        options: [build, publish, verify, rollback, recover, connect, disconnect]
+        options: [build, publish, verify, rollback, recover, connect, disconnect, prepare, restore-cache]
       revision:
         description: 构建和发布填目标提交（留空用当前主干）；回退填目标；中断填未决目标；其他填在用版本
         type: string
@@ -35,13 +35,45 @@ env:
   EXPECTED: ${{ inputs.expected }}
 
 jobs:
+  # 手动预置与普通发布严格分开，不能由项目传入 SQL、路径或任意命令。
+  enroll:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.run_attempt == 1 && inputs.project == 'platform'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/project-api
+      - name: Prepare private service accounts without routing traffic
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[a-f0-9]{40}$ && "$ACTION" =~ ^(prepare|restore-cache)$ && "$SHA" = "$GITHUB_SHA" ]]
+          test "$(timeout 20 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          umask 077
+          operator=$(python3 -I -B deploy/project-api/enroll.py operator)
+          work=$(mktemp -d)
+          trap 'rm -f -- "$work/key" "$work/hosts"; rmdir "$work"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key"
+          unset DEPLOY_SSH_KEY
+          port=${DEPLOY_PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$work/hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$work/hosts" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          timeout 400 ssh -T -p "$port" -i "$work/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$operator $ACTION $EXPECTED"
+
   select:
-    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.run_attempt == 1
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.run_attempt == 1 && inputs.project != 'platform'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    outputs:
-      archive: ${{ steps.upload.outputs.artifact-id }}
-      digest: ${{ steps.seal.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,13 +120,16 @@ jobs:
         run: |
           set -euo pipefail
           docker save "parallellines-project-$PROJECT:$SHA" | gzip -1 > "$RUNNER_TEMP/project.tar.gz"
-          echo "digest=$(sha256sum "$RUNNER_TEMP/project.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          # 制品和校验清单按同次运行绑定，避免跨作业摘要被误判为敏感值。
+          sha256sum "$RUNNER_TEMP/project.tar.gz" | cut -d' ' -f1 > "$RUNNER_TEMP/project.digest"
       - id: upload
         uses: actions/upload-artifact@v4
         if: inputs.operation == 'publish'
         with:
           name: project-${{ env.PROJECT }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/project.tar.gz
+          path: |
+            ${{ runner.temp }}/project.tar.gz
+            ${{ runner.temp }}/project.digest
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -112,8 +147,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: inputs.operation == 'publish'
         with:
-          artifact-ids: ${{ needs.select.outputs.archive }}
-          merge-multiple: true
+          name: project-${{ env.PROJECT }}-${{ github.run_id }}
           path: ${{ runner.temp }}
       - name: Recheck only the selected release inputs
         run: |
@@ -124,7 +158,6 @@ jobs:
           python3 -I -B deploy/project-api/context.py "$PROJECT" --latest "$(git rev-parse FETCH_HEAD)" "${extra[@]}"
       - name: Switch only the selected project
         env:
-          DIGEST: ${{ needs.select.outputs.digest }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -134,6 +167,7 @@ jobs:
           umask 077
           src=/dev/null
           if [ "$ACTION" = publish ]; then
+            DIGEST=$(cat "$RUNNER_TEMP/project.digest")
             [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
             src="$RUNNER_TEMP/project.tar.gz"
             printf '%s  %s\n' "$DIGEST" "$src" | sha256sum --check --status -

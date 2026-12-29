@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Query
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse
 
 from app.api.v1.dependencies import CurrentUserDep, SessionDep, SettingsDep
 from app.schemas.admin import (
@@ -559,23 +559,7 @@ async def validate_backup_restore(
     )
 
 
-@router.get("/exports/site")
-async def export_site(
-    session: SessionDep,
-    settings: SettingsDep,
-    current_user: CurrentUserDep,
-) -> Response:
-    archive = await BackupService(session, settings).build_site_export(current_user)
-    return Response(
-        content=archive.content,
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="{archive.filename}"',
-            "X-Export-SHA256": archive.sha256,
-        },
-    )
-
-
+# 全站导出仍由平台按原权限执行，后台专户不持有全库读取权。
 @router.get("/background-jobs", response_model=ApiResponse[list[AdminBackgroundJobResponse]])
 async def list_background_jobs(
     session: SessionDep,
