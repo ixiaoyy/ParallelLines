@@ -246,7 +246,23 @@ test('跨材料可对齐再按键处理，但模型不能冒充用户决定冲�
   assert.equal(expectsFiles('合并这两份表，按订单号去重'),'sheets')
   assert.equal(expectsFiles('帮我合并两个 Excel，按手机号去重'),'sheets')
   assert.equal(expectsFiles('把收货表的单号改成编号，合并后按编号去重，最后只给我商品为机油的明细。'),'sheets')
-  assert.equal(expectsFiles('按月合并这两份 Excel 生成月报'),undefined)
+  assert.equal(expectsFiles('按月合并这两份 Excel 生成月报'),'sheets')
   assert.equal(expectsFiles('如何合并两个 Excel'),undefined)
   assert.equal(expectsFiles('不要合并这两份表'),undefined)
+})
+
+test('月报只交给有表格且明确要月报的请求，不能虚构列名或对成品再执行原行操作',()=>{
+  const context={formats:['xlsx'],last:null,messages:['用户：汇总日期和实付，按门店分组做月报']}
+  const steps=[{op:'collect',from:['f1']},{op:'monthly',from:['s1'],date:'日期',amount:'实付',group:'门店'}]
+  const parse = (list, input=context)=>fileDecision(JSON.stringify({steps:list}), input)
+  assert.equal(expectsFiles('帮我生成月报'),'sheets')
+  assert.equal(expectsFiles('如何生成月报'),undefined)
+  assert.deepEqual(parse(steps),{steps})
+  assert.match(filePrompt(context),/monthly：/)
+  assert.doesNotMatch(filePrompt({...context,formats:['png']}),/monthly：/)
+  assert.throws(()=>parse(steps,{...context,messages:['用户：日期和实付，按门店分组']}))
+  for (const extra of [{from:['f1']},{amount:'数量'},{group:'实付'},{notes:'任意说明'},{group:null}]) {
+    assert.throws(()=>parse([steps[0],{...steps[1],...extra}]))
+  }
+  assert.throws(()=>parse([...steps,{op:'collect',from:['s2']},{op:'export',from:['s3'],as:'txt'}]))
 })

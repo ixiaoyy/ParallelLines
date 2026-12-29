@@ -30,6 +30,7 @@ function fileCatalog(context: FileContext) {
     catalog.set('extract', '从一份 PDF 提取指定页，pages 为正整数或范围的逗号串，如 "2,4-6"，按原顺序去重，输出 PDF。')
   }
   if (types.has('csv') || types.has('xlsx')) {
+    catalog.set('monthly', '一个表格记录集→最终月报 Excel，含自然月汇总、分组、环比、图表、原行与排除项。字段 date、amount、group 只用本人明确说出的列名，没指定日期或金额填空串交给本机核实，不分组时 group 为空串。需要合并、筛选、去重则先做。仅同单位金额求和，不支持预测、同比、换汇、平均或按百分比排名。')
     catalog.set('check', '两份 CSV 或 XLSX 首表核对→多表 XLSX。rules 为 {"keys":[["左关联列","右关联列"]],"values":[["左对照列","右对照列"]],"trimKeys":false,"literal":false}。1至3个关联列，至少一对对照列。只用对话提供的列名。仅明确去除键边缘空格或允许数字和文本按字面一致时对应开关设为 true。明确金额绝对差容限才加 tolerance（最多两位小数的非负十进制字符串），严格大于该值才算异常。')
   }
   return catalog
@@ -79,7 +80,8 @@ export function fileDecision(raw: string, context: FileContext): Interpretation 
     const formats = from.map(ref => sources.get(ref)!)
     const record = recordStep(step, from, formats, context.messages)
     if (record) {
-      const output = record.op === 'export' ? record.as : 'rows'
+      if (record.op === 'monthly') requireShape(index === rawSteps.length - 1)
+      const output = record.op === 'export' ? record.as : record.op === 'monthly' ? 'xlsx' : 'rows'
       requireShape(output !== 'rows' || index < rawSteps.length - 1)
       sources.set('s' + (index + 1), output)
       return record

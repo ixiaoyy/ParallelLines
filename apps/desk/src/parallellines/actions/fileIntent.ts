@@ -1,6 +1,7 @@
 import { parsePdfTask } from '../materials/AiSearch/fileTask'
 import { parseSheetReconcileTask } from '../materials/AiSearch/sheetReconcileTask'
 import { parseSheetTask } from '../materials/AiSearch/sheetTask'
+import { parseMonthlyTask } from '../materials/AiSearch/monthlyTask'
 
 /** 只在用户明确要把新附件接到上一版时保留 PDF；换批、否定或咨询不能引用旧文件。 */
 export function continuesPdf(text: string) {
@@ -20,11 +21,13 @@ export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheet
   // 保持截图转 PDF 的原有优先级。其他任务只取材料意图，整句进对话，不裁掉多步条件。
   if (parseSheetReconcileTask(value)) return 'tables'
   if (parsePdfTask(value)) return 'pages'
-  // 月报、保存规则与原手动入口继续保留，明确合并目标则直接在本次对话等附件。
+  // 先收表格再核实月报依据，不把需要原件的请求提前送给普通问答。
+  if (parseMonthlyTask(value) || /^(?:请|帮我|给我|做|来|出|生成|制作|一份)*月报[。!]*$/.test(text)) return 'sheets'
+  // 保存规则与原手动入口继续保留，明确合并目标则直接在本次对话等附件。
   const table = parseSheetTask(value)
   const dataTarget = /表的|表里|表中|表头|[张份个]表|表格|excel|xlsx|csv/.test(text)
   if ((table?.kind === 'ready' || (dataTarget && /去重|合并|对齐/.test(text))) &&
-      !/月报|按月|月度|数据库|sql|[?？]/.test(text)) return 'sheets'
+      !/数据库|sql|[?？]/.test(text)) return 'sheets'
   if (/(?:按|按照|用|根据|以).+(?:核对|比对|对比|检查|查看|比较).+/.test(text) &&
       /文件|两表|表格|表中|匹配|关联|对齐|一致|核对|差异|有没有问题/.test(text)) return 'tables'
 }

@@ -5,6 +5,7 @@ export type RecordStep =
   | { op: 'tidy'; from: string[]; key: string; trim: boolean }
   | { op: 'filter'; from: string[]; field: string; test: 'contains' | 'equals' | 'excludes' | 'differs'; value: string }
   | { op: 'unique'; from: string[] }
+  | { op: 'monthly'; from: string[]; date: string; amount: string; group: string }
   | { op: 'export'; from: string[]; as: 'xlsx' | 'txt' }
 
 export const readable = ['docx', 'txt', 'pdf', 'csv', 'xlsx']
@@ -21,6 +22,15 @@ export function recordStep(raw: Record<string, unknown>, from: string[], inputs:
   const phrases = messages?.filter(s => !s.startsWith('助手：')).map(s => s.replace(/^用户：/, ''))
   const named = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 160 &&
     s.trim() === s && !/[\x00-\x1f\x7f]/.test(s) && (!phrases || phrases.some(line => line.includes(s)))
+  if (op === 'monthly' && size === 5) {
+    // 只接受本人提到的字段；没说清的日期、金额列交给本机读表后再确认，不能让模型猜。
+    const fieldName = (name: unknown): name is string => name === '' || named(name)
+    if (!fieldName(raw.date) || !fieldName(raw.amount) || !fieldName(raw.group)) return
+    const selected = [raw.date, raw.amount, raw.group].filter(Boolean)
+    if (new Set(selected).size !== selected.length) return
+    if (phrases && !phrases.some(line => /月报|月度|按月|每月|每个月|环比|monthly/i.test(line))) return
+    return { op, from, date:raw.date, amount:raw.amount, group:raw.group }
+  }
   if (op === 'rename' && size === 3 && Array.isArray(raw.columns) && raw.columns.length && raw.columns.length <= 100) {
     const columns: [string, string][] = []
     for (const pair of raw.columns) {
