@@ -1,5 +1,6 @@
 import { prepareProduct, pdfContinuation, listPdf, usesPublishedFile } from './wordProduct'
 import { executeStages, nextBatch, repeatsTask, type Work, type Replay } from './resultReplay'
+import { batchTurn } from './batchRevision'
 import { listIntent, listMessages, listQuery } from './listQuery'
 import { isResultAction, prepareResult, readResultPlan } from './resultPlan'
 import { useFileHandoff } from './fileHandoff'
@@ -431,7 +432,15 @@ export function useConversation(owner: string, close: () => void) {
         }
         return
       }
-      // 对话里的补件只改变已定位的失败附件。上次规划不重新付费，也不继承透明度确认。
+      // 在改当前清单之前识别明确指向下一批的要求。只等附件，不读取旧文件、不提前申请额度。
+      if (!pendingMerge && !awaitingRepeat && !resultWork?.asking && !resultWork?.resume &&
+          !resultWork?.listTrail && resultWork?.stages.length) {
+        const turn=batchTurn(resultWork,text,!!incoming.length)
+        if ('cancel' in turn) return say('已取消。')
+        if ('wait' in turn) return say('把要处理的文件发来吧。')
+        text=turn.goal
+      }
+      // 补答使用已完成的步骤，不重复读取或规划。
       if (!incoming.length && resultWork?.resume) return await resultWork.resume(text,active.signal)
       // 空清单的答复不作为文件指令或新授权，换批仍按原流程重新核准。
       if (!incoming.length && resultWork?.empty) {
@@ -483,10 +492,6 @@ export function useConversation(owner: string, close: () => void) {
       }
       if (save || supplyingName) return offerSave(save ? save[1] : text)
       // 仅发送附件不等于同意删除重复行；先前的明确复用指令也只适用紧接的这一批。
-      if (!incoming.length && !awaitingRepeat && resultWork?.stages.length && repeatsTask(text)) {
-        needFiles='同样处理'
-        return say('把要处理的文件发来吧。')
-      }
       const replay=incoming.length && !pendingMerge && !follow
         ? nextBatch(resultWork,text || needFiles,incoming,filePlan)
         : !incoming.length && repeatsTask(text) ? awaitingRepeat : undefined

@@ -1,28 +1,25 @@
 import { executePlan, type Available, type Execution, type Finding, type Inputs, type Plan } from './actionPlan'
 import type { FileContext, Interpretation } from './fileInterpretation'
-import { changesBatch, priorMessage } from './batchRevision'
+import { changesBatch, exactRepeat, priorMessage } from './batchRevision'
 import { runPositions, type PositionResult } from './listPosition'
 import { deliveredItems, processFiles } from './fileCenter'
 
 /** 仅在当前对话内沿用操作和原指令约束，不存上批内容、授权范围、冲突取舍或待办回执。 */
 export type Stage={plan:Plan;read?:Interpretation;request:string;instructions:string}
 export type Work={
-  earlier?:Execution;listTrail?:string[];empty?:boolean
+  earlier?:Execution;upcoming?:string;listTrail?:string[];empty?:boolean
   document?:{source:File;sheetPlan?:Interpretation;pdf?:Interpretation}
   files:File[];file?:File;trail:string[];prior?:Execution;stages:Stage[];asking?:boolean
   resume?:(text:string,signal:AbortSignal)=>Promise<void>
 }
 export type Replay={revision?:{prior:string;request:string};pdf?:Interpretation;sheetPlan?:Interpretation;stages:Stage[];before?:Execution;sheet:boolean;confirm:boolean}
 
-const explicit=/^(?:这(?:批|两份|些)也一样|这(?:批|些)也按刚才的来|照刚才的做|同样处理|这批也这么做|换一批照旧)[。！!]*$/
-
-/** 仅识别整句明确的同样处理，不能截断同一句中的新增条件或取消要求。 */
-export function repeatsTask(goal:string) { return explicit.test(goal.trim()) }
+export { exactRepeat as repeatsTask } from './batchRevision'
 
 /** 没有文字时只重做不删行的任务。与新目标同送的材料、未完成的规划和旧版引用不跨批。 */
 export function nextBatch(work:Work|undefined,goal:string,input:File[],sheetPlan?:Interpretation) {
   if (!work || !work.prior && !work.empty || work.listTrail || work.asking || work.resume || !work.stages.length) return
-  const change=!!goal && !repeatsTask(goal)
+  const change=!!goal && !exactRepeat(goal)
   if (change && !changesBatch(goal)) return
   // 文档后接的文件任务只允许重算已经完整执行的转换；原表步骤与 PDF 步骤不能互相替代。
   if (work.document) {

@@ -7,6 +7,7 @@ const {buildSync}=createRequire(createRequire(import.meta.url).resolve('vite'))(
 const src=fileURLToPath(new URL('../src/',import.meta.url))
 const {outputFiles}=buildSync({
   stdin:{resolveDir:src,contents:[
+    "export {batchTurn,exactRepeat,changesBatch} from './parallellines/actions/batchRevision'",
     "export {nextBatch} from './parallellines/actions/resultReplay'",
     "export {resultRequest,repeatResult,readResultPlan} from './parallellines/actions/resultPlan'",
     "export {windowLists,listQuery,applyListChanges,readListChanges} from './parallellines/actions/listQuery'",
@@ -17,7 +18,7 @@ const {outputFiles}=buildSync({
   ].join('\n')},
   alias:{'@':src},bundle:true,platform:'node',format:'esm',write:false,
 })
-const {nextBatch,windowLists,listQuery,applyListChanges,readListChanges,resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
+const {batchTurn,exactRepeat,changesBatch,nextBatch,windowLists,listQuery,applyListChanges,readListChanges,resultRequest,repeatResult,readResultPlan,reviewItems,executePlan,planningPrompt,listPdf,pdfContinuation,expectsFiles,wantsWorkspace,wantsProductPdf}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 
 test('区分最终交付、输入文件和原样处理；有独立材料时才等附件',()=>{
@@ -195,4 +196,22 @@ test('换批同时局部修改时，规划能理解原条件，但新删除和�
   assert.equal(nextBatch(working,'只保留两项',files),undefined)
   assert.equal(nextBatch(working,'这批也一样',files).revision,undefined)
   assert.equal(nextBatch({...working,file:{}},text,files,{steps:[{op:'unique',from:['f1']}]}),'ask')
+})
+
+test('先说下一批时不使用当前结果；只有整句原样重做可跳过新规划',()=>{
+  const work={}
+  const text='下一批还按刚才的来，不过改成只留前两项。'
+  assert.equal(exactRepeat(text),false)
+  assert.equal(changesBatch(text),true)
+  assert.deepEqual(batchTurn(work,text,false),{wait:true})
+  assert.deepEqual(batchTurn(work,'另外排除已完成',true),{goal:text+'，另外排除已完成'})
+  assert.equal(work.upcoming,undefined)
+  for(const goal of ['下一批也一样','下批照旧','下一批也按刚才的来']) {
+    assert.equal(exactRepeat(goal),true)
+    assert.deepEqual(batchTurn(work,goal,false),{wait:true})
+    assert.deepEqual(batchTurn(work,'取消',false),{cancel:true})
+  }
+  assert.deepEqual(batchTurn(work,'下一批把 JSON 转成 Excel',false),{wait:true})
+  assert.deepEqual(batchTurn(work,'',true),{goal:'把 JSON 转成 Excel',fresh:true})
+  assert.deepEqual(batchTurn(work,'只看刚才的第二项',false),{goal:'只看刚才的第二项'})
 })
