@@ -175,11 +175,14 @@ def activate(record, owned, enabled):
     # 旧版只可恢复为私有待命，不能让它接收新投稿。
     require(not enabled or record["storage"] == "private-covers", "unsafe_live_storage")
     require(host.active() == enabled, "handoff_changed")
-    host.retire(owned)
+    with host.step("retire"):
+        host.retire(owned)
     require(host.active() == enabled, "handoff_changed")
-    host.command(*host.compose_args(record["revision"]), "up", "-d", "--no-deps", "--no-build",
-                 "--pull", "never", host.SERVICE, timeout=90, quiet=True)
-    host.ready(record)
+    with host.step("compose_up"):
+        host.command(*host.compose_args(record["revision"]), "up", "-d", "--no-deps", "--no-build",
+                     "--pull", "never", host.SERVICE, timeout=90, quiet=True)
+    with host.step("start"):
+        host.ready(record)
     require(host.active() == enabled, "handoff_changed")
 
 
@@ -188,7 +191,20 @@ def restore(state):
     pending = state["pending"]
     before, target = state["current"], pending["target"]
     selected = before or target
-    activate(selected, [before, target], pending["active"])
+    # 若旧版从未退出或恢复后只差写回执，核对完整运行身份和健康，不再次停止健康实例。
+    with host.step("restore_preimage"):
+        validate(selected)
+        require(host.active() == pending["active"], "handoff_changed")
+        cid = host.container()
+        owned = [before, target]
+        existing = host.inspect_owned(cid, owned) if cid else None
+    if before and existing == (before, "running"):
+        with host.step("restore_health"):
+            host.ready(before)
+            require(host.container() == cid and host.active() == pending["active"], "handoff_changed")
+    else:
+        with host.step("restore_start"):
+            activate(selected, owned, pending["active"])
     atomic(STATE, encode({"current": selected, "previous": state["previous"], "pending": None}))
     return selected["revision"]
 
@@ -216,32 +232,43 @@ def switch(args):
     else:
         require(current and current["revision"] == args.expected and sha != args.expected,
                 "current_revision_mismatch")
-        validate(current)
+        with host.step("check_previous"):
+            validate(current)
         cid = host.container()
         require(cid and host.inspect_owned(cid, [current])[0] == current, "preimage_missing")
         if args.action == "rollback":
             target = state["previous"]
             require(target and target["revision"] == sha, "rollback_unavailable")
         else:
-            host.ready(current)
-            target = install(args)
+            with host.step("previous_health"):
+                host.ready(current)
+            with host.step("install"):
+                target = install(args)
 
     if enabled:
         require(current and current["storage"] == target["storage"] == "private-covers",
                 "unsafe_live_storage")
     # 先确认目标制品可用，才允许保存切换意图并停旧实例。
-    validate(target)
+    with host.step("check_target"):
+        validate(target)
     state["pending"] = {"target": target, "active": enabled}
     atomic(STATE, encode(state))
     try:
         activate(target, [current] if current else [], enabled)
         atomic(STATE, encode({"current": target, "previous": current, "pending": None}))
-    except Exception:
+    except Exception as original:
         # 回执已落盘但最后一次目录同步失败时，不猜测当前所有权或重复切换。
         if read_state() == state:
             if current:
-                restore(state)
-                raise RuntimeError("restored_previous") from None
+                failure = host.reason(original)
+                try:
+                    restore(state)
+                except Exception as recovery:
+                    recovery.catalog_initial_failure = failure
+                    raise
+                error = RuntimeError("restored_previous")
+                error.catalog_initial_failure = failure
+                raise error from None
             host.retire([target])
         raise
     return sha
@@ -294,6 +321,10 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        # 失败不透出凭据、原始命令或运行环境；只区分已恢复和需人工核对两种结论。
-        reason = "previous_restored" if type(exc) is RuntimeError and exc.args == ("restored_previous",) else "unverified"
+        # 恢复失败保留原始失败阶段。只发布约定代码，绝不输出原始异常或底层命令。
+        initial = getattr(exc, "catalog_initial_failure", None)
+        reason = host.reason(exc)
+        if initial:
+            restored = type(exc) is RuntimeError and exc.args == ("restored_previous",)
+            reason = initial + ("_previous_restored" if restored else "_recovery_" + reason)
         raise SystemExit("catalog_release_failed:" + reason) from None

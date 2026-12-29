@@ -219,8 +219,11 @@ def receive(lock, lock_path):
                 [sys.executable, "-I", "-B", str(operator), command, "--revision", sha, *extra, *args],
                 timeout=750, stdin=subprocess.DEVNULL, capture_output=True, encoding="ascii",
             )
-            require(result.returncode == 0 and result.stdout.strip() == "verified=" + sha + " active=0",
-                    "operator_unconfirmed")
+            if result.returncode:
+                # 仅接受封存操作器的单行受控码。绝不转发 stderr、配置、日志或参数。
+                detail = re.fullmatch(r"catalog_release_failed:([a-z_]{1,155})", result.stderr.strip())
+                raise Refused(detail[1] if detail else "operator_unconfirmed")
+            require(result.stdout.strip() == "verified=" + sha + " active=0", "operator_unconfirmed")
             guard()
             match_state("verify", selected)
     print(f"catalog_stage_verified operation={action} revision={sha} active=0")

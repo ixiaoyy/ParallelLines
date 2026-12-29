@@ -197,13 +197,17 @@ class HandoffTests(unittest.TestCase):
             (release, "read_state", lambda: deepcopy(self.state)),
             (host, "active", lambda: self.enabled),
             (host, "container", lambda: self.running),
-            (host, "inspect_owned", lambda cid, records: (records[0], "running")),
+            (host, "inspect_owned", self.inspect_owned),
             (host, "retire", self.retire), (host, "command", self.start), (host, "ready", self.ready),
             (release.os.path, "lexists", lambda path: False),
         ):
             swap = patch.object(module, name, side_effect=callback)
             swap.start()
             self.addCleanup(swap.stop)
+
+    def inspect_owned(self, cid, records):
+        """不能把故障候选误认为列表中的第一份回执。"""
+        return next(r for r in records if r and r["revision"] == cid), "running"
 
     def store(self, path, blob):
         self.assertEqual(path, release.STATE)
@@ -257,6 +261,32 @@ class HandoffTests(unittest.TestCase):
         self.assertIsNone(self.state["pending"])
         self.enabled = False
         self.apply("rollback", SHA, NEXT)
+        self.assertEqual(self.running, SHA)
+
+    def test_untouched_old_container_is_not_stopped_during_recovery(self):
+        """停止前中断时，核实健康的原容器后只补齐回执。"""
+        self.apply("prepare", SHA)
+        old = deepcopy(self.state)
+        with patch.object(host, "retire", side_effect=OSError("private path")) as retire:
+            with self.assertRaisesRegex(RuntimeError, "restored_previous") as failure:
+                self.apply("publish", NEXT, SHA)
+            self.assertEqual(failure.exception.catalog_initial_failure, "retire_io")
+            self.assertEqual(retire.call_count, 1)
+        self.assertEqual(self.state, old)
+        self.assertEqual(self.events, [("started", SHA)])
+
+    def test_recovery_retains_both_failure_stages(self):
+        """恢复与首次失败分开记录，底层异常的参数不能进入公开阶段码。"""
+        self.apply("prepare", SHA)
+        with patch.object(host, "ready", side_effect=[
+            None, PermissionError("private path"), subprocess.TimeoutExpired("internal", 1),
+        ]):
+            with self.assertRaises(subprocess.TimeoutExpired) as failure:
+                self.apply("publish", NEXT, SHA)
+        self.assertEqual(failure.exception.catalog_initial_failure, "start_permission")
+        self.assertEqual(host.reason(failure.exception), "start_timeout")
+        self.assertIsNotNone(self.state["pending"])
+        self.apply("recover", SHA, NEXT)
         self.assertEqual(self.running, SHA)
 
     def test_failed_candidate_restores_old_and_preserves_receipt(self):

@@ -1,5 +1,6 @@
 """目录实例的固定运行配方。仅在授权交接时使用，不读取或修改平台配置、账号和网关。"""
 
+from contextlib import contextmanager
 import errno
 import hashlib
 import json
@@ -38,10 +39,45 @@ STORAGE_MODES = ("local", "s3", "r2-scoped", "private-covers")
 MAX_FILE = 65536
 
 
+class ContractError(ValueError):
+    """只接受本操作器内写死的校验码，不用于保存驱动异常。"""
+
+
+@contextmanager
+def step(name):
+    """保留离失败最近的固定步骤，不改变原异常类型或恢复控制流。"""
+    try:
+        yield
+    except Exception as exc:
+        if not hasattr(exc, "catalog_step"):
+            exc.catalog_step = name
+        raise
+
+
+def reason(exc):
+    """返回白名单阶段和错误类别，不能串出原始命令、异常内容或配置。"""
+    kind = "failed"
+    if isinstance(exc, ContractError):
+        kind = exc.args[0]
+    elif isinstance(exc, subprocess.TimeoutExpired):
+        kind = "timeout"
+    elif isinstance(exc, subprocess.CalledProcessError):
+        kind = "command"
+    elif isinstance(exc, FileNotFoundError):
+        kind = "missing"
+    elif isinstance(exc, PermissionError):
+        kind = "permission"
+    elif isinstance(exc, OSError):
+        kind = "io"
+    elif isinstance(exc, json.JSONDecodeError):
+        kind = "json"
+    return getattr(exc, "catalog_step", "operator") + "_" + kind
+
+
 def require(condition, code):
     """校验条件失败时只返回固定分类，不输出配置、路径或异常上下文。"""
     if not condition:
-        raise ValueError(code)
+        raise ContractError(code)
 
 
 def digest(data):
@@ -236,12 +272,18 @@ def retire(records):
     """先停止并确认旧实例退出，再清理唯一旧 socket；不强杀、不允许两代并行占池。"""
     cid = container()
     if cid:
-        inspect_owned(cid, records)
-        command("docker", "stop", "--timeout", "-1", cid, timeout=90, quiet=True)
-        require(container() == cid, "stopped_container_changed")
-        _, status = inspect_owned(cid, records)
-        require(status in ("exited", "created"), "old_process_running")
-        command("docker", "rm", cid, quiet=True)
+        with step("retire_identity"):
+            _, status = inspect_owned(cid, records)
+        # 中断可能留下已退出的实例。只有确实仍在运行时才请求正常退出。
+        if status not in ("exited", "created"):
+            with step("retire_stop"):
+                command("docker", "stop", "--timeout", "-1", cid, timeout=90, quiet=True)
+        with step("retire_confirm"):
+            require(container() == cid, "stopped_container_changed")
+            _, status = inspect_owned(cid, records)
+            require(status in ("exited", "created"), "old_process_running")
+        with step("retire_remove"):
+            command("docker", "rm", cid, quiet=True)
     require(container() is None, "old_container_present")
     if os.path.lexists(SOCKET):
         require(any(records), "orphan_socket")
@@ -268,23 +310,30 @@ def get_json(path, sha):
 def ready(record):
     """限时等待可用性，再核对空推荐概览和容器实际角色；不写入评分、浏览量或投稿。"""
     sha = record["revision"]
-    cid = container()
-    require(cid and inspect_owned(cid, [record])[1] == "running", "catalog_not_running")
-    for attempt in range(10):
+    with step("start_identity"):
+        cid = container()
+        require(cid and inspect_owned(cid, [record])[1] == "running", "catalog_not_running")
+    # 只等待套接字就绪，读请求有总时限；不重跑 up，不重试版本、权限或身份不符。
+    deadline = time.monotonic() + 35
+    for attempt in range(24):
         try:
-            check_socket()
-            result = get_json("/readyz", sha)
+            with step("socket"):
+                check_socket()
+            with step("ready"):
+                result = get_json("/readyz", sha)
             break
         except (FileNotFoundError, subprocess.SubprocessError):
-            if attempt == 9:
+            if attempt == 23 or time.monotonic() >= deadline:
                 raise
             time.sleep(1.5)
     require(result == {"status": "ready", "service": CATALOG_API, "revision": sha}, "not_ready")
-    data = get_json("/api/v1/catalog/overview?hero_slugs=", sha)["data"]
-    require(isinstance(data["categories"], list)
-            and data["hero"] == {"projects": [], "total": 0, "next_offset": None}, "wrong_overview")
+    with step("overview"):
+        data = get_json("/api/v1/catalog/overview?hero_slugs=", sha)["data"]
+        require(isinstance(data["categories"], list)
+                and data["hero"] == {"projects": [], "total": 0, "next_offset": None}, "wrong_overview")
     probe = ("from app.db.capacity import POOLS, validate_budget; validate_budget(30); "
              "print(POOLS['catalog-api'])")
-    require(command("docker", "exec", cid, "python", "-B", "-c", probe).strip() == b"(2, 0)",
-            "catalog_budget_changed")
-    require(container() == cid, "container_changed")
+    with step("pool"):
+        require(command("docker", "exec", cid, "python", "-B", "-c", probe).strip() == b"(2, 0)",
+                "catalog_budget_changed")
+        require(container() == cid, "container_changed")
