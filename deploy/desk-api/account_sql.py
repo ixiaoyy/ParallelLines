@@ -8,7 +8,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / "deploy/catalog-api"), str(REPO / "apps/api/desk_api")]
 
 try:
-    from access import EXPECTED, validate_privileges
+    from access import expected_privileges, validate_privileges
     from prepare_account import Stop as Stop, database as database, docker as docker, mysql, require
 finally:
     del sys.path[:2]
@@ -44,13 +44,14 @@ def user(network):
     return "'pl_desk'@'" + network + "'"
 
 
-def grant_sql(network):
+def grant_sql(network, *, mini_share_enabled=False, research_enabled=False):
     """以独立进程同一份授权清单生成固定授权，包含只写入队日志表，不用查询表推断。"""
     account = user(network)
     grants = []
-    for table in sorted(set().union(*EXPECTED.values())):
+    expected = expected_privileges(mini_share_enabled=mini_share_enabled, research_enabled=research_enabled)
+    for table in sorted(set().union(*expected.values())):
         parts = []
-        for verb, policy in EXPECTED.items():
+        for verb, policy in expected.items():
             if table in policy:
                 cols = policy[table]
                 suffix = "" if cols is None else " (" + ", ".join(
@@ -87,7 +88,7 @@ def install(cid, statement, stage):
         raise Stop(stage + "_failed") from None
 
 
-def create(cid, network, marker):
+def create(cid, network, marker, *, mini_share_enabled=False, research_enabled=False):
     """先建两个锁定账号；只有业务账号通过完整核对后才会解锁，定义者永不登录。"""
     account = user(network)
     result = mysql(cid, f"CREATE USER {account} IDENTIFIED BY RANDOM PASSWORD "
@@ -106,11 +107,12 @@ def create(cid, network, marker):
     install(cid, f"DELIMITER //\nCREATE DEFINER={GUARD} PROCEDURE {ROUTINE}(IN p_sid BIGINT, IN p_uid BIGINT)\n"
           f"READS SQL DATA SQL SECURITY DEFINER COMMENT '{marker}'\n{BODY}//\nDELIMITER ;\n"
           f"GRANT EXECUTE ON PROCEDURE {ROUTINE} TO {GUARD}", "procedure_install")
-    install(cid, grant_sql(network), "service_grants")
+    grants = grant_sql(network, mini_share_enabled=mini_share_enabled, research_enabled=research_enabled)
+    install(cid, grants, "service_grants")
     return fields[2]
 
 
-def verify(cid, network, marker, *, locked=False):
+def verify(cid, network, marker, *, locked=False, mini_share_enabled=False, research_enabled=False):
     """对照完整授权、账号上限和定义者；仅用空参数验证固定过程，不锁业务数据。"""
     account = user(network)
     require(owns_user(cid, "pl_desk_guard", "localhost", marker)
@@ -129,7 +131,8 @@ def verify(cid, network, marker, *, locked=False):
         "GRANT EXECUTE ON PROCEDURE parallellines.pl_desk_lock",
         "GRANT SELECT (id) ON parallellines.users", "GRANT SELECT (id) ON parallellines.user_sessions",
     }, "guard_grants")
-    validate_privileges(mysql(cid, "SHOW GRANTS FOR " + account).splitlines())
+    validate_privileges(mysql(cid, "SHOW GRANTS FOR " + account).splitlines(),
+                        mini_share_enabled=mini_share_enabled, research_enabled=research_enabled)
     install(cid, f"CALL {ROUTINE}(NULL, NULL)", "routine_call")
 
 

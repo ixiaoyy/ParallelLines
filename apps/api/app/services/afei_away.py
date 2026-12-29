@@ -237,7 +237,9 @@ async def away_summary(
             items=[],
         )
 
-    events = list((await db.scalars(query.order_by(AfeiEvent.id.desc()).limit(AWAY_SCAN_LIMIT))).all())
+    events = list(
+        (await db.scalars(query.order_by(AfeiEvent.id.desc()).limit(AWAY_SCAN_LIMIT))).all()
+    )
     if since_at is None and events:
         since_at = as_utc_datetime(events[-1].occurred_at)
     away_hours = round(max(0.0, (now - since_at).total_seconds() / 3600.0), 1) if since_at else 0.0

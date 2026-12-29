@@ -10,6 +10,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -49,14 +50,15 @@ FORUM_PAGES = (
     "apps/web/src/pages/topic/TopicDetailPage.vue", "apps/web/src/pages/topic/TopicDetailPage.scss",
 )
 FORUM_ASSETS = Path(".deployment/forum-assets-enabled")
+DESK_PRIVATE = ("access runtime runtime_config config weather todos devices identity").split()
 RELEASE_PATHS = {
-    # 目录候选由 Catalog API 单独构建，不能因预置或回退触发主站重建。首次交接必须显式改主站配方。
-    "backend": ("apps/api", ":(exclude)apps/api/tests/", ":(exclude)apps/api/catalog_api/",
-                ":(exclude)apps/api/desk_reminders/", ":(exclude)apps/api/Dockerfile.reminders",
-                ":(exclude)apps/api/Dockerfile.catalog", ":(exclude)apps/api/Dockerfile.desk",
-                *(":(exclude)apps/api/desk_api/" + f + ".py" for f in (
-                    "access", "runtime", "runtime_config", "config", "weather", "todos", "devices", "identity")),
-                ":(exclude)apps/api/app/weather_data/", "deploy/docker-compose.worker-isolation.yml"),
+    # 目录单独构建。圈子尚未交接，只排除私有进程文件；接口和空间实现仍须更新主站。
+    "backend": ("apps/api", *(":(exclude)apps/api/" + path for path in (
+        "tests/", "catalog_api/", "desk_reminders/", "app/weather_data/", "community_api/README.md",
+        "Dockerfile.catalog", "Dockerfile.desk", "Dockerfile.reminders", "Dockerfile.community",
+        *("community_api/" + f + ".py" for f in ("access", "application", "grants", "runtime")),
+        *("desk_api/" + f + ".py" for f in DESK_PRIVATE),
+    )), "deploy/docker-compose.worker-isolation.yml"),
     "frontend": ("apps/web", ":(exclude)apps/web/management", ":(exclude)apps/web/vite.admin.config.ts",
                  ":(exclude,glob)apps/web/scripts/*.test.mjs",
                  *(":(exclude)" + page for page in FORUM_PAGES),
@@ -292,6 +294,14 @@ def admin_snapshot(repo: Path, live: dict | None = None) -> dict:
             "admin_redirects": (repo / ADMIN_REDIRECTS).is_file()}
 
 
+def validate_backend_roles(versions, covered):
+    """分角色回执必须同时绑定 API、通用任务实际版本和已覆盖的累计比较点。"""
+    if (not isinstance(versions, dict) or set(versions) != set(RELEASE_SERVICES["backend"])
+            or not all(isinstance(v, str) and re.fullmatch("[0-9a-f]{40}", v)
+                       for v in (*versions.values(), covered))):
+        raise ValueError("deploy_release_state_invalid")
+
+
 def read_release_state(repo: Path) -> dict:
     """读取发布门禁的私有回执；缺失不等同部署成功，拒绝不受控的记录文件。"""
     path = repo / RELEASE_STATE
@@ -311,7 +321,7 @@ def read_release_state(repo: Path) -> dict:
     if (not isinstance(entries, dict) or set(entries) != set(RELEASE_PATHS)
             or type(value.get("schema")) is not int or value["schema"] != 1):
         raise ValueError("deploy_release_state_invalid")
-    for entry in entries.values():
+    for component, entry in entries.items():
         if entry is not None:
             if (not isinstance(entry, dict) or not isinstance(entry.get("revision"), str)
                     or not isinstance(entry.get("containers"), dict) or not all(
@@ -320,6 +330,10 @@ def read_release_state(repo: Path) -> dict:
                     )):
                 raise ValueError("deploy_release_state_invalid")
             revision(entry["revision"])
+            if "role_versions" in entry or "covered" in entry:
+                if component != "backend" or set(entry["containers"]) != set(RELEASE_SERVICES["backend"]):
+                    raise ValueError("deploy_release_state_invalid")
+                validate_backend_roles(entry.get("role_versions"), entry.get("covered"))
     backend = entries["backend"]
     if backend is not None and "runtime_v1" in backend:
         runtime = backend["runtime_v1"]
@@ -358,7 +372,8 @@ def running_release_containers() -> dict:
     return containers
 
 
-def backend_runtime(containers: dict) -> dict:
+def backend_runtime(containers: dict, role_versions: dict | None = None) -> dict:
+    """联合版本保留等价重建比对；分角色版本严格绑定原容器及真实镜像的提交标签。"""
     # Never print inspect output: effective configuration includes private env values.
     ordered = RELEASE_SERVICES["backend"]
     if not all(containers.get(service) for service in ordered):
@@ -371,6 +386,16 @@ def backend_runtime(containers: dict) -> dict:
         rows = json.loads(raw)
         if not isinstance(rows, list) or len(rows) != len(ordered):
             raise ValueError
+        if role_versions:
+            # 按运行中实例的不可变镜像 ID 查询，不能只信可变标签或 Compose 覆盖的容器标签。
+            ids = [content_digest(row["Image"]) for row in rows]
+            actual = subprocess.check_output(
+                ["docker", "image", "inspect", "--format",
+                 '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}', *ids],
+                encoding="utf-8", stderr=subprocess.DEVNULL, timeout=10,
+            ).splitlines()
+            if actual != [f"{image} {role_versions[role]}" for role, image in zip(ordered, ids)]:
+                raise ValueError
         result = {}
         for service, row in zip(ordered, rows):
             if row["Id"] != containers[service]:
@@ -381,6 +406,10 @@ def backend_runtime(containers: dict) -> dict:
                 {"healthy"} if service == "api" else {"healthy", "none"}
             ):
                 raise ValueError
+            if role_versions:
+                if row["Config"]["Labels"].get("org.opencontainers.image.revision") != role_versions[service]:
+                    raise ValueError
+                continue
             config = row["Config"].copy()
             if config.get("Hostname") == row["Id"][:12]:
                 config.pop("Hostname")  # Docker's default hostname follows the instance ID.
@@ -438,10 +467,12 @@ def release_snapshot(repo: Path, *, platform_only: bool = False) -> dict:
             continue
         expected = {service: live.get(service) for service in services_for(component, forum)}
         if entry["containers"] != expected:
-            if (component != "backend" or "runtime_v1" not in entry
+            if (component != "backend" or "role_versions" in entry or "runtime_v1" not in entry
                     or backend_runtime(expected) != entry["runtime_v1"]):
                 raise ValueError(f"deploy_baseline_drift:{component}")
-        revisions[component] = entry["revision"]
+        if "role_versions" in entry:
+            backend_runtime(expected, entry["role_versions"])
+        revisions[component] = entry.get("covered", entry["revision"])
     # 独立交接仅替换相应角色。按确切在用组合判定本次源码已处理，保留共同基线供恢复。
     for unit, role in (("desk", "api"), ("reminders", "worker")):
         result = repo / (".deployment/" + unit + "-handoff.json")
@@ -455,7 +486,8 @@ def release_snapshot(repo: Path, *, platform_only: bool = False) -> dict:
         selected = json.loads(result.read_bytes())
         actual = {k: selected["restored" if not done and k == role else k] for k in ("api", "worker")}
         if all(live.get(k) == cid for k, cid in actual.items()) and entries["backend"]:
-            if entries["backend"]["revision"] == selected["worker_before"]["revision"]:
+            if ("covered" not in entries["backend"]
+                    and entries["backend"]["revision"] == selected["worker_before"]["revision"]):
                 revisions["backend"] = revision(selected["platform"])
     if platform_only:
         # 增量交接允许后台独立换版；全栈重建前在锁内另用 --admin-only 校验实际身份。
@@ -477,8 +509,13 @@ def platform_release_state(repo: Path) -> dict:
     return release_snapshot(repo, platform_only=True)
 
 
-def record_release(repo: Path, components: list[str], target: str | None) -> None:
-    """在重建前标记待完成；仅在已选组件就绪后，原子更新这些组件的成功记录。"""
+def record_release(repo: Path, components: list[str], target: str | None, *,
+                   role_versions: dict | None = None, covered: str | None = None) -> None:
+    """分角色交接保留共同基线 target；覆盖版本仅用于累计比较，不冒充实际运行版本。"""
+    if role_versions is not None or covered is not None:
+        if components != ["backend"] or target is None:
+            raise ValueError("deploy_release_state_invalid")
+        validate_backend_roles(role_versions, covered)
     entries = read_release_state(repo)
     forum = (repo / ".deployment/forum-enabled").exists()
     if target is None:
@@ -512,9 +549,12 @@ def record_release(repo: Path, components: list[str], target: str | None) -> Non
                 "containers": {service: live[service] for service in services_for(component, forum)},
             }
         if "backend" in components:
-            runtime = backend_runtime(entries["backend"]["containers"])
+            backend = entries["backend"]
+            if role_versions:
+                backend.update(role_versions=role_versions, covered=covered)
+            runtime = backend_runtime(backend["containers"], role_versions)
             if runtime:
-                entries["backend"]["runtime_v1"] = runtime
+                backend["runtime_v1"] = runtime
 
     # 只持久化版本和容器身份；中断时读者看见完整的旧记录或新记录。
     path = repo / RELEASE_STATE
@@ -641,26 +681,14 @@ def main() -> None:
     context.add_argument("--dist", type=Path, required=True)
     context.add_argument("--nginx", type=Path, required=True)
     context.add_argument("--output", type=Path, required=True)
-    archive = commands.add_parser("archive-identity")
-    archive.add_argument("--archive", type=Path, required=True)
-    archive.add_argument("--sha", required=True)
-    loaded = commands.add_parser("verify-loaded")
-    loaded.add_argument("--sha", required=True)
-    loaded.add_argument("--receipt", type=Path)
-    loaded.add_argument("--run-id")
-    loaded.add_argument("--expected-config-digest")
-    for name in ("export-web", "verify-web", "export-admin", "verify-admin"):
+    # 仅真实镜像操作加载前端模块；release-state、sync-host-runner 仍可独立从 stdin 执行。
+    for name in ("archive-identity", "verify-loaded", "export-web", "verify-web", "export-admin", "verify-admin"):
         command = commands.add_parser(name)
-        command.add_argument("--directory", type=Path, required=True)
-        command.add_argument("--sha", required=True)
-        command.add_argument("--run-id", required=True)
-        if name == "export-web":
-            command.add_argument("--skip-forum-shell", action="store_true")
+        if sys.argv[1:2] == [name]:
+            import frontend_images as images
+            images.add_image_options(command, name)
+            command.set_defaults(execute=images.run_image_command)
     args = parser.parse_args()
-    # release-state / sync-host-runner 仍可单文件通过标准输入执行，不依赖服务器检出的新模块。
-    if args.command in {"archive-identity", "verify-loaded", "export-web", "verify-web",
-                        "export-admin", "verify-admin"}:
-        import frontend_images as images
     if args.command == "plan":
         value = make_plan(os.environ, platform_only=args.platform_only)
         forum_shell = True
@@ -759,40 +787,11 @@ def main() -> None:
     elif args.command == "record-release":
         record_release(args.repo, args.components, args.revision)
     elif args.command == "sync-host-runner":
-        import sys
         print("host_runner=" + sync_host_runner(HOST_RUNNER_TARGET, sys.stdin.buffer.read(HOST_RUNNER_LIMIT + 1)))
     elif args.command == "context":
         prepare_context(args.dist, args.nginx, args.output)
-    elif args.command in ("export-web", "export-admin"):
-        images.export_web_images(args.directory, args.sha, args.run_id, admin=args.command == "export-admin",
-                                 include_forum=args.command == "export-web" and not args.skip_forum_shell)
-    elif args.command == "verify-admin":
-        if (args.directory / images.archive_name(args.sha, images.ADMIN)).stat().st_size > ADMIN_ARCHIVE_LIMIT:
-            parser.error("admin_archive_too_large")
-        receipt = images.verify_web(args.directory, args.sha, args.run_id, images.ADMIN)
-        print(receipt["archive_sha256"], receipt["image_config_digest"])
-    elif args.command == "verify-web":
-        images.verify_web(args.directory, args.sha, args.run_id)
-    elif args.command == "archive-identity":
-        print(json.dumps(images.archive_identity(args.archive, args.sha), sort_keys=True))
-    elif args.command == "verify-loaded":
-        identity = None
-        if args.receipt:
-            if not args.run_id:
-                parser.error("verify-loaded --receipt requires --run-id")
-            identity = images.receipt_identity(json.loads(args.receipt.read_text(encoding="utf-8")),
-                                        args.sha, args.run_id)
-            digest = identity["image_config_digest"]
-            if args.expected_config_digest and args.expected_config_digest != digest:
-                raise ValueError("loaded_config_sidecar_mismatch")
-            mode = "schema_2_receipt"
-        else:
-            # 旧 schema 1 只供操作员先核原归档/收据后显式恢复；自动链没有降级。
-            if not args.expected_config_digest or args.run_id:
-                parser.error("operator mode requires --expected-config-digest and no --run-id")
-            digest = args.expected_config_digest
-            mode = "explicit_operator_config_digest"
-        print(json.dumps({"mode": mode, **images.verify_loaded(args.sha, digest, identity)}, sort_keys=True))
+    else:
+        args.execute(parser, args)
 
 
 if __name__ == "__main__":

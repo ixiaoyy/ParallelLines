@@ -11,7 +11,8 @@ from app.core.exceptions import NotFoundError
 from app.models.space import SpaceJournalEntry
 from app.models.user import User
 from app.schemas.space import SpaceJournalCreateRequest, SpaceJournalUpdateRequest
-from app.services.space import SpaceService, _serialize_journal
+from community_api.space.projections import _serialize_journal
+from community_api.space.service import SpaceWorkspaceService
 
 STAMP = datetime(2026, 11, 17, tzinfo=UTC)
 
@@ -104,7 +105,7 @@ class MemorySession:
     async def execute(self, _statement):
         return SimpleNamespace(all=lambda: [])
 
-    async def get(self, model, _identifier):
+    async def get(self, model, _identifier, *, options, with_for_update=False):
         return self.author if model is User else self.entry
 
     def add(self, entry):
@@ -113,7 +114,8 @@ class MemorySession:
     async def commit(self):
         pass
 
-    async def refresh(self, entry):
+    async def refresh(self, entry, *, attribute_names):
+        assert "user" not in attribute_names
         if entry.id is None:
             entry.id = "7"
         entry.created_at = STAMP
@@ -161,7 +163,7 @@ async def test_every_journal_service_output_obeys_snapshot_privacy(hidden, entry
         "feed": [[entry]],
     }.get(entrypoint, [])
     session = MemorySession(entry, author, scalar_values=scalar_values, row_values=row_values)
-    service = SpaceService(session)
+    service = SpaceWorkspaceService(session)
 
     if entrypoint == "create":
         response = await service.create_journal(
@@ -227,7 +229,7 @@ async def test_existing_visibility_permissions_are_unchanged(
     entry = make_entry(make_snapshot(True), visibility)
     viewer = SimpleNamespace(id=viewer_id) if viewer_id else None
     scalar_values = [] if mutual_count is None else [mutual_count]
-    service = SpaceService(MemorySession(entry, None, scalar_values=scalar_values))
+    service = SpaceWorkspaceService(MemorySession(entry, None, scalar_values=scalar_values))
 
     if allowed:
         await service._ensure_entry_readable(entry, viewer)

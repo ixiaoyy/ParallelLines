@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       recover_pool:
-        description: 仅限连接池切换中断恢复，填该次交接的完整提交；留空仍为手动全栈
+        description: 仅恢复已登记的单角色或连接池切换，填原切换提交全号；留空仍为手动全栈
         type: string
         required: false
   workflow_run:
@@ -286,6 +286,21 @@ jobs:
           echo "::error::Initial forum release is not prepared. Complete its matching workflow before retrying Deploy."
           exit 1
 
+      - uses: actions/setup-python@v5
+        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.backend == 'true' && steps.plan.outputs.compose != 'true'
+        with:
+          python-version: '3.12'
+      - name: Determine affected backend consumers
+        id: backend_role
+        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.backend == 'true' && steps.plan.outputs.compose != 'true'
+        run: |
+          set -euo pipefail
+          baseline=$(jq -r '.revisions.backend // empty' "$RUNNER_TEMP/parallellines-release-state.json")
+          if [ -z "$baseline" ]; then exit 0; fi
+          [[ "$baseline" =~ ^[a-f0-9]{40}$ ]]
+          role=$(python3 -I -B .github/scripts/backend_role_scope.py "$baseline" "$DEPLOY_SHA")
+          [[ "$role" =~ ^(api|worker|both)$ ]]
+          printf 'baseline=%s\nrole=%s\n' "$baseline" "$role" >> "$GITHUB_OUTPUT"
       - name: Build the shared API and worker image once on the runner
         if: steps.target.outputs.ready == 'true' && (steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true')
         timeout-minutes: 25
@@ -333,7 +348,7 @@ jobs:
            steps.plan.outputs.nginx == 'true' || steps.plan.outputs.compose == 'true')
         run: bash .github/scripts/measure_desk_home.sh before
 
-      - name: Deploy backend (api + worker)
+      - name: Deploy selected backend roles
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.backend == 'true' && steps.plan.outputs.compose != 'true'
         uses: appleboy/ssh-action@v1.0.3
         env:
@@ -389,6 +404,9 @@ jobs:
               sudo -n python3 -B -c "$RELEASE_HELPER" sync-host-runner < "$payload"
               exit 0
             fi
+            test ! -e .deployment/backend-role-pending.json && test ! -L .deployment/backend-role-pending.json || {
+              echo "::error::Recover the interrupted backend role before changing the host checkout."; exit 1
+            }
             DEPLOY_STARTED_AT=$(date +%s)
             DIRECTORY_PHASE="storage directory check"
             case "$DEPLOY_JOB" in
@@ -398,7 +416,9 @@ jobs:
                 ;;
               deploy-backend)
                 set -- backend
-                echo "[deploy] mode=backend services=api,worker"
+                BACKEND_ROLE="${{ steps.backend_role.outputs.role || 'both' }}"
+                BACKEND_BASE="${{ steps.backend_role.outputs.baseline }}"
+                echo "[deploy] mode=backend services=$BACKEND_ROLE"
                 ;;
               deploy-frontend)
                 set -- frontend
@@ -513,29 +533,7 @@ jobs:
                     exit 1
                   fi
                 done
-                # 在替换前等待维护队列空闲；旧环境不依赖新表和控制开关。
-                if test -f .deployment/admin-operations-enabled; then
-                  sudo -n python3 -B deploy/admin/idle.py
-                fi
-                # 只有已核实两份镜像、当前健康、无迁移且仅改变连接池时才自动回退。
-                pool_mode=$(sudo -n python3 -B .github/scripts/backend_pool_release.py prepare "$DEPLOY_REVISION")
-                case "$pool_mode" in
-                  protected)
-                    restore_pool() {
-                      status=$?
-                      trap - EXIT HUP TERM
-                      if [ "$status" -ne 0 ]; then
-                        sudo -n python3 -B .github/scripts/backend_pool_release.py recover "$DEPLOY_REVISION" ||
-                          echo "::error::Pool recovery unconfirmed. Use Deploy recover_pool with this exact revision."
-                      fi
-                      exit "$status"
-                    }
-                    trap restore_pool EXIT
-                    trap 'exit 1' HUP TERM
-                    ;;
-                  standard) ;;
-                  *) exit 1 ;;
-                esac
+                . .github/scripts/backend_switch.sh
                 record_release "$@"
                 ;;
               deploy-nginx)
@@ -764,7 +762,7 @@ jobs:
         with: *apply_main_release
 
   recover-pool:
-    name: Restore a recorded pool change
+    name: Restore a recorded backend change
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.recover_pool != '' &&
       github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main'

@@ -129,6 +129,9 @@ class BackendRoleTests(unittest.TestCase):
     worker = "python -m app.workers.background_jobs"
 
     def setUp(self):
+        # 夹具的 Compose 未登记独立工作台或提醒。不能访问运行器上的生产目录。
+        self.enterContext(patch.object(guard, "desk_mode", return_value="embedded"))
+        self.enterContext(patch.object(guard, "reminders_mode", return_value="embedded"))
         self.live = {"api": "api-id", "worker": "worker-id"}
         self.services = {
             "api": {"command": ["sh", "-c", "alembic upgrade head &&\n  uvicorn app.main:app "
@@ -244,7 +247,9 @@ class PoolRecoveryTests(unittest.TestCase):
 
         old, target = "a" * 40, "b" * 40
         with (
-            patch.object(pool, "read_release_state", return_value={"backend": {"revision": old}}),
+            patch.object(pool, "read_release_state", return_value={
+                "backend": {"revision": old, "containers": {"api": "a", "worker": "w"}}
+            }),
             patch.object(pool, "run", return_value="apps/api/app/db/capacity.py") as run,
             patch.object(pool, "running_release_containers", return_value={"api": "a", "worker": "w"}),
             patch.object(pool, "image_id", return_value="old"),
@@ -290,6 +295,7 @@ class PoolRecoveryTests(unittest.TestCase):
             self.fail("unexpected operation")
 
         with (
+            patch.object(pool, "catalog_mode", return_value="embedded"),
             patch.object(pool, "before_file", return_value=file),
             patch.object(pool, "run", side_effect=run),
             patch.object(pool, "read_release_state", return_value={"backend": None}) as baseline,

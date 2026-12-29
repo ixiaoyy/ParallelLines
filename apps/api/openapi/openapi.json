@@ -1119,6 +1119,189 @@
         "title": "AfeiAccount",
         "type": "object"
       },
+      "AfeiAwayItem": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "kind": {
+            "enum": [
+              "suggestion_echo",
+              "milestone",
+              "story"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "followed",
+                  "resisted",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "prop_key": {
+            "anyOf": [
+              {
+                "enum": [
+                  "desk",
+                  "bookshelf",
+                  "badge",
+                  "cat_box",
+                  "pot",
+                  "rent_notice",
+                  "chair",
+                  "parcel",
+                  "plant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prop Key"
+          },
+          "suggested_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Action"
+          }
+        },
+        "required": [
+          "kind",
+          "occurred_at",
+          "content"
+        ],
+        "title": "AfeiAwayItem",
+        "type": "object"
+      },
+      "AfeiAwaySummary": {
+        "description": "「你不在的时候」缺席简报；风平浪静时 should_show 为 False。",
+        "properties": {
+          "away_hours": {
+            "title": "Away Hours",
+            "type": "number"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AfeiAwayItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "quiet_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Line"
+          },
+          "should_show": {
+            "title": "Should Show",
+            "type": "boolean"
+          },
+          "since_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since Version"
+          }
+        },
+        "required": [
+          "should_show",
+          "current_version",
+          "away_hours",
+          "items"
+        ],
+        "title": "AfeiAwaySummary",
+        "type": "object"
+      },
+      "AfeiChapter": {
+        "description": "阿废人生履历里的重大章节。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "integer"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "summary",
+          "day"
+        ],
+        "title": "AfeiChapter",
+        "type": "object"
+      },
       "AfeiChatReply": {
         "properties": {
           "mode": {
@@ -1250,6 +1433,40 @@
         "title": "AfeiChatSource",
         "type": "object"
       },
+      "AfeiContact": {
+        "description": "阿废在出租屋之外认识的熟人。",
+        "properties": {
+          "key": {
+            "enum": [
+              "neighbor",
+              "clerk",
+              "landlord"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "last_line": {
+            "title": "Last Line",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "stage",
+          "last_line"
+        ],
+        "title": "AfeiContact",
+        "type": "object"
+      },
       "AfeiEntry": {
         "properties": {
           "action": {
@@ -1308,6 +1525,109 @@
           "occurred_at"
         ],
         "title": "AfeiEntry",
+        "type": "object"
+      },
+      "AfeiLifeRecap": {
+        "description": "V1.0 长期人生实验公开回放档案。",
+        "properties": {
+          "active_prop_count": {
+            "title": "Active Prop Count",
+            "type": "integer"
+          },
+          "age_days": {
+            "title": "Age Days",
+            "type": "integer"
+          },
+          "balance": {
+            "title": "Balance",
+            "type": "integer"
+          },
+          "cat_stage": {
+            "title": "Cat Stage",
+            "type": "integer"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/AfeiChapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/AfeiContact"
+            },
+            "title": "Contacts",
+            "type": "array"
+          },
+          "highlights": {
+            "items": {
+              "$ref": "#/components/schemas/AfeiEntry"
+            },
+            "title": "Highlights",
+            "type": "array"
+          },
+          "job_title": {
+            "title": "Job Title",
+            "type": "string"
+          },
+          "occupation": {
+            "title": "Occupation",
+            "type": "string"
+          },
+          "residence": {
+            "enum": [
+              "studio",
+              "sunny"
+            ],
+            "title": "Residence",
+            "type": "string"
+          },
+          "room_props": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AfeiRoomProp"
+            },
+            "propertyNames": {
+              "enum": [
+                "desk",
+                "bookshelf",
+                "badge",
+                "cat_box",
+                "pot",
+                "rent_notice",
+                "chair",
+                "parcel",
+                "plant"
+              ]
+            },
+            "title": "Room Props",
+            "type": "object"
+          },
+          "shifts": {
+            "title": "Shifts",
+            "type": "integer"
+          },
+          "study_sessions": {
+            "title": "Study Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "age_days",
+          "residence",
+          "occupation",
+          "job_title",
+          "balance",
+          "shifts",
+          "study_sessions",
+          "cat_stage",
+          "active_prop_count",
+          "room_props",
+          "contacts",
+          "chapters",
+          "highlights"
+        ],
+        "title": "AfeiLifeRecap",
         "type": "object"
       },
       "AfeiMe": {
@@ -1372,6 +1692,113 @@
         "title": "AfeiPage",
         "type": "object"
       },
+      "AfeiPrivateMemory": {
+        "description": "仅向当前登录用户本人展示的记忆面板，绝不跨账号暴露。",
+        "properties": {
+          "impression_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impression Summary"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "title": "AfeiPrivateMemory",
+        "type": "object"
+      },
+      "AfeiPrivateMemoryUpdate": {
+        "additionalProperties": false,
+        "description": "用户主动允许阿废记住的称呼与短备注；可随时修改或清空。",
+        "properties": {
+          "nickname": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "title": "AfeiPrivateMemoryUpdate",
+        "type": "object"
+      },
+      "AfeiPropEvent": {
+        "description": "点击房间物件时回看的真实历史事件。",
+        "properties": {
+          "event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AfeiEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prop": {
+            "$ref": "#/components/schemas/AfeiRoomProp"
+          }
+        },
+        "required": [
+          "prop"
+        ],
+        "title": "AfeiPropEvent",
+        "type": "object"
+      },
       "AfeiRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1387,7 +1814,10 @@
               "sleep",
               "feast",
               "book",
-              "startup"
+              "startup",
+              "shim_desk",
+              "add_blanket",
+              "tend_plant"
             ],
             "title": "Action Type",
             "type": "string"
@@ -1428,6 +1858,64 @@
           "replayed"
         ],
         "title": "AfeiResult",
+        "type": "object"
+      },
+      "AfeiRoomProp": {
+        "description": "房间里由真实生活事件驱动的物件状态，供 2D/3D 场景与历史回看共用。",
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "key": {
+            "enum": [
+              "desk",
+              "bookshelf",
+              "badge",
+              "cat_box",
+              "pot",
+              "rent_notice",
+              "chair",
+              "parcel",
+              "plant"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "state"
+        ],
+        "title": "AfeiRoomProp",
         "type": "object"
       },
       "AfeiSnapshot": {
@@ -1475,6 +1963,20 @@
             "title": "Cat Stage",
             "type": "integer"
           },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/AfeiChapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/AfeiContact"
+            },
+            "title": "Contacts",
+            "type": "array"
+          },
           "current_action": {
             "title": "Current Action",
             "type": "string"
@@ -1495,6 +1997,35 @@
           "recovering": {
             "title": "Recovering",
             "type": "boolean"
+          },
+          "residence": {
+            "default": "studio",
+            "enum": [
+              "studio",
+              "sunny"
+            ],
+            "title": "Residence",
+            "type": "string"
+          },
+          "room_props": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AfeiRoomProp"
+            },
+            "propertyNames": {
+              "enum": [
+                "desk",
+                "bookshelf",
+                "badge",
+                "cat_box",
+                "pot",
+                "rent_notice",
+                "chair",
+                "parcel",
+                "plant"
+              ]
+            },
+            "title": "Room Props",
+            "type": "object"
           },
           "server_time": {
             "format": "date-time",
@@ -1868,7 +2399,15 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_AfeiAwaySummary_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_AfeiChatReply_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_AfeiLifeRecap_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -1877,6 +2416,14 @@
         "type": "object"
       },
       "ApiResponse_AfeiPage_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_AfeiPrivateMemory_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_AfeiPropEvent_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -2104,6 +2651,10 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_GalleryPage_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_GitHubIssuePreviewResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -2129,6 +2680,14 @@
         "type": "object"
       },
       "ApiResponse_LoginResponse_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_ManagedPage_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_ManagedShare_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -2220,6 +2779,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_ResearchReceiptPage_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_ResearchSubscriptionList_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_RetentionPolicyResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -2245,6 +2812,10 @@
         "type": "object"
       },
       "ApiResponse_SeoMetaResponse_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_SharedTemplate_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -10576,6 +11147,68 @@
         "title": "FrontierNewsSourceUpdateRequest",
         "type": "object"
       },
+      "GalleryItem": {
+        "properties": {
+          "code": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "template": {
+            "discriminator": {
+              "mapping": {
+                "split": "#/components/schemas/SplitTemplate",
+                "words": "#/components/schemas/WordsTemplate"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SplitTemplate"
+              },
+              {
+                "$ref": "#/components/schemas/WordsTemplate"
+              }
+            ],
+            "title": "Template"
+          }
+        },
+        "required": [
+          "template",
+          "code"
+        ],
+        "title": "GalleryItem",
+        "type": "object"
+      },
+      "GalleryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GalleryItem"
+            },
+            "maxItems": 30,
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Id"
+          }
+        },
+        "required": [
+          "items",
+          "next_before_id"
+        ],
+        "title": "GalleryPage",
+        "type": "object"
+      },
       "GitHubIssuePreviewResponse": {
         "properties": {
           "number": {
@@ -11267,6 +11900,103 @@
           }
         },
         "title": "LoginResponse",
+        "type": "object"
+      },
+      "ManagedPage": {
+        "properties": {
+          "can_review": {
+            "title": "Can Review",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedShare"
+            },
+            "maxItems": 30,
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Id"
+          }
+        },
+        "required": [
+          "items",
+          "next_before_id",
+          "can_review"
+        ],
+        "title": "ManagedPage",
+        "type": "object"
+      },
+      "ManagedShare": {
+        "properties": {
+          "code": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "state": {
+            "enum": [
+              "unlisted",
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "template": {
+            "discriminator": {
+              "mapping": {
+                "split": "#/components/schemas/SplitTemplate",
+                "words": "#/components/schemas/WordsTemplate"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SplitTemplate"
+              },
+              {
+                "$ref": "#/components/schemas/WordsTemplate"
+              }
+            ],
+            "title": "Template"
+          }
+        },
+        "required": [
+          "template",
+          "code",
+          "state",
+          "created_at",
+          "revoked_at"
+        ],
+        "title": "ManagedShare",
         "type": "object"
       },
       "MigrationBoardRecord": {
@@ -13883,6 +14613,349 @@
         "title": "Request",
         "type": "object"
       },
+      "ResearchReceiptPage": {
+        "description": "单次读取至多 30 条；空页不继续向前翻。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchReceiptView"
+            },
+            "maxItems": 30,
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,18}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Id"
+          }
+        },
+        "required": [
+          "items",
+          "next_before_id"
+        ],
+        "title": "ResearchReceiptPage",
+        "type": "object"
+      },
+      "ResearchReceiptView": {
+        "description": "私人履约记录，区分来源查询结果与邮件结果。",
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "email": {
+            "enum": [
+              "not_requested",
+              "queued",
+              "sending",
+              "accepted",
+              "skipped",
+              "unknown"
+            ],
+            "title": "Email",
+            "type": "string"
+          },
+          "email_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email At"
+          },
+          "finding": {
+            "enum": [
+              "queued",
+              "running",
+              "baseline",
+              "unchanged",
+              "changed",
+              "already_seen",
+              "source_unread",
+              "quota_exhausted",
+              "obsolete"
+            ],
+            "title": "Finding",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchReleaseView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchReleaseView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scheduled_at": {
+            "format": "date-time",
+            "title": "Scheduled At",
+            "type": "string"
+          },
+          "source_issue": {
+            "anyOf": [
+              {
+                "enum": [
+                  "missing",
+                  "rate_limited",
+                  "restricted",
+                  "redirect",
+                  "unreachable",
+                  "timed_out",
+                  "oversize",
+                  "invalid_release",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Issue"
+          }
+        },
+        "required": [
+          "id",
+          "scheduled_at",
+          "checked_at",
+          "finding",
+          "source_issue",
+          "previous",
+          "release",
+          "email",
+          "email_at"
+        ],
+        "title": "ResearchReceiptView",
+        "type": "object"
+      },
+      "ResearchReleaseView": {
+        "description": "来源解析器已核实的公开发布信息，不返回正文、令牌或内部编号。",
+        "properties": {
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "published_at",
+          "url"
+        ],
+        "title": "ResearchReleaseView",
+        "type": "object"
+      },
+      "ResearchSchedule": {
+        "additionalProperties": false,
+        "description": "固定在用户选定的时区和钟点；每周时使用 ISO 星期 1–7。",
+        "properties": {
+          "frequency": {
+            "default": "weekly",
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "local_time": {
+            "default": "09:00",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Local Time",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "Asia/Shanghai",
+            "maxLength": 64,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "maximum": 7.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 1,
+            "title": "Weekday"
+          }
+        },
+        "title": "ResearchSchedule",
+        "type": "object"
+      },
+      "ResearchSubscriptionList": {
+        "description": "账号级邮箱渠道可用性只给布尔值。",
+        "properties": {
+          "email_available": {
+            "title": "Email Available",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchSubscriptionView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "email_available"
+        ],
+        "title": "ResearchSubscriptionList",
+        "type": "object"
+      },
+      "ResearchSubscriptionPlan": {
+        "additionalProperties": false,
+        "description": "每条订阅一份公开仓库；次数额度不是货币，不配置模型或付费渠道。",
+        "properties": {
+          "checks_per_month": {
+            "default": 5,
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Checks Per Month",
+            "type": "integer"
+          },
+          "delivery": {
+            "default": "inbox",
+            "enum": [
+              "inbox",
+              "inbox_email"
+            ],
+            "title": "Delivery",
+            "type": "string"
+          },
+          "repository": {
+            "maxLength": 140,
+            "title": "Repository",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ResearchSchedule"
+          }
+        },
+        "required": [
+          "repository"
+        ],
+        "title": "ResearchSubscriptionPlan",
+        "type": "object"
+      },
+      "ResearchSubscriptionView": {
+        "description": "工作台唯一可见的本人计划快照；不下发邮箱地址或队列载荷。",
+        "properties": {
+          "checks_used": {
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Checks Used",
+            "type": "integer"
+          },
+          "id": {
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchReleaseView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next At"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ResearchSubscriptionPlan"
+          },
+          "revision": {
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "status",
+          "plan",
+          "next_at",
+          "checks_used",
+          "latest"
+        ],
+        "title": "ResearchSubscriptionView",
+        "type": "object"
+      },
       "ResendVerificationRequest": {
         "properties": {
           "email": {
@@ -15045,6 +16118,34 @@
           "last_seen_at"
         ],
         "title": "SessionResponse",
+        "type": "object"
+      },
+      "SharedTemplate": {
+        "description": "接收者只得到模板；目录或分享记录的身份、审核详情不并入副本。",
+        "properties": {
+          "template": {
+            "discriminator": {
+              "mapping": {
+                "split": "#/components/schemas/SplitTemplate",
+                "words": "#/components/schemas/WordsTemplate"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SplitTemplate"
+              },
+              {
+                "$ref": "#/components/schemas/WordsTemplate"
+              }
+            ],
+            "title": "Template"
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "title": "SharedTemplate",
         "type": "object"
       },
       "SignupReadiness": {
@@ -16716,6 +17817,42 @@
           "updated_at"
         ],
         "title": "SpamActionResponse",
+        "type": "object"
+      },
+      "SplitTemplate": {
+        "additionalProperties": false,
+        "description": "仅保存控件可见性，不含姓名、预算数字、支出及实例标题。",
+        "properties": {
+          "budget": {
+            "title": "Budget",
+            "type": "boolean"
+          },
+          "byDay": {
+            "title": "Byday",
+            "type": "boolean"
+          },
+          "chart": {
+            "title": "Chart",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "split",
+            "title": "Kind",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "kind",
+          "byDay",
+          "budget",
+          "chart"
+        ],
+        "title": "SplitTemplate",
         "type": "object"
       },
       "TagResponse": {
@@ -20143,6 +21280,51 @@
           "items"
         ],
         "title": "WishTreePublic",
+        "type": "object"
+      },
+      "WordsTemplate": {
+        "additionalProperties": false,
+        "description": "只保留练习方式，不接收词表、答案和练习记录。",
+        "properties": {
+          "kind": {
+            "const": "words",
+            "title": "Kind",
+            "type": "string"
+          },
+          "reverse": {
+            "title": "Reverse",
+            "type": "boolean"
+          },
+          "roundSize": {
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Roundsize",
+            "type": "integer"
+          },
+          "seconds": {
+            "maximum": 3600.0,
+            "minimum": 0.0,
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "shuffle": {
+            "title": "Shuffle",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "kind",
+          "seconds",
+          "shuffle",
+          "reverse",
+          "roundSize"
+        ],
+        "title": "WordsTemplate",
         "type": "object"
       },
       "WorkflowCapabilities": {
@@ -25889,9 +27071,66 @@
         ]
       }
     },
+    "/api/v1/afei/away": {
+      "get": {
+        "description": "「你不在的时候」缺席简报；登录时附带本人上次建议的真实回响。",
+        "operationId": "away_api_v1_afei_away_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiAwaySummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Away",
+        "tags": [
+          "afei"
+        ]
+      }
+    },
     "/api/v1/afei/chat": {
       "post": {
-        "description": "本地和测试环境的模拟试聊；只读游戏记录，不扣点也不保存聊天内容。",
+        "description": "登录后的模拟试聊；只读游戏记录，不扣点也不保存聊天内容。",
         "operationId": "chat_api_v1_afei_chat_post",
         "requestBody": {
           "content": {
@@ -26148,6 +27387,179 @@
           }
         ],
         "summary": "Mine",
+        "tags": [
+          "afei"
+        ]
+      }
+    },
+    "/api/v1/afei/me/memory": {
+      "delete": {
+        "description": "清空当前登录用户主动留下的私人记忆。",
+        "operationId": "clear_my_memory_api_v1_afei_me_memory_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiPrivateMemory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Clear My Memory",
+        "tags": [
+          "afei"
+        ]
+      },
+      "get": {
+        "description": "查看当前登录用户的可控私人记忆与行为印象。",
+        "operationId": "my_memory_api_v1_afei_me_memory_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiPrivateMemory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "My Memory",
+        "tags": [
+          "afei"
+        ]
+      },
+      "put": {
+        "description": "更新当前登录用户允许阿废记住的称呼与短备注。",
+        "operationId": "update_my_memory_api_v1_afei_me_memory_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AfeiPrivateMemoryUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiPrivateMemory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Update My Memory",
+        "tags": [
+          "afei"
+        ]
+      }
+    },
+    "/api/v1/afei/props/{prop_key}/event": {
+      "get": {
+        "description": "点击房间物件时回看造成当前状态的真实历史日记。",
+        "operationId": "prop_event_api_v1_afei_props__prop_key__event_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "prop_key",
+            "required": true,
+            "schema": {
+              "enum": [
+                "desk",
+                "bookshelf",
+                "badge",
+                "cat_box",
+                "pot",
+                "rent_notice",
+                "chair",
+                "parcel",
+                "plant"
+              ],
+              "title": "Prop Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiPropEvent_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prop Event",
+        "tags": [
+          "afei"
+        ]
+      }
+    },
+    "/api/v1/afei/recap": {
+      "get": {
+        "description": "V1.0 公开人生档案回放，不包含任何个人账号或私人记忆。",
+        "operationId": "recap_api_v1_afei_recap_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AfeiLifeRecap_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Recap",
         "tags": [
           "afei"
         ]
@@ -38535,6 +39947,396 @@
           }
         },
         "summary": "Get Workspace Hot Lists",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/mini-shares/change": {
+      "post": {
+        "description": "作者投稿、撤回或另一位管理员审核。",
+        "operationId": "change_api_v1_workspace_mini_shares_change_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ManagedShare_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Change",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/mini-shares/copy": {
+      "post": {
+        "description": "逐次核验持链访问权，不写接收者的实例或引发计费。",
+        "operationId": "copy_api_v1_workspace_mini_shares_copy_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SharedTemplate_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Copy",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/mini-shares/create": {
+      "post": {
+        "description": "只为当前有效账号签发未投稿链接。",
+        "operationId": "create_api_v1_workspace_mini_shares_create_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ManagedShare_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/mini-shares/gallery": {
+      "get": {
+        "description": "公开目录只展示通过审核、作者仍有效且没有撤回的记录。",
+        "operationId": "gallery_api_v1_workspace_mini_shares_gallery_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_GalleryPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Gallery",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/mini-shares/mine": {
+      "get": {
+        "description": "本人管理界面，不接受查询他人账号。",
+        "operationId": "mine_api_v1_workspace_mini_shares_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ManagedPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Mine",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/mini-shares/pending": {
+      "get": {
+        "description": "管理员的待审列表。",
+        "operationId": "pending_api_v1_workspace_mini_shares_pending_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ManagedPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Pending",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/mini-shares/preview": {
+      "post": {
+        "description": "随机标识使用请求体，不放在公开路径和查询串中。",
+        "operationId": "preview_api_v1_workspace_mini_shares_preview_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SharedTemplate_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preview",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/research-subscriptions": {
+      "get": {
+        "description": "读取本人计划和邮件渠道是否可用。",
+        "operationId": "get_subscriptions_api_v1_workspace_research_subscriptions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResearchSubscriptionList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Subscriptions",
+        "tags": [
+          "workspace"
+        ]
+      },
+      "post": {
+        "description": "保存默认暂停的订阅，由用户另行启用。",
+        "operationId": "create_subscription_api_v1_workspace_research_subscriptions_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResearchSubscriptionList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create Subscription",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/research-subscriptions/{subscription_id}": {
+      "put": {
+        "description": "按基准修订修改自己的计划及接收方式。",
+        "operationId": "edit_subscription_api_v1_workspace_research_subscriptions__subscription_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Subscription Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResearchSubscriptionList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Edit Subscription",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/research-subscriptions/{subscription_id}/events": {
+      "get": {
+        "description": "分页读取该账号所有的单条计划回执。",
+        "operationId": "get_subscription_events_api_v1_workspace_research_subscriptions__subscription_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Subscription Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,18}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResearchReceiptPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Subscription Events",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/research-subscriptions/{subscription_id}/state": {
+      "post": {
+        "description": "显式启用、暂停或取消订阅，不删除已产生的回执。",
+        "operationId": "change_subscription_api_v1_workspace_research_subscriptions__subscription_id__state_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Subscription Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResearchSubscriptionList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Change Subscription",
         "tags": [
           "workspace"
         ]

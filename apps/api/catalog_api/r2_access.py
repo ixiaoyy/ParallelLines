@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from fastapi import Request
 
-from app.services.uploads import storage_unavailable_error
+from app.services.upload_storage import storage_unavailable_error
 from catalog_api.dependencies import is_trusted_socket
 
 TTL_SECONDS = 120

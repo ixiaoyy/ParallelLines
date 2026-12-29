@@ -695,6 +695,14 @@ class WorkflowWiringTests(unittest.TestCase):
         cls.apply = cls.deploy.split("        with: &apply_main_release\n", 1)[1].split(
             "      - name: Upload frontend image archive to server", 1)[0]
 
+        # 共享发布块已拆成 source 文件，按真实接线在调用位置展开，继续验证锁内顺序。
+        for helper in ("web_handoff.sh", "backend_switch.sh"):
+            call = ". .github/scripts/" + helper
+            if cls.apply.count(call) != 1:
+                raise AssertionError("missing or duplicated deployment helper: " + helper)
+            body = (ROOT / ".github/scripts" / helper).read_text(encoding="utf-8")
+            cls.apply = cls.apply.replace(call, body)
+
     def test_every_main_mutation_holds_the_existing_gateway_lock_through_the_receipt(self):
         before, body = self.apply.split("<<'DEPLOY_WITH_TLS_LOCK'\n", 1)
         locked, after = body.split("            DEPLOY_WITH_TLS_LOCK\n", 1)
@@ -743,13 +751,13 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: false", deploy)
         self.assertNotIn("git reset --hard origin/main", deploy)
         self.assertEqual(deploy.count('git reset --hard "$DEPLOY_REVISION"'), 1)
-        self.assertEqual(deploy.count("deploy_artifacts.py verify-loaded"), 1)
-        self.assertIn('--receipt "$WEB_IMAGE_BASE.image.json"', deploy)
-        self.assertIn('--expected-config-digest "$(cat "$WEB_IMAGE_BASE.image-config-digest")"', deploy)
+        self.assertEqual(self.apply.count("deploy_artifacts.py verify-loaded"), 1)
+        self.assertIn('--receipt "$WEB_IMAGE_BASE.image.json"', self.apply)
+        self.assertIn('--expected-config-digest "$(cat "$WEB_IMAGE_BASE.image-config-digest")"', self.apply)
         self.assertEqual(deploy.count('"${ARTIFACT}.image-config-digest" "${ARTIFACT}.image.json"'), 1)
         self.assertNotIn("EXPECTED_WEB_IMAGE_ID", deploy)
         self.assertNotIn("always()", deploy)
-        stages = ["Verify Web artifact before any server changes", "Deploy backend (api + worker)",
+        stages = ["Verify Web artifact before any server changes", "Deploy selected backend roles",
                   "Upload frontend image archive to server", "Deploy full stack (compose)",
                   "Deploy frontend (web)", "Deploy nginx edge"]
         self.assertEqual(sorted(stages, key=lambda name: deploy.index(f"- name: {name}")), stages)

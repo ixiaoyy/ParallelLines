@@ -9,12 +9,12 @@ import httpx
 from fastapi import APIRouter, Path, Request, Response
 from redis.exceptions import RedisError
 
-from app.api.v1 import workspace_ai
 from app.api.v1.dependencies import SessionDep, SettingsDep, TokenDep
 from app.core.exceptions import AppError
 from app.models.user import User
 from app.schemas.ai import ForumConfirmation
 from app.schemas.common import ApiResponse
+from app.services import ai_gateway
 from app.services.discussion import (
     DiscussionAnswer,
     DiscussionPlan,
@@ -24,7 +24,7 @@ from app.services.discussion import (
     verify_answer,
 )
 from app.services.unified_auth import resolve_main_bearer_session
-from app.services.workspace_ai import WorkspaceAi, ai_content_policy, reviewed_reply, unavailable
+from app.services.workspace_ai import WorkspaceAi, ai_content_policy, unavailable
 
 router = APIRouter(tags=["ai"])
 TopicId = Annotated[str, Path(pattern=r"^[1-9]\d{0,18}$")]
@@ -92,7 +92,7 @@ async def complete_forum_answer[Sources](
     """共用一次性付费流程。read 在提交前后均校验当前读者和来源版本，返回重新核对的来源。"""
     if not data.confirmed:
         raise AppError("discussion_confirmation_required", "请重新确认。", status_code=422)
-    claims = await workspace_ai._workspace_claims(session, settings, token)
+    claims = await ai_gateway.session_claims(session, settings, token)
     await session.close()
     broker = WorkspaceAi(settings)
     if data.model != await default_forum_model(broker):
@@ -106,7 +106,7 @@ async def complete_forum_answer[Sources](
         await session.close()
         text = prompt(source)
         ai_content_policy().check_input(text)
-        wire = workspace_ai._chat_payload(data.model, [{"role": "user", "content": text}])
+        wire = ai_gateway.chat_payload(data.model, [{"role": "user", "content": text}])
         if await request.is_disconnected():
             raise AppError("workspace_ai_interrupted", "请求已取消。", status_code=502)
         # 与管理员助手相同，按账号和随机请求号标记一天。即使失败也不自动释放防重号。
@@ -115,11 +115,8 @@ async def complete_forum_answer[Sources](
             raise AppError(
                 "discussion_request_repeated", "请求已提交过，未重复调用模型。", status_code=409
             )
-        async with (
-            asyncio.timeout(45),
-            workspace_ai._gateway_stream(broker, claims, wire) as upstream,
-        ):
-            raw = "".join([chunk async for chunk in reviewed_reply(upstream, require_stop=True)])
+        async with asyncio.timeout(45):
+            raw = await ai_gateway.complete_reply(broker, claims, wire)
         # 生成过程中删帖、改文、撤销会话或变更可见性时，不把旧内容交还浏览器。
         current = await resolve_main_bearer_session(session, settings, token)
         return raw, await read(current.user)

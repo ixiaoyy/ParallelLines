@@ -2,14 +2,15 @@
 
 import asyncio
 import re
-from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 
-from app.schemas.workspace_research import SourceIssue, repository_key
+from app.schemas.workspace_research import repository_key
 from app.services.public_json import PublicJsonTooLarge, read_public_json
+from app.services.research_subscription_policy import ResearchRelease, UnreadRelease
 
 MAX_RESPONSE_BYTES = 512 * 1024
 MAX_READ_SECONDS = 10
@@ -17,21 +18,24 @@ _TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+/-]{0,99}")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
-@dataclass(frozen=True, slots=True)
-class ResearchRelease:
-    """只保留上游发布编号、可对照的标签、公开时间及规范出处。"""
+def release_snapshot(value: ResearchRelease) -> dict[str, Any]:
+    """仅保留幂等编号和原文出处，不保存发布正文。"""
+    return {
+        "release_id": value.release_id,
+        "tag": value.tag,
+        "published_at": value.published_at.isoformat(),
+        "url": value.url,
+    }
 
-    release_id: int
-    tag: str
-    published_at: datetime
-    url: str
 
-
-@dataclass(frozen=True, slots=True)
-class UnreadRelease:
-    """本次未读到可验证发布的原因，不代表仓库没有更新。"""
-
-    reason: SourceIssue
+def restore_release(value: dict[str, Any] | None) -> ResearchRelease | None:
+    """还原由公开源解析器验证后保存的版本记录。"""
+    if value is None:
+        return None
+    return ResearchRelease(
+        value["release_id"], value["tag"],
+        datetime.fromisoformat(value["published_at"]), value["url"],
+    )
 
 
 def parse_public_release(repository: str, data: dict[str, object]) -> ResearchRelease:

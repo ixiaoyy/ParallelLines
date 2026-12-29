@@ -15,14 +15,14 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import event, inspect, select
 
-from app.api.v1 import admin_automation, workspace_ai
+from app.api.v1 import admin_automation
 from app.db.base import as_utc_datetime
 from app.models.automation import AutomationCandidate, AutomationRevision, AutomationWorkflow
 from app.models.background_job import BackgroundJob, BackgroundJobLog
 from app.models.moderation import AuditLog
 from app.models.user import User
+from app.services import automation_assistant, automation_sources
 from app.services import automation_jobs as jobs
-from app.services import automation_sources
 from app.services.background_jobs import BackgroundJobService
 from app.workers.background_jobs import JOB_HANDLERS
 from tests.test_unified_auth import bearer
@@ -372,7 +372,7 @@ async def test_assistant_preview_only_uses_confirmed_actor_and_validated_graph(
         release=AsyncMock(),
         issue=AsyncMock(return_value="test-ticket"),
     )
-    monkeypatch.setattr(workspace_ai, "WorkspaceAi", lambda _: broker)
+    monkeypatch.setattr(automation_assistant, "WorkspaceAi", lambda _: broker)
     assert await submit(client, "GET", "/assistant/model") == "approved-model"
     await submit(client, "POST", "/assistant", 422, {**body, "confirmed": False})
     await submit(client, "POST", "/assistant", 409, {**body, "model": "changed"})

@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 import jwt
 
 from app.core.permissions import is_admin
-from app.services.uploads import storage_unavailable_error
+from app.services.upload_storage import storage_unavailable_error
 from catalog_api.r2_access import BUCKET, ENDPOINT, HEADER, KEY_ID, TTL_SECONDS
 from catalog_api.submissions import CatalogSubmissionError, CatalogSubmissionService
 from catalog_api.uploads import legacy_review_key

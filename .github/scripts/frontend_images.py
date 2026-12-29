@@ -9,11 +9,12 @@ import subprocess
 import tarfile
 import threading
 
-from deploy_artifacts import checksum, content_digest, revision, write_json
+from deploy_artifacts import ADMIN_ARCHIVE_LIMIT, checksum, content_digest, revision, write_json
 
 WEB = "parallellines-web"
 ADMIN = "parallellines-admin-web"
 CATALOG_API = "parallellines-catalog-api"
+COMMUNITY_API = "parallellines-community-api"
 DESK_API = "parallellines-desk-api"
 DESK_REMINDERS = "parallellines-desk-reminders"
 BACKEND = "parallellines-backend"
@@ -32,7 +33,7 @@ LAYER_TYPES = {"application/vnd.oci.image.layer.v1.tar",
 
 def image_tags(sha: str, image: str) -> list[str]:
     """主站沿用双标签；后台、独立 API 和执行器只接受各自的完整提交标签。"""
-    if image not in (WEB, ADMIN, CATALOG_API, DESK_API, DESK_REMINDERS, BACKEND):
+    if image not in (WEB, ADMIN, CATALOG_API, COMMUNITY_API, DESK_API, DESK_REMINDERS, BACKEND):
         raise ValueError("invalid_image_family")
     tags = [f"{image}:{revision(sha)}"]
     return tags if image != WEB else tags + [f"{image}:latest"]
@@ -299,3 +300,53 @@ def verify_loaded(sha: str, expected_digest: str, expected_identity: dict | None
             content_digest(layer.get("digest"))
         store = "containerd"
     return {"store": store, "native_image_id": native_id, **identity}
+
+
+def add_image_options(command, name: str) -> None:
+    """为选中的镜像命令登记参数；主站的单文件部署门禁不需要这些依赖。"""
+    command.add_argument("--sha", required=True)
+    if name == "archive-identity":
+        command.add_argument("--archive", type=Path, required=True)
+    elif name == "verify-loaded":
+        command.add_argument("--receipt", type=Path)
+        command.add_argument("--run-id")
+        command.add_argument("--expected-config-digest")
+    else:
+        command.add_argument("--directory", type=Path, required=True)
+        command.add_argument("--run-id", required=True)
+        if name == "export-web":
+            command.add_argument("--skip-forum-shell", action="store_true")
+
+
+def run_image_command(parser, args) -> None:
+    """沿用 deploy_artifacts 的命令、校验及输出，避免主机独立脚本携带镜像处理逻辑。"""
+    if args.command in ("export-web", "export-admin"):
+        export_web_images(args.directory, args.sha, args.run_id, admin=args.command == "export-admin",
+                          include_forum=args.command == "export-web" and not args.skip_forum_shell)
+    elif args.command == "verify-admin":
+        if (args.directory / archive_name(args.sha, ADMIN)).stat().st_size > ADMIN_ARCHIVE_LIMIT:
+            parser.error("admin_archive_too_large")
+        receipt = verify_web(args.directory, args.sha, args.run_id, ADMIN)
+        print(receipt["archive_sha256"], receipt["image_config_digest"])
+    elif args.command == "verify-web":
+        verify_web(args.directory, args.sha, args.run_id)
+    elif args.command == "archive-identity":
+        print(json.dumps(archive_identity(args.archive, args.sha), sort_keys=True))
+    elif args.command == "verify-loaded":
+        identity = None
+        if args.receipt:
+            if not args.run_id:
+                parser.error("verify-loaded --receipt requires --run-id")
+            identity = receipt_identity(json.loads(args.receipt.read_text(encoding="utf-8")),
+                                    args.sha, args.run_id)
+            digest = identity["image_config_digest"]
+            if args.expected_config_digest and args.expected_config_digest != digest:
+                raise ValueError("loaded_config_sidecar_mismatch")
+            mode = "schema_2_receipt"
+        else:
+            # 旧 schema 1 只供操作员先核原归档/收据后显式恢复；自动链没有降级。
+            if not args.expected_config_digest or args.run_id:
+                parser.error("operator mode requires --expected-config-digest and no --run-id")
+            digest = args.expected_config_digest
+            mode = "explicit_operator_config_digest"
+        print(json.dumps({"mode": mode, **verify_loaded(args.sha, digest, identity)}, sort_keys=True))

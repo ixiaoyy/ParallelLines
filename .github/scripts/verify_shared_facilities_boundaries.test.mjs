@@ -40,6 +40,9 @@ test('真实目录包的路由、查询、缓存和审核都在组合交付边�
 	for (const name of ['routes', 'service', 'cache', 'submissions', 'review']) {
 		assert.ok(files.has(path.join(app, '..', 'catalog_api', name + '.py')), name);
 	}
+	for (const name of ['share_endpoints', 'shares', 'share_policy']) {
+		assert.ok(files.has(path.join(app, '..', 'desk_api', name + '.py')), name);
+	}
 	assert.ok(files.has(path.join(app, 'services', 'catalog.py')));
 	assert.match(fs.readFileSync(path.join(app, 'api', 'v1', 'router.py'), 'utf8'),
 		/^(?:import catalog_api\b|from catalog_api(?:\.routes)? import )/m);
@@ -54,19 +57,38 @@ test('只允许主站路由表组装目录，目录自身不能绕过共享设�
 	fs.copyFileSync(path.join(REPO_ROOT, 'docker-compose.email-worker-pilot.yml'),
 		path.join(tmp, 'docker-compose.email-worker-pilot.yml'));
 	fs.writeFileSync(path.join(app, 'api', 'v1', 'router.py'), 'from catalog_api import routes as catalog\n');
+	assert.throws(() => verifySharedFacilitiesBoundaries(tmp), /community_api_root_missing/);
+	const community = path.join(tmp, 'apps', 'api', 'community_api', 'space');
+	fs.mkdirSync(community, { recursive: true });
 	assert.throws(() => verifySharedFacilitiesBoundaries(tmp), /catalog_api_root_missing/);
 
 	fs.mkdirSync(path.join(catalog, 'services'), { recursive: true });
 	fs.writeFileSync(path.join(catalog, 'routes.py'), 'from catalog_api.service import CatalogService\n');
-	assert.equal(verifySharedFacilitiesBoundaries(tmp).scanned_files, 2);
+	assert.throws(() => verifySharedFacilitiesBoundaries(tmp), /desk_api_root_missing/);
+	const desk = path.join(tmp, 'apps', 'api', 'desk_api');
+	fs.mkdirSync(desk);
+	fs.writeFileSync(path.join(desk, 'shares.py'), 'from desk_api.share_policy import next_publication\n');
+	assert.equal(verifySharedFacilitiesBoundaries(tmp).scanned_files, 3);
+
+	fs.writeFileSync(path.join(desk, 'shares.py'), 'BackgroundJob()\n');
+	fs.writeFileSync(path.join(desk, 'devices.py'), 'BackgroundJob(queue="mail")\n');
+	fs.writeFileSync(path.join(app, 'client.py'), 'from desk_api.shares import MiniShareService\n');
 
 	fs.writeFileSync(path.join(app, 'account_main.py'), 'import os, catalog_api as business\n');
 	fs.writeFileSync(path.join(app, 'main.py'), 'from catalog_api.routes import router\n');
+	fs.writeFileSync(path.join(community, 'service.py'), 'Upload()\nfrom catalog_api import routes\n');
+	fs.writeFileSync(path.join(catalog, 'service.py'), 'from community_api.space import service\n');
 	fs.writeFileSync(path.join(catalog, 'services', 'uploads.py'), 'Upload()\n');
 	fs.writeFileSync(path.join(catalog, 'services', 'background_jobs.py'), 'BackgroundJob()\nsend_email()\n');
 	assert.throws(() => verifySharedFacilitiesBoundaries(tmp), (error) => {
+		assert.match(error.message, /unauthorized_desk_import:client\.py/);
+		assert.match(error.message, /unauthorized_background_job_write:.*desk_api\/shares\.py/);
+		assert.match(error.message, /unauthorized_background_job_write:.*desk_api\/devices\.py/);
 		assert.match(error.message, /unauthorized_catalog_import:account_main\.py/);
 		assert.match(error.message, /unauthorized_catalog_import:main\.py/);
+		assert.match(error.message, /unauthorized_community_import:.*catalog_api\/service\.py/);
+		assert.match(error.message, /unauthorized_catalog_import:.*community_api\/space\/service\.py/);
+		assert.match(error.message, /unauthorized_upload_write:.*community_api\/space\/service\.py/);
 		assert.match(error.message, /unauthorized_upload_write:.*catalog_api\/services\/uploads\.py/);
 		assert.match(error.message, /unauthorized_background_job_write:.*catalog_api\/services\/background_jobs\.py/);
 		assert.match(error.message, /unauthorized_raw_send_email:.*catalog_api\/services\/background_jobs\.py/);

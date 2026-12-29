@@ -1,4 +1,4 @@
-"""主站工作台入口：保留原依赖和校验顺序，只将七个指定操作交给本机独立进程。"""
+"""主站工作台入口：保留原依赖和校验顺序，只将固定的工作台操作交给本机独立进程。"""
 
 import asyncio
 import inspect
@@ -27,6 +27,8 @@ from app.services.todo_channels import public_key
 from app.services.unified_auth import resolve_main_bearer_session
 from app.services.workspace_email import verified_mail
 from desk_api.endpoints import TodoRoute, require_todos_enabled
+from desk_api.research_endpoints import ResearchRoute, research_action, research_request
+from desk_api.share_endpoints import SHARE_AUTH, SHARE_OPERATIONS, share_request
 
 LOG = logging.getLogger("desk.bridge")
 ACTIVE = Path(SOCKET_PATH).with_name("active")
@@ -62,18 +64,24 @@ def _weather_headers(request: Request) -> dict[str, str]:
     }
 
 
-async def _identity_headers(values: dict, *, todos: bool) -> dict[str, str]:
-    """主站校验实际 Bearer 和 sid，仅为待办投影资格，不传原始凭据、邮箱或私钥。"""
+async def _identity_headers(
+    values: dict, *, todos: bool = False, research: str | None = None
+) -> dict[str, str]:
+    """主站校验实际 Bearer 和 sid，仅投影当前操作的资格，不传原始凭据、邮箱或私钥。"""
     settings, session = values["settings"], values["session"]
     if todos:
         require_todos_enabled(settings)
     # 这里只读，独立事务将再次复核会话并在待办写入前持有原顺序的行锁。
     login = await resolve_main_bearer_session(session, settings, values["token"])
     headers = {"x-workspace-uid": login.user.id, "x-workspace-sid": login.session.id}
-    if todos:
+    # 回执页仅需要计算发送状态的超时边界，不读取邮箱；其他订阅操作不接收推送密钥。
+    if research == "history":
+        headers["x-workspace-sending-window"] = str(max(900, settings.smtp_timeout_seconds + 60))
+    elif todos or research:
         available = bool(await verified_mail(session, settings, login.user.id))
         headers["x-workspace-mail-available"] = "1" if available else "0"
         headers["x-workspace-user-version"] = as_utc_datetime(login.user.updated_at).isoformat()
+    if todos:
         key = public_key(settings)
         if key:
             headers["x-workspace-push-key"] = key
@@ -97,12 +105,19 @@ async def forward(request: Request, values: dict) -> Response:
             raw = await read_workspace_json(request)
             parse_workspace_update(raw)
             body = bytes(raw)
-        headers = await _identity_headers(values, todos=False)
+        headers = await _identity_headers(values)
     elif operation in TODO_OPERATIONS:
         # TodoRoute 已按声明和实际长度限流并缓存，FastAPI 已校验设备或清单模型。
         if request.method != "GET":
             body = await request.body()
         headers = await _identity_headers(values, todos=True)
+    elif operation in SHARE_OPERATIONS:
+        # 链接不放入查询串；预览、复制和目录不传身份，其他操作只传主站核验的账号与会话。
+        body, params = await share_request(request, values["settings"])
+        headers = await _identity_headers(values) if operation in SHARE_AUTH else {}
+    elif research := research_action(*operation):
+        body, params = await research_request(research, request, values)
+        headers = await _identity_headers(values, research=research)
     elif operation == WEATHER:
         headers = _weather_headers(request)
         if values["area"] is not None:
@@ -169,18 +184,27 @@ class _Bridge:
 
 
 class WorkspaceBridgeRoute(_Bridge, _PrivateWorkspaceRoute):
-    """配置、匿名天气和热榜。"""
+    """配置、模板分享、匿名天气和热榜。"""
 
 
 class TodoBridgeRoute(_Bridge, TodoRoute):
     """保留待办和设备的独立限流与隐私错误处理。"""
 
 
-def route_classes() -> tuple[type[APIRoute], type[APIRoute]]:
-    """只有显式启用 socket 才切换；默认组合入口不访问交接文件或独立服务。"""
+class ResearchBridgeRoute(_Bridge, ResearchRoute):
+    """沿用订阅路径和游标的脱敏校验错误，不将请求原文透出。"""
+
+
+def route_classes() -> tuple[type[APIRoute], type[APIRoute], type[APIRoute], type[APIRoute]]:
+    """按部署时确定的归属装配配置、待办、分享、订阅；不按请求或服务健康临时切换。"""
     mode = os.environ.get("WORKSPACE_TRANSPORT", "embedded")
-    if mode == "embedded":
-        return _PrivateWorkspaceRoute, TodoRoute
+    extended = os.environ.get("WORKSPACE_EXTENDED_TRANSPORT", "embedded")
+    if mode == "embedded" and extended == "embedded":
+        return _PrivateWorkspaceRoute, TodoRoute, _PrivateWorkspaceRoute, ResearchRoute
     if mode == "socket":
-        return WorkspaceBridgeRoute, TodoBridgeRoute
+        # 现网工作台只承接原 7 项。分享和研究订阅必须在独立服务就绪后一起显式交接。
+        if extended == "embedded":
+            return WorkspaceBridgeRoute, TodoBridgeRoute, _PrivateWorkspaceRoute, ResearchRoute
+        if extended == "socket":
+            return WorkspaceBridgeRoute, TodoBridgeRoute, WorkspaceBridgeRoute, ResearchBridgeRoute
     raise RuntimeError("invalid_workspace_transport")

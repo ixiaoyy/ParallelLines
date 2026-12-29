@@ -3,7 +3,6 @@
 import asyncio
 import json
 import secrets
-import time
 from typing import Literal
 
 import httpx
@@ -11,11 +10,10 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from redis.exceptions import RedisError
 
-from app.api.v1.dependencies import CurrentUserDep, SettingsDep, TokenDep
-from app.api.v1.workspace_ai import Session, _json_body, _upstream_status
+from app.api.v1.dependencies import CurrentUserDep, FunctionSessionDep, SettingsDep, TokenDep
 from app.core.exceptions import AppError
-from app.core.security import decode_token
 from app.schemas.common import ApiResponse
+from app.services import ai_gateway
 from app.services.life_fantasy import (
     QUESTIONS,
     FantasyInput,
@@ -25,7 +23,6 @@ from app.services.life_fantasy import (
 )
 from app.services.parallel_life import LifeIdentity, LifeInput, prepare_life, shanghai_day
 from app.services.portrait import PortraitDeck, PortraitInput, portrait_deck, portrait_prompt
-from app.services.unified_auth import resolve_main_bearer_session
 from app.services.workspace_ai import WorkspaceAi, unavailable
 from app.services.workspace_ai_image import (
     IMAGE_PREFIX,
@@ -50,13 +47,9 @@ class LifeResult(BaseModel):
     day: str
 
 
-async def _account(settings: SettingsDep, session: Session, token: str) -> dict:
+async def _account(settings: SettingsDep, session: FunctionSessionDep, token: str) -> dict:
     """绑定当前主站账号和设备，等待外部服务前结束此只读事务。"""
-    login = await resolve_main_bearer_session(session, settings, token)
-    expires = decode_token(token, settings=settings).get("exp")
-    if type(expires) is not int or expires <= time.time():
-        raise AppError("workspace_ai_session_invalid", "请重新登录主站。", status_code=401)
-    claims = {"sub": str(login.user.id), "sid": str(login.session.id), "exp": expires}
+    claims = await ai_gateway.session_claims(session, settings, token)
     await session.rollback()
     return claims
 
@@ -117,7 +110,7 @@ async def _exchange(
                     raise AppError("life_requote", "价格已更新，请重新确认。", status_code=409)
                 if upstream.status_code != 200:
                     if upstream.status_code in (401, 402, 403, 429):
-                        error = await _upstream_status(upstream)
+                        error = await ai_gateway.upstream_status(upstream)
                         if error.status_code == 402:
                             raise AppError(
                                 "workspace_ai_insufficient_quota",
@@ -149,7 +142,7 @@ async def _exchange(
 async def quote_life(
     response: Response,
     settings: SettingsDep,
-    session: Session,
+    session: FunctionSessionDep,
     token: TokenDep,
     portrait: bool = False,
     fantasy: FantasyMode | None = None,
@@ -197,13 +190,15 @@ async def quote_life(
     },
 )
 async def render_life(
-    request: Request, response: Response, settings: SettingsDep, session: Session, token: TokenDep
+    request: Request, response: Response, settings: SettingsDep,
+    session: FunctionSessionDep, token: TokenDep
 ):
     """审核照片、问卷或幻想设定后原子消费对应报价，串行占用该账号的工作台额度入口。"""
     response.headers["Cache-Control"] = "private, no-store"
     claims = await _account(settings, session, token)
     try:
-        data = render_input.validate_json(await _json_body(request, MAX_VISION_BODY_BYTES))
+        body = await ai_gateway.read_json_body(request, MAX_VISION_BODY_BYTES)
+        data = render_input.validate_json(body)
     except ValidationError:
         raise AppError(
             "life_invalid", "请检查玩法、照片、答题选项或文字长度。", status_code=422

@@ -9,7 +9,6 @@ from app.db.base import as_shanghai_datetime, as_utc_datetime
 from app.models.afei import AfeiEvent, AfeiWorld
 from app.services.afei_habits import adjust_habit, habit_value, observe_sleep_rhythm, reset_habit
 from app.services.afei_props import force_set_prop, project_props, sync_props
-from app.services.afei_world_arc import settle_world_arc
 from app.services.afei_stories import (
     CAT_DAILY,
     DAILY,
@@ -20,6 +19,7 @@ from app.services.afei_stories import (
     SOCIAL,
     Incident,
 )
+from app.services.afei_world_arc import settle_world_arc
 
 # 固定职业按完整班次计薪，小摊另算当天净收益。
 JOBS = {
@@ -301,7 +301,10 @@ class Economy:
                 outcomes = (
                     ("门口多了个没署名的纸箱，拆开是邻居错寄的一袋橘子。", "satiety", 6),
                     ("门口多了个没署名的纸箱，原来是上个月网购忘了的马克杯。", "mood", 5),
-                    ("门口多了个没署名的纸箱，里面是房东顺手留的备用钥匙和一张纸条。", "stress", -4),
+                    (
+                        "门口多了个没署名的纸箱，里面是房东顺手留的备用钥匙和一张纸条。",
+                        "stress", -4
+                    ),
                 )
                 line, stat, delta = self.rng.choice(outcomes)
                 seen = g.get("seen", {})
@@ -341,7 +344,10 @@ class Economy:
         candidates: list[tuple[str, str, str, str]] = []
         if props["desk"].state == "shimmed":
             candidates.append(
-                ("desk", "wobbly", "desk_unshimmed", "想翻两页旧杂志，顺手从桌脚抽了出来。桌子又开始晃了。")
+                (
+                    "desk", "wobbly", "desk_unshimmed",
+                    "想翻两页旧杂志，顺手从桌脚抽了出来。桌子又开始晃了。"
+                )
             )
         if props["cat_box"].state == "blanket":
             back = "cozy" if w.story_state.get("cat_stage", 0) >= len(CAT) else "box"
@@ -400,7 +406,10 @@ class Economy:
             and not g.get("arrears")
         ):
             reset_habit(g, "noodle_fatigue")
-            self.record("crave_meal", "连续吃了太多泡面，今天说什么也得下楼吃顿像样的。", -800, stat="mood", delta=4)
+            self.record(
+                "crave_meal", "连续吃了太多泡面，今天说什么也得下楼吃顿像样的。", -800,
+                stat="mood", delta=4
+            )
         elif w.balance < 300:
             adjust_habit(g, "noodle_fatigue", 8)
             self.record("pantry", "用柜子里剩下的米煮了粥。")
@@ -438,7 +447,10 @@ class Economy:
             elif w.current_action == "startup":
                 self._startup()
         observe_sleep_rhythm(g, w.current_action, self.at)
-        if w.story_state.get("cat_stage", 0) >= len(CAT) and self.hour == 19 and self.local.minute < 5:
+        if (
+            w.story_state.get("cat_stage", 0) >= len(CAT)
+            and self.hour == 19 and self.local.minute < 5
+        ):
             adjust_habit(g, "cat_routine", 6)
         self._cat()
         self._hooks()

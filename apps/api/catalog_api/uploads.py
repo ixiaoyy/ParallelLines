@@ -19,13 +19,13 @@ from sqlalchemy.orm import load_only, raiseload, undefer
 from app.core.exceptions import NotFoundError
 from app.models.catalog import CatalogSubmission
 from app.models.upload import Upload
-from app.services.uploads import (
+from app.services.upload_objects import UploadContent as UploadContent
+from app.services.upload_objects import UploadObjects
+from app.services.upload_storage import (
     LocalUploadStorage,
     S3UploadStorage,
-    UploadService,
     storage_unavailable_error,
 )
-from app.services.uploads import UploadContent as UploadContent
 from catalog_api.r2_access import COVER_KEY as _COVER
 from catalog_api.r2_transport import ScopedR2Storage
 from catalog_api.runtime_config import CatalogRuntime
@@ -236,7 +236,7 @@ class _S3Covers(S3UploadStorage):
         return super()._request(method, key, body=body, content_type=content_type)
 
 
-class CatalogUploadService(UploadService):
+class CatalogUploadService(UploadObjects):
     """新投稿只落私有卷，历史预览由附件实际后端决定，不改变全站上传设置。"""
 
     def __init__(self, session: AsyncSession, settings: Settings | CatalogRuntime) -> None:
@@ -246,9 +246,6 @@ class CatalogUploadService(UploadService):
 
     async def create_submission_cover(self, file: UploadFile) -> Upload:
         """沿用原校验、压缩和附件登记；最后一次 flush 失败时上层尚未拿到附件，单独清理。"""
-        if self.settings.upload_storage_backend != "local":
-            # 不改全局默认后端；同一请求内的撤销和预览按实际附件记录路由。
-            self.settings = self.settings.model_copy(update={"upload_storage_backend": "local"})
         self._local.created_key = None
         try:
             return await super().create_submission_cover(file)
@@ -259,6 +256,10 @@ class CatalogUploadService(UploadService):
                 except Exception as exc:
                     LOG.error("catalog_local_cleanup_failed reason=%s", type(exc).__name__)
             raise
+
+    def public_upload_url(self, upload: Upload, *, thumbnail: bool = False) -> None:
+        """投稿原图和缩略图均不直出；旧 S3 记录也只能经审核预览，公开图由主站交付。"""
+        return None
 
     def _storage_for_backend(self, backend: str) -> LocalUploadStorage | S3UploadStorage:
         """按记录的实际存储后端读取，缺少临时凭据时不得退到运行环境中的长期密钥。"""

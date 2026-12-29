@@ -20,36 +20,15 @@ from app.schemas.workspace_research import (
     ResearchSubscriptionPlan,
     ResearchSubscriptionView,
 )
-from app.services.research_release_source import ResearchRelease
 from app.services.research_subscription_policy import (
+    CHECK_WINDOW,
     next_research_budget_window,
     next_research_slot,
     transition_research_status,
 )
-from app.services.workspace_email import verified_mail
+from desk_api.login import DeskLogin
 
-CHECK_WINDOW = timedelta(hours=1)
 HISTORY_PAGE = 30
-
-
-def release_snapshot(value: ResearchRelease) -> dict[str, Any]:
-    """仅保留幂等编号和原文出处，不保存发布正文。"""
-    return {
-        "release_id": value.release_id,
-        "tag": value.tag,
-        "published_at": value.published_at.isoformat(),
-        "url": value.url,
-    }
-
-
-def restore_release(value: dict[str, Any] | None) -> ResearchRelease | None:
-    """还原由公开源解析器验证后保存的版本记录。"""
-    if value is None:
-        return None
-    return ResearchRelease(
-        value["release_id"], value["tag"],
-        datetime.fromisoformat(value["published_at"]), value["url"],
-    )
 
 
 def _view_release(value: dict[str, Any] | None) -> ResearchReleaseView | None:
@@ -63,10 +42,20 @@ def _at(value: datetime | None) -> datetime | None:
 class WorkspaceResearchService:
     """写请求已锁当前主站账号；同账号首次登记及修订比较均在该事务内。"""
 
-    def __init__(self, session: AsyncSession, settings: Settings, user_id: str) -> None:
+    def __init__(self, session: AsyncSession, settings: Settings, login) -> None:
         self.session = session
         self.settings = settings
-        self.user_id = user_id
+        self.user_id = login.user.id
+        self.login = login
+
+    async def _mail_available(self) -> bool:
+        """独立入口只接收主站复核过的资格，实际投递仍由原任务再次验证。"""
+        if isinstance(self.login, DeskLogin):
+            return self.login.email_available
+        # 仅主站本地处理时读取账号邮箱，独立镜像不含邮箱证明或投递模块。
+        from app.services.workspace_email import verified_mail
+
+        return bool(await verified_mail(self.session, self.settings, self.user_id))
 
     async def snapshot(self) -> ResearchSubscriptionList:
         """读取本人计划；按当前 UTC 月解释计数，不以读取修改数据。"""
@@ -87,7 +76,7 @@ class WorkspaceResearchService:
                 )
                 for row in rows
             ],
-            email_available=bool(await verified_mail(self.session, self.settings, self.user_id)),
+            email_available=await self._mail_available(),
         )
 
     async def _own(
@@ -109,9 +98,7 @@ class WorkspaceResearchService:
             raise ConflictError("research_revision_conflict", "订阅记录已变化。请先重新读取。")
 
     async def _check_email(self, plan: ResearchSubscriptionPlan) -> None:
-        if plan.delivery == "inbox_email" and not await verified_mail(
-            self.session, self.settings, self.user_id
-        ):
+        if plan.delivery == "inbox_email" and not await self._mail_available():
             raise AppError("research_email_unavailable", "当前账号暂不能使用邮箱渠道。")
 
     def _next(self, row: WorkspaceResearchSubscription, plan: ResearchSubscriptionPlan) -> None:
@@ -221,7 +208,14 @@ class WorkspaceResearchService:
         ):
             email = "skipped"
         elif email == "sending" and row.email_at is not None:
-            timeout = timedelta(seconds=max(900, self.settings.smtp_timeout_seconds + 60))
+            # 跨进程仅传回执的等待秒数，不能从默认 SMTP 超时推断实际投递状态。
+            if isinstance(self.login, DeskLogin):
+                seconds = self.login.sending_window
+                if seconds is None:
+                    raise RuntimeError("missing_research_window")
+            else:
+                seconds = max(900, self.settings.smtp_timeout_seconds + 60)
+            timeout = timedelta(seconds=seconds)
             if now - as_utc_datetime(row.email_at) > timeout:
                 email = "unknown"
         return ResearchReceiptView(

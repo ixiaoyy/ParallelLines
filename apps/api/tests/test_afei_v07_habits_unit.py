@@ -64,7 +64,9 @@ def test_noodle_fatigue_triggers_crave_meal() -> None:
         current_action="eat",
         action_started_at=at,
         action_ends_at=at + timedelta(minutes=15),
-        growth_state={"epoch": at.date().toordinal() - 3, "next_rent": 8, "habits": {"noodle_fatigue": 24}},
+        growth_state={
+            "epoch": at.date().toordinal() - 3, "next_rent": 8, "habits": {"noodle_fatigue": 24}
+        },
         story_state={"cat_stage": 0, "latest_event_id": 10},
         last_tick_at=at,
         version=10,
@@ -78,4 +80,4 @@ def test_noodle_fatigue_triggers_crave_meal() -> None:
     assert habit_value(w.growth_state, "noodle_fatigue") == 0
     assert w.balance == 1200
     assert len(db.added) == 1
-    assert getattr(db.added[0], "event_code") == "crave_meal"
+    assert db.added[0].event_code == "crave_meal"

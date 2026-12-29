@@ -210,7 +210,9 @@ async def run_once() -> int:
             from app.services.community_control import read_for_owner
 
             policies = await read_for_owner(session, now)
-        await enqueue_content_slots(service, now=now, start_at=activation.start_at, policies=policies)
+        await enqueue_content_slots(
+            service, now=now, start_at=activation.start_at, policies=policies
+        )
         for _ in range(6):
             job = await service.run_next(
                 {CONTENT_TASK: handle_content_slot},

@@ -417,36 +417,16 @@ def up(state, compose, *, enabled):
     return cid
 
 
-def probe(hostname, path):
-    """直接访问本机正式 HTTPS 首响应，不能使用公网缓存、重定向或转发凭据。"""
-    raw = run("curl", "-q", "--silent", "--show-error", "--noproxy", "*",
-              "--resolve", hostname + ":443:127.0.0.1", "--connect-timeout", "2",
-              "--max-time", "5", "--max-filesize", "2097152", "--include",
-              "https://" + hostname + path, seconds=8)
-    headers, body = raw.split("\n\n", 1)
-    lines = headers.splitlines()
-    versions = [line.partition(":")[2].strip() for line in lines
-                if line.partition(":")[0].lower() == "x-catalog-revision"]
-    return int(lines[0].split()[1]), versions, json.loads(body)
-
-
 def public_ready(revision):
     """所有已启用域核对同一交接结果；只读 GET 不触发项目访问、评分和投稿。"""
     domain = "pingxingxian.space"
-    sites = [domain] + [name + "." + domain for name in ("games", "forum")
-                        if (DEPLOYMENT / (name + "-enabled")).is_file()]
     for attempt in range(6):
         try:
-            status, _, health = probe(domain, "/healthz")
+            status, _, health = host.probe(domain, "/healthz")
             require(status == 200 and health["status"] == "ok", "health_unavailable")
-            for site in sites:
-                code, versions, data = probe(site, "/api/v1/catalog/overview?hero_slugs=")
-                require(code == 200 and versions == ([revision] if revision else [])
-                        and isinstance(data["data"]["categories"], list)
-                        and data["data"]["hero"] == {"projects": [], "total": 0, "next_offset": None},
-                        "wrong_public_catalog")
+            host.public_overview(revision)
             if (DEPLOYMENT / "admin-enabled").is_file():
-                status, _, _ = probe("admin." + domain, "/api/v1/admin/catalog/submissions/1/evidence")
+                status, _, _ = host.probe("admin." + domain, "/api/v1/admin/catalog/submissions/1/evidence")
                 require(status == 401, "admin_auth_missing")
             return
         except (OSError, ValueError, KeyError, Refused, subprocess.SubprocessError):

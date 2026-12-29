@@ -1,29 +1,23 @@
+"""主站上传权限、业务绑定、交付与过期清理。"""
+
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import hmac
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
-from urllib.request import Request as UrlRequest
-from urllib.request import urlopen
 
 from fastapi import UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload, selectinload
 from starlette.requests import Request
 
-from app.core.config import Settings, get_settings
-from app.core.exceptions import AppError, NotFoundError, PermissionDeniedError, ValidationError
+from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationError
 from app.core.permissions import is_admin
-from app.db.base import new_random_suffix, utcnow
+from app.db.base import utcnow
 from app.models.catalog import CatalogCategory, CatalogProject
 from app.models.forum import Board, Post, Topic
 from app.models.upload import Upload
@@ -33,6 +27,27 @@ from app.services.admin import SiteSettingService
 from app.services.board_access import can_access_board as user_can_access_board
 from app.services.space import SpaceService
 from app.services.spam import SpamPreventionService
+from app.services.upload_formats import ALLOWED_BINARY_SIGNATURES as ALLOWED_BINARY_SIGNATURES
+from app.services.upload_formats import ALLOWED_TEXT_EXTENSIONS as ALLOWED_TEXT_EXTENSIONS
+from app.services.upload_formats import DISALLOWED_EXTENSIONS as DISALLOWED_EXTENSIONS
+from app.services.upload_formats import SAFE_FILENAME_PATTERN as SAFE_FILENAME_PATTERN
+from app.services.upload_formats import declared_matches as declared_matches
+from app.services.upload_formats import extension_for_media_type as extension_for_media_type
+from app.services.upload_formats import sanitize_filename as sanitize_filename
+from app.services.upload_formats import sniff_by_extension as sniff_by_extension
+from app.services.upload_formats import sniff_media_type as sniff_media_type
+from app.services.upload_formats import storage_key_for as storage_key_for
+from app.services.upload_objects import (
+    CATALOG_SUBMISSION_COVER_MAX_BYTES as CATALOG_SUBMISSION_COVER_MAX_BYTES,
+)
+from app.services.upload_objects import (
+    CATALOG_SUBMISSION_COVER_MAX_SIZE as CATALOG_SUBMISSION_COVER_MAX_SIZE,
+)
+from app.services.upload_objects import IMAGE_MEDIA_TYPES, UploadContent, UploadObjects
+from app.services.upload_objects import THUMBNAIL_DIRECTORY as THUMBNAIL_DIRECTORY
+from app.services.upload_storage import LocalUploadStorage
+from app.services.upload_storage import S3UploadStorage as S3UploadStorage
+from app.services.upload_storage import storage_unavailable_error as storage_unavailable_error
 
 UPLOAD_REFERENCE_PATTERN = re.compile(
     r"(?:/api/v1)?/uploads/("
@@ -42,50 +57,8 @@ UPLOAD_REFERENCE_PATTERN = re.compile(
     r")/content"
 )
 CDN_OBJECT_KEY_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._~!$&'()*+,;=:@/%-]*$")
-SAFE_FILENAME_PATTERN = re.compile(r"[^A-Za-z0-9._-]+")
-IMAGE_MEDIA_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
-THUMBNAIL_DIRECTORY = "_thumbnails"
 THUMBNAIL_MAX_SIZE = (360, 520)
 THUMBNAIL_MEDIA_TYPE = "image/webp"
-CATALOG_SUBMISSION_COVER_MAX_BYTES = 2 * 1024 * 1024
-CATALOG_SUBMISSION_COVER_MAX_SIZE = (1200, 800)
-ALLOWED_BINARY_SIGNATURES: dict[str, tuple[str, tuple[bytes, ...]]] = {
-    ".png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
-    ".jpg": ("image/jpeg", (b"\xff\xd8\xff",)),
-    ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
-    ".gif": ("image/gif", (b"GIF87a", b"GIF89a")),
-    ".webp": ("image/webp", (b"RIFF",)),
-    ".pdf": ("application/pdf", (b"%PDF-",)),
-    ".zip": ("application/zip", (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")),
-}
-ALLOWED_TEXT_EXTENSIONS = {
-    ".txt": "text/plain",
-    ".md": "text/markdown",
-    ".markdown": "text/markdown",
-    ".csv": "text/csv",
-    ".log": "text/plain",
-}
-DISALLOWED_EXTENSIONS = {
-    ".bat",
-    ".cmd",
-    ".com",
-    ".dll",
-    ".exe",
-    ".html",
-    ".htm",
-    ".js",
-    ".mjs",
-    ".php",
-    ".ps1",
-    ".sh",
-    ".svg",
-}
-
-
-@dataclass(frozen=True)
-class UploadContent:
-    upload: Upload
-    content: bytes
 
 
 @dataclass(frozen=True)
@@ -115,314 +88,8 @@ class UploadReferences:
         return len(self.ids) + len(self.storage_keys)
 
 
-class LocalUploadStorage:
-    """Read and write upload objects on the configured local filesystem."""
-
-    def __init__(self, settings: Settings) -> None:
-        """Create a local storage adapter for one settings object.
-
-        Key parameter is the loaded runtime settings. Return value is none. Side
-        effect: stores settings for later path resolution.
-        """
-        self.settings = settings
-
-    def write(self, key: str, content: bytes, media_type: str) -> None:
-        """Persist one upload object under `key`.
-
-        Key parameters are the relative object key, raw bytes, and media type for
-        interface parity with S3. Return value is none. Side effect: creates parent
-        directories and writes/replaces the local file.
-        """
-        path = self.path_for(key)
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(content)
-        except OSError as exc:
-            raise storage_unavailable_error() from exc
-
-    def read(self, key: str) -> bytes:
-        """Load one upload object from local storage.
-
-        Key parameter is the relative storage key. Return value is the file bytes.
-        Side effect: validates path containment and raises `upload_not_found` when
-        the object is missing.
-        """
-        path = self.path_for(key)
-        if not path.is_file():
-            raise NotFoundError("upload_not_found", "Upload not found")
-        try:
-            return path.read_bytes()
-        except OSError as exc:
-            raise storage_unavailable_error() from exc
-
-    def delete(self, key: str) -> None:
-        """Delete one local upload object when it exists.
-
-        Key parameter is the relative storage key. Return value is none. Side effect:
-        removes the file after validating it remains inside the upload root.
-        """
-        path = self.path_for(key)
-        try:
-            if path.exists():
-                path.unlink()
-        except OSError as exc:
-            raise storage_unavailable_error() from exc
-
-    def path_for(self, key: str) -> Path:
-        """Resolve a relative object key to an absolute local path.
-
-        Key parameter is a database `storage_key`. Return value is an absolute path
-        inside the configured upload root. Side effect: raises `upload_not_found`
-        when the key would escape the storage root.
-        """
-        root = self.root()
-        path = (root / key).resolve()
-        if root not in path.parents:
-            raise NotFoundError("upload_not_found", "Upload not found")
-        return path
-
-    def root(self) -> Path:
-        """Return the absolute local upload root.
-
-        Key parameters: none. Return value is the resolved configured upload
-        directory. Side effect: none.
-        """
-        root = Path(self.settings.upload_storage_path)
-        if not root.is_absolute():
-            root = Path.cwd() / root
-        return root.resolve()
-
-
-class S3UploadStorage:
-    """Minimal S3-compatible upload storage client for Cloudflare R2."""
-
-    def __init__(self, settings: Settings) -> None:
-        """Create an S3-compatible storage adapter for one settings object.
-
-        Key parameter is the loaded runtime settings. Return value is none. Side
-        effect: validates required R2/S3 configuration without making a network call.
-        """
-        self.settings = settings
-        self.bucket = self._require_config("UPLOAD_S3_BUCKET", settings.upload_s3_bucket)
-        self.region = settings.upload_s3_region or "auto"
-        self.endpoint_url = self._require_config(
-            "UPLOAD_S3_ENDPOINT_URL",
-            settings.upload_s3_endpoint_url,
-        ).rstrip("/")
-        self.access_key = self._require_config(
-            "UPLOAD_S3_ACCESS_KEY_ID",
-            settings.upload_s3_access_key_id,
-        )
-        self.secret_key = self._require_config(
-            "UPLOAD_S3_SECRET_ACCESS_KEY",
-            settings.upload_s3_secret_access_key,
-        )
-        self.timeout = settings.upload_s3_request_timeout_seconds
-        self.endpoint = urlsplit(self.endpoint_url)
-        if (
-            not self.endpoint.scheme
-            or not self.endpoint.netloc
-            or self.endpoint.query
-            or self.endpoint.fragment
-        ):
-            raise AppError(
-                "upload_storage_backend_unavailable",
-                "Upload storage backend is not configured",
-                status_code=503,
-            )
-
-    def write(self, key: str, content: bytes, media_type: str) -> None:
-        """Persist one object through an S3-compatible PUT request.
-
-        Key parameters are the storage key, raw bytes, and media type. Return value
-        is none. Side effect: sends a signed PUT request to the configured bucket.
-        """
-        self._request("PUT", key, body=content, content_type=media_type)
-
-    def read(self, key: str) -> bytes:
-        """Load one object through an S3-compatible GET request.
-
-        Key parameter is the storage key. Return value is the object bytes. Side
-        effect: sends a signed GET request and maps 404 to `upload_not_found`.
-        """
-        return self._request("GET", key)
-
-    def delete(self, key: str) -> None:
-        """Delete one object through an S3-compatible DELETE request.
-
-        Key parameter is the storage key. Return value is none. Side effect: sends a
-        signed DELETE request; missing objects are treated as already deleted.
-        """
-        self._request("DELETE", key)
-
-    def _request(
-        self,
-        method: str,
-        key: str,
-        *,
-        body: bytes = b"",
-        content_type: str | None = None,
-    ) -> bytes:
-        """Send one signed S3 request and return the response body.
-
-        Key parameters are the HTTP method, object key, optional request body, and
-        optional content type. Return value is response bytes. Side effect: performs
-        blocking network I/O with a bounded timeout.
-        """
-        url = self._object_url(key)
-        headers = self._signed_headers(method, url, body, content_type=content_type)
-        request = UrlRequest(
-            url,
-            data=body if method in {"PUT", "POST"} else None,
-            headers=headers,
-            method=method,
-        )
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                return response.read()
-        except HTTPError as exc:
-            if exc.code == 404:
-                if method == "DELETE":
-                    return b""
-                raise NotFoundError("upload_not_found", "Upload not found") from exc
-            raise storage_unavailable_error({"status_code": exc.code}) from exc
-        except (TimeoutError, URLError, OSError) as exc:
-            raise storage_unavailable_error() from exc
-
-    def _object_url(self, key: str) -> str:
-        """Build a path-style object URL for the configured bucket.
-
-        Key parameter is the storage key. Return value is a fully qualified URL.
-        Side effect: none.
-        """
-        base_path = self.endpoint.path.rstrip("/")
-        bucket = quote(self.bucket, safe="")
-        object_key = quote(key, safe="/-_.~")
-        object_path = f"{base_path}/{bucket}/{object_key}"
-        return urlunsplit((self.endpoint.scheme, self.endpoint.netloc, object_path, "", ""))
-
-    def _signed_headers(
-        self,
-        method: str,
-        url: str,
-        body: bytes,
-        *,
-        content_type: str | None,
-    ) -> dict[str, str]:
-        """Create AWS SigV4 headers for one S3-compatible request.
-
-        Key parameters are the method, URL, request body, and optional content type.
-        Return value is the signed HTTP header mapping. Side effect: none.
-        """
-        parsed = urlsplit(url)
-        payload_hash = hashlib.sha256(body).hexdigest()
-        now = datetime.now(UTC)
-        amz_date = now.strftime("%Y%m%dT%H%M%SZ")
-        date_stamp = now.strftime("%Y%m%d")
-        canonical_headers = {
-            "host": parsed.netloc,
-            "x-amz-content-sha256": payload_hash,
-            "x-amz-date": amz_date,
-        }
-        if content_type:
-            canonical_headers["content-type"] = content_type
-        signed_header_names = sorted(canonical_headers)
-        canonical_header_text = "".join(
-            f"{name}:{canonical_headers[name].strip()}\n" for name in signed_header_names
-        )
-        signed_headers = ";".join(signed_header_names)
-        canonical_request = "\n".join(
-            [
-                method,
-                parsed.path or "/",
-                parsed.query,
-                canonical_header_text,
-                signed_headers,
-                payload_hash,
-            ]
-        )
-        credential_scope = f"{date_stamp}/{self.region}/s3/aws4_request"
-        string_to_sign = "\n".join(
-            [
-                "AWS4-HMAC-SHA256",
-                amz_date,
-                credential_scope,
-                hashlib.sha256(canonical_request.encode()).hexdigest(),
-            ]
-        )
-        signature = hmac.new(
-            self._signing_key(date_stamp),
-            string_to_sign.encode(),
-            hashlib.sha256,
-        ).hexdigest()
-        authorization = (
-            "AWS4-HMAC-SHA256 "
-            f"Credential={self.access_key}/{credential_scope}, "
-            f"SignedHeaders={signed_headers}, "
-            f"Signature={signature}"
-        )
-        return {
-            "Authorization": authorization,
-            "Host": parsed.netloc,
-            "X-Amz-Content-Sha256": payload_hash,
-            "X-Amz-Date": amz_date,
-            **({"Content-Type": content_type} if content_type else {}),
-        }
-
-    def _signing_key(self, date_stamp: str) -> bytes:
-        """Derive the AWS SigV4 signing key for one date.
-
-        Key parameter is the YYYYMMDD date stamp. Return value is raw HMAC key
-        bytes. Side effect: none.
-        """
-        date_key = hmac.new(
-            f"AWS4{self.secret_key}".encode(),
-            date_stamp.encode(),
-            hashlib.sha256,
-        ).digest()
-        region_key = hmac.new(date_key, self.region.encode(), hashlib.sha256).digest()
-        service_key = hmac.new(region_key, b"s3", hashlib.sha256).digest()
-        return hmac.new(service_key, b"aws4_request", hashlib.sha256).digest()
-
-    def _require_config(self, env_name: str, value: str | None) -> str:
-        """Return a required S3 config value or raise a safe service error.
-
-        Key parameters are the environment variable name and loaded value. Return
-        value is the non-empty string. Side effect: raises without exposing secrets.
-        """
-        if value:
-            return value
-        raise AppError(
-            "upload_storage_backend_unavailable",
-            "Upload storage backend is not configured",
-            status_code=503,
-            details={"missing": env_name},
-        )
-
-
-def storage_unavailable_error(details: dict[str, object] | None = None) -> AppError:
-    """Build a safe storage service error without leaking provider credentials.
-
-    Key parameter is optional non-secret diagnostic details. Return value is an
-    `AppError` suitable for API responses. Side effect: none.
-    """
-    return AppError(
-        "upload_storage_unavailable",
-        "Upload storage is temporarily unavailable",
-        status_code=503,
-        details=details,
-    )
-
-
-class UploadService:
-    def __init__(self, session: AsyncSession, settings: Settings | None = None) -> None:
-        """Create an upload service bound to one database session.
-
-        Key parameters are the async session and optional settings override. Return
-        value is none. Side effect: stores collaborators for later upload work.
-        """
-        self.session = session
-        self.settings = settings or get_settings()
+class UploadService(UploadObjects):
+    """主站上传业务入口；目录只依赖底层已授权的对象操作。"""
 
     async def create_post_upload(
         self,
@@ -471,11 +138,6 @@ class UploadService:
         )
         await self.session.commit()
         return upload
-
-    async def create_submission_cover(self, file: UploadFile) -> Upload:
-        """暂存游客投稿封面；调用方须在同一事务内绑定待审投稿并提交。"""
-
-        return await self._create_upload(file, None, kind="catalog_submission_cover")
 
     async def attach_uploads_to_post(
         self,
@@ -578,16 +240,6 @@ class UploadService:
 
         return upload
 
-    async def read_upload_content(self, upload: Upload) -> UploadContent:
-        """Read original upload bytes from the row's configured storage backend.
-
-        Key parameter is an already authorized upload row. Return value combines
-        metadata and bytes. Side effect: performs storage I/O in a worker thread.
-        """
-        storage = self._storage_for_upload(upload)
-        content = await asyncio.to_thread(storage.read, upload.storage_key)
-        return UploadContent(upload=upload, content=content)
-
     async def get_upload_thumbnail(
         self,
         upload_id: str,
@@ -661,14 +313,6 @@ class UploadService:
         await self.session.commit()
         return count
 
-    def thumbnail_key_for(self, upload: Upload) -> str:
-        """Return the cached thumbnail object key for an upload.
-
-        Key parameter is an upload model with a `storage_key`. Return value is the
-        relative WebP sidecar key. Side effect: none.
-        """
-        return f"{THUMBNAIL_DIRECTORY}/{upload.storage_key}.webp"
-
     def public_upload_url(self, upload: Upload, *, thumbnail: bool = False) -> str | None:
         """Return the public CDN URL for an S3-backed upload when configured.
 
@@ -702,17 +346,6 @@ class UploadService:
         """
         return LocalUploadStorage(self.settings).path_for(self.thumbnail_key_for(upload))
 
-    def delete_upload_files(self, upload: Upload) -> None:
-        """Delete the original object and cached thumbnail for one upload.
-
-        Key parameter is the upload model whose `storage_backend` and `storage_key`
-        identify stored objects. Return value is none. Side effect: removes objects
-        from local storage or S3-compatible storage.
-        """
-        storage = self._storage_for_upload(upload)
-        storage.delete(upload.storage_key)
-        storage.delete(self.thumbnail_key_for(upload))
-
     async def _create_upload(
         self,
         file: UploadFile,
@@ -721,89 +354,37 @@ class UploadService:
         kind: str,
         request: Request | None = None,
     ) -> Upload:
+        # 保留旧入口的匿名投稿约束；任何普通附件都必须经过账号、防滥用和站点限额。
         if kind == "catalog_submission_cover":
             if current_user is not None:
                 raise PermissionDeniedError()
-        else:
-            if current_user is None:
-                raise PermissionDeniedError()
-            await SpamPreventionService(self.session, self.settings).enforce_upload(
-                request,
-                current_user=current_user,
-            )
-        max_bytes = (
-            CATALOG_SUBMISSION_COVER_MAX_BYTES
-            if kind == "catalog_submission_cover"
-            else (
-                self.settings.upload_max_avatar_bytes
-                if kind in {"avatar", "catalog_icon"}
-                else self.settings.upload_max_bytes
-            )
+            return await self.create_submission_cover(file)
+        if current_user is None:
+            raise PermissionDeniedError()
+        await SpamPreventionService(self.session, self.settings).enforce_upload(
+            request, current_user=current_user,
         )
-        if kind != "catalog_submission_cover":
-            max_bytes = await SiteSettingService(self.session, self.settings).upload_limit_bytes(
-                kind=kind,
-                fallback=max_bytes,
-            )
-        content = await self._read_limited(file, max_bytes)
-        filename = sanitize_filename(file.filename or "upload")
-        media_type = sniff_media_type(
-            content,
-            filename=filename,
-            declared_media_type=file.content_type,
+        fallback = (
+            self.settings.upload_max_avatar_bytes
+            if kind in {"avatar", "catalog_icon"} else self.settings.upload_max_bytes
         )
+        max_bytes = await SiteSettingService(self.session, self.settings).upload_limit_bytes(
+            kind=kind, fallback=fallback,
+        )
+        content, filename, media_type = await self._read_file(file, max_bytes)
         if kind == "space_image":
             # 动态只收可解码图片；附件的文件头嗅探不能排除截断文件。
             await asyncio.to_thread(self._verify_space_image, content, media_type)
         if media_type not in IMAGE_MEDIA_TYPES:
             if kind == "avatar":
                 raise ValidationError("avatar_must_be_image", "Avatar upload must be an image")
-            if kind in {"catalog_icon", "catalog_submission_cover"}:
+            if kind == "catalog_icon":
                 raise ValidationError(
                     "catalog_icon_must_be_image", "请上传 PNG、JPG、GIF 或 WebP 图片。"
                 )
-        if kind == "catalog_submission_cover":
-            # 待审封面转换成小尺寸 WebP；公开目录只会在审核通过后引用压缩后的文件。
-            content = await asyncio.to_thread(self._optimized_catalog_cover, content)
-            filename = f"{Path(filename).stem[:240]}.webp"
-            media_type = "image/webp"
-        sha256 = hashlib.sha256(content).hexdigest()
-        extension = extension_for_media_type(media_type, filename)
-        upload = Upload(
-            user_id=current_user.id if current_user is not None else None,
-            original_filename=filename,
-            # 普通 S3 桶可能被 CDN 直读，空间原图及缩略图固定使用 API 与清理进程共享的私有卷。
-            storage_backend=(
-                "local" if kind == "space_image" else self.settings.upload_storage_backend
-            ),
-            storage_key=storage_key_for(f"pending-{new_random_suffix(8)}", extension),
-            media_type=media_type,
-            byte_size=len(content),
-            sha256=sha256,
-            kind=kind,
-            status="temporary",
-            is_image=media_type in IMAGE_MEDIA_TYPES,
-            expires_at=(
-                utcnow() + timedelta(hours=self.settings.upload_temporary_ttl_hours)
-                if kind in {"post_attachment", "catalog_icon", "space_image"}
-                else None
-            ),
+        return await self._store(
+            content, filename, media_type, user_id=current_user.id, kind=kind
         )
-        self.session.add(upload)
-        await self.session.flush()
-        upload.storage_key = (
-            f"catalog-submissions/{utcnow():%Y/%m}/{new_random_suffix(16)}{extension}"
-            if kind == "catalog_submission_cover"
-            else storage_key_for(upload.id, extension)
-        )
-        storage = self._storage_for_backend(upload.storage_backend)
-        await asyncio.to_thread(storage.write, upload.storage_key, content, media_type)
-        if kind == "catalog_submission_cover":
-            # 待审期间不按普通临时文件清理；审核拒绝时再交给现有过期清理任务。
-            upload.status = "catalog_submission_cover"
-            upload.expires_at = None
-        await self.session.flush()
-        return upload
 
     @staticmethod
     def _verify_space_image(content: bytes, media_type: str) -> None:
@@ -817,34 +398,6 @@ class UploadService:
             raise ValidationError(
                 "space_image_invalid", "请上传有效的 PNG、JPG、GIF 或 WebP 图片。"
             ) from exc
-
-    def _optimized_catalog_cover(self, content: bytes) -> bytes:
-        """将投稿图片压缩为宽高有界的静态 WebP 封面，返回编码后字节。"""
-
-        try:
-            with Image.open(BytesIO(content)) as source_image:
-                image = ImageOps.exif_transpose(source_image)
-                image.thumbnail(CATALOG_SUBMISSION_COVER_MAX_SIZE, Image.Resampling.LANCZOS)
-                image = self._to_thumbnail_rgb(image)
-                output = BytesIO()
-                image.save(output, "WEBP", quality=78, method=4)
-                return output.getvalue()
-        except (OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
-            raise ValidationError(
-                "catalog_icon_must_be_image", "请上传 PNG、JPG、GIF 或 WebP 图片。"
-            ) from exc
-
-    async def _read_limited(self, file: UploadFile, max_bytes: int) -> bytes:
-        content = await file.read(max_bytes + 1)
-        if len(content) > max_bytes:
-            raise ValidationError(
-                "upload_too_large",
-                "Upload file is too large",
-                {"max_bytes": max_bytes},
-            )
-        if not content:
-            raise ValidationError("upload_empty", "Upload file is empty")
-        return content
 
     async def _require_attachment_access(
         self,
@@ -900,31 +453,6 @@ class UploadService:
         if visible_project is None:
             raise NotFoundError("upload_not_found", "Upload not found")
 
-    def _storage_for_upload(self, upload: Upload) -> LocalUploadStorage | S3UploadStorage:
-        """Return the storage adapter recorded on an upload row.
-
-        Key parameter is the upload model. Return value is a local or S3-compatible
-        storage adapter. Side effect: validates backend configuration as needed.
-        """
-        return self._storage_for_backend(upload.storage_backend)
-
-    def _storage_for_backend(self, backend: str) -> LocalUploadStorage | S3UploadStorage:
-        """Return a storage adapter for a backend name.
-
-        Key parameter is the backend string from settings or the database. Return
-        value is a storage adapter. Side effect: raises a safe service error for
-        unsupported or unconfigured backends.
-        """
-        if backend == "local":
-            return LocalUploadStorage(self.settings)
-        if backend == "s3":
-            return S3UploadStorage(self.settings)
-        raise AppError(
-            "upload_storage_backend_unavailable",
-            "Upload storage backend is not available",
-            status_code=503,
-        )
-
     def _storage_root(self) -> Path:
         """Return the absolute local upload root for legacy callers.
 
@@ -949,20 +477,6 @@ class UploadService:
                 return output.getvalue()
         except (OSError, UnidentifiedImageError) as exc:
             raise NotFoundError("upload_not_found", "Upload not found") from exc
-
-    def _to_thumbnail_rgb(self, image: Image.Image) -> Image.Image:
-        """Convert an image to a WebP-safe RGB thumbnail canvas.
-
-        Key parameter: `image` is a PIL image already resized for thumbnail use.
-        Return value: RGB image with transparent pixels composited on white.
-        Side effect: none.
-        """
-        if image.mode in {"RGBA", "LA"} or "transparency" in image.info:
-            rgba = image.convert("RGBA")
-            background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-            background.alpha_composite(rgba)
-            return background.convert("RGB")
-        return image.convert("RGB")
 
     async def _can_access_board(self, board: Board, current_user: User | None) -> bool:
         return await user_can_access_board(self.session, board, current_user)
@@ -1041,97 +555,6 @@ def normalized_cdn_base_url(cdn_base_url: str | None) -> str | None:
     if not parsed.scheme or not parsed.netloc:
         return None
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path.rstrip("/"), "", ""))
-
-
-def sanitize_filename(filename: str) -> str:
-    name = Path(filename.replace("\\", "/")).name.strip().strip(".")
-    sanitized = SAFE_FILENAME_PATTERN.sub("-", name)[:255].strip("-._")
-    return sanitized or "upload"
-
-
-def storage_key_for(upload_id: str, extension: str, now: datetime | None = None) -> str:
-    safe_extension = extension if extension.startswith(".") else f".{extension}"
-    stored_at = now or utcnow()
-    return f"{stored_at:%Y/%m}/{upload_id}{safe_extension}"
-
-
-def sniff_media_type(
-    content: bytes,
-    *,
-    filename: str,
-    declared_media_type: str | None,
-) -> str:
-    extension = Path(filename).suffix.lower()
-    if extension in DISALLOWED_EXTENSIONS:
-        raise ValidationError("upload_type_not_allowed", "This file type is not allowed")
-
-    media_type = sniff_by_extension(content, extension)
-    if media_type is None:
-        raise ValidationError("upload_type_not_allowed", "This file type is not allowed")
-
-    declared = (declared_media_type or "").split(";", 1)[0].strip().lower()
-    if (
-        declared
-        and declared != "application/octet-stream"
-        and not declared_matches(declared, media_type)
-    ):
-        raise ValidationError(
-            "upload_mime_mismatch",
-            "Upload file content does not match its declared MIME type",
-            {"declared": declared, "detected": media_type},
-        )
-    return media_type
-
-
-def sniff_by_extension(content: bytes, extension: str) -> str | None:
-    if extension in ALLOWED_BINARY_SIGNATURES:
-        media_type, signatures = ALLOWED_BINARY_SIGNATURES[extension]
-        if extension == ".webp":
-            if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
-                return media_type
-            return None
-        if any(content.startswith(signature) for signature in signatures):
-            return media_type
-        return None
-
-    if extension in ALLOWED_TEXT_EXTENSIONS:
-        try:
-            content.decode("utf-8")
-        except UnicodeDecodeError:
-            return None
-        return ALLOWED_TEXT_EXTENSIONS[extension]
-
-    return None
-
-
-def declared_matches(declared: str, detected: str) -> bool:
-    if declared == detected:
-        return True
-    if declared == "image/jpg" and detected == "image/jpeg":
-        return True
-    if declared == "text/plain" and detected in {"text/markdown", "text/csv"}:
-        return True
-    if declared == "application/x-zip-compressed" and detected == "application/zip":
-        return True
-    return False
-
-
-def extension_for_media_type(media_type: str, filename: str) -> str:
-    extension = Path(filename).suffix.lower()
-    if extension and extension not in DISALLOWED_EXTENSIONS:
-        return extension
-    mapping = {
-        "image/png": ".png",
-        "image/jpeg": ".jpg",
-        "image/gif": ".gif",
-        "image/webp": ".webp",
-        "application/pdf": ".pdf",
-        "application/zip": ".zip",
-        "text/markdown": ".md",
-        "text/csv": ".csv",
-        "text/plain": ".txt",
-    }
-    return mapping.get(media_type, ".bin")
 
 
 def content_disposition(filename: str, *, inline: bool) -> str:
