@@ -113,7 +113,7 @@
           :disabled="preparingImage || listening || ((activeMode === 'ai' || tablePrompt || !!documentPrompt) && (aiPending || ocrBusy))"
           @click="handleSubmit()"
         >
-          {{ documentPrompt ? '转文档' : screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : catalogWork ? '开始对话' : miniIntent ? '创建小应用' : recommendationRequest ? '找入口' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
+          {{ documentPrompt ? '转文档' : screenshotFile && !hasOcrText && canAskImage ? '按图问 AI' : tablePrompt ? '转表格' : quickTranslationIntent ? '核对翻译' : catalogWork ? '开始对话' : miniIntent ? '创建小应用' : recommendationRequest ? '找入口' : fileIntent ? fileIntent.labels.button : quickAnswer ? '查看结果' : weatherIntent ? '查天气' : exactEntry ? '查看入口' : activeMode === 'ai' ? '问 AI' : `${currentEngine.label}搜` }}
         </button>
 
         <button
@@ -127,6 +127,10 @@
       </div>
 
         <div v-if="element?.i !== 'preview-only'" class="media-input-row">
+          <button v-if="activeMode === 'ai' && canUseDirectResult && voiceDraft === null" ref="quickTranslationButton"
+            type="button" class="media-btn" :aria-expanded="!!quickTranslation"
+            :disabled="aiPending || ocrBusy || preparingImage"
+            @click="quickTranslation ? closeQuickTranslation() : openQuickTranslation()">随手翻</button>
           <label v-if="activeMode === 'ai' && canUseDirectResult && voiceDraft === null"
             class="media-btn add-files">
             添加文件
@@ -156,7 +160,8 @@
       </div>
 
       <div v-if="floatingPanelOpen" class="search-floating-layer">
-        <CatalogRecommendations v-if="catalogRecommendation" :result="catalogRecommendation"
+        <QuickTranslation v-if="quickTranslation" :key="quickTranslation.id" :initial="quickTranslation" @close="closeQuickTranslation" />
+        <CatalogRecommendations v-else-if="catalogRecommendation" :result="catalogRecommendation"
           @edit="closeFilePlan" @retry="retryCatalog" @follow="handleResultClick" />
         <section v-else-if="fileTask" class="direct-search-result file-result" :aria-label="fileTask.labels.label">
           <div class="file-summary" role="status">

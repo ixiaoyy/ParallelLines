@@ -6,9 +6,7 @@ import { useStore } from '@/store'
 import { uid } from '@/utils'
 import { aiOwner } from '../../deskAccess'
 import { useWorkspaceAiPolicy } from '../../workspaceAi'
-import { clearRecentLinks, parseDirectUrl, readRecentLinks, recordRecentLink, type OmniResultEntry, pendulumShortcut, popularSearchShortcuts, siteShortcuts, toolShortcuts } from '../../shortcutCatalog'
-import { searchDeskEntries } from '../../deskEntrySearch'
-import { loadPublicSearchCatalog, publicSearchCatalog } from '../../publicShortcutCatalog'
+import { clearRecentLinks, parseDirectUrl, readRecentLinks, recordRecentLink, type OmniResultEntry } from '../../shortcutCatalog'
 import { useAiSession } from './useAiSession'
 import { prepareVisionImage, visionIsAvailable } from './vision'
 import { getSpeechRecognition } from './speechInput'
@@ -23,9 +21,11 @@ import SearchWeatherResult from './SearchWeatherResult.vue'
 import { parseFileTask } from './fileTask'
 import { miniAppIntent } from '../../mini-apps/intent'
 import { currentToolOwner } from '../../my-tools/workflowStorage'
-import { useCatalogRecommendations } from './useCatalogRecommendations'
+import { useCatalogRecommendations, useSearchCatalog } from './useCatalogRecommendations'
 import { useConversationEntry } from '../../actions/useConversationEntry'
 import { expectsFiles } from '../../actions/fileIntent'
+import { parseQuickTranslation, type QuickTranslationDraft } from './quickTranslation'
+import { useAuthDraft } from './useAuthDraft'
 
 import { DEFAULT_SHORTCUTS, useShortcutEditor, type AiShortcutItem } from './useShortcutEditor'
 
@@ -36,6 +36,7 @@ const CatalogRecommendations = defineAsyncComponent(() => import('./CatalogRecom
 const MiniAppDialog = defineAsyncComponent(() => import('../../mini-apps/MiniAppDialog.vue'))
 const FolderPicker = defineAsyncComponent(() => import('../../actions/FolderPicker.vue'))
 const ActionDialog = defineAsyncComponent(() => import('../../actions/ActionDialog.vue'))
+const QuickTranslation = defineAsyncComponent(() => import('./QuickTranslation.vue'))
 
 const ENGINES = [
   { id: 'ai', label: '问 AI', short: '✦', color: '#6366f1', url: '' },
@@ -47,7 +48,7 @@ const ENGINES = [
 
 export default defineComponent({
   name: 'AiSearch',
-  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations, MiniAppDialog, ActionDialog, FolderPicker },
+  components: { draggable, ElColorPicker, ScreenshotTableDialog, ScreenshotDocumentDialog, SearchWeatherResult, TodoDraftDialog, CatalogRecommendations, MiniAppDialog, ActionDialog, FolderPicker, QuickTranslation },
   props: {
     element: {
       type: Object,
@@ -66,19 +67,7 @@ export default defineComponent({
     const inputRef = ref<HTMLInputElement>()
     const entryList = ref<HTMLUListElement>()
     const queryText = ref('')
-    const hasQuery = computed(() => queryText.value.trim().length > 0)
-    watch(hasQuery, active => { if (active) loadPublicSearchCatalog() })
-    const catalogFailed = computed(() => hasQuery.value &&
-      (publicSearchCatalog.projects.status === 'failed' || publicSearchCatalog.tools.status === 'failed'))
-    const catalogLoading = computed(() => hasQuery.value &&
-      (publicSearchCatalog.projects.status === 'loading' || publicSearchCatalog.tools.status === 'loading'))
-    const retryCatalog = () => loadPublicSearchCatalog(true)
-    const shortcutResults = computed(() => {
-      if (!hasQuery.value) return []
-      const { projects, tools } = publicSearchCatalog
-      const candidates = [...tools.entries, ...projects.entries, pendulumShortcut, ...toolShortcuts, ...siteShortcuts, ...popularSearchShortcuts]
-      return searchDeskEntries(queryText.value, store, candidates)
-    })
+    const { hasQuery, catalogFailed, catalogLoading, retryCatalog, shortcutResults } = useSearchCatalog(() => queryText.value, store)
     const showEngineMenu = ref(false)
     const showSettingsDialog = ref(false)
 
@@ -111,7 +100,7 @@ export default defineComponent({
       () => ENGINES.find((e) => e.id === activeMode.value) || ENGINES[0]
     )
 
-    const draftKey = 'pl_desk_ai_auth_draft:' + (props.element?.i || '')
+    const { goToAuth, restoreAuthDraft } = useAuthDraft('pl_desk_ai_auth_draft:' + (props.element?.i || ''), queryText, activeMode, inputRef)
     const policy = props.element?.i === 'preview-only' ? ref(null) : useWorkspaceAiPolicy()
     const canAskImage = computed(() => visionIsAvailable(policy.value))
     const preparingImage = ref(false)
@@ -283,19 +272,6 @@ export default defineComponent({
       activeMode.value = next.id
     }
 
-    /** 只在用户点登录或注册时暂存当前问题；不保存答案，也不自动重发。 */
-    const goToAuth = (register: boolean) => {
-      try {
-        sessionStorage.setItem(draftKey, queryText.value)
-      } catch {
-        ElNotification({ title: '无法保留问题', message: '请先复制问题，再前往登录或注册。', type: 'warning' })
-        return
-      }
-      const params = new URLSearchParams({ redirect: '/desk/' })
-      if (register) params.set('mode', 'register')
-      window.location.assign('/auth?' + params.toString())
-    }
-
     const {
       aiResponseVisible, aiAnswer, aiStatus, aiPending, aiComplete, aiLoginVisible,
       aiLoginDialog, followUp, startFollowUp, stopAi, resetAiSession, runAi, disposeAiSession
@@ -312,6 +288,12 @@ export default defineComponent({
 
     const canUseDirectResult = computed(() => props.element?.i !== 'preview-only' &&
       !followUp.value && !screenshotFile.value && !listening.value)
+    const quickTranslation = ref<QuickTranslationDraft & { id: number; owner: string | null }>()
+    const quickTranslationButton = ref<HTMLButtonElement>()
+    let translationSequence = 0
+    const quickTranslationIntent = computed(() => activeMode.value === 'ai' && canUseDirectResult.value && !hasSpeechDraft
+      ? parseQuickTranslation(queryText.value) : undefined)
+    watch(activeMode, mode => { if (mode !== 'ai') quickTranslation.value = undefined })
     const quickAnswer = computed(() => canUseDirectResult.value ? getQuickAnswer(queryText.value) : null)
     // 平行线的免费、非商业工作台默认开放；商业部署可用 0 关闭此接口。
     const weatherEnabled = import.meta.env.VITE_DESK_SEARCH_WEATHER !== '0'
@@ -374,7 +356,7 @@ export default defineComponent({
       displayedResults.value.length > 0
     )
     const floatingPanelOpen = computed(() =>
-      Boolean((quickVisible.value && quickAnswer.value) || weatherRequest.value || fileTask.value || catalogRecommendation.value ||
+      Boolean(quickTranslation.value || (quickVisible.value && quickAnswer.value) || weatherRequest.value || fileTask.value || catalogRecommendation.value ||
         showEntryDropdown.value || aiResponseVisible.value)
     )
     const handleInputFocus = () => {
@@ -402,6 +384,20 @@ export default defineComponent({
       if (!aiPending.value) aiResponseVisible.value = false
       return hadOpen
     }
+    /** 只在本机打开草稿，优先载入搜索框明确选中的字符。实际发送留给翻译卡独立确认。 */
+    const openQuickTranslation = (draft?: QuickTranslationDraft) => {
+      const { selectionStart, selectionEnd } = inputRef.value ?? {}
+      const selected = typeof selectionStart === 'number' && typeof selectionEnd === 'number'
+        ? queryText.value.slice(selectionStart, selectionEnd) : ''
+      dismissFloatingPanels()
+      quickTranslation.value = {
+        ...(draft ?? { source: selected || queryText.value, target: '' }), id: ++translationSequence, owner: aiOwner(),
+      }
+    }
+    const closeQuickTranslation = () => {
+      quickTranslation.value = undefined
+      void nextTick(() => quickTranslationButton.value?.focus())
+    }
     const moveResultSelection = (delta: number) => {
       suggestionsDismissed.value = false
       const len = displayedResults.value.length
@@ -416,6 +412,7 @@ export default defineComponent({
       }
     }
     const clearResultSelection = () => {
+      if (quickTranslation.value) return closeQuickTranslation()
       if (dismissFloatingPanels()) return
       inputRef.value?.blur()
     }
@@ -491,6 +488,12 @@ export default defineComponent({
         mediaStatus.value = '登录状态已变化，请重新添加截图'
         return
       }
+      if (overridePrompt === undefined && quickTranslationIntent.value) {
+        openQuickTranslation(quickTranslationIntent.value)
+        queryText.value = ''
+        return
+      }
+      quickTranslation.value = undefined
       // 目录本身就是输入。即使对话无法打开，也不转入普通付费问答或要求用户上传 PDF。
       if (overridePrompt === undefined && !explicitEngine && catalogWork.value) {
         if (!ask()) mediaStatus.value = '未能准备本次请求，尚未发送。'
@@ -599,7 +602,7 @@ export default defineComponent({
       // 打开登录弹窗时焦点会移到按钮，拦截同一次回车的默认点击。
       event.preventDefault()
       if (canUseDirectResult.value && !documentPrompt.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value &&
-          ((!fileIntent.value && !catalogWork.value && !recommendationRequest.value && !miniIntent.value) || activeResultIndex.value >= 0)) {
+          ((!quickTranslationIntent.value && !fileIntent.value && !catalogWork.value && !recommendationRequest.value && !miniIntent.value) || activeResultIndex.value >= 0)) {
         const entry = displayedResults.value[activeResultIndex.value] ??
           (directInput.value ? displayedResults.value[0] : undefined)
         if (entry) {
@@ -677,17 +680,7 @@ export default defineComponent({
       window.addEventListener('click', closeDropdown)
       window.addEventListener('storage', resetAiSession)
       window.addEventListener('pageshow', resetAiSession)
-      try {
-        const draft = sessionStorage.getItem(draftKey)
-        if (draft !== null) {
-          sessionStorage.removeItem(draftKey)
-          queryText.value = draft
-          activeMode.value = 'ai'
-          void nextTick(() => inputRef.value?.focus())
-        }
-      } catch {
-        // 禁用会话存储时没有可恢复草稿。
-      }
+      restoreAuthDraft()
     })
     onUnmounted(() => {
       clearOcr()
@@ -745,6 +738,7 @@ export default defineComponent({
       quickVisible,
       quickCopyLabel,
       copyQuickAnswer,
+      quickTranslation, quickTranslationIntent, quickTranslationButton, openQuickTranslation, closeQuickTranslation,
       weatherIntent,
       weatherRequest,
       fileIntent,
