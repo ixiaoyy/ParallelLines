@@ -19,11 +19,12 @@ const { outputFiles } = buildSync({
     "export { nextBatch, repeatsTask } from './parallellines/actions/resultReplay'",
     "export { readResultPlan } from './parallellines/actions/resultPlan'",
     "export { fileDecision, filePrompt, materialPrompt } from './parallellines/actions/fileInterpretation'",
+    "export { catalogTask, materialCatalogs, recommendationIntent } from './parallellines/catalogRecommendations'",
     "export { toolShortcuts } from './parallellines/shortcutCatalog'",
   ].join('\n') },
   alias: { '@': src }, bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt, materialPrompt, readResultPlan, nextBatch, repeatsTask, pdfContinuation, refersToWord, conversationDecision } = await import(
+const { catalogTask, materialCatalogs, recommendationIntent, parseImageCompressionTask, parseImageResizeTask, executePlan, planningPrompt, reapply, previousSteps, compareProducts, toolShortcuts, expectsFiles, continuesPdf, fileDecision, filePrompt, materialPrompt, readResultPlan, nextBatch, repeatsTask, pdfContinuation, refersToWord, conversationDecision } = await import(
   'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 )
 
@@ -525,4 +526,29 @@ test('非附件对话保留普通回答和独立的书签授权，不提前读�
   assert.equal(read.mock.callCount(),0)
   assert.equal(reply.permit().product.sections[0].items[0].title,'示例')
   assert.equal(read.mock.callCount(),1)
+})
+
+test('复合目录任务不抢普通推荐和附件意图，联合取数只使用用户所指来源',()=>{
+  assert.deepEqual(catalogTask('帮我找出站内的解谜游戏，排除已经收藏的，整理成清单'),{games:true,tools:false})
+  assert.deepEqual(catalogTask('从工具目录筛选免费在线工具，按标题排序，导出 PDF'),{games:false,tools:true})
+  assert.deepEqual(catalogTask('在游戏目录和工具箱找不用下载的入口，合在一份清单'),{games:true,tools:true})
+  assert.equal(catalogTask('把附件里的项目和工具目录对照，生成清单'),undefined)
+  assert.equal(catalogTask('如何把工具目录整理成清单'),undefined)
+  for (const text of ['推荐能导出 PDF、能排序的在线工具','找个能把照片变小的在线工具','找到支持排序的 Excel 工具','找个能比对 PDF 的工具']) {
+    assert.equal(catalogTask(text),undefined)
+    assert.ok(recommendationIntent(text))
+  }
+  assert.deepEqual(materialCatalogs(['用户：对照工具目录','助手：读取游戏库','用户：导出 PDF']),{games:false,tools:true})
+  assert.deepEqual(materialCatalogs(['用户：同样处理'],{steps:[['result',[],''],['games'],['combine']]}),{games:true,tools:false})
+})
+
+test('目录交付必须实际使用所需来源，缺少授权不能去重或写待办',()=>{
+  const scope={...available,catalogGoal:'从工具目录筛选工具并导出 PDF'}
+  const source=['tools',[],[],[]]
+  assert.throws(()=>conversationDecision('{"answer":"已经生成"}',scope,inputs))
+  assert.deepEqual(conversationDecision('{"question":"要筛选哪类工具？"}',scope,inputs),{question:'要筛选哪类工具？'})
+  assert.equal(conversationDecision(plan([source]),scope,inputs).product.format,'pdf')
+  assert.throws(()=>conversationDecision(plan([source,['unique',1,'url']]),scope,inputs))
+  assert.throws(()=>conversationDecision(plan([source],{todo:[1,today,'',0]}),scope,inputs))
+  assert.throws(()=>conversationDecision(plan([source]),{...scope,games:true},inputs))
 })

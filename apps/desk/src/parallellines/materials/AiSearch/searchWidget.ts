@@ -345,7 +345,7 @@ export default defineComponent({
     // 「找出两份 PDF 的差异」要看文件方案；「找个比对 PDF 的工具」仍查公开目录。
     const wantsFileResult = computed(() => fileIntent.value && /找出|找一下|看看/.test(queryText.value) &&
       !/工具|网站|软件|入口|应用|游戏|平台|推荐/.test(queryText.value))
-    const { recommendationRequest, catalogRecommendation, openRecommendations, closeRecommendations } =
+    const { catalogWork, recommendationRequest, catalogRecommendation, openRecommendations, closeRecommendations } =
       useCatalogRecommendations(() => queryText.value, () =>
         activeMode.value === 'ai' && canUseDirectResult.value && !explicitAi.value && !wantsFileResult.value &&
         !aiPending.value && voiceDraft.value === null && !hasSpeechDraft && !ocrBusy.value &&
@@ -491,6 +491,11 @@ export default defineComponent({
         mediaStatus.value = '登录状态已变化，请重新添加截图'
         return
       }
+      // 目录本身就是输入。即使对话无法打开，也不转入普通付费问答或要求用户上传 PDF。
+      if (overridePrompt === undefined && !explicitEngine && catalogWork.value) {
+        if (!ask()) mediaStatus.value = '未能准备本次请求，尚未发送。'
+        return
+      }
       if (overridePrompt === undefined && !explicitEngine && directFile()) return
       // 转文档是本机文件操作，放在带附件的计费看图分支之前。
       if (overridePrompt === undefined && documentPrompt.value) {
@@ -594,7 +599,7 @@ export default defineComponent({
       // 打开登录弹窗时焦点会移到按钮，拦截同一次回车的默认点击。
       event.preventDefault()
       if (canUseDirectResult.value && !documentPrompt.value && !hasSpeechDraft && voiceDraft.value === null && !explicitAi.value &&
-          ((!fileIntent.value && !recommendationRequest.value && !miniIntent.value) || activeResultIndex.value >= 0)) {
+          ((!fileIntent.value && !catalogWork.value && !recommendationRequest.value && !miniIntent.value) || activeResultIndex.value >= 0)) {
         const entry = displayedResults.value[activeResultIndex.value] ??
           (directInput.value ? displayedResults.value[0] : undefined)
         if (entry) {
@@ -746,7 +751,7 @@ export default defineComponent({
       miniIntent,
       miniAppRequest,
       fileTask,
-      recommendationRequest,
+      catalogWork, recommendationRequest,
       catalogRecommendation,
       closeFilePlan,
       catalogFailed,

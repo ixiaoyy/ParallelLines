@@ -1,11 +1,12 @@
 import { computed, ref } from 'vue'
-import { recommendFromCatalog, recommendationIntent } from '../../catalogRecommendations'
+import { catalogTask, recommendFromCatalog, recommendationIntent } from '../../catalogRecommendations'
 import { publicSearchCatalog } from '../../publicShortcutCatalog'
 
 /** 借用普通搜索已读取的目录与请求状态，推荐不产生额外的搜索请求。 */
 export function useCatalogRecommendations(query: () => string, allowed: () => boolean) {
   const open = ref(false)
-  const recommendationRequest = computed(() => allowed() ? recommendationIntent(query()) : null)
+  const catalogWork = computed(() => allowed() ? catalogTask(query()) : undefined)
+  const recommendationRequest = computed(() => allowed() && !catalogWork.value ? recommendationIntent(query()) : null)
   const catalogRecommendation = computed(() => {
     const request = recommendationRequest.value
     if (!open.value || !request) return null
@@ -19,7 +20,7 @@ export function useCatalogRecommendations(query: () => string, allowed: () => bo
     }
   })
   return {
-    recommendationRequest, catalogRecommendation,
+    catalogWork, recommendationRequest, catalogRecommendation,
     openRecommendations: () => { open.value = true },
     closeRecommendations: () => { open.value = false },
   }

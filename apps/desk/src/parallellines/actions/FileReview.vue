@@ -20,6 +20,7 @@
       <footer>
         <button type="button" autofocus @click="close">{{ pending ? '停止并关闭' : context ? '取消' : '关闭' }}</button>
         <button v-if="context && !repeat && held && !pending" type="button" @click="reviewed">已核对钱包，允许新请求</button>
+        <button v-else-if="context && catalogUnavailable" type="button" class="primary" @click="prepareCatalog(true)">重试目录</button>
         <button v-else-if="context" type="button" class="primary" :disabled="!canConfirm" @click="approve">
           {{ repeat ? '继续处理' : '确认使用本人额度生成一次' }}
         </button>
@@ -37,7 +38,8 @@ import { cloudSyncState } from '../cloudSync'
 import FileScope from './FileScope.vue'
 import dayjs from 'dayjs'
 import WorkspaceReview from './WorkspaceReview.vue'
-import { publicSearchCatalog, loadPublicSearchCatalog } from '../publicShortcutCatalog'
+import { catalogFailure, publicSearchCatalog, waitForCatalog } from '../publicShortcutCatalog'
+import { materialCatalogs } from '../catalogRecommendations'
 import type { Plan, Available, Inputs } from './actionPlan'
 import { windowLists, readListChanges, type ListChange } from './listQuery'
 import { folderPrompt, parseFolderPlan } from './folderPlan'
@@ -100,10 +102,15 @@ let timeout: number | undefined
 
 const verified = computed(() => !!session && deskAccess.value?.owner === session && !!deskAccess.value.subject &&
   !!cloudSyncState.userId && currentToolOwner()?.startsWith('account:')===true)
-const canConfirm = computed(() => phase.value === 'review' && verified.value && (repeat.value || !held.value) && !pending.value)
+const loadingCatalog=ref(false)
+const catalogUnavailable=ref(false)
+const waiting=new AbortController()
+const canConfirm = computed(() => phase.value === 'review' && !loadingCatalog.value && !catalogUnavailable.value && verified.value && (repeat.value || !held.value) && !pending.value)
 const notice = computed(() => {
   if (message.value || !context.value) return message.value
   if (!verified.value) return cloudSyncState.status === 'checking' ? '正在检查主站云配置…' : login
+  if (loadingCatalog.value) return '正在读取公开目录…'
+  if (catalogUnavailable.value) return catalogFailure
   if (repeat.value) return ''
   return held.value ? '上一笔请求请先核对本人钱包。' : status.value
 })
@@ -112,6 +119,7 @@ const notice = computed(() => {
 function disconnect(reason: 'close' | 'not-sent' = 'close', text = '') {
   if (phase.value === 'closed') return
   phase.value = 'closed'
+  waiting.abort()
   window.clearTimeout(timeout)
   stop()
   job.value=undefined
@@ -138,6 +146,21 @@ function storage(event: StorageEvent) {
   if (!event.key || SESSION_KEYS.includes(event.key)) checkOwner()
 }
 watch([deskAccess, () => cloudSyncState.userId], checkOwner, { flush: 'sync' })
+
+/** 在原窗口仍未消费确认前等齐来源。目录重试只恢复确认按钮，不发送模型请求。 */
+async function prepareCatalog(retry=false) {
+  const snapshot=context.value
+  if (phase.value!=='review' || !snapshot || loadingCatalog.value || !workspace.value) return
+  const need=materialCatalogs(snapshot.messages,repeat.value?.plan)
+  if (!need.games && !need.tools) return
+  loadingCatalog.value=true
+  catalogUnavailable.value=false
+  const ready=await waitForCatalog(need,waiting.signal,retry)
+  if (phase.value!=='review' || !port || context.value!==snapshot) return
+  checkOwner()
+  catalogUnavailable.value=!ready
+  loadingCatalog.value=false
+}
 
 /** 只由当前窗口的确认按钮授权，先问原任务是否仍在等待同一个请求。 */
 function approve() {
@@ -278,13 +301,13 @@ onMounted(() => {
       // 只针对上次交付的表格时，不向模型发送更早 JSON 的字段结构或原材料上下文。
       if (data.sheet) input={messages:[input.messages.at(-1)!],formats:[],last:'xlsx'}
     }
-    if (workspace.value && /游戏|工具目录|工具箱/.test(revision ? input.messages.join('\n') : latest)) loadPublicSearchCatalog()
     if (!folder.value && !lists.value && !workspace.value && new TextEncoder().encode(filePrompt(input)).length > 8192) {
       return disconnect('not-sent', '发送内容超过一次请求上限，请减少片段。')
     }
     context.value = input
     phase.value = 'review'
     message.value = ''
+    void prepareCatalog()
   }
   // 新旧客户端共用原确认入口；只有明确协商后才启用条目交接。
   window.opener?.postMessage('file-review-folder-v1','https://tools.pingxingxian.space')

@@ -1,3 +1,4 @@
+import { materialCatalogs } from '../catalogRecommendations'
 import { hasRevision } from './batchRevision'
 import { processFiles } from './fileCenter'
 import type { Work } from './resultReplay'
@@ -39,9 +40,10 @@ export function resultRequest(context:FileContext,today:string,available:Pick<Av
   const goal=messages.slice(first).filter(line=>line.startsWith('用户：')).map(line=>line.slice(3)).join('\n')
   const reading=context.formats.length ? materialPrompt(context) : undefined
   const revision=hasRevision(messages)
+  const catalogs=reading ? materialCatalogs(messages) : available
   const scope:Available={
-    games:available.games && (!reading || /游戏/.test(instructions)),
-    tools:available.tools && (!reading || /工具目录|工具箱/.test(instructions)),bookmarks:/书签|收藏/.test(instructions) &&
+    games:available.games && catalogs.games,
+    tools:available.tools && catalogs.tools,bookmarks:/书签|收藏/.test(instructions) &&
       !(revision && /(?:不要|不用|无需|不再|别|取消).{0,8}(?:书签|收藏)/.test(goal)),
     material:[],localOnly:true,previous:prior?.product.sections,delivery:{request:goal,instructions,reading,previousOnly},
   }
