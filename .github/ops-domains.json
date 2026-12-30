@@ -80,6 +80,7 @@
         "read_capacity.py",
         "read_desk_release.sh",
         "release_preflight.py",
+        "release_preview.py",
         "run_architecture_guards.mjs",
         "select_compose_files.sh",
         "test_admin_release.py",

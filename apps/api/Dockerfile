@@ -7,6 +7,9 @@ FROM python:3.12-slim AS platform-base
 # 新版通用任务支持从控制挂载读取提醒调度归属。
 LABEL io.parallellines.reminders-owner=v1
 LABEL io.parallellines.desk-contract=shares-research-v1
+LABEL io.parallellines.desk-routing=marker-v1
+LABEL io.parallellines.desk-ai=plan-v1
+LABEL io.parallellines.desk-reader=read-v1
 LABEL io.parallellines.project-routing=v1-pool12
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -32,7 +35,8 @@ COPY community_api/space/__init__.py community_api/space/endpoints.py \
 COPY --from=catalog-package /catalog_api/ ./catalog_api/
 COPY desk_api/__init__.py desk_api/bridge.py desk_api/endpoints.py \
     desk_api/routes.py desk_api/share_endpoints.py desk_api/research_endpoints.py ./desk_api/
-COPY desk_api/login.py desk_api/shares.py desk_api/share_policy.py desk_api/research.py ./desk_api/
+# 交还时只执行平台已冻结的业务实现，不读取独立服务后续的分享与订阅代码。
+COPY desk_api/embedded/ ./desk_api/embedded/
 # 受控运维命令只读标准输入，不将其他采集工具、批次文件或凭据打包进镜像。
 COPY scripts/publish_dongjing.py scripts/dongjing_daily.py ./scripts/
 
@@ -53,5 +57,5 @@ COPY community_api/space/service.py community_api/space/comments.py \
 
 # 开发和未切流的部署仍按默认目标运行组合路由，不引入私有进程或连接前置要求。
 FROM platform AS embedded
-COPY desk_api/config.py desk_api/devices.py desk_api/identity.py desk_api/todos.py \
+COPY desk_api/config.py desk_api/devices.py desk_api/identity.py desk_api/login.py desk_api/todos.py \
     desk_api/weather.py ./desk_api/

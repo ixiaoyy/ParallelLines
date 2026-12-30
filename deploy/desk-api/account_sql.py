@@ -8,7 +8,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / "deploy/catalog-api"), str(REPO / "apps/api/desk_api")]
 
 try:
-    from access import expected_privileges, validate_privileges
+    from access import expected_privileges, parse_privileges, validate_privileges
     from prepare_account import Stop as Stop, database as database, docker as docker, mysql, require
 finally:
     del sys.path[:2]
@@ -44,11 +44,8 @@ def user(network):
     return "'pl_desk'@'" + network + "'"
 
 
-def grant_sql(network, *, mini_share_enabled=False, research_enabled=False):
-    """以独立进程同一份授权清单生成固定授权，包含只写入队日志表，不用查询表推断。"""
-    account = user(network)
-    grants = []
-    expected = expected_privileges(mini_share_enabled=mini_share_enabled, research_enabled=research_enabled)
+def table_grants(expected):
+    """按进程内固定白名单生成每张表的授权子句，不从数据库返回值生成 SQL。"""
     for table in sorted(set().union(*expected.values())):
         parts = []
         for verb, policy in expected.items():
@@ -58,9 +55,42 @@ def grant_sql(network, *, mini_share_enabled=False, research_enabled=False):
                     "`" + col + "`" for col in sorted(cols)
                 ) + ")"
                 parts.append(verb + suffix)
-        grants.append("GRANT " + ", ".join(parts) + " ON `parallellines`.`" + table + "` TO " + account)
+        yield table, ", ".join(parts) + " ON `parallellines`.`" + table + "`"
+
+
+def grant_sql(network, *, mini_share_enabled=False, research_enabled=False):
+    """首次开户使用完整授权，包括只写入队日志表及固定锁过程。"""
+    account = user(network)
+    expected = expected_privileges(mini_share_enabled=mini_share_enabled, research_enabled=research_enabled)
+    grants = ["GRANT " + clause + " TO " + account for _, clause in table_grants(expected)]
     grants.append(f"GRANT EXECUTE ON PROCEDURE {ROUTINE} TO {account}")
     return ";\n".join(grants)
+
+
+def change_extended(cid, network, marker, original, features, *, restore):
+    """停机后逐表交接；中断时只收回已完整增加的表列，不碰本项目原有权限和共享锁过程。"""
+    account = user(network)
+    require(owns_user(cid, "pl_desk", network, marker) and owns_procedure(cid, marker), "mysql_owner")
+    require(mysql(cid, "SELECT COUNT(*) FROM performance_schema.threads WHERE PROCESSLIST_USER='pl_desk'")
+            == "0", "desk_in_use")
+    before = expected_privileges(**original)
+    after = expected_privileges(**features)
+    require(all(features.get(key) is value for key, value in original.items()), "original_policy_changed")
+    actual = parse_privileges(mysql(cid, "SHOW GRANTS FOR " + account).splitlines())
+    base = set().union(*before.values())
+    granted = set().union(*actual.values()) - base
+    # 每条 GRANT 只含一张表，失败可能只完成前几张；不接受额外权限或缺失的原权限。
+    allowed = {verb: {**before[verb], **{k: v for k, v in policy.items() if k in granted}}
+               for verb, policy in after.items()}
+    require(actual == allowed and (restore or not granted), "unexpected_desk_grants")
+    for table, clause in table_grants(after):
+        if table in base:
+            continue
+        if not restore:
+            install(cid, "GRANT " + clause + " TO " + account, "extend")
+        elif table in granted:
+            install(cid, "REVOKE " + clause + " FROM " + account, "restore")
+    verify(cid, network, marker, **(original if restore else features))
 
 
 def owns_user(cid, name, host, marker):
@@ -136,6 +166,14 @@ def verify(cid, network, marker, *, locked=False, mini_share_enabled=False, rese
     install(cid, f"CALL {ROUTINE}(NULL, NULL)", "routine_call")
 
 
+def require_exclusive_lock(cid):
+    """首装撤销前和回收时均按实际授权检查锁过程，不能通过其他应用的文件名推断。"""
+    require(mysql(cid, "SELECT COUNT(*) FROM mysql.procs_priv WHERE Db='parallellines' "
+                  "AND Routine_type='PROCEDURE' AND Routine_name='pl_desk_lock' "
+                  "AND User NOT IN ('pl_desk','pl_desk_guard') AND CONCAT(User,'@',Host)<>CURRENT_USER()")
+            == "0", "routine_in_use")
+
+
 def cleanup(cid, network, marker):
     """仅回收成功认领且没有在用连接的本批次对象，不清空表或更改存量用户。"""
     account = user(network)
@@ -145,6 +183,9 @@ def cleanup(cid, network, marker):
     require(mysql(cid, "SELECT COUNT(*) FROM mysql.user WHERE User IN ('pl_desk','pl_desk_guard')")
             == str(int(service) + int(guard)), "unowned_user")
     require(mysql(cid, "SELECT COUNT(*)" + FIND_ROUTINE) == str(int(procedure)), "unowned_routine")
+    if procedure:
+        # 许愿星也使用该过程锁建树人；存在其他受托账号时不能连同工作台首装一起清除。
+        require_exclusive_lock(cid)
     if service:
         require(mysql(cid, "SELECT COUNT(*) FROM performance_schema.threads "
                       "WHERE PROCESSLIST_USER='pl_desk'") == "0", "desk_in_use")

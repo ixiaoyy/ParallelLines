@@ -34,6 +34,9 @@ class DeskServicePlanTests(unittest.TestCase):
             self.addCleanup(stub.stop)
 
     def git(self, command, *args):
+        if command == "ls-tree":
+            # 历史版本无锁，保留原来对跨版本共享差异的严格保护。
+            return b""
         if command == "show":
             rev, file = args[0].split(":")
             self.assertIn(rev, (LIVE, TARGET))
@@ -73,7 +76,9 @@ class DeskServicePlanTests(unittest.TestCase):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         paths = [CONFIG, DELIVERY, "apps/desk/src/App.vue", "apps/games/minesweeper/src/index.ts",
                  "apps/api/app/weather_data/ipv4.bin"]
-        for extra, keep in (([], True), ([RESEARCH], False), ([*SHARES], False),
+        for extra, keep in (([], True), ([RESEARCH], True), ([*SHARES], True),
+                            (["apps/api/desk_api/embedded/shares.py"], False),
+                            (["apps/api/desk_api/embedded/research.py"], False),
                             ([SHARE_HTTP], False), ([SHARE_SCHEMA], False),
                             (["apps/api/desk_api/routes.py"], False),
                             (["apps/api/app/api/workspace_contract.py"], False)):
@@ -84,12 +89,12 @@ class DeskServicePlanTests(unittest.TestCase):
                 self.assertEqual(main_release_current.is_current(TARGET, OPERATOR), keep)
 
     def test_share_contract_during_compatibility(self):
-        """主站仍运行分享逻辑，其实现与接口均不能被工作台独占。"""
+        """主站仅运行已冻结的分享实现。旧无锁候选仍然不能带入业务变化。"""
         mode = runpy.run_path(str(ROOT / "deploy/desk-api/scope.py"))["mode"]
-        self.assertEqual(mode(SHARES, False), "platform")
+        self.assertEqual(mode(SHARES, False), "service")
         excludes = set(RELEASE_PATHS["backend"])
         for path in SHARES:
-            self.assertNotIn(":(exclude)" + path, excludes)
+            self.assertIn(":(exclude)" + path, excludes)
             self.diffs[LIVE, TARGET] = {path}
             with self.assertRaisesRegex(ValueError, "shared_contract"):
                 self.check()
@@ -110,11 +115,11 @@ class DeskServicePlanTests(unittest.TestCase):
             self.check()
         self.check(action="rollback-service")
 
-    def test_research_implementation_stays_shared_until_handoff(self):
-        """计划实现在过渡期仍属共享输入，调度和 HTTP 合同也不能混入独立发布。"""
+    def test_research_implementation_owned_by_desk(self):
+        """计划实现独立交付，旧无锁版本的调度和 HTTP 合同仍受保护。"""
         mode = runpy.run_path(str(ROOT / "deploy/desk-api/scope.py"))["mode"]
-        self.assertEqual(mode({RESEARCH}, False), "platform")
-        self.assertNotIn(":(exclude)" + RESEARCH, RELEASE_PATHS["backend"])
+        self.assertEqual(mode({RESEARCH}, False), "service")
+        self.assertIn(":(exclude)" + RESEARCH, RELEASE_PATHS["backend"])
         self.diffs[LIVE, TARGET] = {RESEARCH}
         with self.assertRaisesRegex(ValueError, "shared_contract"):
             self.check()

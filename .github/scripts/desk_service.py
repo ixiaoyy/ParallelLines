@@ -20,23 +20,38 @@ FILES = {
 PREFIX = {"api": "desk-api-image", "reminders": "reminders-image"}
 COMMON = {"publish", "rollback-service", "recover-service", "verify"}
 CONTROL = {"pause", "resume", "return-platform"}
+EXTENDED = {"prepare-extended", "connect-extended", "disconnect-extended", "restore-extended",
+            "connect-ai", "disconnect-ai", "connect-reader", "disconnect-reader", "restore-cache"}
+BUILDS = {"publish", "prepare-extended"}
 
 
-def operator_files(service):
+def operator_files(service, action):
     """固定清单同时限制读取与落盘，目录层级与旧版入口一致。"""
     folder = "desk-api" if service == "api" else "desk-reminders"
-    return (*SCRIPTS, *(f"deploy/{folder}/{name}" for name in FILES[service]))
+    files = (*SCRIPTS, *(f"deploy/{folder}/{name}" for name in FILES[service]))
+    if action in EXTENDED:
+        # 普通换版包不携带授权、跨服务交接和平台锁操作。
+        bridge = () if action == "restore-cache" else ("deploy/nginx/run-deploy-with-tls-lock.py",)
+        return (*files, "deploy/catalog-api/prepare_account.py", "apps/api/desk_api/access.py",
+                *bridge, "deploy/desk-api/account_sql.py",
+                "deploy/desk-api/account.py", "deploy/desk-api/extended.py")
+    return files
+
+
+def allowed(service, action):
+    """按组件限定动作，不让提醒进程进入 API 交接流程。"""
+    return service in FILES and action in COMMON | (CONTROL if service == "reminders" else EXTENDED)
 
 
 def validate(service, action, sha, expected, digest):
     """服务名决定可执行动作；只有发布接受镜像，不能从业务参数拼任意命令。"""
-    if (service not in FILES or action not in (COMMON | (CONTROL if service == "reminders" else set()))
+    if (not allowed(service, action)
             or not all(re.fullmatch("[0-9a-f]{40}", value) for value in (sha, expected))
-            or not re.fullmatch("[0-9a-f]{64}" if action == "publish" else "none", digest)):
+            or not re.fullmatch("[0-9a-f]{64}" if action in BUILDS else "none", digest)):
         raise ValueError("invalid_desk_operation")
 
 
-def unpack(path, fingerprint, service, root):
+def unpack(path, fingerprint, service, action, root):
     """一次读完并核实名单，杜绝归档路径、链接、外部替换和跨项目加载。"""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as src:
@@ -44,13 +59,14 @@ def unpack(path, fingerprint, service, root):
     if len(data) > 512 * 1024 or hashlib.sha256(data).hexdigest() != fingerprint:
         raise ValueError("operator_changed")
     entries = json.loads(data)
-    if set(entries) != set(operator_files(service)):
+    files = operator_files(service, action)
+    if set(entries) != set(files):
         raise ValueError("unexpected_operator_files")
-    for name in operator_files(service):
+    for name in files:
         dest = root / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(entries[name], encoding="utf-8")
-    return root / operator_files(service)[-1]
+    return root / files[-1]
 
 
 def apply(service, action, sha, expected, digest, fingerprint, path, archive):
@@ -61,7 +77,7 @@ def apply(service, action, sha, expected, digest, fingerprint, path, archive):
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="desk-operator-") as tmp:
         root = Path(tmp)
-        entry = unpack(path, fingerprint, service, root)
+        entry = unpack(path, fingerprint, service, action, root)
         sys.path.insert(0, str(root / ".github/scripts"))
         import release_preflight as pre
 
@@ -73,9 +89,9 @@ def apply(service, action, sha, expected, digest, fingerprint, path, archive):
 
         verb = action.removesuffix("-service")
         args = [sys.executable, "-I", "-B", str(entry), verb, "--revision", sha]
-        if verb in ("publish", "recover", "rollback"):
+        if verb in ("publish", "recover", "rollback") or verb in EXTENDED:
             args.extend(("--expected", expected))
-        if verb == "publish":
+        if verb in BUILDS:
             args.extend(("--archive", archive, "--digest", digest))
         result = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
         if result.returncode:
@@ -83,7 +99,12 @@ def apply(service, action, sha, expected, digest, fingerprint, path, archive):
                 if re.fullmatch(r"(desk_api|reminders)_release_failed:[a-zA-Z_0-9:-]{1,110}", line):
                     print(line, file=sys.stderr)
             raise ValueError("desk_operation_failed")
-        if service == "api":
+        if action == "restore-cache":
+            valid = result.stdout.strip() == f"desk_cache_restored account={sha}"
+        elif action in EXTENDED:
+            connected = int(action.startswith("connect-"))
+            valid = result.stdout.strip() == f"verified={sha} action={action} connected={connected}"
+        elif service == "api":
             valid = result.stdout.strip() == f"verified={sha} active=1"
         else:
             owner = {"pause": "paused", "resume": "reminders", "return-platform": "platform"}.get(verb)
@@ -97,7 +118,7 @@ def apply(service, action, sha, expected, digest, fingerprint, path, archive):
 def receiver(service, action, sha, expected, output, digest):
     """在干净的切换作业生成一次性传输入口。锁外只收包，不拉取、合并或切换主站提交。"""
     validate(service, action, sha, expected, digest)
-    entries = {name: Path(name).read_text(encoding="utf-8") for name in operator_files(service)}
+    entries = {name: Path(name).read_text(encoding="utf-8") for name in operator_files(service, action)}
     data = json.dumps(entries, ensure_ascii=False).encode()
     if len(data) > 512 * 1024:
         raise ValueError("oversized_desk_operator")
@@ -113,7 +134,7 @@ op=$(mktemp /tmp/desk-operator.XXXXXXXXXXXX)
 archive=none
 trap 'rm -f -- "$op"; if [ "$archive" != none ]; then rm -f -- "$archive"; fi' EXIT
 head -c {len(data)} > "$op"
-if [ '{action}' = publish ]; then
+if [ '{int(action in BUILDS)}' = 1 ]; then
   archive=$(mktemp /tmp/{PREFIX[service]}.XXXXXXXXXXXX)
   cat > "$archive"
   printf '%s  %s\\n' '{digest}' "$archive" | sha256sum --check --status -

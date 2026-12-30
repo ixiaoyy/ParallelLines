@@ -14,7 +14,6 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
 
 ROOT = Path("/opt/parallellines")
 OVERLAY = "deploy/docker-compose.worker-isolation.yml"
@@ -466,6 +465,14 @@ def candidate_image(target):
         config["Labels"].get("io.parallellines.project-routing") != "v1-pool12"
     ):
         raise ValueError("project_routing_version_required")
+    # 单角色恢复也走本入口。仅核对已接管协议，不能靠启动不认识标记的旧镜像隐式交还流量。
+    routes = ROOT / ".deployment/project-routes"
+    for marker, label, version in (
+        ("extended", "routing", "marker-v1"), ("ai", "ai", "plan-v1"), ("reader", "reader", "read-v1"),
+    ):
+        if (os.path.lexists(routes / f"desk-{marker}.active")
+                and config["Labels"].get("io.parallellines.desk-" + label) != version):
+            raise ValueError(f"desk_{label}_version_required")
     return image
 
 
@@ -673,53 +680,6 @@ def inspect_live(candidate=None):
             "desk": None, "current": current}
 
 
-def pack(target, approved):
-    """只传已提交的预检程序、迁移编号及非秘密 worker 隔离规则；不发送工作区内容。"""
-    if not SHA.fullmatch(target):
-        raise ValueError("invalid_target")
-    policy = run("git", "show", target + ":" + OVERLAY)
-    manifest = dict(policy=policy, chain=migration_chain(target), approved=approved)
-    # repr 将清单封装成单个数据字面量；不解释来自文件的参数或环境变量。
-    program = run("git", "show", target + ":" + SCRIPT)
-    print("PREFLIGHT_INPUT = " + ascii(manifest))
-    print(program)
-
-
-def compare_scope(target, before, state):
-    """推送前复用增量发布路径，比对生产累计差异与本次推送能交付的制品。"""
-    from deploy_artifacts import RELEASE_PATHS, release_inputs_changed, revision
-
-    def changes(base, paths):
-        return release_inputs_changed(base, target, paths)
-
-    active = [name for name, paths in RELEASE_PATHS.items()
-              if not state["revisions"][name] or changes(state["revisions"][name], paths)]
-    if state.get("admin_revision"):
-        import hashlib
-        from deploy_artifacts import ADMIN_RECIPES, ADMIN_REDIRECT_RECIPES
-        deployed = state["admin_recipes"]
-        for path in ADMIN_RECIPES + ADMIN_REDIRECT_RECIPES:
-            if path not in deployed:
-                continue
-            raw = subprocess.check_output(["git", "show", revision(target) + ":" + path], timeout=15)
-            if hashlib.sha256(raw).hexdigest() != deployed[path]:
-                raise ValueError("admin_recipe_update_requires_approval")
-    print("release=" + (",".join(active) or "none"), file=sys.stderr)
-    if "compose" in active and not changes(before, RELEASE_PATHS["compose"]):
-        raise ValueError("pending_full_stack_review")
-    # 历史变更也可能要求镜像；没有同次推送的输入时应在推送前报告。
-    # 两个发布入口变更均需支持续发前次中断的组件；范围仍由生产回执决定。
-    helpers = (".github/scripts/deploy_artifacts.py", SCRIPT)
-    if "backend" in active and not changes(
-        before, RELEASE_PATHS["backend"] + helpers + (".github/workflows/ci.yml",)
-    ):
-        raise ValueError("pending_backend_checks")
-    if "frontend" in active and not changes(
-        before, RELEASE_PATHS["frontend"] + RELEASE_PATHS["compose"] + helpers
-    ):
-        raise ValueError("pending_web_artifact")
-
-
 def main():
     """本地预检、Deploy 读检和锁内复核共用一个入口，任何失败均不写生产记录。"""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -735,25 +695,12 @@ def main():
         print(desk_mode(base=args.mode == "desk-base"))
     elif args.mode in ("reminders-mode", "reminders-base"):
         print(reminders_mode(base=args.mode == "reminders-base"))
-    elif args.mode == "pack":
-        pack(args.target, None)
     elif args.mode == "probe":
         print(json.dumps(inspect_live(globals().get("PREFLIGHT_INPUT"))))
-    elif args.mode == "push":
-        host = os.environ.get("PL_RELEASE_SSH", "")
-        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@-]*", host):
-            raise ValueError("set_PL_RELEASE_SSH_for_authorized_main_release")
-        approved = os.environ.get("PL_RELEASE_MIGRATIONS", "").split()
-        payload = io.StringIO()
-        with redirect_stdout(payload):
-            pack(args.target, approved)
-        result = subprocess.run(
-            ["ssh", "-T", "-o", "ConnectTimeout=12", "-o", "BatchMode=yes",
-             "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
-             "-o", "HostKeyAlgorithms=ssh-ed25519", host, "sudo -n python3 -B - probe"],
-            input=payload.getvalue().encode("utf-8"), stdout=subprocess.PIPE, timeout=110, check=True,
-        )
-        compare_scope(args.target, args.before, json.loads(result.stdout))
+    elif args.mode in ("pack", "push"):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from release_preview import preview
+        preview(args)
     else:
         # 锁内使用已检出的真实配置链，手动恢复也不能把专用凭据交给 worker。
         from deploy_artifacts import running_release_containers

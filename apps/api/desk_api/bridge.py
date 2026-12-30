@@ -156,7 +156,19 @@ async def forward(request: Request, values: dict) -> Response:
         return _unavailable()
 
 
-def _remote_endpoint(endpoint: Callable) -> Callable:
+def _extended_active() -> bool:
+    """从平台只读目录读取一次交接决定；缺挂载或异常标记不能降级成本地写入。"""
+    from app.core.project_bridge import ROOT, private
+
+    if private(ROOT / "enabled") != b"v1\n":
+        raise ValueError("invalid_project_root")
+    mark = private(ROOT / "desk-extended.active", optional=True)
+    if mark not in (None, b"shares-research-v1\n"):
+        raise ValueError("invalid_desk_handoff")
+    return mark is not None
+
+
+def _remote_endpoint(endpoint: Callable, *, controlled: bool = False) -> Callable:
     """仅替换已挂载处理器，保留 FastAPI 原签名、依赖解析及 OpenAPI。"""
     signature = inspect.signature(endpoint)
     params = list(signature.parameters.values())
@@ -167,6 +179,17 @@ def _remote_endpoint(endpoint: Callable) -> Callable:
 
     @wraps(endpoint)
     async def dispatch(**values):
+        if controlled:
+            # 仅在开始处理前选一次。转发失败或归属在途中改变都不能重放原请求。
+            try:
+                active = _extended_active()
+            except (OSError, ValueError) as exc:
+                LOG.warning("desk_registration_failed reason=%s", type(exc).__name__)
+                return _unavailable()
+            if not active:
+                if "request" not in signature.parameters:
+                    values.pop("request")
+                return await endpoint(**values)
         return await forward(values.pop("request"), values)
 
     dispatch.__signature__ = signature.replace(parameters=params)
@@ -177,9 +200,11 @@ def _remote_endpoint(endpoint: Callable) -> Callable:
 class _Bridge:
     """重复 include_router 只包装一次；正文、错误和私有缓存仍由原路由类处理。"""
 
+    controlled = False
+
     def __init__(self, path: str, endpoint: Callable, **kwargs):
         if not getattr(endpoint, "workspace_bridge", False):
-            endpoint = _remote_endpoint(endpoint)
+            endpoint = _remote_endpoint(endpoint, controlled=self.controlled)
         super().__init__(path, endpoint, **kwargs)
 
 
@@ -195,13 +220,27 @@ class ResearchBridgeRoute(_Bridge, ResearchRoute):
     """沿用订阅路径和游标的脱敏校验错误，不将请求原文透出。"""
 
 
+class ControlledShareRoute(WorkspaceBridgeRoute):
+    """分享沿用私有请求限制，只允许平台交接标记指定归属。"""
+
+    controlled = True
+
+
+class ControlledResearchRoute(ResearchBridgeRoute):
+    """订阅与分享按同一标记一起交接或交还。"""
+
+    controlled = True
+
+
 def route_classes() -> tuple[type[APIRoute], type[APIRoute], type[APIRoute], type[APIRoute]]:
-    """按部署时确定的归属装配配置、待办、分享、订阅；不按请求或服务健康临时切换。"""
+    """保留显式部署模式；已加载只读项目路由的平台可以单独交接扩展操作。"""
     mode = os.environ.get("WORKSPACE_TRANSPORT", "embedded")
     extended = os.environ.get("WORKSPACE_EXTENDED_TRANSPORT", "embedded")
     if mode == "embedded" and extended == "embedded":
         return _PrivateWorkspaceRoute, TodoRoute, _PrivateWorkspaceRoute, ResearchRoute
     if mode == "socket":
+        if "WORKSPACE_EXTENDED_TRANSPORT" not in os.environ and os.environ.get("PROJECT_ROUTES") == "v1":
+            return WorkspaceBridgeRoute, TodoBridgeRoute, ControlledShareRoute, ControlledResearchRoute
         # 现网工作台只承接原 7 项。分享和研究订阅必须在独立服务就绪后一起显式交接。
         if extended == "embedded":
             return WorkspaceBridgeRoute, TodoBridgeRoute, _PrivateWorkspaceRoute, ResearchRoute

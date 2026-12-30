@@ -56,14 +56,15 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I -B .github/scripts/plan_desk_service.py "$SERVICE" "$ACTION" "$SHA" "$BEFORE" "$RUNNER_TEMP/desk-input.tar"
-          if [ "$ACTION" = publish ]; then
+          if [[ "$ACTION" = publish || "$ACTION" = prepare-extended ]]; then
             mkdir "$RUNNER_TEMP/desk-input"
+            tar -xf "$RUNNER_TEMP/desk-input.tar.shared" -C "$RUNNER_TEMP/desk-input"
             tar -xf "$RUNNER_TEMP/desk-input.tar" -C "$RUNNER_TEMP/desk-input"
           fi
       - uses: docker/setup-buildx-action@v3
-        if: inputs.operation == 'publish'
+        if: inputs.operation == 'publish' || inputs.operation == 'prepare-extended'
       - uses: docker/build-push-action@v6
-        if: inputs.operation == 'publish'
+        if: inputs.operation == 'publish' || inputs.operation == 'prepare-extended'
         with:
           context: ${{ runner.temp }}/desk-input/apps/api
           file: ${{ runner.temp }}/desk-input/apps/api/Dockerfile.${{ inputs.service == 'api' && 'desk' || 'reminders' }}
@@ -75,13 +76,13 @@ jobs:
           cache-from: type=gha,scope=desk-${{ inputs.service }}
           cache-to: type=gha,scope=desk-${{ inputs.service }},mode=max
       - id: seal
-        if: inputs.operation == 'publish'
+        if: inputs.operation == 'publish' || inputs.operation == 'prepare-extended'
         run: |
           set -euo pipefail
           docker save "parallellines-desk-$SERVICE:$SHA" | gzip -1 > "$RUNNER_TEMP/service.tar.gz"
           echo "digest=$(sha256sum "$RUNNER_TEMP/service.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - id: upload
-        if: inputs.operation == 'publish'
+        if: inputs.operation == 'publish' || inputs.operation == 'prepare-extended'
         uses: actions/upload-artifact@v4
         with:
           name: desk-${{ inputs.service }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -101,12 +102,12 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Require the exact build artifact
-        if: inputs.operation == 'publish'
+        if: inputs.operation == 'publish' || inputs.operation == 'prepare-extended'
         env:
           ARCHIVE_ID: ${{ needs.prepare.outputs.archive }}
         run: '[[ "$ARCHIVE_ID" =~ ^[1-9][0-9]*$ ]]'
       - uses: actions/download-artifact@v4
-        if: inputs.operation == 'publish'
+        if: inputs.operation == 'publish' || inputs.operation == 'prepare-extended'
         with:
           artifact-ids: ${{ needs.prepare.outputs.archive }}
           path: ${{ runner.temp }}
@@ -138,7 +139,7 @@ jobs:
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519
             -o UserKnownHostsFile="$work/hosts" "$DEPLOY_USER@$DEPLOY_HOST")
           archive="$RUNNER_TEMP/service.tar.gz"
-          if [ "$ACTION" = publish ]; then
+          if [[ "$ACTION" = publish || "$ACTION" = prepare-extended ]]; then
             [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
             printf '%s  %s\n' "$DIGEST" "$archive" | sha256sum -c --status -
           else
@@ -147,5 +148,5 @@ jobs:
           receiver=$(python3 -I -B .github/scripts/desk_service.py "$SERVICE" "$ACTION" "$SHA" "$BEFORE" "$work/operator" "${DIGEST:-none}")
           {
             cat "$work/operator"
-            if [ "$ACTION" = publish ]; then cat "$archive"; fi
+            if [[ "$ACTION" = publish || "$ACTION" = prepare-extended ]]; then cat "$archive"; fi
           } | timeout 1600 "${remote[@]}" "$receiver"

@@ -32,7 +32,7 @@ def service(name):
     """按主站项目、服务名和健康状态锁定单个容器；不接收外部容器名。"""
     if name == "api":
         # 账号准备沿用发布回执和交接前像，不能误选相同服务名的临时容器。
-        record = read_release_state(sql.REPO)["backend"]
+        record = read_release_state(HOME.parent)["backend"]
         require(record is not None, "missing_api_receipt")
         cid = record["containers"]["api"]
         require(running_release_containers().get("api") == cid, "api_receipt_drift")
@@ -58,6 +58,16 @@ def policies():
     enabled, days, sharing, research = result.split()
     base = "WORKSPACE_TODO_CLOUD_ENABLED=" + enabled + "\nREFRESH_TOKEN_DAYS=" + days + "\n"
     return base, sharing == "true", research == "true"
+
+
+def feature_config(features):
+    """按固定顺序序列化声明过的扩展开关，区分未声明与显式关闭，兼容原四键和五键版本。"""
+    require(set(features) <= {"mini_share_enabled", "research_enabled"}
+            and all(type(enabled) is bool for enabled in features.values()), "invalid_desk_features")
+    return "".join(
+        f"WORKSPACE_{name.upper()}={str(features[name]).lower()}\n"
+        for name in ("mini_share_enabled", "research_enabled") if name in features
+    )
 
 
 def redis(cid, *args, last=None):
@@ -142,7 +152,24 @@ def verify(cid, network, cache, revision, *, restore=False):
     data = receipt(revision, network)
     directory(RUN, 10002)
     raw = private(ENV).decode("ascii")
-    policy, sharing, research = policies()
+    if restore:
+        # 恢复仅在配置已绑定原回执的前提下按旧值还原，不读取、复制或同步平台环境。
+        from api_host import digest, environment, private_file
+
+        current = json.loads(private_file(ROOT / "state.json"))["current"]
+        bindings = {current["binding"]} if current else set()
+        pending = ROOT / "extended-pending.json"
+        if os.path.lexists(pending):
+            update = json.loads(private_file(pending))
+            bindings.update((update["before"]["current"]["binding"], update["target"]["binding"]))
+        require(digest(raw.encode("ascii")) in bindings, "configuration_changed")
+        values = environment(raw.encode("ascii"))
+        policy = ("WORKSPACE_TODO_CLOUD_ENABLED=" + values["WORKSPACE_TODO_CLOUD_ENABLED"] + "\n"
+                  + "REFRESH_TOKEN_DAYS=" + values["REFRESH_TOKEN_DAYS"] + "\n")
+        sharing = values.get("WORKSPACE_MINI_SHARE_ENABLED") == "true"
+        research = values.get("WORKSPACE_RESEARCH_ENABLED") == "true"
+    else:
+        policy, sharing, research = policies()
     # 老版本没有声明的功能仍由主站处理，不能根据主站开关给旧实例补权。
     # 新配置一旦显式声明开关，必须与主站一致，并严格核对对应的整套授权。
     match = re.fullmatch(
@@ -163,6 +190,10 @@ def verify(cid, network, cache, revision, *, restore=False):
         create_cache(cache, data["cache"])
     else:
         check_cache(cache, data["cache"])
+    declared = {name: value == "true" for name, value in (
+        ("mini_share_enabled", match[2]), ("research_enabled", match[3]),
+    ) if value is not None}
+    return declared, {"mini_share_enabled": sharing, "research_enabled": research}
 
 
 def cleanup(cid, network, cache, revision):
@@ -197,11 +228,9 @@ def provision(cid, network, cache, revision):
     sql.vacant(cid)
     require(not cache_exists(cache), "cache_exists")
     policy, sharing, research = policies()
-    # 只影响首次空槽安装；旧实例升级及回退需先停实例，再配对变更配置和表列授权。
-    if sharing:
-        policy += "WORKSPACE_MINI_SHARE_ENABLED=true\n"
-    if research:
-        policy += "WORKSPACE_RESEARCH_ENABLED=true\n"
+    # 空槽安装必须同时写明开启和关闭的开关，不能把未开启的一项误判成旧协议。
+    flags = {"mini_share_enabled": sharing, "research_enabled": research}
+    policy += feature_config(flags)
     marker = "desk-" + secrets.token_hex(16)
     password = secrets.token_hex(32)
     digest = cache_digest(password)
@@ -217,7 +246,6 @@ def provision(cid, network, cache, revision):
         raise
     phase = "mysql_create"
     try:
-        flags = {"mini_share_enabled": sharing, "research_enabled": research}
         raw_password = sql.create(cid, network, marker, **flags)
         phase = "mysql_grants"
         sql.verify(cid, network, marker, locked=True, **flags)

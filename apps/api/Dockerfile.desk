@@ -9,6 +9,8 @@ RUN --mount=type=cache,id=parallellines-uv-py312,target=/root/.cache/uv \
 
 FROM python:3.12-slim
 LABEL io.parallellines.desk-contract=shares-research-v1
+LABEL io.parallellines.desk-ai=plan-v1
+LABEL io.parallellines.desk-reader=read-v1
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=dependencies /app/.venv /app/.venv
@@ -20,16 +22,17 @@ COPY app/db/base.py app/db/capacity.py app/db/schema_comments.py ./app/db/
 COPY app/models/ ./app/models/
 COPY app/schemas/common.py app/schemas/push.py app/schemas/workspace.py \
     app/schemas/workspace_todos.py app/schemas/workspace_mini_share.py \
-    app/schemas/workspace_research.py ./app/schemas/
-# 只需要计划与回执合同，独立 API 不访问外部发布源或邮件渠道。
+    app/schemas/workspace_research.py app/schemas/workspace_web.py ./app/schemas/
+# 共享公网地址校验按工作台源锁取版；网页提取由本项目实现，不装配投递或订阅检查进程。
 COPY app/services/todo_schedule.py app/services/workspace_hot_lists.py \
-    app/services/research_subscription_policy.py ./app/services/
+    app/services/research_subscription_policy.py app/services/public_url.py ./app/services/
 # 城市、IPv4/IPv6 索引与许可使用同一版本；请求定位不下载数据或连接外部地理服务。
 COPY app/weather_data/ ./app/weather_data/
-COPY desk_api/__init__.py desk_api/access.py desk_api/config.py desk_api/devices.py desk_api/endpoints.py \
+COPY desk_api/__init__.py desk_api/access.py desk_api/ai.py desk_api/ai_todo.py \
+    desk_api/config.py desk_api/devices.py desk_api/endpoints.py \
     desk_api/identity.py desk_api/login.py desk_api/runtime.py desk_api/runtime_config.py desk_api/todos.py \
     desk_api/weather.py desk_api/share_endpoints.py desk_api/shares.py desk_api/share_policy.py \
-    desk_api/research_endpoints.py desk_api/research.py ./desk_api/
+    desk_api/research_endpoints.py desk_api/research.py desk_api/web_material.py desk_api/web_document.py ./desk_api/
 USER 10002:10002
 # 构建只检查可读资源和导入边界，不读取生产配置、不访问缓存或数据库。
 RUN test -s app/weather_data/cities.json && test -s app/weather_data/ipv4.bin \

@@ -96,10 +96,18 @@ async def research_request(action: str, request: Request, values: dict) -> tuple
     return b"", {"before_id": before} if action == "history" and before is not None else {}
 
 
+def _desk_service(session, settings, login):
+    """按需加载工作台私有实现；主站只在兼容处理器中注入其冻结版本。"""
+    from desk_api.research import WorkspaceResearchService
+
+    return WorkspaceResearchService(session, settings, login)
+
+
 def build_research_router(
     get_session: Callable, get_settings: Callable, get_token: Callable,
     resolve_session: Callable[..., Awaitable], *,
     route_class: type[APIRoute] = ResearchRoute,
+    service_factory: Callable = _desk_service,
 ) -> APIRouter:
     """共用原订阅合同。主站验证 Bearer，独立入口只接受来自私有连接的会话编号。"""
     SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -112,10 +120,8 @@ def build_research_router(
     ):
         """关闭时不访问订阅表；写计划复用主站会话与账号串行锁。"""
         _enabled(settings)
-        from desk_api.research import WorkspaceResearchService
-
         login = await resolve_session(session, settings, token, lock=writing)
-        return WorkspaceResearchService(session, settings, login)
+        return service_factory(session, settings, login)
 
     @router.get("")
     async def get_subscriptions(

@@ -11,7 +11,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "catalog-api"), str(HERE), str(HERE.parents[1] / ".github/scripts")]
 
-from api_host import before_platform_switch, weather
+from api_host import EXTENDED, PRIVATE_MODULES, before_platform_switch, weather
 import handoff as platform
 import handoff_host as host
 import release_preflight as pre
@@ -278,6 +278,14 @@ def main():
             require(platform.common_receipt(state)["containers"]["api"] == state["api"], "platform_changed")
             if action == "rollback":
                 # 不能把独立更新过的服务或其他版本的未决记录当作首切失败一并删除。
+                # 已有业务接管时必须先显式交还；其他专户仍引用锁过程时不可撤销首切。
+                require(not any(os.path.lexists(path) for path in (
+                    EXTENDED, *PRIVATE_MODULES, pre.DESK_ROOT / "extended-pending.json",
+                    pre.DESK_ROOT / "extended-before.json",
+                )), "desk_handoff_has_consumers")
+                import account_sql
+
+                account_sql.require_exclusive_lock(account_sql.database()[0])
                 release = json.loads(platform.stage.private(pre.DESK_ROOT / "state.json", 65536))
                 require(release["current"]["revision"] == sha and not release["previous"]
                         and not release["pending"], "service_changed")

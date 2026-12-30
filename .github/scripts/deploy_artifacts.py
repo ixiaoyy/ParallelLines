@@ -33,9 +33,10 @@ FORUM_PAGES = (
     "apps/web/src/pages/topic/TopicDetailPage.vue", "apps/web/src/pages/topic/TopicDetailPage.scss",
 )
 FORUM_ASSETS = Path(".deployment/forum-assets-enabled")
-DESK_PRIVATE = ("access runtime runtime_config config weather todos devices identity").split()
+DESK_PRIVATE = ("access ai ai_todo runtime runtime_config config weather todos devices identity "
+                "shares share_policy research web_material web_document").split()
 RELEASE_PATHS = {
-    # 目录单独构建。圈子尚未交接，只排除私有进程文件；接口和空间实现仍须更新主站。
+    # 圈子新版本独立取源；保留旧的空间实现，只用于主站显式接回和旧入口恢复。
     "backend": ("apps/api", *(":(exclude)apps/api/" + path for path in (
         # 在线接口文档由 app.openapi() 生成，仓库快照只供开发时生成类型。
         "openapi/openapi.json",

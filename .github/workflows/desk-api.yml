@@ -4,9 +4,9 @@ on:
     inputs:
       operation:
         type: choice
-        options: [verify, activate, recover, rollback, publish, recover-service, rollback-service, restore-cache]
+        options: [verify, activate, recover, rollback, publish, recover-service, rollback-service, restore-cache, prepare-extended, connect-extended, disconnect-extended, restore-extended, connect-ai, disconnect-ai, connect-reader, disconnect-reader]
         required: true
-        description: activate 首次接管；publish 仅换工作台；恢复动作不构建
+        description: activate 首次接管；publish 仅换工作台；扩展交接先 prepare-extended 后 connect-extended
       revision:
         type: string
         required: true
@@ -22,7 +22,7 @@ permissions:
 jobs:
   # 旧派发参数仍可用；日常操作与工作台项目入口共用同一条发布链。
   service:
-    if: contains(fromJSON('["publish","recover-service","rollback-service"]'), inputs.operation)
+    if: contains(fromJSON('["publish","recover-service","rollback-service","restore-cache","prepare-extended","connect-extended","disconnect-extended","restore-extended","connect-ai","disconnect-ai","connect-reader","disconnect-reader"]'), inputs.operation)
     uses: ./.github/workflows/desk-service.yml
     with:
       service: api
@@ -37,7 +37,7 @@ jobs:
 
   release:
     if: >-
-      ${{ !contains(fromJSON('["publish","recover-service","rollback-service"]'), inputs.operation) &&
+      ${{ contains(fromJSON('["verify","activate","recover","rollback"]'), inputs.operation) &&
       github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' &&
       github.actor == github.repository_owner && github.run_attempt == 1 }}
     concurrency:
@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ inputs.operation == 'activate' && '0' || '2' }}
           persist-credentials: false
       - name: Bind approved versions
         run: |
@@ -62,12 +62,16 @@ jobs:
           [[ "$SHA" =~ ^[0-9a-f]{40}$ && "$BEFORE" =~ ^[0-9a-f]{40}$ ]]
           case "$ACTION" in
             activate) test "$SHA" = "$GITHUB_SHA" ;;
-            verify|recover|rollback|restore-cache) ;;
+            verify|recover|rollback) ;;
             *) exit 1 ;;
           esac
           if [ "$ACTION" = activate ]; then
             # expected 是在用主 API，而非失败后已经快进的服务器工作树。
             test "$(python3 -I -B deploy/desk-api/scope.py "$(git rev-parse HEAD^)" "$SHA")" = handoff
+            python3 -I -B .github/scripts/plan_desk_service.py --initial api "$SHA" "$RUNNER_TEMP/desk-input.tar"
+            mkdir "$RUNNER_TEMP/desk-input"
+            tar -xf "$RUNNER_TEMP/desk-input.tar.shared" -C "$RUNNER_TEMP/desk-input"
+            tar -xf "$RUNNER_TEMP/desk-input.tar" -C "$RUNNER_TEMP/desk-input"
           fi
       - uses: docker/setup-buildx-action@v3
         if: inputs.operation == 'activate'
@@ -75,8 +79,8 @@ jobs:
         if: inputs.operation == 'activate'
         uses: docker/build-push-action@v6
         with:
-          context: ./apps/api
-          file: ./apps/api/Dockerfile.desk
+          context: ${{ runner.temp }}/desk-input/apps/api
+          file: ${{ runner.temp }}/desk-input/apps/api/Dockerfile.desk
           platforms: linux/amd64
           provenance: false
           load: true

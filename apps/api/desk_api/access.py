@@ -94,10 +94,8 @@ def expected_privileges(*, mini_share_enabled: bool = False, research_enabled: b
     return expected
 
 
-def validate_privileges(
-    rows: list[str], *, mini_share_enabled: bool = False, research_enabled: bool = False
-) -> None:
-    """核对 SHOW GRANTS 的完整表和列集合，防止全库、角色、转授权或意外增权。"""
+def parse_privileges(rows: list[str]) -> dict[str, dict[str, set[str] | None]]:
+    """解析专户完整授权；中断恢复也必须拒绝角色、全库授权和转授权。"""
     actual: dict[str, dict[str, set[str] | None]] = {key: {} for key in EXPECTED}
     routine = False
     for line in rows:
@@ -125,7 +123,16 @@ def validate_privileges(
             actual[grant[1]][table] = (
                 {c.strip().strip("`") for c in columns.split(",")} if columns else None
             )
-    if not routine or actual != expected_privileges(
+    if not routine:
+        raise ValueError("desk_grant_set")
+    return actual
+
+
+def validate_privileges(
+    rows: list[str], *, mini_share_enabled: bool = False, research_enabled: bool = False
+) -> None:
+    """运行时严格核对全部表列，不能接受仅完成部分授权的状态。"""
+    if parse_privileges(rows) != expected_privileges(
         mini_share_enabled=mini_share_enabled, research_enabled=research_enabled,
     ):
         raise ValueError("desk_grant_set")

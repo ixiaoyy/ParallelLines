@@ -81,8 +81,8 @@ async def share_request(request: Request, settings: Settings) -> tuple[bytes, di
     return b"", {"before_id": before} if before is not None else {}
 
 
-def _service(session: AsyncSession):
-    """分享未交接时在主站执行，交接后只在工作台进程加载实现。"""
+def _desk_service(session: AsyncSession):
+    """只有独立进程使用当前项目实现；主站注入其自己的兼容工厂。"""
     from desk_api.shares import MiniShareService
 
     return MiniShareService(session)
@@ -93,6 +93,7 @@ def build_share_router(
     resolve_session: Callable[..., Awaitable], *,
     route_class: type[APIRoute] = _PrivateWorkspaceRoute,
     lock_author: Callable[[AsyncSession, str], Awaitable[None]] | None = None,
+    service_factory: Callable = _desk_service,
 ) -> APIRouter:
     """同一份七项 HTTP 声明，按入口注入凭据、会话和审核时原作者的加锁方式。"""
     SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -107,7 +108,7 @@ def build_share_router(
         """只为当前有效账号签发未投稿链接。"""
         payload, _ = await _input(request, settings, CreateMiniShare)
         login = await resolve_session(session, settings, token, lock=True)
-        return ApiResponse(data=await _service(session).create(login.user, payload))
+        return ApiResponse(data=await service_factory(session).create(login.user, payload))
 
     @router.post("/change")
     async def change(
@@ -116,7 +117,7 @@ def build_share_router(
         """作者投稿、撤回或另一位管理员审核。"""
         payload, _ = await _input(request, settings, ChangeMiniShare)
         login = await resolve_session(session, settings, token, lock=True)
-        return ApiResponse(data=await _service(session).change(
+        return ApiResponse(data=await service_factory(session).change(
             login.user, payload, lock_author=lock_author,
         ))
 
@@ -126,7 +127,7 @@ def build_share_router(
     ) -> ApiResponse[SharedTemplate]:
         """随机标识使用请求体，不放在公开路径和查询串中。"""
         payload, _ = await _input(request, settings, ReadMiniShare)
-        return ApiResponse(data=await _service(session).read(payload.code, copying=False))
+        return ApiResponse(data=await service_factory(session).read(payload.code, copying=False))
 
     @router.post("/copy")
     async def copy(
@@ -134,14 +135,14 @@ def build_share_router(
     ) -> ApiResponse[SharedTemplate]:
         """逐次核验持链访问权，不写接收者的实例或引发计费。"""
         payload, _ = await _input(request, settings, ReadMiniShare)
-        return ApiResponse(data=await _service(session).read(payload.code, copying=True))
+        return ApiResponse(data=await service_factory(session).read(payload.code, copying=True))
 
     @router.get("/gallery")
     async def gallery(
         request: Request, session: SessionDep, settings: SettingsDep,
     ) -> ApiResponse[GalleryPage]:
         """公开目录只展示通过审核、作者仍有效且没有撤回的记录。"""
-        return ApiResponse(data=await _service(session).gallery(_before(request, settings)))
+        return ApiResponse(data=await service_factory(session).gallery(_before(request, settings)))
 
     @router.get("/mine")
     async def mine(
@@ -150,7 +151,7 @@ def build_share_router(
         """本人管理界面，不接受查询他人账号。"""
         before = _before(request, settings)
         login = await resolve_session(session, settings, token)
-        rows = await _service(session).managed(login.user, before, pending=False)
+        rows = await service_factory(session).managed(login.user, before, pending=False)
         return ApiResponse(data=rows)
 
     @router.get("/pending")
@@ -160,7 +161,7 @@ def build_share_router(
         """管理员的待审列表。"""
         before = _before(request, settings)
         login = await resolve_session(session, settings, token)
-        rows = await _service(session).managed(login.user, before, pending=True)
+        rows = await service_factory(session).managed(login.user, before, pending=True)
         return ApiResponse(data=rows)
 
     return router

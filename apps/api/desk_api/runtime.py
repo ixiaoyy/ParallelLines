@@ -21,6 +21,7 @@ from app.core.exceptions import AppError
 from app.db.capacity import POOL_TIMEOUT, validate_budget
 from app.schemas.common import ErrorPayload, ErrorResponse
 from desk_api.access import verify_access, verify_cache
+from desk_api.ai import router as ai_router
 from desk_api.endpoints import build_routers
 from desk_api.identity import (
     PRIVATE_OPERATIONS,
@@ -32,6 +33,7 @@ from desk_api.identity import (
 from desk_api.research_endpoints import build_research_router, research_action
 from desk_api.runtime_config import DeskRuntime, runtime_settings
 from desk_api.share_endpoints import build_share_router
+from desk_api.web_material import router as reader_router
 
 LOG = logging.getLogger("desk.runtime")
 ROLE = "desk-api"
@@ -165,6 +167,8 @@ def create_desk_app() -> FastAPI:
             "revision": settings.desk_api_revision,
         })
 
+    app.include_router(ai_router)
+    app.include_router(reader_router)
     for router in build_routers(desk_session, desk_settings, get_context, resolve_session):
         app.include_router(router, prefix="/api/v1")
     app.include_router(

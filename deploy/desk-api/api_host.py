@@ -124,6 +124,13 @@ def environment(data):
 
 CONTRACT = "io.parallellines.desk-contract"
 VERSION = "shares-research-v1"
+EXTENDED = ROOT.parent / "project-routes/desk-extended.active"
+ROUTING = "io.parallellines.desk-routing"
+# 各显式交接的模块独立锁定双端协议，不能因为另一个模块仍未接管而要求联动升级。
+PRIVATE_MODULES = {
+    EXTENDED.with_name("desk-ai.active"): ("ai", "plan-v1"),
+    EXTENDED.with_name("desk-reader.active"): ("reader", "read-v1"),
+}
 SWITCHES = ("WORKSPACE_TODO_CLOUD_ENABLED", "WORKSPACE_MINI_SHARE_ENABLED", "WORKSPACE_RESEARCH_ENABLED")
 
 
@@ -143,17 +150,25 @@ def enabled_flags(values):
 
 def forwards_extended(values):
     """新协议标签只表示具备能力，主站显式选择 socket 才把分享与订阅交给工作台。"""
+    if os.path.lexists(EXTENDED):
+        require(private_file(EXTENDED) == (VERSION + "\n").encode()
+                and values.get("PROJECT_ROUTES") == "v1" and "WORKSPACE_EXTENDED_TRANSPORT" not in values,
+                "desk_route_conflict")
+        return True
     mode = values.get("WORKSPACE_EXTENDED_TRANSPORT", "embedded")
     require(mode in ("embedded", "socket"), "invalid_extended_transport")
     return mode == "socket"
 
 
-def service_contract(record):
+def service_contract(record, *, connecting=None):
     """只读工作台已安装镜像的协议；无标签仅代表首批七项旧版，不接受未知代次。"""
     labels = json.loads(command("docker", "image", "inspect", "--format",
                                 "{{json .Config.Labels}}", record["image"]))
     require(labels and labels.get(REVISION_LABEL) == record["revision"]
             and labels.get(CONTRACT) in (None, VERSION), "desk_upgrade_required")
+    for marker, (name, version) in PRIVATE_MODULES.items():
+        if marker == connecting or os.path.lexists(marker):
+            require(labels.get("io.parallellines.desk-" + name) == version, f"desk_{name}_upgrade_required")
     return labels.get(CONTRACT)
 
 
@@ -173,9 +188,19 @@ def before_platform_switch(candidate, platform_env, current_api=None):
     """主站停机前核对真实服务、开关、原始版本回执和套接字，禁止先换主站再补服务。"""
     labels = candidate["Config"]["Labels"]
     require(labels.get(CONTRACT) == VERSION, "missing_platform_contract")
+    # 已生效的 AI 与网页读取只核对各自协议，不等待工作台或其他应用在线。
+    for marker, (name, version) in PRIVATE_MODULES.items():
+        if os.path.lexists(marker):
+            require(private_file(marker) == (version + "\n").encode()
+                    and labels.get("io.parallellines.desk-" + name) == version
+                    and platform_env.get("PROJECT_ROUTES") == "v1"
+                    and platform_env.get("WORKSPACE_TRANSPORT") == "socket",
+                    f"desk_{name}_route_unsupported")
     if not forwards_extended(platform_env):
         # 现网 7 项的接口与首切前相同，不因主站先具备新版转发能力而要求旧服务提前增权。
         return
+    if os.path.lexists(EXTENDED):
+        require(labels.get(ROUTING) == "marker-v1", "desk_route_unsupported")
     if current_api and current_api["Labels"].get(CONTRACT) == VERSION:
         # 同代且开关完全相同的发布不需要等待独立服务恢复。
         previous = dict(item.split("=", 1) for item in current_api["Env"] if "=" in item)

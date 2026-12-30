@@ -99,7 +99,7 @@ class MiniShareService:
 
     async def change(
         self, actor: User, payload: ChangeMiniShare, *,
-        lock_author: Callable[[AsyncSession, str], Awaitable[None]] | None,
+        lock_author: Callable[[AsyncSession, str], Awaitable[None]],
     ) -> ManagedShare:
         """作者管理分享，管理员只审核别人正式提交的快照；撤回同时退出目录。"""
         reviewing = payload.action in {"approve", "reject"}
@@ -118,11 +118,9 @@ class MiniShareService:
                 raise NotFoundError()
             if author_id != actor.id:
                 status = select(User.status).where(User.id == author_id)
-                if lock_author is not None:
-                    await lock_author(self.session, author_id)
-                    status = status.with_for_update(read=True)
-                else:
-                    status = status.with_for_update()
+                # 专户无用户表写权；管理员审核只使用受限的作者主键锁。
+                await lock_author(self.session, author_id)
+                status = status.with_for_update(read=True)
                 if await self.session.scalar(status) != "active":
                     raise NotFoundError()
         # 在锁内重新核实归属和撤回状态，不能沿用审核前读到的旧快照。

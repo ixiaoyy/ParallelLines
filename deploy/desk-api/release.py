@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -106,10 +107,10 @@ def install(args, sender):
     return {"revision": sha, "image": image, "receipt": digest(manifest), "binding": binding}
 
 
-def validate(record):
+def validate(record, *, binding=None):
     """停止旧实例前确认恢复镜像仍可用，配置没有漂移，受控 Compose 配方可展开。"""
     sha = revision(record["revision"])
-    require(runtime() == record["binding"], "runtime_settings_changed")
+    require((runtime() if binding is None else binding) == record["binding"], "runtime_settings_changed")
     data = private_file(ROOT / (sha + ".receipt.json"))
     require(digest(data) == record["receipt"], "installed_receipt_changed")
     manifest = json.loads(data)
@@ -251,6 +252,9 @@ def switch(args, sender, enabled):
     try:
         activate(target, [current] if current else [], enabled)
         atomic(STATE, encode({"current": target, "previous": current, "pending": None}))
+    except subprocess.TimeoutExpired:
+        # 切换超时不能判断 Docker 已结束，保留原回执等待显式 recover。
+        raise host.ContractError("operation_unconfirmed") from None
     except Exception as exc:
         # 写后同步异常时先看真实回执。首装留给未接管撤销入口，不删除其他版本。
         if read_state() == state:
@@ -287,6 +291,7 @@ def main():
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         host.check_root()
+        require(not os.path.lexists(ROOT / "extended-pending.json"), "extended_handoff_pending")
         enabled = host.active()
         with step(args.action):
             switch(args, sender, enabled)

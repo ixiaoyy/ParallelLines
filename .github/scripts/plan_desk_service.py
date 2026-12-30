@@ -1,5 +1,6 @@
 """工作台独立服务选版。只校验本地受信主线及发布输入，不连接服务器。"""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -64,49 +65,98 @@ def inputs(service, revision):
     return private, shared
 
 
-def export_inputs(revision, private, shared, archive):
-    """只交付已核定的 COPY 输入；不存在的可选忽略文件不交给 git archive。"""
-    sources = set(private)
+def shared_revision(service, target, lock, shared):
+    """只从候选自己的锁选择祖先版本；无锁历史版本仍受原共享差异检查。"""
+    if not git("ls-tree", target, "--", lock):
+        return None
+    spec = json.loads(git("show", target + ":" + lock))
+    if (not isinstance(spec, dict) or set(spec) not in ({"base"}, {"base", "reader"})
+            or not isinstance(spec["base"], str)
+            or not REVISION.fullmatch(spec["base"])):
+        raise ValueError("invalid_desk_source_lock")
+    base = spec["base"]
+    git("merge-base", "--is-ancestor", base, target)
+    expected = inputs(service, base)[1]
+    if "reader" in spec:
+        # 网页合同先于独立配方进入主线。仅允许本服务在同一锁定提交增取这两个精确输入。
+        if service != "api" or spec["reader"] != "read-v1":
+            raise ValueError("invalid_desk_source_lock")
+        expected.setdefault("apps/api/app/schemas/workspace_web.py", ["./app/schemas/"])
+        expected.setdefault("apps/api/app/services/public_url.py", ["./app/services/"])
+    # 私有配方不能借锁版引入其他共享输入或改写镜像路径。
+    if expected != shared:
+        raise ValueError("desk_shared_contract_changed")
+    return base
+
+
+def export_inputs(revision, private, base, shared, archive):
+    """私有文件取目标版，共享文件和忽略规则取锁定版；缺少必要输入由 Git 拒绝。"""
+    sources = set()
     for path, destinations in shared.items():
-        if destinations or git("ls-tree", revision, "--", path):
+        if destinations or git("ls-tree", base, "--", path):
             sources.add(path)
-    git("archive", "--format=tar", "--output=" + archive, revision, "--", *sorted(sources))
+    git("archive", "--format=tar", "--output=" + archive, revision, "--", *sorted(private))
+    git("archive", "--format=tar", "--output=" + archive + ".shared", base, "--", *sorted(sources))
+
+
+def initial(service, target, archive):
+    """空槽首次接入使用与日常发布同一套源锁，不要求存在工作台服务的上一版。"""
+    if service not in WORKFLOWS or not REVISION.fullmatch(target) or target != os.environ["GITHUB_SHA"]:
+        raise ValueError("invalid_initial_desk_version")
+    git("merge-base", "--is-ancestor", target, MAIN)
+    private, shared = inputs(service, target)
+    base = shared_revision(service, target, f"deploy/desk-{service}/source-lock.json", shared)
+    if not base:
+        raise ValueError("desk_source_lock_required")
+    export_inputs(target, private, base, shared, archive)
 
 
 def plan(service, action, target, expected, operator, archive=None):
     """批准指定输入或抛错；恢复、验收与调度权只使用保留的生产回执及当前操作器。"""
-    if service not in WORKFLOWS or not (
-        action in desk_service.COMMON or service == "reminders" and action in desk_service.CONTROL
-    ):
+    if not desk_service.allowed(service, action):
         raise ValueError("invalid_desk_operation")
     if not all(REVISION.fullmatch(sha) for sha in (target, expected, operator)):
         raise ValueError("invalid_desk_revision")
     git("merge-base", "--is-ancestor", operator, MAIN)
-    operators = (*CONTROL, WORKFLOWS[service], *desk_service.operator_files(service))
+    operators = (*CONTROL, WORKFLOWS[service], *desk_service.operator_files(service, action))
     if changed(operator, MAIN, operators):
         raise ValueError("desk_operator_changed")
-    if action != "publish":
+    if action not in desk_service.BUILDS:
         return
 
     git("merge-base", "--is-ancestor", target, MAIN)
     git("merge-base", "--is-ancestor", expected, target)
     private, shared = inputs(service, target)
     before, contracts = inputs(service, expected)
-    if shared != contracts or changed(expected, target, shared):
-        raise ValueError("desk_shared_contract_changed")
-    if not changed(expected, target, before | private):
+    lock = f"deploy/desk-{service}/source-lock.json"
+    base = shared_revision(service, target, lock, shared)
+    if action == "prepare-extended" and not base:
+        raise ValueError("desk_source_lock_required")
+    watched = private | {lock}
+    if not base:
+        # 兼容历史候选，不接受通过删除锁来重新引入浮动依赖。
+        legacy = {f"apps/api/desk_api/{name}.py" for name in ("shares", "share_policy", "research")}
+        # 无锁历史版本中的三个实现仍由主站共同装配，不能重新解释为可单独交付。
+        inherited = shared.keys() | (legacy & (before | private))
+        if git("ls-tree", expected, "--", lock) or shared != contracts or changed(expected, target, inherited):
+            raise ValueError("desk_shared_contract_changed")
+        watched.update(inherited)
+    if not changed(expected, target, before | private | {lock}):
         raise ValueError("desk_service_unchanged")
-    if changed(target, MAIN, private | shared.keys()):
+    if changed(target, MAIN, watched):
         raise ValueError("desk_service_superseded")
     if archive:
-        export_inputs(target, private, shared, archive)
+        export_inputs(target, private, base or target, shared, archive)
 
 
 if __name__ == "__main__":
     if len(sys.argv) not in (5, 6):
         raise SystemExit("invalid_desk_plan_arguments")
     try:
-        plan(*sys.argv[1:5], os.environ.get("GITHUB_SHA", ""), sys.argv[5] if len(sys.argv) == 6 else None)
+        if sys.argv[1] == "--initial" and len(sys.argv) == 5:
+            initial(*sys.argv[2:])
+        else:
+            plan(*sys.argv[1:5], os.environ.get("GITHUB_SHA", ""), sys.argv[5] if len(sys.argv) == 6 else None)
     except ValueError as exc:
         code = str(exc)
         raise SystemExit(code if re.fullmatch("[a-z_]+", code) else "invalid_desk_spec") from None

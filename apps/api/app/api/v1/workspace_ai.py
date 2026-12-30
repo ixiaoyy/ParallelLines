@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.api import desk_ai
 from app.api.ai_stream import stream_reply
 from app.api.v1.dependencies import FunctionSessionDep, SettingsDep, TokenDep
 from app.core.exceptions import AppError
@@ -15,6 +16,8 @@ from app.services.workspace_ai import (
     MAX_REPLY_BYTES,
     MODEL_ID,
     WorkspaceAi,
+    ai_content_policy,
+    unavailable,
 )
 from app.services.workspace_ai_image import MAX_VISION_BODY_BYTES
 from app.services.workspace_ai_todo import TodoDraft, TodoInput, generate_todo_draft, todo_prompt
@@ -57,10 +60,29 @@ async def model_policy(
 ):
     """读平台白名单与默认项，不调用模型或扣费。"""
     await resolve_main_bearer_session(session, settings, token)
+    delegated = desk_ai.active()
+    if delegated:
+        # 已核实登录后没有数据库操作，不在等待远端策略和私有处理期间占用主站连接。
+        await session.close()
     broker = WorkspaceAi(settings)
     async with broker.client() as client:
         response.headers["Cache-Control"] = "private, no-store"
         policy = await broker.models(client)
+        if delegated:
+            # 工作台决定展示能力，不能新增网关未批准的模型或改变默认计费模型。
+            selected = await desk_ai.call("models", {
+                **policy, "vision": settings.workspace_ai_vision_enabled,
+                "todo": settings.workspace_ai_todo_enabled,
+            })
+            try:
+                result = ModelPolicy.model_validate(selected, strict=True)
+            except ValidationError:
+                raise unavailable() from None
+            if (result.default_model != policy["default_model"] or result.models != policy["models"]
+                    or result.vision_models != (policy["vision_models"] if settings.workspace_ai_vision_enabled else [])
+                    or result.todo_draft_enabled != settings.workspace_ai_todo_enabled):
+                raise unavailable()
+            return result.model_dump()
         if not settings.workspace_ai_vision_enabled:
             policy["vision_models"] = []
         policy["todo_draft_enabled"] = settings.workspace_ai_todo_enabled
@@ -82,7 +104,11 @@ async def stream_answer(
 ):
     """接收文字和已获配置许可的单张图片，不重试付费调用。"""
     claims = await ai_gateway.session_claims(session, settings, token)
-    data = await _read_prompt(request, allow_image=settings.workspace_ai_vision_enabled)
+    delegated = desk_ai.active()
+    if delegated:
+        # 在慢速请求体、工作台确认和网关流式等待之前归还登录连接。
+        await session.close()
+    data = await _read_prompt(request, allow_image=settings.workspace_ai_vision_enabled, delegated=delegated)
     previous = (data.previous.prompt, data.previous.answer) if data.previous else None
     return await stream_reply(
         settings, claims, data.prompt,
@@ -114,7 +140,16 @@ async def todo_draft(
     claims = await ai_gateway.session_claims(session, settings, token)
     # 非流式响应会一直等待生成完成，先归还只读登录查询占用的数据库连接。
     await session.close()
-    prompt = todo_prompt(data)
+    delegated = desk_ai.active()
+    if delegated:
+        # 先审原文，只把业务输入交给工作台，不把用户会话或付费入口交出去。
+        ai_content_policy().check_input(data.text)
+        plan = await desk_ai.call("todo-plan", body)
+        prompt = plan.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode()) > 8192:
+            raise unavailable()
+    else:
+        prompt = todo_prompt(data)
     broker = WorkspaceAi(settings)
     async with broker.client() as client:
         policy = await broker.models(client)
@@ -135,6 +170,19 @@ async def todo_draft(
     try:
         # 草稿没有中间响应，给外层代理留出超时前返回可识别错误的时间。
         async with asyncio.timeout(45):
+            if delegated:
+                # 只允许一次付费调用；私有解析失败也不再次签发票据。
+                reply = await complete(prompt)
+                parsed = await desk_ai.call("todo-result", {
+                    "data": data.model_dump(mode="json"), "reply": reply, "model": model, "prompt": prompt,
+                })
+                try:
+                    draft = TodoDraft.model_validate(parsed)
+                except ValidationError:
+                    raise unavailable() from None
+                for item in draft.items:
+                    ai_content_policy().check_input(item.content)
+                return draft
             return await generate_todo_draft(prompt, model, complete, data)
     except (httpx.HTTPError, TimeoutError):
         raise AppError(
@@ -144,10 +192,20 @@ async def todo_draft(
         await broker.release(claims["sub"], owner)
 
 
-async def _read_prompt(request: Request, *, allow_image: bool) -> Prompt:
+async def _read_prompt(request: Request, *, allow_image: bool, delegated: bool) -> Prompt:
     text_limit = 96 * 1024
     limit = MAX_VISION_BODY_BYTES if allow_image else text_limit
     body = await ai_gateway.read_json_body(request, limit)
+    if delegated:
+        # 工作台校验追问、图片和上下文组合。平台拒绝被改写的模型或用户正文。
+        result = await desk_ai.call("stream", body, vision=allow_image)
+        try:
+            selected = Prompt.model_validate(result)
+            if selected != Prompt.model_validate_json(body) or (selected.image_data_url is not None and not allow_image):
+                raise unavailable()
+        except ValidationError:
+            raise unavailable() from None
+        return selected
     try:
         data = Prompt.model_validate_json(body)
         prompt = data.prompt.strip()
