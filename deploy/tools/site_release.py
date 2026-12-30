@@ -139,8 +139,35 @@ def rollback(sha, report, target=None):
         ops.rollback_application(sha, report)
 
 
+def site_inventory():
+    """自动发布规则盘点只读工具箱容器、版本和恢复前像，不查询全机容器、证书或其他站点。"""
+    prior = ops.read_json(ops.CURRENT)
+    if ops.PENDING.exists():
+        raise DeployError("unfinished_tools_deployment")
+    previous(prior)
+    live = ops.tools_metadata()
+    if (not live or not live["running"] or live["health"] != "healthy"
+            or live["image"] != prior["image_id"] or live["revision"] != prior["applicationRevision"]):
+        raise DeployError("tools_image_or_health_mismatch")
+    transaction = ops.read_json(ops.owned_path(prior["attempt"]) / "transaction.json")
+    rollback_revision = None
+    if (transaction and transaction.get("tools_only") and not transaction.get("before_config")
+            and transaction.get("before_current")):
+        if transaction.get("attempt") != prior["attempt"] or transaction.get("applicationRevision") != prior["applicationRevision"]:
+            raise DeployError("tools_rollback_receipt_changed")
+        previous(transaction["before_current"])
+        rollback_revision = transaction["before_current"]["applicationRevision"]
+    if ops.PENDING.exists() or ops.read_json(ops.CURRENT) != prior:
+        raise DeployError("tools_revision_changed_during_inventory")
+    return {"operation": "site-inventory", "complete": True, "read_only": True,
+            "applicationRevision": live["revision"], "rollback_revision": rollback_revision}
+
+
 def main(args):
     """当前工作流按工具箱单独排队，主机只锁本应用自己的受控目录。"""
+    if args == ["site-inventory"]:
+        print(json.dumps(site_inventory()))
+        return
     report = {"complete": False, "tools_only": True}
     fd = os.open(ops.directory(ops.OPS), os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
     try:
