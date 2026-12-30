@@ -67,11 +67,22 @@ async function previewSubmissionCover(submission: AdminCatalogSubmission): Promi
 const categories = computed(() => catalogQuery.data.value?.categories ?? []);
 const projects = computed(() => categories.value.flatMap((category) => category.projects));
 const filterCategoryId = ref("");
-const filteredProjects = computed(() =>
-  filterCategoryId.value
-    ? projects.value.filter((project) => project.category_id === filterCategoryId.value)
-    : projects.value,
+const searchKeyword = ref("");
+const selectedCategory = computed(() =>
+  categories.value.find((category) => category.id === filterCategoryId.value) ?? null,
 );
+const filteredProjects = computed(() => {
+  const byCategory = filterCategoryId.value
+    ? projects.value.filter((project) => project.category_id === filterCategoryId.value)
+    : projects.value;
+  const keyword = searchKeyword.value.trim().toLowerCase();
+  if (!keyword) return byCategory;
+  return byCategory.filter((project) =>
+    project.name.toLowerCase().includes(keyword) ||
+    project.slug.toLowerCase().includes(keyword) ||
+    (project.author_name?.toLowerCase().includes(keyword) ?? false),
+  );
+});
 const editorKind = ref<EditorKind | null>(null);
 const editingId = ref<string | null>(null);
 const categoryDraft = reactive<CategoryDraftPayload>({
@@ -417,43 +428,110 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
         <UiButton tone="subtle" @click="catalogQuery.refetch()">{{ uiText("重新加载") }}</UiButton>
       </div>
       <template v-else>
-        <div class="catalog-admin__workspace">
-          <div class="catalog-admin__lists">
-            <GameCandidates :projects="projects" :disabled="isSaving || catalogQuery.isFetching.value"
-              @select="newProject" @refresh="catalogQuery.refetch()" />
-            <section class="catalog-admin__list" aria-labelledby="categories-heading">
-              <div class="catalog-admin__list-head"><h3 id="categories-heading">{{ uiText("分类") }}</h3><span>{{ categories.length }}</span></div>
+        <GameCandidates
+          class="catalog-admin__candidates"
+          :projects="projects"
+          :disabled="isSaving || catalogQuery.isFetching.value"
+          @select="newProject"
+          @refresh="catalogQuery.refetch()"
+        />
+        <p v-if="saveError && !editorKind" class="catalog-admin__error" role="alert">{{ uiText(saveError) }}</p>
+        <div class="catalog-admin__workspace" :class="{ 'is-editing': Boolean(editorKind) }">
+          <section class="catalog-admin__list catalog-admin__list--categories" aria-labelledby="categories-heading">
+            <div class="catalog-admin__list-head">
+              <h3 id="categories-heading">{{ uiText("分类") }}</h3>
+              <span class="catalog-admin__badge">{{ categories.length }}</span>
+            </div>
+            <div class="catalog-admin__cat-items">
+              <div class="catalog-admin__cat-row" :class="{ 'is-selected': !filterCategoryId }">
+                <button type="button" class="catalog-admin__cat-select" @click="filterCategoryId = ''">
+                  <span class="catalog-admin__icon-fallback catalog-admin__icon-fallback--all" aria-hidden="true">ALL</span>
+                  <div class="catalog-admin__row-main">
+                    <strong>{{ uiText("全部分类") }}</strong>
+                    <small>{{ uiText("{count} 个项目", { count: projects.length }) }}</small>
+                  </div>
+                </button>
+              </div>
               <p v-if="!categories.length" class="catalog-admin__empty">{{ uiText("暂无分类。") }}</p>
-              <div v-for="category in categories" :key="category.id" class="catalog-admin__row">
-                <img v-if="category.icon_url" :src="resolveApiAssetUrl(category.icon_url)" alt="" loading="lazy" decoding="async" />
-                <span v-else class="catalog-admin__icon-fallback" aria-hidden="true">#</span>
-                <div class="catalog-admin__row-main"><strong>{{ category.name }}</strong><small>{{ category.slug }} · {{ uiText("{count} 个项目", { count: category.projects.length }) }}</small></div>
-                <span v-if="!category.is_visible" class="catalog-admin__hidden">{{ uiText("已隐藏") }}</span>
+              <div
+                v-for="category in categories"
+                :key="category.id"
+                class="catalog-admin__cat-row"
+                :class="{
+                  'is-selected': filterCategoryId === category.id,
+                  'is-editing': editorKind === 'category' && editingId === category.id,
+                }"
+              >
+                <button
+                  type="button"
+                  class="catalog-admin__cat-select"
+                  @click="filterCategoryId = category.id"
+                >
+                  <img v-if="category.icon_url" :src="resolveApiAssetUrl(category.icon_url)" alt="" loading="lazy" decoding="async" />
+                  <span v-else class="catalog-admin__icon-fallback" aria-hidden="true">#</span>
+                  <div class="catalog-admin__row-main">
+                    <div class="catalog-admin__row-title">
+                      <strong>{{ category.name }}</strong>
+                      <span v-if="!category.is_visible" class="catalog-admin__hidden">{{ uiText("已隐藏") }}</span>
+                    </div>
+                    <small>{{ category.slug }} · {{ uiText("{count} 个项目", { count: category.projects.length }) }}</small>
+                  </div>
+                </button>
                 <div class="catalog-admin__row-actions">
                   <button type="button" :disabled="isSaving" @click="editCategory(category)">{{ uiText("编辑") }}</button>
                   <button type="button" :disabled="Boolean(visibilityPendingKey)" @click="setCategoryVisible(category, !category.is_visible)">{{ category.is_visible ? uiText("隐藏") : uiText("显示") }}</button>
                 </div>
               </div>
-            </section>
-            <section class="catalog-admin__list" aria-labelledby="projects-heading">
-              <div class="catalog-admin__list-head"><h3 id="projects-heading">{{ uiText("项目") }}</h3><span>{{ projects.length }}</span></div>
-              <label class="catalog-admin__filter">{{ uiText("按分类查看") }}
-                <select v-model="filterCategoryId"><option value="">{{ uiText("全部分类") }}</option><option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option></select>
-              </label>
-              <p v-if="!filteredProjects.length" class="catalog-admin__empty">{{ uiText("当前分类暂无项目。") }}</p>
-              <div v-for="project in filteredProjects" :key="project.id" class="catalog-admin__row">
+            </div>
+          </section>
+
+          <section class="catalog-admin__list catalog-admin__list--projects" aria-labelledby="projects-heading">
+            <div class="catalog-admin__projects-head">
+              <div class="catalog-admin__list-head">
+                <h3 id="projects-heading">{{ selectedCategory ? selectedCategory.name : uiText("项目") }}</h3>
+                <span class="catalog-admin__badge">{{ filteredProjects.length }}</span>
+              </div>
+              <div class="catalog-admin__search">
+                <input
+                  v-model="searchKeyword"
+                  type="search"
+                  :placeholder="uiText('搜索项目名称、标识或作者…')"
+                  :aria-label="uiText('搜索项目')"
+                />
+              </div>
+            </div>
+            <p v-if="!filteredProjects.length" class="catalog-admin__empty">
+              {{ searchKeyword.trim() ? uiText("未找到匹配的项目。") : uiText("当前分类暂无项目。") }}
+            </p>
+            <div v-else class="catalog-admin__project-items">
+              <div
+                v-for="project in filteredProjects"
+                :key="project.id"
+                class="catalog-admin__row"
+                :class="{ 'is-editing': editorKind === 'project' && editingId === project.id }"
+              >
                 <img v-if="project.icon_url" :src="resolveApiAssetUrl(project.icon_url)" alt="" loading="lazy" decoding="async" />
                 <span v-else class="catalog-admin__icon-fallback" aria-hidden="true">↗</span>
-                <div class="catalog-admin__row-main"><strong>{{ project.name }}</strong><small>{{ categories.find((item) => item.id === project.category_id)?.name }}<span v-if="project.author_name"> {{ uiText("· 作者：") }}{{ project.author_name }}</span> · {{ uiText("{count} 人评分", { count: project.rating_count }) }}<span v-if="project.average_score !== null"> · {{ uiText("{score} 分", { score: project.average_score.toFixed(1) }) }}</span></small></div>
-                <span v-if="!project.is_visible" class="catalog-admin__hidden">{{ uiText("已隐藏") }}</span>
+                <div class="catalog-admin__row-main">
+                  <div class="catalog-admin__row-title">
+                    <strong>{{ project.name }}</strong>
+                    <span v-if="!project.is_visible" class="catalog-admin__hidden">{{ uiText("已隐藏") }}</span>
+                  </div>
+                  <small>
+                    <span v-if="!filterCategoryId" class="catalog-admin__tag">{{ categories.find((item) => item.id === project.category_id)?.name }}</span>
+                    <span>{{ project.slug }}</span>
+                    <span v-if="project.author_name">{{ uiText("· 作者：") }}{{ project.author_name }}</span>
+                    <span>· {{ uiText("{count} 人评分", { count: project.rating_count }) }}</span>
+                    <span v-if="project.average_score !== null">· {{ uiText("{score} 分", { score: project.average_score.toFixed(1) }) }}</span>
+                  </small>
+                </div>
                 <div class="catalog-admin__row-actions">
                   <button type="button" :disabled="isSaving" @click="editProject(project)">{{ uiText("编辑") }}</button>
                   <button type="button" :disabled="Boolean(visibilityPendingKey)" @click="setProjectVisible(project, !project.is_visible)">{{ project.is_visible ? uiText("隐藏") : uiText("显示") }}</button>
                 </div>
               </div>
-            </section>
-            <p v-if="saveError && !editorKind" class="catalog-admin__error" role="alert">{{ uiText(saveError) }}</p>
-          </div>
+            </div>
+          </section>
 
           <section v-if="editorKind" class="catalog-admin__editor" aria-labelledby="editor-heading">
             <div class="catalog-admin__editor-head"><h3 id="editor-heading">{{ uiText(editorTitle) }}</h3><button type="button" :aria-label="uiText('关闭编辑')" :disabled="isSaving" @click="cancelEditor">×</button></div>

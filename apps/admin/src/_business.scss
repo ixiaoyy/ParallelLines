@@ -83,15 +83,6 @@
   }
   .catalog-admin {
     .catalog-admin__section { padding-top: 0; }
-    // 没有打开编辑器时复用右侧空间，编辑中仍按原页面的列宽显示表单。
-    .catalog-admin__lists:only-child {
-      grid-column: 1 / -1;
-      @media (min-width: 1160px) {
-        grid-template-columns: minmax(315px, 35%) minmax(0, 1fr);
-        align-items: start;
-        > [role=alert] { grid-column: 1 / -1; }
-      }
-    }
     .catalog-admin__submissions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(365px, 100%), 1fr)); gap: var(--admin-page-section-gap); }
     .catalog-admin__submission { padding: var(--panel-padding); grid-template-columns: minmax(0,1fr); }
     .catalog-admin__submission-head > span { background: #fff6df; color: #966113; padding: 4px 10px; border-radius: 6px; }
