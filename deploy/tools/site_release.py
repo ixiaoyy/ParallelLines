@@ -67,7 +67,7 @@ def restore(state, report):
     report["restored"] = prior["applicationRevision"]
 
 
-def update(tag, receipt, report):
+def update(tag, receipt, report, expected=None):
     """使用既有制品校验器；先封存可恢复版本，新版验收成功后才推进 current。"""
     if not re.fullmatch("site-[0-9a-f]{40}", tag) or not re.fullmatch("[a-f0-9]{64}", receipt):
         raise DeployError("invalid_release_inputs")
@@ -75,6 +75,9 @@ def update(tag, receipt, report):
         raise DeployError("unfinished_deployment_requires_rollback")
     prior = ops.read_json(ops.CURRENT)
     previous(prior)
+    # 手动指定前像时在工具箱自己的锁内复核，防止排队期间覆盖后来的发布。
+    if expected is not None and ops.revision(expected) != prior["applicationRevision"]:
+        raise DeployError("tools_current_revision_changed")
     live = ops.tools_metadata()
     if live and (live["image"] != prior["image_id"] or live["revision"] != prior["applicationRevision"]):
         raise DeployError("unexpected_tools_instance")
@@ -109,7 +112,7 @@ def update(tag, receipt, report):
     report["applicationRevision"] = sha
 
 
-def rollback(sha, report):
+def rollback(sha, report, target=None):
     """按在用版本或中断事务定位；跨越首次安装的旧版恢复不能省去网关保护。"""
     ops.revision(sha)
     state = ops.read_json(ops.PENDING)
@@ -122,6 +125,11 @@ def rollback(sha, report):
         state = ops.read_json(ops.owned_path(record["attempt"]) / "transaction.json")
     if not state or state["applicationRevision"] != sha:
         raise DeployError("rollback_transaction_not_found")
+    # 只接受当前事务封存的上一版，不能用工具站退版参数切进旧网关恢复流程。
+    if target is not None and (
+        not state.get("tools_only") or (state.get("before_current") or {}).get("applicationRevision") != ops.revision(target)
+    ):
+        raise DeployError("tools_rollback_target_changed")
     if state.get("tools_only"):
         # 对已提交版本先建立恢复意图，故障后可以再次按原版本恢复。
         if not ops.assert_attempt_owner(state):
@@ -137,10 +145,10 @@ def main(args):
     fd = os.open(ops.directory(ops.OPS), os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if len(args) == 2 and args[0] == "rollback":
-            rollback(args[1], report)
-        elif len(args) == 3 and args[0] == "deploy":
-            update(args[1], args[2], report)
+        if len(args) in (2, 3) and args[0] == "rollback":
+            rollback(args[1], report, *args[2:])
+        elif len(args) in (3, 4) and args[0] == "deploy":
+            update(args[1], args[2], report, *args[3:])
         else:
             raise DeployError("invalid_tools_operation")
         print(json.dumps({**report, "complete": True}))
