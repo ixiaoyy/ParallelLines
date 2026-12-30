@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useAdminDraftGuard } from "../useAdminDraftGuard";
 import SubmissionEvidence from "./SubmissionEvidence.vue";
+import GameCandidates from "./GameCandidates.vue";
+import { requireCurrentGame, type GameCandidate } from "./gameCandidates";
 import {
-  currentLocale, uiText, queryKeys, resolveApiAssetUrl,
+  apiSessionRevision, currentLocale, uiText, queryKeys, resolveApiAssetUrl,
   UiButton,
 } from "@management";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, onUnmounted, reactive, ref } from "vue";
+import { computed, nextTick, onUnmounted, reactive, ref } from "vue";
 
 import {
   createCatalogCategory, createCatalogProject, fetchAdminCatalog, updateCatalogCategory,
@@ -98,6 +100,8 @@ const saveError = ref("");
 const isSaving = ref(false);
 const visibilityPendingKey = ref("");
 const fileInput = ref<HTMLInputElement | null>(null);
+const projectName = ref<HTMLInputElement | null>(null);
+const selectedGame = ref<{ game: GameCandidate; session: number }>();
 
 const activeDraft = computed(() => editorKind.value === "category" ? categoryDraft : projectDraft);
 const originalDraft = ref("");
@@ -117,6 +121,7 @@ const editorTitle = computed(() => {
 
 // 清理上一次编辑的上传与错误状态，不改变目录中的已保存记录。
 function resetEditorState(): void {
+  selectedGame.value = undefined;
   selectedIconFile.value = null;
   existingIconUrl.value = null;
   iconError.value = "";
@@ -153,8 +158,8 @@ function editCategory(category: AdminCatalogCategory): void {
   originalDraft.value = JSON.stringify(activeDraft.value);
 }
 
-// 新项目仅使用 HTTPS 外链；站内游戏由现有受保护入口提供。
-function newProject(): void {
+// 普通新增仍只接受 HTTPS；站内草稿只由当前已验收且未收录的游戏生成。
+function newProject(game?: GameCandidate): void {
   if (!canDiscard()) return;
   resetEditorState();
   editingId.value = null;
@@ -166,6 +171,18 @@ function newProject(): void {
   });
   editorKind.value = "project";
   originalDraft.value = JSON.stringify(activeDraft.value);
+  if (game) {
+    selectedGame.value = { game, session: apiSessionRevision.value };
+    // 推荐分类不存在时留给管理员选择。默认隐藏，不能因发现游戏自动公开。
+    const category = categories.value.find(item => item.slug === game.category);
+    Object.assign(projectDraft, {
+      category_id: category?.id ?? "",
+      sort_order: category?.projects.reduce((next, item) => Math.max(next, item.sort_order + 1), 0) ?? 0,
+      slug: game.slug, name: game.name, description: game.description,
+      url: "/play/" + game.slug, kind: "internal", is_visible: false,
+    });
+    void nextTick(() => projectName.value?.focus());
+  }
 }
 
 // 编辑项目时保留其站内/外类型；站内地址在表单中只读。
@@ -235,6 +252,9 @@ async function saveEditor(): Promise<void> {
   saveError.value = "";
   isSaving.value = true;
   try {
+    if (selectedGame.value && projectPayload) {
+      await requireCurrentGame(selectedGame.value.game, selectedGame.value.session);
+    }
     if (selectedIconFile.value) {
       const upload = await uploadFile(selectedIconFile.value, "catalog_icon");
       activeDraft.value.icon_upload_id = upload.id;
@@ -388,7 +408,7 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
         <div><h2 id="catalog-heading">{{ uiText("目录管理") }}</h2><p>{{ uiText("分类与项目可编辑或隐藏；评分和历史记录会保留。") }}</p></div>
         <div class="catalog-admin__actions">
           <UiButton tone="subtle" :disabled="isSaving" @click="newCategory">{{ uiText("新增分类") }}</UiButton>
-          <UiButton :disabled="!categories.length || isSaving" @click="newProject">{{ uiText("新增项目") }}</UiButton>
+          <UiButton :disabled="!categories.length || isSaving" @click="newProject()">{{ uiText("新增项目") }}</UiButton>
         </div>
       </div>
       <p class="catalog-admin__rule">{{ uiText("最新：创建 7 天内。最热门：至少 10 人评分且平均分达到 4.5。") }}</p>
@@ -399,6 +419,8 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
       <template v-else>
         <div class="catalog-admin__workspace">
           <div class="catalog-admin__lists">
+            <GameCandidates :projects="projects" :disabled="isSaving || catalogQuery.isFetching.value"
+              @select="newProject" @refresh="catalogQuery.refetch()" />
             <section class="catalog-admin__list" aria-labelledby="categories-heading">
               <div class="catalog-admin__list-head"><h3 id="categories-heading">{{ uiText("分类") }}</h3><span>{{ categories.length }}</span></div>
               <p v-if="!categories.length" class="catalog-admin__empty">{{ uiText("暂无分类。") }}</p>
@@ -436,8 +458,8 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
           <section v-if="editorKind" class="catalog-admin__editor" aria-labelledby="editor-heading">
             <div class="catalog-admin__editor-head"><h3 id="editor-heading">{{ uiText(editorTitle) }}</h3><button type="button" :aria-label="uiText('关闭编辑')" :disabled="isSaving" @click="cancelEditor">×</button></div>
             <form @submit.prevent="saveEditor">
-              <label>{{ uiText("名称") }}<input v-if="editorKind === 'category'" v-model="categoryDraft.name" type="text" maxlength="120" required /><input v-else v-model="projectDraft.name" type="text" maxlength="120" required /></label>
-              <label>{{ uiText("固定标识") }}<input v-if="editorKind === 'category'" v-model="categoryDraft.slug" type="text" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required :readonly="Boolean(editingId)" /><input v-else v-model="projectDraft.slug" type="text" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required :readonly="Boolean(editingId)" /></label>
+              <label>{{ uiText("名称") }}<input v-if="editorKind === 'category'" v-model="categoryDraft.name" type="text" maxlength="120" required /><input v-else ref="projectName" v-model="projectDraft.name" type="text" maxlength="120" required /></label>
+              <label>{{ uiText("固定标识") }}<input v-if="editorKind === 'category'" v-model="categoryDraft.slug" type="text" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required :readonly="Boolean(editingId)" /><input v-else v-model="projectDraft.slug" type="text" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required :readonly="Boolean(editingId || selectedGame)" /></label>
               <template v-if="editorKind === 'project'">
                 <label>{{ uiText("所属分类") }}<select v-model="projectDraft.category_id" required><option value="" disabled>{{ uiText("选择分类") }}</option><option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option></select></label>
                 <label>{{ uiText("项目地址") }}<input v-model="projectDraft.url" :type="projectDraft.kind === 'external' ? 'url' : 'text'" :pattern="projectDraft.kind === 'external' ? 'https://.+' : undefined" required :readonly="projectDraft.kind === 'internal'" /></label>
@@ -445,7 +467,7 @@ async function reviewSubmission(submission: AdminCatalogSubmission, decision: "a
                 <label>{{ uiText("简介（可选）") }}<textarea v-model="projectDraft.description" maxlength="300" rows="3"></textarea></label>
               </template>
               <label>{{ uiText("排序") }}<input v-if="editorKind === 'category'" v-model.number="categoryDraft.sort_order" type="number" min="0" step="1" required /><input v-else v-model.number="projectDraft.sort_order" type="number" min="0" step="1" required /></label>
-              <div class="catalog-admin__icon-field">
+              <div v-if="!selectedGame" class="catalog-admin__icon-field">
                 <label for="catalog-icon-upload">{{ uiText("图标（可选）") }}</label>
                 <div class="catalog-admin__icon-controls"><img v-if="existingIconUrl" :src="resolveApiAssetUrl(existingIconUrl)" :alt="uiText('当前图标')" decoding="async" /><input id="catalog-icon-upload" ref="fileInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" @change="selectIcon" /><button v-if="existingIconUrl || selectedIconFile" type="button" @click="clearIcon">{{ uiText("清除图标") }}</button></div>
                 <p v-if="iconError" class="catalog-admin__error" role="alert">{{ uiText(iconError) }}</p>

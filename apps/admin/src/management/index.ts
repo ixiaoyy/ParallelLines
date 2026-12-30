@@ -13,6 +13,7 @@ export { apiGet, apiPost, apiPut, apiBlob, ApiError, onAdminAccessDenied, apiSes
 export { queryClient } from "@/shared/api/queryClient";
 export { queryKeys } from "@/shared/api/queryKeys";
 export { SITE_LINKS } from "@/shared/site/links";
+export { staticAssetUrl } from "@/shared/assets/staticAssets";
 export { topicDetailPath } from "@/shared/router/topicRoutes";
 export { isAdmin, canAccessModeration } from "@/features/auth/permissions";
 export { useCurrentUser } from "@/features/auth/queries";
