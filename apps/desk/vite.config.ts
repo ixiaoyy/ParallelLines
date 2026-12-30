@@ -132,7 +132,8 @@ export default defineConfig({
     // visualizer()
   ],
   build: {
-    outDir: 'dist-desk'
+    outDir: 'dist-desk',
+    reportCompressedSize: false
   },
   server: {
     host: '127.0.0.1',

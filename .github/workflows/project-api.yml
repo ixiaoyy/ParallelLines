@@ -109,10 +109,6 @@ jobs:
             inspect-switch) test "$PROJECT" = community && test "$EXPECTED" != none && test "$SHA" != "$EXPECTED" ;;
             *) exit 1 ;;
           esac
-      - uses: actions/setup-python@v5
-        if: inputs.operation == 'build' || inputs.operation == 'publish'
-        with:
-          python-version: '3.12'
       - name: Fetch the pinned API objects as one batch
         if: inputs.operation == 'build' || inputs.operation == 'publish'
         run: |

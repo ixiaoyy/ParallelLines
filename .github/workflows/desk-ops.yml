@@ -96,13 +96,17 @@ jobs:
           echo "operation=$OPERATION" >> "$GITHUB_OUTPUT"
           echo "sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
 
-      # 发布程序始终取本次受信 main，不从手填的旧版本执行运维脚本。
+      # 发布程序始终取本次受信 main，不从手填的旧版本执行运维脚本；稀疏检出避免写出无关大目录。
       - uses: actions/checkout@v4
         if: env.OPERATION == 'deploy-desk' || env.OPERATION == 'rollback-version'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /apps/desk/
+            /.github/scripts/
 
       - name: Read the active Desk revision without changing production
         id: live
@@ -201,7 +205,9 @@ jobs:
           tag="staged-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           image="parallellines-desk-web:$tag"
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$REVISION"
-          docker save "$image" | gzip -1 > "$RUNNER_TEMP/desk.tar.gz"
+          compressor=(gzip -1)
+          if command -v pigz >/dev/null; then compressor=(pigz -p 2 -1); fi
+          docker save "$image" | "${compressor[@]}" > "$RUNNER_TEMP/desk.tar.gz"
           digest=$(sha256sum "$RUNNER_TEMP/desk.tar.gz")
           # 标签和归档摘要可能被 GitHub 省略。只把公开构建身份和摘要写入独立清单。
           printf '%s %s %s\n' "$tag" "$REVISION" "${digest%% *}" > "$RUNNER_TEMP/desk.release"
@@ -243,6 +249,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/
+            /docker-compose.desk.yml
+            /docker-compose.desk-root.yml
+            /deploy/nginx/desk-main.conf
+            /deploy/nginx/desk-root-switch.conf
       - uses: actions/download-artifact@v4
         if: env.OPERATION == 'deploy-desk'
         with:

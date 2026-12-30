@@ -55,17 +55,21 @@ jobs:
           sparse-checkout: |
             /apps/project-entry/
             /deploy/project-entry/inputs.py
-      - uses: actions/setup-python@v5
-        if: inputs.operation == 'build' || inputs.operation == 'publish'
-        with:
-          python-version: '3.12'
+            /apps/api/pyproject.toml
+            /apps/api/uv.lock
       - name: Materialize the selected entry and pinned dependencies
+        id: context
         if: inputs.operation == 'build' || inputs.operation == 'publish'
         run: |
           set -euo pipefail
           git merge-base --is-ancestor "$SHA" "$GITHUB_SHA"
           git diff --quiet --no-renames "$SHA" "$GITHUB_SHA" -- apps/project-entry/ deploy/project-entry/inputs.py
           python3 -I -B deploy/project-entry/inputs.py --revision "$SHA" --output "$RUNNER_TEMP/context"
+          # 与主 API 依赖锁一致时只读复用 community-api 的依赖层缓存，避免重复安装 uv 依赖。
+          if cmp -s apps/api/pyproject.toml "$RUNNER_TEMP/context/pyproject.toml" &&
+             cmp -s apps/api/uv.lock "$RUNNER_TEMP/context/uv.lock"; then
+            echo 'shared=type=gha,scope=community-api' >> "$GITHUB_OUTPUT"
+          fi
       - uses: docker/setup-buildx-action@v3
         if: inputs.operation == 'build' || inputs.operation == 'publish'
       - uses: docker/build-push-action@v6
@@ -80,7 +84,9 @@ jobs:
             io.parallellines.project=entry
             io.parallellines.entry-contract=v1
           tags: parallellines-project-entry:${{ env.SHA }}
-          cache-from: type=gha,scope=project-entry
+          cache-from: |
+            type=gha,scope=project-entry
+            ${{ steps.context.outputs.shared }}
           cache-to: type=gha,scope=project-entry,mode=max
       - name: Require the entry image contract
         if: inputs.operation == 'build' || inputs.operation == 'publish'
@@ -98,7 +104,9 @@ jobs:
         if: inputs.operation == 'publish'
         run: |
           set -euo pipefail
-          docker save "parallellines-project-entry:$SHA" | gzip -1 > "$RUNNER_TEMP/entry.tar.gz"
+          compressor=(gzip -1)
+          if command -v pigz >/dev/null; then compressor=(pigz -p 2 -4); fi
+          docker save "parallellines-project-entry:$SHA" | "${compressor[@]}" > "$RUNNER_TEMP/entry.tar.gz"
           sha256sum "$RUNNER_TEMP/entry.tar.gz" | cut -d' ' -f1 > "$RUNNER_TEMP/entry.digest"
       - uses: actions/upload-artifact@v4
         if: inputs.operation == 'publish'
