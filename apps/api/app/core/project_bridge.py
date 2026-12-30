@@ -84,6 +84,7 @@ RESPONSE = {
     "content-security-policy",
 }
 _epoch = token_hex(16)
+_entry_epoch: bytes | None = None
 
 
 def owner(path: str, prefix: str) -> str | None:
@@ -167,6 +168,21 @@ def invalidate() -> None:
     invalidate_topic_write_response_caches(include_tags=True)
 
 
+def sync_entry_cache() -> None:
+    """独立入口写入后使平台进程本地缓存失效。旧安装没有代次文件时仍按原流程处理。"""
+    global _entry_epoch
+    try:
+        current = private(ROOT / "entry-cache/epoch", optional=True)
+    except (OSError, ValueError):
+        # 读不到代次时只禁用本地旧缓存，不能阻断账号、导出及其他公共接口。
+        current = b"unavailable"
+    if current is None and _entry_epoch is None:
+        return
+    if current != _entry_epoch or not re.fullmatch(rb"[a-f0-9]{32}", current or b""):
+        invalidate()
+        _entry_epoch = current
+
+
 class PrivateResponse(StreamingResponse):
     """客户端断开、流超时或正常结束时都归还连接；收费请求和写入不重试。"""
 
@@ -187,6 +203,7 @@ class PrivateResponse(StreamingResponse):
 
 async def project_response(request: Request, settings: Settings) -> Response | None:
     """仅显式接管后转发；没有登记时保持现有组合处理器，失败不能重复执行业务。"""
+    sync_entry_cache()
     name = owner(request.scope["path"], settings.api_v1_prefix)
     if name is None or request.method == "OPTIONS":
         return None

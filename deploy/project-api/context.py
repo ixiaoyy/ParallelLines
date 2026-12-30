@@ -96,6 +96,11 @@ def collect(project: str) -> dict[str, bytes]:
     result = {name: sources[name] for name in ("pyproject.toml", "uv.lock")}
     result.update({"Dockerfile": runtime["Dockerfile"],
                    "source/project-name": project.encode("ascii")})
+    if project == "community":
+        # 独立入口只能交给含私有空间路由的版本。旧镜像不补标签，可在交还后按原协议恢复。
+        if b"router.include_router(space.entry_router," not in sources["project_routes.py"]:
+            raise ValueError("private_space_route_missing")
+        result["Dockerfile"] += b"\nLABEL io.parallellines.entry-space=v1\n"
     queue = {"project_service.py", "project_routes.py"}
     while queue:
         path = queue.pop()

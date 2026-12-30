@@ -93,6 +93,8 @@ class Project:
     """目录与镜像均由固定项目名推导，工作流不能指定其他容器或任意运行文件。"""
 
     command = COMMAND
+    user = "10001:10001"
+    container_options = ("--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m")
 
     def __init__(self, name):
         self.name = name
@@ -163,16 +165,22 @@ class Project:
         identity = record["identity"]
         result = verify_loaded(sha, identity["image_config_digest"], identity, image=self.image)
         require(result["native_image_id"] == record["image"], "image_changed")
+        # 独立入口承接空间后不能退到只认识主站预核身份头的旧圈子。仅查本地镜像，不探测入口。
+        if self.name == "community" and os.path.lexists(BASE / "project-entry/routes/active.map"):
+            contract = run("docker", "image", "inspect", "--format",
+                           '{{index .Config.Labels "io.parallellines.entry-space"}}', record["image"])
+            require(contract.strip() == b"v1", "return_entry_before_space_rollback")
         return self.image + ":" + sha
+
+    def validate_image(self, config):
+        """只接受所选服务的固定标签、用户和命令，拒绝附加入口、卷及端口。"""
+        require(config["Labels"].get(LABEL) == self.name and config["Cmd"] == self.command
+                and config["User"] == self.user and not config.get("Entrypoint")
+                and not config.get("ExposedPorts") and not config.get("Volumes")
+                and not config.get("Healthcheck"), "invalid_image")
 
     def install(self, args):
         """只读取一次受限镜像流，确认单一标签和固定入口后才允许加载。"""
-        def validate(config):
-            require(config["Labels"].get(LABEL) == self.name and config["Cmd"] == self.command
-                    and config["User"] == "10001:10001" and not config.get("Entrypoint")
-                    and not config.get("ExposedPorts") and not config.get("Volumes")
-                    and not config.get("Healthcheck"), "invalid_image")
-
         sha = args.revision
         with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             path = Path(tmp) / "image.tar.gz"
@@ -183,7 +191,7 @@ class Project:
                     out.write(chunk)
                     digest.update(chunk)
             require(args.digest == digest.hexdigest(), "archive_changed")
-            proof = archive_identity(path, sha, image=self.image, check_config=validate)
+            proof = archive_identity(path, sha, image=self.image, check_config=self.validate_image)
             if not run("docker", "image", "ls", "--no-trunc", "-q", self.image + ":" + sha).strip():
                 run("docker", "load", "-i", str(path), timeout=180)
             loaded = verify_loaded(sha, proof["image_config_digest"], proof, image=self.image)
@@ -197,20 +205,30 @@ class Project:
         require(len(ids) == 1, "multiple_instances")
         row, = json.loads(run("docker", "inspect", "--type", "container", ids[0].decode()))
         conf = row["Config"]
+        registered = next((r for r in records if r and r["image"] == row["Image"]
+                           and r["revision"] == conf["Labels"].get(REVISION_LABEL)), None)
         require(conf["Labels"].get(LABEL) == self.name and conf["Cmd"] == self.command
-                and conf["User"] == "10001:10001" and row["Name"] == "/" + self.image
+                and conf["User"] == self.user and row["Name"] == "/" + self.image
                 and row["HostConfig"]["ReadonlyRootfs"] and not row["HostConfig"].get("PortBindings")
                 and not row["HostConfig"]["Privileged"] and set(row["NetworkSettings"]["Networks"]) == {"parallellines_default"}
-                and any(r and r["image"] == row["Image"] and r["revision"] == conf["Labels"].get(REVISION_LABEL)
-                        for r in records), "unknown_instance")
+                and registered,
+                "unknown_instance")
         mounts = {m["Destination"]: Path(m["Source"]) for m in row["Mounts"] if m["Type"] == "bind"
                   and m["RW"] == (m["Destination"] not in self.read_only)}
         require(mounts == self.mounts and all(m["Destination"] in mounts or
                 (m["Type"] == "tmpfs" and m["Destination"] == "/tmp") for m in row["Mounts"]), "mount_changed")
         return row
 
+    def ready_result(self, selected):
+        """业务 API 除版本外还须验证专户的单连接上限。"""
+        return {"name": self.name, "revision": selected["revision"], "limit": 1}
+
+    def socket_identity(self, info):
+        """私有套接字归当前服务的固定 UID 所有，禁止清理其他用户的文件。"""
+        return stat.S_ISSOCK(info.st_mode) and info.st_uid == int(self.user.partition(":")[0])
+
     def ready(self, selected):
-        """只走本服务的 Unix 套接字检查版本和单连接就绪；不依赖主站在线。"""
+        """只走本服务的 Unix 套接字核对就绪合同，不依赖主站在线。"""
         row = self.owned([selected])
         require(row and row["State"]["Running"], "not_running")
         sock = self.sock / "api.sock"
@@ -218,12 +236,11 @@ class Project:
         for i in range(24):
             try:
                 info = sock.lstat()
-                require(stat.S_ISSOCK(info.st_mode) and info.st_uid == 10001, "invalid_socket")
+                require(self.socket_identity(info), "invalid_socket")
                 data = run("curl", "-q", "--fail", "--silent", "--noproxy", "*", "--unix-socket", str(sock),
                            "--connect-timeout", "1", "--max-time", "7", "--max-filesize", "2048",
                            "http://localhost/readyz", timeout=9)
-                require(json.loads(data) == {"name": self.name, "revision": selected["revision"], "limit": 1},
-                        "unexpected_version")
+                require(json.loads(data) == self.ready_result(selected), "unexpected_version")
                 require(self.owned([selected])["Id"] == row["Id"], "instance_changed")
                 return
             except (FileNotFoundError, subprocess.SubprocessError):
@@ -254,8 +271,7 @@ class Project:
         sock = self.sock / "api.sock" if self.sock else None
         if sock and os.path.lexists(sock):
             info = sock.lstat()
-            require(any(owned) and stat.S_ISSOCK(info.st_mode) and info.st_uid == 10001
-                    and info.st_nlink == 1, "unowned_socket")
+            require(any(owned) and self.socket_identity(info) and info.st_nlink == 1, "unowned_socket")
             with socket.socket(socket.AF_UNIX) as probe:
                 probe.settimeout(2)
                 require(probe.connect_ex(str(sock)) == errno.ECONNREFUSED, "live_socket")
@@ -268,7 +284,7 @@ class Project:
             options.extend(["--mount", f"type=bind,source={src},target={path}{flags}"])
         run("docker", "run", "-d", "--name", self.image, "--pull", "never", "--restart", "unless-stopped",
             "--read-only", "--network", "parallellines_default", "--cap-drop", "ALL",
-            "--security-opt", "no-new-privileges:true", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m",
+            "--security-opt", "no-new-privileges:true", *self.container_options,
             "--env-file", str(self.env), *self.runtime_args(record), *options, tag, timeout=90)
         self.ready(record)
 
@@ -329,14 +345,20 @@ class Project:
             raise
 
 
-def operator(*, jobs=False):
+def operator(*, jobs=False, entry=False):
     """受信操作器随调用送达，不要求主站工作树、镜像或代理在线。"""
+    require(not (jobs and entry), "ambiguous_operator")
+    controller = "project_release"
     folder = Path(__file__).resolve().parents[2] / ".github/scripts"
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("project_release.py", Path(__file__).read_bytes())
         if jobs:
             archive.writestr("job_release.py", (folder.parents[1] / "deploy/project-jobs/release_jobs.py").read_bytes())
+            controller = "job_release"
+        if entry:
+            archive.writestr("entry_release.py", (folder.parents[1] / "deploy/project-entry/release_entry.py").read_bytes())
+            controller = "entry_release"
         for file in ("deploy_artifacts.py", "frontend_images.py"):
             archive.writestr(file, (folder / file).read_bytes())
     payload = base64.b64encode(output.getvalue()).decode("ascii")
@@ -347,7 +369,7 @@ with tempfile.TemporaryDirectory() as tmp:
     file=pathlib.Path(tmp)/"op.zip"
     file.write_bytes(base64.b64decode({payload!r},validate=True))
     sys.path.insert(0,str(file))
-    import {"job_release" if jobs else "project_release"} as entry
+    import {controller} as entry
     entry.main()
 """
     return shlex.join(["sudo", "-n", "python3", "-I", "-B", "-c", code])
@@ -386,5 +408,5 @@ def main():
 
 
 if __name__ == "__main__":
-    require(sys.argv[1:] in (["operator"], ["job-operator"]), "operator_only")
-    print(operator(jobs=sys.argv[1] == "job-operator"))
+    require(sys.argv[1:] in (["operator"], ["job-operator"], ["entry-operator"]), "operator_only")
+    print(operator(jobs=sys.argv[1] == "job-operator", entry=sys.argv[1] == "entry-operator"))

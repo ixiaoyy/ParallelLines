@@ -499,6 +499,9 @@ def candidate_image(target):
         raise ValueError("project_job_capacity_required")
     if (ROOT / ".deployment/project-routes").exists() and generation not in ("v1-pool12", "v1-pool9"):
         raise ValueError("project_routing_version_required")
+    if os.path.lexists(ROOT / ".deployment/project-entry/routes/active.map"):
+        if config["Labels"].get("io.parallellines.entry-cache") != "v1":
+            raise ValueError("entry_cache_protocol_required")
     # 单角色恢复也走本入口。仅核对已接管协议，不能靠启动不认识标记的旧镜像隐式交还流量。
     routes = ROOT / ".deployment/project-routes"
     for marker, label, version in (

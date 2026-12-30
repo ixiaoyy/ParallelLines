@@ -11,6 +11,7 @@ LABEL io.parallellines.desk-routing=marker-v1
 LABEL io.parallellines.desk-ai=plan-v1
 LABEL io.parallellines.desk-reader=read-v1
 LABEL io.parallellines.project-routing=v1-pool9
+LABEL io.parallellines.entry-cache=v1
 LABEL io.parallellines.job-ownership=v1
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

@@ -1,0 +1,5 @@
+# 只在完成独立入口登记后装载。平台全站导出和目录管理仍由原 API 处理。
+~^/api/v1/admin/exports/site/*$ api:8000;
+~^/api/v1/admin/catalog(?:/|$) api:8000;
+~^/api/v1/users/messages/*$ pl_project_entry;
+~^/api/v1/(?:afei|wish-trees|parallel-life|dongjing|admin|boards|topics|posts|tags|space|drafts|notifications|moderation|search|invites|ai)(?:/|$) pl_project_entry;

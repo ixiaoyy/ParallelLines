@@ -435,6 +435,13 @@ select_parallellines_compose_files() {
             *) return 1 ;;
         esac
     fi
+    # 预置的空规则目录不会改变任何流量。独立入口换版只更新套接字，不重建网关。
+    if test -e .deployment/project-entry-mounted || test -L .deployment/project-entry-mounted; then
+        test ! -L .deployment/project-entry-mounted && test -s .deployment/project-entry-mounted || return 1
+        test ! -L .deployment/project-entry && test -d .deployment/project-entry || return 1
+        test -s deploy/project-entry/nginx.yml && test ! -L deploy/project-entry/nginx.yml || return 1
+        COMPOSE_FILES="$COMPOSE_FILES -f deploy/project-entry/nginx.yml"
+    fi
     # 只有预置后才安装稳定的私有转发入口；业务换版不需要重建主站。
     if test -e .deployment/project-routes || test -L .deployment/project-routes; then
         test ! -L .deployment/project-routes && test -d .deployment/project-routes || return 1

@@ -1,0 +1,14 @@
+# 网关只读取转发规则和入口 socket，不能触及项目密钥、JWT、数据库或业务目录。
+services:
+  nginx:
+    volumes:
+      - type: bind
+        source: /opt/parallellines/.deployment/project-entry/run
+        target: /run/project-entry
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/parallellines/.deployment/project-entry/routes
+        target: /etc/nginx/project-entry
+        read_only: true
+        bind: {create_host_path: false}

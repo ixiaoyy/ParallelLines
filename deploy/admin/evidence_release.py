@@ -15,6 +15,10 @@ RULE = b'    "~^GET:/api/v1/admin/catalog/submissions/[1-9][0-9]{0,18}/evidence$
 ANCHOR = b"    ~^GET:/api/v1/admin/catalog(?:/submissions(?:/[A-Za-z0-9_-]+/cover)?)?$ 1;\n"
 MONITOR = b"    ~^GET:/api/v1/admin/performance$ 1;\n"
 MONITOR_ANCHOR = b"    ~^GET:/api/v1/admin/(?:system|analytics/overview|badges|users)$ 1;\n"
+ORIGINAL_API = b"    set $admin_api api:8000;\n"
+ENTRY_API = b"    set $admin_api $pl_api_target;\n"
+GAMES = b"    ~^GET:/api/v1/admin/game-candidates$ 1;\n"
+GAMES_ANCHOR = b"    ~^PUT:/api/v1/admin/catalog/(?:categories|projects)/[A-Za-z0-9_-]+$ 1;\n"
 INPUTS = {
     CONFIG, ".github/workflows/deploy.yml", "deploy/admin/evidence_release.py",
     "deploy/admin/evidence_release.sh", "deploy/catalog-api/ACCESS.md",
@@ -45,12 +49,17 @@ def pair(target):
     changed = set(paths.rstrip("\0").split("\0"))
     require(changed <= INPUTS, "mixed_release")
     before, after = (run("git", "show", rev + ":" + CONFIG) for rev in (previous, target))
+    # 只替换后台上游变量，不增删任何可访问的接口。独立入口规则必须仍未激活。
+    if changed == {CONFIG}:
+        for base, new in ((before, after), (after, before)):
+            if base.count(ORIGINAL_API) == 1 and ENTRY_API not in base and new == base.replace(ORIGINAL_API, ENTRY_API):
+                return ENTRY_API, before, after
     # 哪一行变更决定验收路径；不接受两个端点一起切换或改动周边规则。
-    for rule, anchor in ((RULE, ANCHOR), (MONITOR, MONITOR_ANCHOR)):
+    for rule, anchor in ((RULE, ANCHOR), (MONITOR, MONITOR_ANCHOR), (GAMES, GAMES_ANCHOR)):
         base, expanded = (before, after) if rule not in before else (after, before)
         if (base.count(anchor) == 1 and rule not in base
                 and expanded == base.replace(anchor, anchor + rule)):
-            if rule == MONITOR:
+            if rule in (MONITOR, GAMES):
                 allowed = {CONFIG, "deploy/admin/evidence_release.py", "deploy/admin/evidence_release.sh"}
                 require(changed <= allowed, "mixed_release")
             return rule, before, after
@@ -130,7 +139,15 @@ def probe(path, *, head=False):
 
 def verify(rule, enabled):
     """等候旧进程退出；只允许目标 GET 触达认证，相邻路径、HEAD 仍在边缘拒绝。"""
-    if rule == MONITOR:
+    if rule == ENTRY_API:
+        # 切换前后都只能到达既有登录保护，不带身份访问，不产生业务记录。
+        path = "/api/v1/admin/system"
+        invalid = path + "/other"
+        enabled = True
+    elif rule == GAMES:
+        path = "/api/v1/admin/game-candidates"
+        invalid = path + "/other"
+    elif rule == MONITOR:
         path = "/api/v1/admin/performance"
         invalid = path + "/other"
     else:
@@ -179,6 +196,10 @@ def switch(target, *, undo):
     """在工作树快进前完成交接；异常恢复已核验前像，未确定状态不得继续。"""
     require(Path.cwd() == ROOT and os.geteuid() == 0, "wrong_host")
     rule, old, new = pair(target)
+    if rule == ENTRY_API:
+        folder = ROOT / ".deployment/project-entry"
+        require(not os.path.lexists(folder / "routes/active.map")
+                and not os.path.lexists(folder / "route-pending.json"), "return_entry_first")
     require(run("git", "show", "HEAD:" + CONFIG) == old == Path(CONFIG).read_bytes(),
             "source_recipe_changed")
     cid = gateway()
@@ -201,7 +222,7 @@ def switch(target, *, undo):
         activate(cid, old, rule)
         print("admin_evidence_previous_restored", flush=True)
         raise
-    route = "performance" if rule == MONITOR else "evidence"
+    route = {ENTRY_API: "entry", MONITOR: "performance", GAMES: "games", RULE: "evidence"}[rule]
     print("admin_route_verified route=" + route + " enabled=" + str(rule in new), flush=True)
 
 

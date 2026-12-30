@@ -8,10 +8,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.api.v1.dependencies import get_current_user, get_optional_current_user
 from app.core.exceptions import AuthenticationError
 from app.db.session import get_session
 from app.models.user import User
 from app.schemas.space import SpaceJournalCommentCreateRequest
+from app.services.spam import SpamPreventionService
 from community_api.space.endpoints import build_router
 
 
@@ -77,3 +79,14 @@ async def current_actor(user: Annotated[User | None, Depends(optional_actor)]) -
 
 
 router = build_router(get_session, current_actor, optional_actor, _require_reply_check)
+
+
+async def check_project_reply(
+    session: AsyncSession, request: Request, user: User, payload: SpaceJournalCommentCreateRequest,
+) -> None:
+    """独立入口的评论只在圈子本事务前执行一次原风控，不接受客户端自报的已检查头。"""
+    await SpamPreventionService(session).enforce_reply(request, current_user=user, raw_md=payload.content)
+
+
+# 老主站仍用原空间专属身份协议。新入口只传项目重签的令牌，按圈子既有依赖复核会话。
+entry_router = build_router(get_session, get_current_user, get_optional_current_user, check_project_reply)

@@ -19,6 +19,7 @@ COMMUNITY_API = "parallellines-community-api"
 DESK_API = "parallellines-desk-api"
 DESK_REMINDERS = "parallellines-desk-reminders"
 BACKEND = "parallellines-backend"
+PROJECT_ENTRY = "parallellines-project-entry"
 PROJECT_JOBS = {f"parallellines-jobs-{name}" for name in ("afei", "admin", "desk")}
 PROJECT_APIS = {f"parallellines-project-{name}" for name in (
     "community", "admin", "afei", "wish-star", "dongjing", "parallel-life",
@@ -38,7 +39,7 @@ LAYER_TYPES = {"application/vnd.oci.image.layer.v1.tar",
 
 def image_tags(sha: str, image: str) -> list[str]:
     """主站沿用双标签；后台、独立 API 和执行器只接受各自的完整提交标签。"""
-    if (image not in (WEB, ADMIN, CATALOG_API, COMMUNITY_API, DESK_API, DESK_REMINDERS, BACKEND)
+    if (image not in (WEB, ADMIN, CATALOG_API, COMMUNITY_API, DESK_API, DESK_REMINDERS, BACKEND, PROJECT_ENTRY)
             and image not in PROJECT_APIS | PROJECT_JOBS):
         raise ValueError("invalid_image_family")
     tags = [f"{image}:{revision(sha)}"]

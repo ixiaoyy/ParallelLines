@@ -38,6 +38,7 @@ router.include_router(invites.router)
 router.include_router(ai.router)
 router.include_router(messages.router)
 router.include_router(space.router)
+router.include_router(space.entry_router, prefix="/_entry", include_in_schema=False)
 
 
 def invalidate_content() -> None:
