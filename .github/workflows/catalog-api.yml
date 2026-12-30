@@ -5,37 +5,9 @@ on:
     paths: &inputs
       - 'apps/api/catalog_api/**'
       - 'apps/api/Dockerfile.catalog'
-      - 'apps/api/.dockerignore'
-      - 'apps/api/pyproject.toml'
-      - 'apps/api/uv.lock'
-      - 'apps/api/app/__init__.py'
-      - 'apps/api/app/core/config.py'
-      - 'apps/api/app/core/exceptions.py'
-      - 'apps/api/app/core/growth.py'
-      - 'apps/api/app/core/permissions.py'
-      - 'apps/api/app/core/personas.py'
-      - 'apps/api/app/core/response_cache.py'
-      - 'apps/api/app/core/trust.py'
-      - 'apps/api/app/db/base.py'
-      - 'apps/api/app/db/schema_comments.py'
-      - 'apps/api/app/db/capacity.py'
-      - 'apps/api/app/models/**'
-      - 'apps/api/app/repositories/__init__.py'
-      - 'apps/api/app/repositories/catalog_ai_public.py'
-      - 'apps/api/app/repositories/catalog_ai_ratings.py'
-      - 'apps/api/app/schemas/catalog.py'
-      - 'apps/api/app/schemas/catalog_ai_ratings.py'
-      - 'apps/api/app/schemas/common.py'
-      - 'apps/api/app/services/catalog_ai_rating_defaults.py'
-      - 'apps/api/app/services/catalog_ai_ratings.py'
-      - 'apps/api/app/services/catalog_destination.py'
-      - 'apps/api/app/services/upload_formats.py'
-      - 'apps/api/app/services/upload_storage.py'
-      - 'apps/api/app/services/upload_objects.py'
-      - 'deploy/catalog-api/**'
-      - '.github/scripts/frontend_images.py'
-      - '.github/scripts/deploy_artifacts.py'
-      - '.github/workflows/catalog-api.yml'
+      - 'deploy/catalog-api/source-lock.json'
+      - 'deploy/catalog-api/release.py'
+      - 'deploy/catalog-api/catalog_host.py'
   pull_request:
     paths: *inputs
   workflow_dispatch:
@@ -57,13 +29,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Resolve the catalog source lock
+        run: python3 -I -B deploy/catalog-api/locked.py "$GITHUB_SHA" "$RUNNER_TEMP/catalog-input"
       - uses: docker/setup-buildx-action@v3
       - name: Package the approved runtime only
         uses: docker/build-push-action@v6
         with:
-          context: ./apps/api
-          file: ./apps/api/Dockerfile.catalog
+          context: ${{ runner.temp }}/catalog-input/apps/api
+          file: ${{ runner.temp }}/catalog-input/apps/api/Dockerfile.catalog
           platforms: linux/amd64
           provenance: false
           load: true
@@ -77,7 +52,7 @@ jobs:
           dir="$RUNNER_TEMP/catalog-bundle"
           mkdir "$dir"
           docker save "parallellines-catalog-api:$GITHUB_SHA" | gzip -1 > "$dir/catalog-api.tar.gz"
-          python3 -I -B deploy/catalog-api/release.py seal --revision "$GITHUB_SHA" \
+          python3 -I -B "$RUNNER_TEMP/catalog-input/deploy/catalog-api/release.py" seal --revision "$GITHUB_SHA" \
             --archive "$dir/catalog-api.tar.gz" --output "$dir/catalog-api.json" \
             --operator "$dir/catalog-api.pyz"
           receipt=$(sha256sum "$dir/catalog-api.json" | cut -d' ' -f1)

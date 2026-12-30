@@ -1,33 +1,6 @@
 name: Community API
 on:
-  push:
-    branches: [main]
-    paths: &inputs
-      - 'apps/api/community_api/**'
-      - 'apps/api/Dockerfile.community'
-      - 'apps/api/.dockerignore'
-      - 'apps/api/pyproject.toml'
-      - 'apps/api/uv.lock'
-      - 'apps/api/app/__init__.py'
-      - 'apps/api/app/core/exceptions.py'
-      - 'apps/api/app/core/growth.py'
-      - 'apps/api/app/core/permissions.py'
-      - 'apps/api/app/core/personas.py'
-      - 'apps/api/app/core/trust.py'
-      - 'apps/api/app/db/base.py'
-      - 'apps/api/app/db/capacity.py'
-      - 'apps/api/app/db/schema_comments.py'
-      - 'apps/api/app/models/**'
-      - 'apps/api/app/schemas/common.py'
-      - 'apps/api/app/schemas/space.py'
-      - 'apps/api/app/services/content_safety.py'
-      - 'apps/api/app/services/space.py'
-      - 'deploy/community-api/**'
-      - '.github/scripts/frontend_images.py'
-      - '.github/scripts/deploy_artifacts.py'
-      - '.github/workflows/community-api.yml'
-  pull_request:
-    paths: *inputs
+  # 圈子已由 Independent project API 接管；旧空间候选仅供显式开发和历史维护。
   workflow_dispatch:
     inputs:
       operation:
@@ -96,7 +69,7 @@ jobs:
           docker save "parallellines-community-api:$GITHUB_SHA" | gzip -1 > "$dir/community-api.tar.gz"
           python3 -I -B deploy/community-api/candidate.py "$dir"
       - uses: actions/upload-artifact@v4
-        if: inputs.operation != 'development-tests' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: inputs.operation != 'development-tests' && github.ref == 'refs/heads/main'
         with:
           name: community-api-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/community-bundle/

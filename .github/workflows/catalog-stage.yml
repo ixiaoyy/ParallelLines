@@ -113,7 +113,8 @@ jobs:
             [[ "$OPERATION" == live-* ]]
             timeout 50 git -c credential.https://github.com.helper='!gh auth git-credential' fetch --no-tags origin "$head"
             git merge-base --is-ancestor "$GITHUB_SHA" "$head"
-            git diff --quiet --no-renames "$GITHUB_SHA" "$head" -- deploy/catalog-api .github/workflows/catalog-stage.yml
+            git diff --quiet --no-renames "$GITHUB_SHA" "$head" -- deploy/catalog-api/stage.py \
+              deploy/nginx/run-deploy-with-tls-lock.py .github/workflows/catalog-stage.yml
             if [[ "$OPERATION" == live-publish ]]; then
               python3 -I -B deploy/catalog-api/stage.py newer "$head"
             fi

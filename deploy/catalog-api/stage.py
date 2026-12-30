@@ -319,24 +319,20 @@ except Exception as error:
 
 def current_inputs(sha, expected):
     """Runner 用当前主干核对候选祖先、目录构建输入和交付程序；不要求无关提交重建。"""
-    here = Path(__file__).resolve().parent
-    sys.path[:0] = [str(here), str(here.parents[1] / ".github/scripts")]
-    from handoff_host import catalog_inputs, run
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import locked
 
     head = os.environ["GITHUB_SHA"]
-    require(re.fullmatch(FIELDS["REVISION"], head) and run("git", "rev-parse", "HEAD") == head,
+    require(re.fullmatch(FIELDS["REVISION"], head) and locked.git("rev-parse", "HEAD").decode().strip() == head,
             "checkout_mismatch")
-    run("git", "merge-base", "--is-ancestor", sha, head)
-    # 日常发布不能单方面改写主站仍在使用的路由、身份头与请求模型。
-    run("git", "diff", "--quiet", "--no-renames", expected, sha, "--",
-        "apps/api/catalog_api/bridge.py", "apps/api/catalog_api/routes.py",
-        "apps/api/catalog_api/endpoints.py", "apps/api/catalog_api/dependencies.py",
-        "apps/api/catalog_api/visitor.py", "apps/api/app/schemas/catalog.py",
-        "apps/api/app/schemas/catalog_ai_ratings.py", "apps/api/app/schemas/common.py")
-    catalog_inputs(head, sha)
-    run("git", "diff", "--quiet", "--no-renames", sha, head, "--", "deploy/catalog-api/",
-        ".github/scripts/frontend_images.py", ".github/scripts/deploy_artifacts.py",
-        ".github/workflows/catalog-api.yml", ".github/workflows/catalog-stage.yml")
+    locked.current(head, sha)
+    # 旧版按实际构建提交，新版按源锁核对共享请求模型。私有路由合同仍比较项目提交。
+    locked.git("diff", "--quiet", "--no-renames", expected, sha, "--",
+               "apps/api/catalog_api/bridge.py", "apps/api/catalog_api/routes.py",
+               "apps/api/catalog_api/endpoints.py", "apps/api/catalog_api/dependencies.py",
+               "apps/api/catalog_api/visitor.py")
+    locked.git("diff", "--quiet", "--no-renames", locked.base(expected, legacy=True),
+               locked.base(sha), "--", *locked.SCHEMAS)
 
 
 def main(mode, latest=None):
@@ -348,11 +344,10 @@ def main(mode, latest=None):
     if mode == "newer":
         # 排队后只比较同一份 Dockerfile 实际输入，不能只比目录私有文件而漏掉共享合同。
         require(action == "live-publish" and re.fullmatch(FIELDS["REVISION"], latest), "latest")
-        here = Path(__file__).resolve().parent
-        sys.path[:0] = [str(here), str(here.parents[1] / ".github/scripts")]
-        from handoff_host import catalog_inputs
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from locked import current
 
-        catalog_inputs(latest, approval["REVISION"])
+        current(latest, approval["REVISION"])
         return
     if mode == "validate":
         if action == "live-publish":
@@ -373,8 +368,12 @@ def main(mode, latest=None):
         # 从本次审批的源码和下载的原始归档独立封装，不执行制品内未经对照的操作器。
         with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
             output = Path(temp)
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from locked import materialize
+
+            operator = materialize(approval["REVISION"], output / "source")
             subprocess.run(
-                [sys.executable, "-I", "-B", "deploy/catalog-api/release.py", "seal",
+                [sys.executable, "-I", "-B", str(operator), "seal",
                  "--revision", approval["REVISION"], "--archive", str(folder / ARCHIVE),
                  "--operator", str(output / OPERATOR), "--output", str(output / RECEIPT)],
                 check=True, timeout=150, stdout=subprocess.DEVNULL,

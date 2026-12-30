@@ -69,23 +69,13 @@ def load_bridge(platform, source, digest):
 
 
 def catalog_inputs(platform, catalog):
-    """对照实际 COPY 依赖及完整目录包，不接受静态上传、临时授权或回退实现漂移。"""
-    recipe_path = "apps/api/Dockerfile.catalog"
-    paths = {"apps/api/.dockerignore", recipe_path, "apps/api/catalog_api/"}
-    dockerfile = run("git", "show", catalog + ":" + recipe_path)
-    for line in dockerfile.replace(chr(92) + "\n", " ").splitlines():
-        fields = line.split()
-        if not fields or fields[0].startswith("#"):
-            continue
-        require(fields[0].upper() != "ADD", "unexpected_catalog_add")
-        if fields[0].upper() != "COPY" or fields[1] == "--from=dependencies":
-            continue
-        for source in fields[1:-1]:
-            require(re.fullmatch("[A-Za-z0-9_./-]+", source) and not source.startswith(("/", "-"))
-                    and ".." not in source.split("/"), "unknown_copy_input")
-            paths.add("apps/api/" + source)
-    # 新私有卷版本必须重新预置，不再接受旧 R2 候选与主站依赖不一致的例外。
-    run("git", "diff", "--quiet", "--no-renames", catalog, platform, "--", *sorted(paths))
+    """仅首次交接核对主站与候选的全部实际依赖；日常换版按目录自身源锁选取。"""
+    from locked import LOCK, RECIPE, base, shared
+
+    run("git", "diff", "--quiet", "--no-renames", catalog, platform, "--",
+        RECIPE, LOCK, "apps/api/catalog_api/")
+    run("git", "diff", "--quiet", "--no-renames", base(catalog, legacy=True), platform,
+        "--", *sorted(shared(catalog)))
 
 
 def private_source(previous, *, legacy=False):
