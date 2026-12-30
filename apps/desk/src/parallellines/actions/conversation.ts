@@ -14,7 +14,8 @@ import { cloudSyncState } from '../cloudSync'
 import { aiOwner, deskAccess } from '../deskAccess'
 import type { FileRecipe } from '../my-tools/sheetRecipe'
 import { addMyTool, currentToolOwner } from '../my-tools/workflowStorage'
-import { loadPublicSearchCatalog, publicSearchCatalog } from '../publicShortcutCatalog'
+import { catalogFailure, loadPublicSearchCatalog, publicSearchCatalog, waitForCatalog } from '../publicShortcutCatalog'
+import { catalogTask, materialCatalogs, type CatalogNeeds } from '../catalogRecommendations'
 import { bookmarkChoices } from '../components/smart-collection/collectionSources'
 import { conversationDecision, planningPrompt, type Available, type Execution, type WorkProduct } from './actionPlan'
 import { usePlanningRequest } from './usePlanningRequest'
@@ -67,6 +68,7 @@ export function useConversation(owner: string, close: () => void) {
   let controller: AbortController | undefined
   let live = true
   let needFiles = ''
+  let retryCatalog: ((signal:AbortSignal)=>Promise<void>) | undefined
   let permission: (() => void | Promise<void>) | undefined
   const owned = () => live && currentToolOwner() === owner && aiOwner() === session
   function add(turn: Turn) {
@@ -81,6 +83,7 @@ export function useConversation(owner: string, close: () => void) {
     handoff.stop()
     controller?.abort()
     ai.stop()
+    retryCatalog=undefined
     permission = undefined
     todos.cancel()
   }
@@ -240,24 +243,54 @@ export function useConversation(owner: string, close: () => void) {
     trail.push('助手：' + text)
   }
 
+  /** 目录缺失不构造残缺请求。只接受用户下一句明确重试，成功后仍须单独确认模型调用。 */
+  async function ready(need:CatalogNeeds,signal:AbortSignal,retry:(signal:AbortSignal)=>Promise<void>) {
+    const loaded=await waitForCatalog(need,signal)
+    if (signal.aborted || !owned()) return false
+    if (loaded) return true
+    retryCatalog=active=>{
+      loadPublicSearchCatalog(true,need)
+      return retry(active)
+    }
+    say(catalogFailure)
+    return false
+  }
+
+  /** 目录已经提供原始条目。只预览本次目标，不把历史对话、目录内容或书签送去规划。 */
+  async function prepareCatalog(text:string,need:CatalogNeeds,signal:AbortSignal) {
+    if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
+    if (!navigator.locks) return say('未能准备本次请求，尚未发送。')
+    if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
+    if (!await ready(need,signal,active=>prepareCatalog(text,need,active))) return
+    add({scope:{messages:['用户：'+text],formats:[],last:null},
+      text:'可以使用一次你的模型额度吗？只发送下方要求，不发送目录内容或书签。'})
+    permission=async()=>{
+      const active=controller?.signal
+      if (active && !active.aborted && owned()) await converse(text,active,undefined,need)
+    }
+  }
+
   /** 用户说的话才是新材料。文件内容、列名、书签、待办清单和实际查询结果绝不作为历史发给模型。 */
-  async function converse(text: string, signal: AbortSignal, selected?: Execution) {
+  async function converse(text: string, signal: AbortSignal, selected?: Execution, catalog?:CatalogNeeds) {
     if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
     if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
-    loadPublicSearchCatalog()
+    if (!catalog) loadPublicSearchCatalog()
     // 指向旧版的修改必须实际使用那版条目。只把新要求交给模型，不能改读原件或把指令当作新材料。
     const scope: Available = {
-      games: projects.status === 'ready', tools: tools.status === 'ready', bookmarks: true,
-      material: selected ? [] : text.split(/\r?\n/), previous: (selected ?? previous)?.product.sections,
+      games: catalog?.games ?? projects.status === 'ready', tools: catalog?.tools ?? tools.status === 'ready',
+      bookmarks: !catalog || /书签|收藏/.test(text),
+      material: selected || catalog ? [] : text.split(/\r?\n/), previous: catalog ? undefined : (selected ?? previous)?.product.sections,
+      catalogGoal: catalog ? text : undefined,
       delivery: selected ? {request:text,instructions:text,previousOnly:true} : undefined,
     }
-    const prior = !selected && previous ? previousSteps(previous) : undefined
+    const prior = !selected && !catalog && previous ? previousSteps(previous) : undefined
     const valid = () => owned() && !signal.aborted
     const input = { games: projects.entries, tools: tools.entries, bookmarks: () => bookmarkChoices(store) }
-    const goal = selected ? '用户：'+text : [...history.slice(-6), '用户：' + text].join('\n')
+    const goal = selected || catalog ? '用户：'+text : [...history.slice(-6), '用户：' + text].join('\n')
     const prompt = planningPrompt(goal, scope, dayjs().format('YYYY-MM-DD dddd'), prior)
     const reply = await ai.request(prompt, raw=>conversationDecision(raw,scope,input),valid)
     if (!reply || !valid()) return
+    if (catalog) history.length=0
     history.push('用户：' + text)
     if ('permit' in reply) {
       permission = async()=>{
@@ -287,11 +320,12 @@ export function useConversation(owner: string, close: () => void) {
   async function planFromResult(request:string,active:AbortSignal,file?:File) {
     if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
     if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
-    loadPublicSearchCatalog()
     const version=versions.current
     if (resultWork?.files!==files || resultWork.file!==file) resultWork={file,files,trail:[],stages:[]}
     const work=resultWork
     const current=()=>owned() && lastResult===file && files===work.files && versions.current===version && resultWork===work
+    const need=materialCatalogs([...work.trail,'用户：'+request].slice(-6))
+    if (!await ready(need,active,signal=>planFromResult(request,signal,file)) || !current()) return
     const prepared=await prepareResult(work,request,active,dayjs().format('YYYY-MM-DD dddd'),{
       games:projects.status==='ready',tools:tools.status==='ready',
     })
@@ -431,12 +465,15 @@ export function useConversation(owner: string, close: () => void) {
     const agreed = !incoming.length && yes.test(text) && !(confirmingLayout && /保存|同步|添加/.test(text))
     const declined = !incoming.length && no.test(text)
     const follow = permission
+    const retry=retryCatalog
+    retryCatalog=undefined
     permission = undefined
     try {
       if (follow && agreed) return await follow()
       if (todos.waiting.value && agreed) return say(await todos.confirm())
-      const wasWaiting = !!follow || todos.waiting.value
+      const wasWaiting = !!follow || !!retry || todos.waiting.value
       todos.cancel()
+      if (retry && !incoming.length && /^(?:请)?重试(?:目录)?[。!！]?$/.test(text)) return await retry(active.signal)
       if ((resultWork?.asking || resultWork?.resume) && declined) {
         resultWork=undefined
         return say('已取消。')
@@ -631,6 +668,9 @@ export function useConversation(owner: string, close: () => void) {
       // 转到清单、书签或待办时优先承接当前版本；在途文件问题仍由原任务处理。
       if (!incoming.length && !pendingMerge && lastResult &&
           isResultAction(text,filePlan,!!resultWork?.prior,resultWork?.asking)) return await planFromResult(text,active.signal,lastResult)
+      // 先于按输出扩展名等附件：已有公开来源的任务无需用户自己找文件。
+      const catalog=!files.length && !needFiles && catalogTask(text)
+      if (catalog) return await prepareCatalog(text,catalog,active.signal)
       if (files.length || waiting || expectsFiles(text)) await withFiles(text, active.signal)
       else await converse(text, active.signal)
     } catch (error) {

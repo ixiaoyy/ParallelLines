@@ -1,4 +1,5 @@
-import { shallowReactive } from 'vue'
+import type { CatalogNeeds } from './catalogRecommendations'
+import { shallowReactive, watch } from 'vue'
 import { getApiBase } from './cloudSync'
 import { gameShortcuts, fileCenterUrl, shortcutUrl, toolboxUrl, type ShortcutEntry } from './shortcutCatalog'
 
@@ -93,8 +94,34 @@ async function loadSource(
 }
 
 /** 第一次有效输入触发一次匿名读取；同一页后续搜索只匹配已读到的目录。 */
-export function loadPublicSearchCatalog(retry = false): void {
-  void loadSource(publicSearchCatalog.projects, signal => fetchProjectShortcuts(signal, false), retry)
-  void loadSource(publicSearchCatalog.tools, async signal =>
+export function loadPublicSearchCatalog(retry = false, need?:CatalogNeeds): void {
+  if (!need || need.games) void loadSource(publicSearchCatalog.projects, signal => fetchProjectShortcuts(signal, false), retry)
+  if (!need || need.tools) void loadSource(publicSearchCatalog.tools, async signal =>
     parseToolIndex(await readCatalog(toolboxUrl + 'search-index.json', signal)), retry)
+}
+
+export const catalogFailure='需要的目录暂时没读到。请重试，本次没有调用 AI。'
+
+/** 只等待本次所需的目录，复用搜索已发起的读取和五秒超时。取消会话不打断其他入口的读取。 */
+export function waitForCatalog(need:CatalogNeeds,signal:AbortSignal,retry=false):Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false)
+  const {projects,tools}=publicSearchCatalog
+  const sources=[...(need.games?[projects]:[]),...(need.tools?[tools]:[])]
+  if (!sources.length) return Promise.resolve(true)
+  loadPublicSearchCatalog(retry,need)
+  return new Promise(resolve=>{
+    function finish(ok:boolean) {
+      unwatch()
+      signal.removeEventListener('abort',cancel)
+      resolve(ok)
+    }
+    function cancel(){finish(false)}
+    function check(){
+      if (sources.some(s=>s.status==='failed')) finish(false)
+      else if (sources.every(s=>s.status==='ready')) finish(true)
+    }
+    const unwatch=watch(()=>sources.map(s=>s.status),check)
+    signal.addEventListener('abort',cancel,{once:true})
+    check()
+  })
 }

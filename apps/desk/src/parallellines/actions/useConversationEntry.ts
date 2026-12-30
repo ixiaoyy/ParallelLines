@@ -4,6 +4,7 @@ import { aiOwner } from '../deskAccess'
 import { currentToolOwner } from '../my-tools/workflowStorage'
 import { useFolderSource } from './useFolderSource'
 import type {Added} from './folderSource'
+import { catalogTask } from '../catalogRecommendations'
 import { expectsFiles } from './fileIntent'
 
 type Entry = { goal: string; owner: string; files: File[]; send: boolean; rule?:string; receive?:boolean; web?:MaterialInput }
@@ -20,7 +21,7 @@ export function useConversationEntry(
     const owner = currentToolOwner()
     if (!enabled || !owner || conversation.value) return false
     // 开启接收只打开空草稿，不申请模型权限，也不触发发送。
-    if (!web && !receive && !files.length && !expectsFiles(text) &&
+    if (!web && !receive && !files.length && !expectsFiles(text) && !catalogTask(text) &&
         (!owner.startsWith('account:') || !aiOwner() || !navigator.locks)) return false
     dismiss()
     conversation.value = { goal: selection?.goal ?? text.trim(), owner, files, send, rule:selection?.rule, receive,web }

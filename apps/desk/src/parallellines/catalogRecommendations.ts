@@ -54,11 +54,51 @@ export type RecommendationIntent = {
 
 const normalize = (value: string) => value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
 
-/** 只接找入口的自然句；明确找入口后，无法验证的尾词也保留，不偷换为确定条件。 */
-export function recommendationIntent(input: string): RecommendationIntent | null {
+export type CatalogNeeds = { games:boolean; tools:boolean }
+
+/** 只判定需要的公开来源，不指定计划。原件与目录联合处理时仍先收附件。 */
+export function catalogTask(input:string):CatalogNeeds|undefined {
+  const text=normalize(input).replace(/\s/g,'')
+  if (/[\r\n]|(?:如何|怎么|为什么|教程|脚本|代码)|^(?:请)?(?:不要|别|不用|无需)/.test(input) ||
+      /附件|原件|文件夹|文件里|文件中|这(?:些|批|份|两份)文件|(?:csv|xlsx|json|表格|文档)(?:中|里|的|与|和|按)/.test(text)) return
+  // 能导出文件的工具是搜索条件，导出所找到的条目才是交付要求。
+  const scope=searchIntent(input)?.scope
+  const games=scope==='games' || scope==='both' || /游戏目录|游戏库|站内.{0,16}游戏/.test(text)
+  const tools=scope==='tools' || scope==='both' || /工具目录|工具箱|站内.{0,16}工具/.test(text)
+  const personal=/(?:排除|去掉|只留|只要|筛出|对照|比对|核对|没有|还没|没|未|已).{0,10}(?:收藏|书签)|(?:书签|收藏).{0,10}(?:排除|去掉|对照|比对|核对)/.test(text)
+  const output=/(?:整理成|做成|列成|合[成为在]|生成|制作|导出|输出|另存|保存|创建|安排|添加)(?:为|成|到)?(?:一份|一个)?(?:清单|列表|待办|日程|pdf|word|docx)|排序|去重|分组|统计/g
+  const delivers=[...text.matchAll(output)].some(m=>{
+    // 先指明要处理的目录或条目，再提出动作。以「找个能导出 PDF、能排序的工具」收尾仍是检索。
+    const before=text.slice(0,m.index)
+    const after=text.slice(m.index!+m[0].length)
+    return /工具|游戏|目录|书签|收藏|这些|结果/.test(before) && !/(?:能|可以|支持|用于|用来|能够)$/.test(before) &&
+      !/^(?:[^，。！？]*的)(?:免费|在线|网页|桌面|小)*(?:工具|网站|软件|插件|扩展)[。!?吗呢吧！]*$/.test(after)
+  })
+  if (!personal && !delivers) return
+  if (games || tools) return {games,tools}
+}
+
+/** 联合文件任务只看本人确认的指令；本机重做按既有步骤取实际需要的来源，不信任计划中的参数。 */
+export function materialCatalogs(messages:string[],plan?:unknown):CatalogNeeds {
+  if (plan && typeof plan==='object' && 'steps' in plan && Array.isArray(plan.steps)) {
+    const ops=plan.steps.map(step=>Array.isArray(step) ? step[0] : undefined)
+    return {games:ops.includes('games'),tools:ops.includes('tools')}
+  }
+  const text=messages.filter(line=>line.startsWith('用户：')).join('\n')
+  // 与联合规划实际开放来源的规则一致，不能因等待端条件更窄而静默漏掉目录。
+  return {games:/游戏/.test(text),tools:/工具目录|工具箱/.test(text)}
+}
+
+/** 浏览目录始终免费。涉及本人资料的入口仍留给对话，不能用搜索结果冒充处理结果。 */
+export function recommendationIntent(input:string) {
+  return /我的书签|收藏夹|最近访问|历史链接/.test(input) ? null : searchIntent(input)
+}
+
+/** 推荐和复合任务共同识别来源；保留目录无法核实的尾词。 */
+function searchIntent(input: string): RecommendationIntent | null {
   const tooLong = input.length > 200
   const query = normalize(input.slice(0, 200))
-  if (!start.test(query) || /我的书签|收藏夹|最近访问|历史链接/.test(query)) return null
+  if (!start.test(query)) return null
 
   let rest = query
   const checks: Check[] = []

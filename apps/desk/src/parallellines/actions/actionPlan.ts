@@ -15,6 +15,7 @@ export type Finding = {
 export type Available = {
   games: boolean; tools: boolean; bookmarks: boolean; material: string[]
   localOnly?: boolean; previous?: Section[]; earlier?: Section[]
+  catalogGoal?: string
   delivery?: { request:string; instructions:string; reading?:string[]; previousOnly?:boolean; replay?:boolean }
 }
 export type Inputs = {
@@ -70,7 +71,8 @@ function field(raw: unknown, ...sets: Finding[][]) {
 function operations(available: Available) {
   const tools = new Map<string, Operation>()
   const delivery=available.delivery
-  const dedup=!delivery || allowsDedup(delivery.request)
+  const goal=delivery?.request ?? available.catalogGoal
+  const dedup=goal===undefined || allowsDedup(goal)
   // 模型只能引用本人给出的列名，不能指定窗口、地址、原件、历史版本或读取未交付的工作表。
   if (delivery && !delivery.previousOnly) tools.set('result',{
     description:(delivery.reading?'使用 read 最后一步的本机记录集。':'从当前已交付的 Excel 成品逐行读取。')+'参数：作为标题的列名数组、作为链接的一列名称（不需要链接填空串）。只用用户明确说出的列名；只取链接时标题数组为 []，没有标题列也不取链接时 [] 表示整行。每计划只读一次，结果可供多步引用。不可编造网址、跳行或假装看过内容。',
@@ -273,6 +275,7 @@ export function planningPrompt(goal: string, available: Available, today: string
     '步骤1至16个，按数组顺序从1编号。仅引用之前的结果，每步都必须用于成品。sections列出成品使用的结果，1至8节。格式list表示清单，word表示生成可编辑文档，pdf表示仅将最终各节的实际结果排成一份 PDF，不把未选资料或原件直接装订。',
     '字段仅限title标题、url链接、domain域名，摘录只能用title。online在线，onsite站内，free免费。多条件检索取交集，或关系用并集。比较收藏默认按url。',
     '仅用户要求待办时，todo改为[步骤编号,起始日期YYYY-MM-DD,时间HH:mm或空串,间隔天数0至31]。同一天间隔0。超过10条先问范围，不擅自截取；日期不明确先问。今天为' + today + '。',
+    ...(available.catalogGoal ? ['按已提供的目录取真实条目。不能完成时只返回 question，不要用普通回答冒充结果。'] : []),
     ...(available.delivery?.reading ?? []),
     ...(available.earlier ? ['只能使用已交付的清单。previous 指这批，earlier 指上一批。相同标题可能有不同网址。不要凭空假设内容或数量。'] : []),
     ...(available.delivery ? ['内容和表头留在本机。每个交付结果必须依赖当前可用的 result、previous 或 earlier。没有明确要求时保留原行和重复记录，不要询问去重。缺少业务条件只能追问，不用自然语言冒充执行结果。'] : []),
@@ -348,17 +351,20 @@ export function executePlan(raw: string, available: Available, input: Inputs): A
     todo = { items: read(n), start, time, interval }
     schedule = [n, start, time, interval]
   }
-  if (available.delivery) {
-    check(refs.every(([,n])=>derived.has(n)))
-    if (schedule) {
-      const goal=available.delivery.request
-      check(derived.has(schedule[0]) && /待办|日程|排期|提醒|todo/i.test(goal) &&
-        !/(?:不要|不用|无需|不必|取消|别再|不再).{0,12}(?:待办|日程|排期|提醒|todo)/i.test(goal))
-    }
+  if (available.delivery) check(refs.every(([,n])=>derived.has(n)))
+  // 明确依赖公开目录的请求须实际查目录。导出格式、去重与写入按本人本轮原话判定。
+  const goal=available.delivery?.request ?? available.catalogGoal
+  if (available.catalogGoal) {
+    const sources=data.steps.map(step=>step[0])
+    check((!available.games || sources.includes('games')) && (!available.tools || sources.includes('tools')))
+  }
+  if (schedule && goal!==undefined) {
+    check((!available.delivery || derived.has(schedule[0])) && /待办|日程|排期|提醒|todo/i.test(goal) &&
+      !/(?:不要|不用|无需|不必|取消|别再|不再).{0,12}(?:待办|日程|排期|提醒|todo)/i.test(goal))
   }
   check(used.size === outputs.length)
   // 文件交付格式以用户的本轮要求为准。旧模型仍返回清单时，排版也只取已算出的结果。
-  const request=available.delivery?.request ?? (available.localOnly ? '' : available.material[0] ?? '')
+  const request=goal ?? (available.localOnly ? '' : available.material[0] ?? '')
   // 新规划按用户要求纠正模型格式；重做时以清单最后一次另存的格式为准，不能被最早的请求覆盖。
   const format=available.delivery?.replay ? data.format : wantsProductPdf(request) ? 'pdf' : data.format==='pdf' && declinesPdf(request) ? 'list' : data.format
   return {
@@ -384,7 +390,10 @@ function decode(raw: string) {
 /** 有书签依赖时先以空集验参，调用者确认权限后才允许取数并异步交付。 */
 export function conversationDecision(raw:string,scope:Available,input:Inputs):Answer|{answer:string}|{permit:()=>Answer} {
   const result = decode(raw)
-  if (!('record' in result)) return result
+  if (!('record' in result)) {
+    if (scope.catalogGoal && !('question' in result)) throw new Error('invalid_action_plan')
+    return result
+  }
   const data = result.record
   const body = JSON.stringify(data)
   const execute = () => executePlan(body, scope, input)
