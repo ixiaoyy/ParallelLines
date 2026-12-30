@@ -91,7 +91,16 @@ def _lock(role):
     if stat.S_IMODE(directory.stat().st_mode) != 0o700:
         raise OperationError("service_lock_directory_not_private")
     descriptor = os.open(directory / (role + ".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(descriptor, "r+b") as stream:
+    with os.fdopen(descriptor, "r+b") as stream, contextlib.ExitStack() as stack:
+        if role == "bridge":
+            # 独立镜像切换及聊天室桥接也写入同一个 SQLite，断开 Actions 后仍需主机排他。
+            fd = os.open("/data/deployment/parallellines-identity-bridge.lock",
+                         os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+            stack.callback(os.close, fd)
+            meta = os.fstat(fd)
+            if not stat.S_ISREG(meta.st_mode) or meta.st_uid or meta.st_mode & 0o077:
+                raise OperationError("unsafe_bridge_lock")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         fcntl.flock(stream, fcntl.LOCK_EX)
         try:
             yield

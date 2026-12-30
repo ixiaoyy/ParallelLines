@@ -60,13 +60,13 @@ jobs:
           if [[ -n "$SOURCE_RUN" ]]; then
             [[ "$SOURCE_RUN" =~ ^[1-9][0-9]{0,19}$ && "$SOURCE_REF" =~ ^[a-f0-9]{40}$ ]]
             [[ "$DEPLOY_ELEMENT" == true || "$DEPLOY_SYNAPSE" == true || "$DEPLOY_WECHAT" == true ]]
-            # 只接受源仓最新 main push；手动候选、PR 和落后的重新运行不能自动投产。
+            # 先验证源仓和实际派发的 main push。各组件独立比较后续提交。
             curl --fail --silent --show-error --connect-timeout 5 --max-time 18 \
               --header 'Accept: application/vnd.github+json' \
               --header "Authorization: Bearer $SOURCE_API_TOKEN" \
-              'https://api.github.com/repos/ixiaoyy/parallellines-entertainment/actions/workflows/element-overlay.yml/runs?branch=main&event=push&per_page=1' \
+              "https://api.github.com/repos/ixiaoyy/parallellines-entertainment/actions/runs/$SOURCE_RUN" \
               | jq -e --arg run "$SOURCE_RUN" --arg sha "$SOURCE_REF" '
-                .workflow_runs[0] | select((.id | tostring) == $run and .head_sha == $sha and
+                select(.path == ".github/workflows/element-overlay.yml" and (.id | tostring) == $run and .head_sha == $sha and
                   .head_branch == "main" and .event == "push" and
                   .head_repository.full_name == "ixiaoyy/parallellines-entertainment" and
                   (.status != "completed" or .conclusion == "success"))' >/dev/null
@@ -212,6 +212,20 @@ jobs:
             args=(index.html bundles media/tavern-characters)
           fi
           GZIP=-1 tar -C upstream-element/apps/web/webapp --exclude='*.map' -czf "$RUNNER_TEMP/tavern-element-web.tar.gz" "${args[@]}"
+
+      - name: Bind only this published component to its source
+        if: inputs.source_push_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_push_run }}
+          SOURCE_REF: ${{ inputs.entertainment_ref }}
+          WEB: ${{ matrix.element && 'yes' || '' }}
+          SERVER: ${{ matrix.invites && 'yes' || '' }}
+          WECHAT: ${{ matrix.wechat && 'yes' || '' }}
+        run: |
+          set -euo pipefail
+          test "$(git -C entertainment rev-parse HEAD)" = "$SOURCE_REF"
+          python3 -I -B .github/scripts/component_source.py tavern "$SOURCE_RUN" "$SOURCE_REF" "$WEB" "$SERVER" "$WECHAT"
 
       - name: Transfer and atomically deploy to production
         env:

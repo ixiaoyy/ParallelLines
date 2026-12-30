@@ -1,0 +1,83 @@
+name: Restore one component
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        type: choice
+        required: true
+        options: [resume, chat-ui, chat-api, issuer, gateway-web, gateway-api, element, synapse, roles]
+      receipt:
+        type: string
+        description: 发布回执编号；网关填当前完整提交-目标完整提交
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # 与对应发布入口使用同一个队列，身份桥只允许一个写入方。
+  group: >-
+    ${{ inputs.component == 'issuer' && 'identity-bridge-release' ||
+        startsWith(inputs.component, 'chat-') && 'chat-release' ||
+        startsWith(inputs.component, 'gateway-') && 'new-api-release' ||
+        (inputs.component == 'element' || inputs.component == 'synapse') && 'tavern-release' ||
+        format('service-{0}', inputs.component) }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  restore:
+    if: github.repository == 'ixiaoyy/ParallelLines' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KIND: ${{ inputs.component }}
+      SLOT: ${{ inputs.receipt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Read the same immutable gateway operator as the normal release
+        if: inputs.component == 'gateway-api'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 45 git -c credential.https://github.com.helper='!gh auth git-credential' fetch --quiet --depth=1 --no-tags origin 05fca593188dcfe552cd5b13460dc8e806ca8a7c
+      - name: Bind the reviewed component and its previous version
+        run: |
+          set -euo pipefail
+          python3 -I -B .github/scripts/component_restore.py "$KIND" "$SLOT" > "$RUNNER_TEMP/recover.py"
+      - name: Restore without switching other applications
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          LOGIN: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$SLOT" =~ ^[a-z0-9-]+$ && "$KIND" =~ ^[a-z-]+$ ]]
+          scripts=(.github/workflows/component-restore.yml .github/scripts/component_restore.py)
+          case "$KIND" in
+            chat-*) scripts+=(.github/scripts/{chat_ops,chat_static_release,chat_component_release,chat-responses-op}.py) ;;
+            issuer|roles|resume) scripts+=(.github/scripts/component_release.py) ;;
+            element|synapse) scripts+=(.github/scripts/tavern_ci_deploy.py) ;;
+            gateway-api) scripts+=(.github/scripts/{check_newapi_version,gateway_policy,gateway_restore}.py) ;;
+            gateway-web) scripts+=(.github/scripts/{check_newapi_version,gateway_static}.py) ;;
+            *) exit 1 ;;
+          esac
+          timeout 45 git -c credential.https://github.com.helper='!gh auth git-credential' fetch --quiet --depth=1 --no-tags origin main
+          git diff --quiet --no-renames "$GITHUB_SHA" FETCH_HEAD -- "${scripts[@]}"
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -f "$work/key" "$work/hosts"; rmdir "$work"' EXIT
+          printf '%s\n' "$KEY" > "$work/key"
+          unset KEY
+          port=${PORT:-22}
+          ssh-keyscan -T 10 -t ed25519 -p "$port" "$HOST" > "$work/hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$work/hosts" | awk '{print $2}')" = 'SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA'
+          timeout 770 ssh -T -p "$port" -i "$work/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o ConnectTimeout=12 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/hosts" \
+            "$LOGIN@$HOST" "sudo -n python3 -I -B - $KIND $SLOT" < "$RUNNER_TEMP/recover.py"

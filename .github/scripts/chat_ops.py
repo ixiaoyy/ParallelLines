@@ -89,7 +89,12 @@ def run(args, timeout=30, *, env=None, cwd=None):
     try:
         result = subprocess.run([str(value) for value in args], capture_output=True, text=True, timeout=timeout,
                                 env=env, cwd=cwd)
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        # 切换命令超时不等于 Docker 已停止；独立恢复要先核实真实容器与回执。
+        if args[:2] == ['docker', 'compose'] and 'up' in args:
+            raise OperationError('chat_switch_unconfirmed') from None
+        raise OperationError('command_unavailable_or_timeout') from None
+    except OSError:
         raise OperationError('command_unavailable_or_timeout') from None
     check(result.returncode == 0, 'command_failed')
     check(len(result.stdout) + len(result.stderr) <= 4 * 1024 * 1024, 'command_output_limit')
@@ -104,14 +109,15 @@ def safe_path(value):
     return path
 
 
-def target():
+def target(*, require_ready=True):
     """锁定实际单 Chat Compose 服务；不检查其他产品的环境或凭据。"""
     ids = run(['docker', 'ps', '-aq', '--filter', 'label=com.docker.compose.project=' + PROJECT,
                '--filter', 'label=com.docker.compose.service=' + SERVICE]).split()
     check(len(ids) == 1 and re.fullmatch(r'[a-f0-9]{12,64}', ids[0]), 'unique_chat_container_required')
     template = '{"id":{{json .Id}},"name":{{json .Name}},"image_id":{{json .Image}},"image":{{json .Config.Image}},"running":{{json .State.Running}},"health":{{json .State.Health.Status}},"config_files":{{json (index .Config.Labels "com.docker.compose.project.config_files")}},"working_dir":{{json (index .Config.Labels "com.docker.compose.project.working_dir")}},"env_files":{{json (index .Config.Labels "com.docker.compose.project.environment_file")}}}'
     value = json.loads(run(['docker', 'inspect', '--format', template, ids[0]]))
-    check(value['name'] == CONTAINER and value['running'] and value['health'] == 'healthy', 'chat_identity_or_health_changed')
+    check(value['name'] == CONTAINER and (not require_ready or value['running'] and value['health'] == 'healthy'),
+          'chat_identity_or_health_changed')
     check(re.fullmatch(r'[a-f0-9]{64}', value.get('id', '')), 'chat_container_identity_invalid')
     check(re.fullmatch(r'sha256:[a-f0-9]{64}', value['image_id']), 'chat_image_identity_invalid')
     for name in ('config_files', 'working_dir'):

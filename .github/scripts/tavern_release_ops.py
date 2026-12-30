@@ -578,7 +578,11 @@ def main():
     require(os.geteuid() == 0 and run(['findmnt', '-n', '-o', 'TARGET', '/data'], 'no_data_mount') == '/data',
             'root_and_data_mount_required')
     role = operation.rsplit('-', 1)[1]
-    with operation_lock(MATRIX / 'runtime/main-login.lock'):
+    # 桥接写入与其他身份桥发布/恢复共用主机互斥；纯网页不占用该锁。
+    with contextlib.ExitStack() as locks:
+        if role == 'bridge':
+            locks.enter_context(operation_lock(Path('/data/deployment/parallellines-identity-bridge.lock')))
+        locks.enter_context(operation_lock(MATRIX / 'runtime/main-login.lock'))
         if operation.startswith('rollback-'):
             return rollback(role, revision, directory)
         require(OPERATOR_SOURCE and valid_image(args.expected_image_id), 'reviewed_expected_image_required')

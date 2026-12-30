@@ -52,7 +52,8 @@ jobs:
           python3 -B - "$RUNNER_TEMP/gateway-version.py" <<'PY'
           from pathlib import Path
           import sys
-          pinned = Path('pinned-gateway/.github/scripts/life-operator.py').read_bytes()
+          pinned = (Path('.github/scripts/gateway_policy.py').read_bytes() + b'\n' +
+                    Path('pinned-gateway/.github/scripts/life-operator.py').read_bytes())
           current = Path('.github/scripts/newapi-runtime-version.py').read_bytes()
           helper = b"\nsupport = {'__name__': 'gateway_support'}\nexec(compile(" + repr(pinned).encode("ascii") + b", 'pinned-life-operator.py', 'exec'), support)\nversion_repair_entry(support)\n"
           Path(sys.argv[1]).write_bytes(current + helper)

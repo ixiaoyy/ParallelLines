@@ -43,9 +43,14 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/check_newapi_version.py
+            .github/scripts/gateway_policy.py
+            .github/scripts/gateway_static.py
+            .github/scripts/component_source.py
           sparse-checkout-cone-mode: false
       - name: Verify the latest producer and exact component inventory
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$REV" =~ ^[0-9a-f]{40}$ && "$SOURCE_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
@@ -54,11 +59,7 @@ jobs:
           [[ -z "$RECEIPT" || "$RECEIPT" =~ ^[0-9a-f]{64}$ ]]
           repo=ixiaoyy/parallellines-new-api
           api="https://api.github.com/repos/$repo"
-          curl -fsS --connect-timeout 5 --max-time 20 "$api/actions/workflows/gateway.yml/runs?branch=main&event=push&per_page=1" |
-            jq -e --arg id "$SOURCE_RUN" --arg rev "$REV" --arg repo "$repo" '
-              .workflow_runs[0] | (.id|tostring) == $id and .head_sha == $rev and
-              .head_repository.full_name == $repo and .event == "push" and .head_branch == "main" and
-              (.status == "in_progress" or .conclusion == "success")' >/dev/null
+          python3 -I -B publisher/.github/scripts/component_source.py gateway "$SOURCE_RUN" "$REV" "$SHA" "$RECEIPT"
           # 禁止把混合发布的 UI 越过后端直接切换。
           curl -fsS --connect-timeout 5 --max-time 20 "$api/releases/tags/gateway-$REV" -o "$RUNNER_TEMP/release.json"
           jq -e --arg web "$SHA" --arg receipt "$RECEIPT" '
@@ -128,30 +129,50 @@ jobs:
                             ) == 'compiled' else old['runtime_version']),"""
           assert text.count(old) == 1, "pinned gateway runtime-version boundary changed"
           updated = text.replace(old, probe, 1)
+          # 只换网关镜像时从网关本机检查同一只读模型策略。保留私网配置和公开版本核对，
+          # 不再要求主站 API 容器在线，也不向公网开放内部端口。
+          head, marker, body = updated.partition("def activate_image_only(")
+          assert marker and body.count("status_probe(False)") == 2
+          body = body.replace("status_probe(False)", "gateway_policy_status()")
+          assert body.count("    with locks():") == 2
+          body = body.replace("    with locks():", "    with gateway_image_locks():", 1)
+          guard = "digest(DISPATCH) == record['dispatch']"
+          assert body.count(guard) == 1
+          body = body.replace(guard, "gateway_guard(previous, record, DISPATCH.read_bytes())")
+          boundary = "        with tool.release_lock():\n            try:"
+          assert body.count(boundary) == 1
+          body = body.replace(boundary, "        with tool.release_lock():\n"
+                              "            terms = billing_terms()\n"
+                              "            require_wallet_idle()\n"
+                              "            require(DISPATCH.read_bytes() == before, 'guard_changed')\n"
+                              "            try:", 1)
+          updated = head + marker + body
           # 在原事务内、写入激活回执之前核对公网；失败交回已有镜像回退。
-          anchor = ("                require(status_probe(False) == 200 and digest(LISTENER) == record['listener'], 'private_route_changed')\n"
+          anchor = ("                require(gateway_policy_status() == 200 and digest(LISTENER) == record['listener'], 'private_route_changed')\n"
                     "            except Exception:")
           assert updated.count(anchor) == 1, "pinned gateway rollback boundary changed"
           updated = updated.replace(anchor, anchor.replace(
               "\n            except Exception:",
-              "\n                verify_public_image(image, receipt['version'])\n            except Exception:",
+              "\n                verify_terms(terms, allow_new=True)\n"
+              "                verify_public_image(image, receipt['version'])\n            except Exception:",
           ), 1)
           verifier = Path('publisher/.github/scripts/check_newapi_version.py').read_text(encoding='utf-8')
-          updated = verifier + "\n\n" + updated
+          policy = Path('publisher/.github/scripts/gateway_policy.py').read_text(encoding='utf-8')
+          updated = verifier + "\n\n" + policy + "\n\n" + updated
           compile(updated, 'life-operator.py', 'exec')
           Path(sys.argv[1]).write_text(updated, encoding='utf-8')
           PY
           timeout 670 scp -P "$port" "${opts[@]}" "$RUNNER_TEMP/gateway.oci.tar" "$remote:$incoming"
           timeout 540 ssh -T -p "$port" "${opts[@]}" "$remote" \
             "sudo -n python3 -B - image-only $incoming $receipt gpt-6.3-astra" < "$RUNNER_TEMP/life-operator.py"
-      - name: Prepare read-only backend checks for the web switch
+      - name: Bind web activation and public version checks to the same release lock
         if: inputs.digest != ''
         shell: bash
         run: |
           set -euo pipefail
           {
-            printf 'NEWAPI_VERSION_PROBE='
-            { cat publisher/.github/scripts/check_newapi_version.py; printf '\nverify_public_image()\n'; } | base64 -w0
+            printf 'NEWAPI_WEB_SWITCH='
+            { cat publisher/.github/scripts/check_newapi_version.py; printf '\n'; cat publisher/.github/scripts/gateway_static.py; printf '\npublish_web()\n'; } | base64 -w0
             printf '\n'
           } >> "$GITHUB_ENV"
       - name: Switch only the mounted website with the installed release operator
@@ -165,18 +186,15 @@ jobs:
           fingerprint: SHA256:3XgT+rjG+BpWEyVWUwI2p2SVojjzHpSxrbUFhLj15Ws
           timeout: 30s
           command_timeout: 8m
-          envs: REV,SHA,NEWAPI_VERSION_PROBE
+          envs: REV,SHA,NEWAPI_WEB_SWITCH
           script: |
             set -eu
             scratch=$(mktemp -d)
             trap 'rm -f "$scratch/web.tar.gz" "$scratch/version.py"; rmdir "$scratch"' EXIT
             # 网页的提交不等于后端镜像版本；切换前后都校验当前后端。
-            test -n "$NEWAPI_VERSION_PROBE"
-            printf '%s' "$NEWAPI_VERSION_PROBE" | base64 -d > "$scratch/version.py"
+            test -n "$NEWAPI_WEB_SWITCH"
+            printf '%s' "$NEWAPI_WEB_SWITCH" | base64 -d > "$scratch/version.py"
             test -s "$scratch/version.py"
-            sudo -n python3 -B - < "$scratch/version.py"
             curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 150 --max-filesize 134217728 \
               "https://github.com/ixiaoyy/parallellines-new-api/releases/download/gateway-$REV/web.tar.gz" -o "$scratch/web.tar.gz"
-            sudo -n python3 -B /data/services/parallellines-new-api/ops/release-web.py publish "$REV" \
-              --archive "$scratch/web.tar.gz" --sha256 "$SHA"
-            sudo -n python3 -B - < "$scratch/version.py"
+            sudo -n python3 -I -B - "$REV" "$scratch/web.tar.gz" "$SHA" < "$scratch/version.py"

@@ -2,6 +2,7 @@
 """CI 受控发布 Tavern Element 静态叠加层与 Synapse 模块（含备份、健康核验与自动回退）。"""
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -328,6 +330,35 @@ def check_modules():
             raise RuntimeError("synapse_module_route_failed:" + path)
 
 
+@contextlib.contextmanager
+def module_lock():
+    """只串行化同一 Synapse 实例的模块和登录修改；GitHub 断开后主机上仍能互斥。"""
+    import fcntl
+
+    path = ROOT / "runtime/main-login.lock"
+    if path.parent.resolve(strict=True) != path.parent:
+        raise RuntimeError("invalid_synapse_lock_dir")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid or stat.S_IMODE(info.st_mode) != 0o600:
+            raise RuntimeError("invalid_synapse_lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def set_module_slot(slot):
+    """保留最新模块事务的唯一编号，避免相同文件内容出现在多个历史版本时误退。"""
+    target = ROLLBACK_DIR / "modules.current"
+    with tempfile.TemporaryDirectory(dir=ROLLBACK_DIR) as temp:
+        source = Path(temp) / "slot"
+        source.write_text(slot, encoding="ascii")
+        os.replace(source, target)
+
+
+@module_lock()
 def deploy_modules(module_file: Path, siblings: bool) -> dict:
     """自动发布核对整组，手动旧入口只更新邀请模块；同一进程只重启一次。"""
     names = ["tavern_invites.py"]
@@ -352,6 +383,15 @@ def deploy_modules(module_file: Path, siblings: bool) -> dict:
     backup.mkdir(mode=0o700, parents=True)
     for target in changes:
         (backup / target.name).write_bytes(old[target])
+    # 固定本轮模块清单和两侧版本；不备份或回写消息数据库与加密设备状态。
+    current = ROLLBACK_DIR / "modules.current"
+    previous = current.read_text(encoding="ascii") if current.exists() else ""
+    (backup / "previous").write_text(previous, encoding="ascii")
+    (backup / "receipt.json").write_text(json.dumps({
+        target.name: [sha256_bytes(old[target]), sha256_bytes(data)] for target, data in changes.items()
+    }))
+    set_module_slot(backup.name)
+    print(json.dumps({"synapse_slot": backup.name}), flush=True)
     started = False
     try:
         for target, content in changes.items():
@@ -364,14 +404,80 @@ def deploy_modules(module_file: Path, siblings: bool) -> dict:
         check_modules()
         if any(p.read_bytes() != v for p, v in changes.items()):
             raise RuntimeError("synapse_module_changed")
+    except subprocess.TimeoutExpired:
+        if started:
+            raise RuntimeError("synapse_restart_unconfirmed") from None
+        for target in changes:
+            write_synapse_module(target, old[target])
+        check_modules()
+        set_module_slot(previous)
+        raise
     except Exception:
         for target in changes:
             write_synapse_module(target, old[target])
         if started:
             run(["docker", "restart", SYNAPSE_CONTAINER], timeout=90)
         check_modules()
+        set_module_slot(previous)
         raise
     return {"modules": [p.name for p in changes], "backup": backup.name, "restarted": True}
+
+
+@module_lock()
+def restore_modules(slot: str) -> dict:
+    """只恢复该次发布写过的模块；其他版本或未登记文件不会被替换。"""
+    if not re.fullmatch(r"modules-[0-9]{15,22}", slot):
+        raise ValueError("invalid_modules_slot")
+    backup = ROLLBACK_DIR / slot
+    if backup.resolve(strict=True) != backup or backup.stat().st_uid or backup.stat().st_mode & 0o077:
+        raise RuntimeError("unsafe_synapse_backup")
+    if (ROLLBACK_DIR / "modules.current").read_text(encoding="ascii") != slot:
+        raise RuntimeError("later_module_release")
+    previous = (backup / "previous").read_text(encoding="ascii")
+    if previous and not re.fullmatch(r"modules-[0-9]{15,22}", previous):
+        raise RuntimeError("invalid_previous_module_slot")
+    records = json.loads((backup / "receipt.json").read_bytes())
+    allowed = {"tavern_invites.py", "tavern_flux.py", "tavern_account_provision.py"}
+    if not records or not set(records) <= allowed or (backup / "restored").exists():
+        raise RuntimeError("invalid_module_receipt")
+    recover, original = {}, {}
+    for name, (before, after) in records.items():
+        target = SYNAPSE_DIR / name
+        source = backup / name
+        if target.is_symlink() or source.is_symlink():
+            raise RuntimeError("unsafe_module")
+        old = source.read_bytes()
+        original[target] = target.read_bytes()
+        active = sha256_bytes(original[target])
+        if sha256_bytes(old) != before or active not in (before, after):
+            raise RuntimeError("module_release_changed")
+        compile(old, name, "exec")
+        if active == after:
+            recover[target] = old
+    # 允许上一次恢复在写入部分模块后中断；全部恢复后再启动一次。
+    try:
+        for target, content in recover.items():
+            write_synapse_module(target, content)
+        run(["docker", "restart", SYNAPSE_CONTAINER], timeout=90)
+        check_modules()
+        if any(sha256_bytes((SYNAPSE_DIR / name).read_bytes()) != before for name, (before, _) in records.items()):
+            raise RuntimeError("module_restore_drift")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("synapse_restore_unconfirmed") from None
+    except Exception:
+        # 只有完整的在用代次才允许恢复到它；不拼装跨版本的半成品。
+        if len(recover) == len(records):
+            for target, content in original.items():
+                if target.read_bytes() not in (content, recover[target]):
+                    raise RuntimeError("later_module_change")
+            for target, content in original.items():
+                write_synapse_module(target, content)
+            run(["docker", "restart", SYNAPSE_CONTAINER], timeout=90)
+            check_modules()
+        raise
+    set_module_slot(previous)
+    (backup / "restored").touch(exist_ok=False)
+    return {"restored": slot, "modules": sorted(records)}
 
 
 def main() -> int:

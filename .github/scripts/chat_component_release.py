@@ -79,6 +79,13 @@ def deploy_backend(ops, revision, digest):
         ops['safe_path'](receipt).mkdir(mode=0o700)
         (receipt / 'overlay.before').write_bytes(before)
         (receipt / 'dispatch.before').write_bytes(guard)
+        # 发布中断可能早于 active.json；预先绑定本次目标、旧镜像和唯一可更改的覆盖文件。
+        (receipt / 'plan.json').write_text(json.dumps({
+            'revision': revision, 'overlay': str(path), 'before': old, 'candidate': candidate, 'image': image,
+            'container': observed['id'], 'files': observed['config_files'],
+            'config_hash': command('config', '--hash', service).split()[-1],
+        }))
+        print(json.dumps({'chat_backend_slot': receipt.name}), flush=True)
         up = ['up', '-d', '--no-deps', '--no-build', '--pull', 'never', service]
         replace_overlay(ops, path, before, after)
         started = False
@@ -87,11 +94,16 @@ def deploy_backend(ops, revision, digest):
             started = True
             command(*up)
             ops['wait_responses_ready'](candidate)
-            ops['mounted'](ops, ops['target']())
+            running = ops['target']()
+            ops['mounted'](ops, running)
             ops['verify_frontend_public'](active_files)
             ops['replace_signup_guard'](guard, new_guard)
-            (receipt / 'active.json').write_text(json.dumps({'revision': revision, 'image': image, 'before': old}))
-        except Exception:
+            (receipt / 'active.json').write_text(json.dumps({
+                'revision': revision, 'image': image, 'before': old, 'container': running['id'],
+            }))
+        except Exception as error:
+            if isinstance(error, ops['OperationError']) and str(error) == 'chat_switch_unconfirmed':
+                raise
             replace_overlay(ops, path, after, before)
             if started:
                 command(*up)
@@ -99,8 +111,102 @@ def deploy_backend(ops, revision, digest):
                     ops['replace_signup_guard'](new_guard, guard)
                 ops['wait_responses_ready'](old)
                 ops['verify_frontend_public'](active_files)
+            (receipt / 'restored').touch(exist_ok=False)
             raise
     return {'image': image, 'restarted': True, 'receipt': receipt.name}
+
+
+def restore_backend(ops, slot):
+    """只恢复当前 Chat 镜像和相应投影约束，保留新写入的会话、资料、授权及网站版本。"""
+    import fcntl
+
+    check, run = ops['check'], ops['run']
+    match = re.fullmatch(r'backend-([a-f0-9]{40})-[0-9]{15,22}', slot)
+    check(match, 'invalid_chat_slot')
+    receipt = ops['safe_path'](ops['FRONTEND_ROOT'] / slot)
+    check(receipt.stat().st_uid == 0 and not receipt.stat().st_mode & 0o077, 'invalid_chat_receipt')
+    with ops['safe_path'](ops['SIGNUP_LOCK']).open('a+b') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        metadata = receipt / 'plan.json'
+        plan = ops['read_json'](metadata if metadata.exists() else receipt / 'active.json')
+        check(plan['revision'] == match[1] and not (receipt / 'restored').exists(), 'chat_wrong_release')
+        check(re.fullmatch(r'ghcr.io/ixiaoyy/parallellines-chat@sha256:[a-f0-9]{64}', plan['image']),
+              'chat_unknown_image')
+        observed = ops['target'](require_ready=False)
+        service = ops['SERVICE']
+        fmt = ['docker', 'image', 'inspect', '-f', '{{.Id}}']
+        candidate = run([*fmt, plan['image']])
+        label = run(['docker', 'image', 'inspect', '-f',
+                     '{{index .Config.Labels "org.opencontainers.image.revision"}}', plan['image']])
+        check(label == match[1], 'chat_restore_revision_changed')
+        before = ops['safe_path'](receipt / 'overlay.before').read_bytes()
+        document = json.loads(before)
+        old_ref = document['services'][service]['image']
+        old = run([*fmt, old_ref])
+        check(old == plan['before'] and old != candidate and candidate == plan.get('candidate', candidate),
+              'chat_recovery_image_changed')
+        document['services'][service]['image'] = plan['image']
+        after = (json.dumps(document, indent=2, ensure_ascii=False) + '\n').encode()
+        matches = [ops['safe_path'](f) for f in observed['config_files']
+                   if ops['safe_path'](f).read_bytes() in (before, after)]
+        check(len(matches) == 1, 'chat_recovery_config_changed')
+        path = matches[0]
+        if metadata.exists():
+            check(str(path) == plan['overlay'] and observed['config_files'] == plan['files'],
+                  'chat_compose_chain_changed')
+        # 历史回执只能恢复仍在用的精确版本；中断时也允许确认尚未换下的同一旧实例。
+        active_path = receipt / 'active.json'
+        installed = ops['read_json'](active_path) if active_path.exists() else None
+        if installed:
+            check(installed['revision'] == plan['revision'] and installed['image'] == plan['image']
+                  and installed['before'] == old, 'chat_active_receipt_changed')
+        reverting = receipt / 'reverting'
+        same_candidate = (observed['image_id'] == candidate and observed['image'] == plan['image']
+                          and (not installed or installed.get('container', observed['id']) == observed['id']))
+        same_before = observed['id'] == plan.get('container') and not installed
+        check(same_candidate or (observed['image_id'] == old and observed['image'] == old_ref
+                                  and (same_before or reverting.exists())), 'chat_newer_release_active')
+        guard = ops['signup_guard_contents']()
+        prior, active = ops['signup_guard_line'](old), ops['signup_guard_line'](candidate)
+        check(guard.count(active) + guard.count(prior) == 1, 'chat_recovery_guard_changed')
+        restored = guard.replace(active, prior)
+        compile(restored, str(ops['SIGNUP_DISPATCH']), 'exec')
+        compose = ops['frontend_compose_command'](observed['working_dir'], observed['env_files'], observed['config_files'])
+        args = [*compose, 'up', '-d', '--no-deps', '--no-build', '--pull', 'never', service]
+        cwd = observed['working_dir']
+        starting = path.read_bytes()
+        check(starting in (before, after), 'chat_overlay_drift')
+        reverting.touch(exist_ok=True)
+        if starting == after:
+            replace_overlay(ops, path, after, before)
+        try:
+            config = json.loads(run([*compose, 'config', '--format', 'json'], cwd=cwd))
+            check(config['services'][service]['image'] == old_ref, 'chat_recovery_config_changed')
+            if metadata.exists():
+                check(run([*compose, 'config', '--hash', service], cwd=cwd).split()[-1] == plan['config_hash'],
+                      'chat_previous_recipe_changed')
+            run(args, timeout=150, cwd=cwd)
+            ops['wait_responses_ready'](old)
+            ops['mounted'](ops, ops['target']())
+            ops['verify_frontend_public'](ops['read_json'](ops['UI'] / 'live-files.json'))
+            if guard != restored:
+                ops['replace_signup_guard'](guard, restored)
+        except Exception as error:
+            if isinstance(error, ops['OperationError']) and str(error) == 'chat_switch_unconfirmed':
+                raise
+            if starting == after and same_candidate:
+                replace_overlay(ops, path, before, after)
+                run(args, timeout=150, cwd=cwd)
+                # 重新激活候选后绑定新实例，仅还原本次改动的投影行，不覆盖其他账号变更。
+                if restored != guard and ops['signup_guard_contents']() == restored:
+                    ops['replace_signup_guard'](restored, guard)
+                ops['wait_responses_ready'](candidate)
+                if installed:
+                    installed['container'] = ops['target']()['id']
+                    active_path.write_text(json.dumps(installed))
+            raise
+        (receipt / 'restored').touch(exist_ok=False)
+    return {'restored': slot, 'image': old}
 
 
 def component_entry(ops, revision, backend, frontend):

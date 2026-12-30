@@ -95,7 +95,7 @@ def repair(support, revision, attempt):
             for row in rows
         )
 
-    with support["locks"](), tool.release_lock():
+    with support["gateway_image_locks"](), tool.release_lock():
         chain = files()
         image_overlay = Path(chain[-1])
         previous = image_overlay.parent
@@ -106,7 +106,8 @@ def repair(support, revision, attempt):
         old = original["target"]
         check(original["scope"] == support["SCOPE"] and old["revision"] == revision
               and active["files"] == chain and active["target"] == old["image"]
-              and digest(dispatch) == active["dispatch"] and digest(listener) == active["listener"],
+              and support["gateway_guard"](previous, active, dispatch.read_bytes())
+              and digest(listener) == active["listener"],
               "active_receipt_drift")
         image = json.loads(tool.read_small(previous / "build.json"))
         check(all(image[key] == old[key] for key in ("revision", "version", "binary_sha256"))
@@ -127,7 +128,8 @@ def repair(support, revision, attempt):
         check(version == old["version"] and legacy == old["runtime_version"]
               and legacy != version and public_version() == legacy, "version_preimage_changed")
         pricing_before = pricing()
-        check(support["status_probe"](False) == 200, "workspace_gateway_unavailable")
+        terms = support["billing_terms"]()
+        check(support["gateway_policy_status"]() == 200, "workspace_gateway_unavailable")
 
         # 原链和旧回执均保留，新回执可供以后的镜像发布继续做前像检查。
         output = Path("/data/deployment") / f"newapi-version-{attempt}"
@@ -145,6 +147,8 @@ def repair(support, revision, attempt):
         put(output / "plan.json", json.dumps(new_plan, sort_keys=True).encode())
         put(output / "build.json", (previous / "build.json").read_bytes())
         put(output / "previous.json", json.dumps({"receipt": old, "files": chain}).encode())
+        # 同一镜像的版本对齐不修改投影。新回执独立封存当前前像，便于后续只恢复网关。
+        put(output / "dispatch.after", dispatch.read_bytes())
 
         def up(chosen):
             compose(chosen, "up", "-d", "--no-deps", "--no-build", "--pull", "never", "newapi")
@@ -162,12 +166,17 @@ def repair(support, revision, attempt):
         check(tool.PREFLIGHT.live_instance(tool.PREFLIGHT.docker, original["scope"])[0] == cid
               and files() == chain, "gateway_changed_before_switch")
         quiet(docker, cid)
+        support["require_wallet_idle"]()
         try:
             up(proposed)
             ready(new, proposed)
             check(pricing() == pricing_before, "gateway_model_or_pricing_changed")
-            check(support["status_probe"](False) == 200, "workspace_gateway_unavailable")
-            put(output / "active.json", json.dumps({**active, "files": proposed}, sort_keys=True).encode())
+            support["verify_terms"](terms)
+            check(support["gateway_policy_status"]() == 200, "workspace_gateway_unavailable")
+            check(digest(listener) == active["listener"] and digest(dispatch) == digest(output / "dispatch.after"),
+                  "gateway_controls_changed")
+            put(output / "active.json", json.dumps({**active, "files": proposed,
+                "dispatch": digest(dispatch)}, sort_keys=True).encode())
         except Exception:
             remaining = docker(
                 "ps", "-aq", "--no-trunc",

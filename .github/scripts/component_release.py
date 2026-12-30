@@ -1,4 +1,5 @@
 """固定服务的单实例镜像发布；只替换镜像，保留原 Compose 链与独立恢复入口。"""
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -6,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -28,6 +30,22 @@ def require(ok, code):
     """校验不通过即停止，不向日志写入服务配置。"""
     if not ok:
         raise RuntimeError(code)
+
+
+@contextlib.contextmanager
+def component_lock(kind):
+    """保留原组件锁；仅发行方还要与统一登录、聊天室的身份桥交接入口互斥。"""
+    paths = [HOME / (kind + ".lock")]
+    if kind == "issuer":
+        paths.insert(0, Path("/data/deployment/parallellines-identity-bridge.lock"))
+    with contextlib.ExitStack() as stack:
+        for path in paths:
+            fd = os.open(path, os.O_WRONLY | os.O_NOFOLLOW | os.O_CREAT | os.O_NONBLOCK, 0o600)
+            stack.callback(os.close, fd)
+            meta = os.fstat(fd)
+            require(stat.S_ISREG(meta.st_mode) and not meta.st_uid and not meta.st_mode & 0o077, "unsafe_lock")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
 
 
 def run(*args, timeout=35, env=None):
@@ -103,8 +121,10 @@ def prepare(kind, name, candidate):
         variables["RESUME_IMAGE"] = image
     service = data["service"]
     record = {"name": name, "old": old["Image"], "id": old["Id"], "service": service,
+              "compose_hash": data["config-hash"],
               "cwd": data["project.working_dir"], "project": data["project"], "vars": variables,
-              "files": data["project.config_files"].split(","), "env": data["project.environment_file"].split(",")}
+              "files": data["project.config_files"].split(","),
+              "env": [path for path in data.get("project.environment_file", "").split(",") if path]}
     require(compose(record, "config", "--hash", service).split()[-1] == data["config-hash"], "config_drift")
     current = json.loads(compose(record, "config", "--format", "json"))
     require(current["services"][service]["image"] == image, "image_drift")
@@ -135,14 +155,91 @@ def switch(record, kind, expected, undo=False):
 
 def recover(receipt):
     """只撤回属于当前回执的目标，禁止覆盖后续上线版本。"""
+    # 先验证整批前像。任一机器人版本已改变时，不能先撤另一个再发现冲突。
+    kind = receipt["kind"]
+    records = receipt["attempted"]
+    require(kind in TARGETS and 0 < len(records) <= len(TARGETS[kind])
+            and tuple(item["name"] for item in records) == TARGETS[kind][:len(records)], "invalid_targets")
+    current = HOME / (kind + ".current")
+    if current.exists():
+        require(current.read_text() == ROOT.name, "later_release")
+    for record in records:
+        name = record["name"]
+        old_spec = json.loads(compose(record, "config", "--format", "json"))
+        require(image_id(old_spec["services"][record["service"]]["image"]) == record["old"],
+                "recovery_image_changed")
+        if "compose_hash" in record:
+            require(compose(record, "config", "--hash", record["service"]).split()[-1] == record["compose_hash"],
+                    "recovery_recipe_changed")
+        if run("docker", "ps", "-aq", "--filter", "name=^/" + name + "$"):
+            active = inspect(name)
+            files = active["Config"]["Labels"]["com.docker.compose.project.config_files"].split(",")
+            require((active["Image"] == receipt["candidate"] and files == record["next"])
+                    or (active["Image"] == record["old"] and files == record["files"]), "later_release")
+            # 早期回执未单存旧哈希。必须从在用链验证其余配置和服务完全未变。
+            if not record.get("compose_hash"):
+                actual = dict(record, files=files)
+                service = record["service"]
+                require(compose(actual, "config", "--hash", service).split()[-1] ==
+                        active["Config"]["Labels"]["com.docker.compose.config-hash"], "active_recipe_changed")
+                old_spec["services"][service]["image"] = active["Config"]["Image"]
+                require(json.loads(compose(actual, "config", "--format", "json")) == old_spec, "non_image_change")
+        else:
+            require(current.exists() and record.get("compose_hash"), "missing_legacy_preimage")
     for record in reversed(receipt["attempted"]):
         name = record["name"]
         seen = run("docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/" + name + "$")
         if seen:
             active = inspect(name)
-            require(active["Image"] == receipt["candidate"] or active["Id"] == record["id"], "later_release")
+            if active["Image"] == record["old"]:
+                require(active["Config"]["Labels"]["com.docker.compose.project.config_files"].split(",")
+                        == record["files"], "later_release")
+                if active["State"]["Running"]:
+                    probe(kind, name, record["old"])
+                    continue
+            else:
+                require(active["Image"] == receipt["candidate"]
+                        and active["Config"]["Labels"]["com.docker.compose.project.config_files"].split(",")
+                        == record["next"], "later_release")
         switch(record, receipt["kind"], record["old"], True)
     (ROOT / "restored").touch()
+    if current.exists():
+        previous = receipt.get("previous")
+        if previous:
+            write_slot(kind, previous)
+        else:
+            current.unlink()
+
+
+def write_slot(kind, slot):
+    """在项目锁内将最新操作绑定到唯一运行目录，容器缺失时也不得选用更早回执。"""
+    require(re.fullmatch(kind + r"-[a-f0-9]{40}-[0-9]+-[0-9]+", slot), "unknown_release_slot")
+    tmp = ROOT / "next-slot"
+    tmp.write_text(slot)
+    tmp.replace(HOME / (kind + ".current"))
+
+
+def restore_slot(kind, slot):
+    """按目标提交和原始运行号恢复，绝不执行历史目录中的脚本或回灌 SQLite。"""
+    global ROOT
+    require(kind in TARGETS and re.fullmatch(r"[0-9a-f]{40}-[1-9][0-9]{0,19}-[1-9][0-9]{0,5}", slot),
+            "invalid_slot")
+    ROOT = HOME / (kind + "-" + slot)
+    require(ROOT.resolve(strict=True) == ROOT and ROOT.stat().st_uid == 0
+            and not ROOT.stat().st_mode & 0o077, "unsafe_slot")
+    with component_lock(kind):
+        path = ROOT / "receipt.json"
+        require(path.resolve(strict=True) == path and path.stat().st_uid == 0 and 0 < path.stat().st_size < 131072
+                and not (ROOT / "restored").exists(), "invalid_receipt")
+        receipt = json.loads(path.read_bytes())
+        require(receipt["kind"] == kind and receipt["candidate"] == image_id("pingx-" + kind + ":" + slot[:40]),
+                "wrong_candidate")
+        # 历史标签失配或已有其他版本接管时拒绝，旧回执另核在用 Compose 链。
+        for record in receipt["attempted"]:
+            require(record["next"][-1] == str(ROOT / (record["name"] + ".json")),
+                    "incomplete_preimage")
+        recover(receipt)
+    print("restored", kind, slot)
 
 
 def release(kind, revision, checksum):
@@ -157,7 +254,9 @@ def release(kind, revision, checksum):
     require(meta["Config"]["Labels"]["space.pingxingxian.component.revision"] == revision
             and meta["Architecture"] == "amd64" and meta["Os"] == "linux", "image_identity")
     records = [prepare(kind, name, tag) for name in TARGETS[kind]]
-    receipt = {"kind": kind, "candidate": image_id(tag), "attempted": []}
+    current = HOME / (kind + ".current")
+    receipt = {"kind": kind, "candidate": image_id(tag), "attempted": [],
+               "previous": current.read_text() if current.exists() else None}
     try:
         for record in records:
             name = record["name"]
@@ -168,13 +267,19 @@ def release(kind, revision, checksum):
             tmp = ROOT / "pending.json"
             tmp.write_text(json.dumps(receipt))
             tmp.replace(ROOT / "receipt.json")
+            if len(receipt["attempted"]) == 1:
+                write_slot(kind, ROOT.name)
+                print("recovery_slot", ROOT.name.removeprefix(kind + "-"), flush=True)
             if kind != "resume":
                 data = next(v for v in old["Mounts"] if v["Destination"] == "/data")
                 require(data["Type"] == "bind" and data["RW"], "data_mount_changed")
-                run("docker", "stop", "--time", "45", record["id"], timeout=70)
+                run("docker", "stop", "--timeout", "-1", record["id"], timeout=70)
                 require(not inspect(name)["State"]["Running"], "still_running")
                 shutil.copytree(data["Source"], ROOT / (name + "-backup"), symlinks=True)
             switch(record, kind, receipt["candidate"])
+    except subprocess.TimeoutExpired:
+        # Docker 后台操作可能仍然在途；回执保留，查明实际状态后再明确恢复。
+        raise RuntimeError("component_switch_unconfirmed") from None
     except Exception:
         if receipt["attempted"]:
             recover(receipt)
@@ -187,8 +292,7 @@ if __name__ == "__main__":
     require(ROOT.parent == HOME and re.fullmatch(r"(issuer|roles|resume)-[a-f0-9]{40}-[0-9]+-[0-9]+", ROOT.name),
             "bad_directory")
     component, sha, _, _ = ROOT.name.split("-")
-    with (HOME / (component + ".lock")).open("a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with component_lock(component):
         if sys.argv[1] == "recover":
             recover(json.loads((ROOT / "receipt.json").read_text()))
         else:
