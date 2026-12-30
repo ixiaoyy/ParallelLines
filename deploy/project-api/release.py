@@ -29,7 +29,7 @@ ROUTES = BASE / "project-routes"
 LABEL = "io.parallellines.project"
 COMMAND = ["uvicorn", "project_service:app", "--uds", "/run/project/api.sock", "--workers", "1",
            "--no-proxy-headers", "--no-access-log"]
-ACTIONS = ("publish", "verify", "rollback", "recover", "connect", "disconnect")
+ACTIONS = ("publish", "verify", "rollback", "recover", "connect", "disconnect", "inspect-switch")
 COMMON = {"ENVIRONMENT", "DATABASE_URL", "REDIS_URL", "JWT_SECRET_KEY", "PUBLIC_SITE_URL",
           "PUBLIC_FORUM_URL", "PUBLIC_ADMIN_URL", "PUBLIC_GAMES_URL", "REFRESH_TOKEN_DAYS",
           "SLOW_REQUEST_MS", "UNIFIED_AUTH_ENABLED", "GAMES_LEGACY_REDIRECT_ENABLED"}
@@ -293,6 +293,46 @@ class Project:
         self.select(state["current"], [state["current"], state["pending"]])
         self.save({**state, "pending": None})
 
+    def inspect_switch(self, args):
+        """仅核对圈子的未决版本、容器生命周期和私有就绪，不更改配置或实例。"""
+        require(self.name == "community", "unexpected_inspection_project")
+        state = self.state()
+        current, pending = state["current"], state["pending"]
+        require(current and current["revision"] == args.expected and pending
+                and pending["revision"] == args.revision, "unexpected_switch_receipt")
+        row = self.owned([current, pending])
+        actions = ("create", "start", "stop", "die", "destroy", "restart", "kill")
+        since = max(int(self.receipt.stat().st_mtime) - 1, int(time.time()) - 86400)
+        events = run("docker", "events", "--since", str(since), "--until", str(int(time.time())),
+                     "--filter", "type=container", "--filter", f"label={LABEL}=community",
+                     *(item for action in actions for item in ("--filter", "event=" + action)),
+                     "--format", '{{.Action}} {{.Actor.ID}} {{index .Actor.Attributes "name"}} {{.TimeNano}}',
+                     timeout=12)
+        for event in events.decode().splitlines():
+            action, cid, name, stamp = event.split()
+            if name == self.image and action in actions and re.fullmatch("[a-f0-9]{64}", cid) and stamp.isdecimal():
+                print(f"community_event={action} instance={cid[:12]} timestamp_ns={stamp}")
+        if not row:
+            print("community_instance=absent ready=0")
+            return
+        selected = pending if row["Image"] == pending["image"] else current
+        live = row["State"]
+        status = live["Status"]
+        require(status in ("created", "running", "paused", "restarting", "removing", "exited", "dead"),
+                "unexpected_container_status")
+        ready = False
+        sock = self.sock / "api.sock"
+        if status == "running" and os.path.lexists(sock) and self.socket_identity(sock.lstat()):
+            try:
+                reply = run("curl", "-q", "--fail", "--silent", "--noproxy", "*", "--unix-socket", str(sock),
+                            "--connect-timeout", "1", "--max-time", "3", "--max-filesize", "2048",
+                            "http://localhost/readyz", timeout=5)
+                ready = json.loads(reply) == self.ready_result(selected)
+            except (subprocess.SubprocessError, ValueError):
+                ready = False  # 探测失败只记录未就绪，不输出响应或异常正文。
+        print(f"community_instance={row['Id'][:12]} revision={selected['revision']} status={status} "
+              f"restarts={int(row['RestartCount'])} exit={int(live['ExitCode'])} ready={int(ready)}")
+
     def apply(self, args):
         """所有版本变化均以调用者明确的当前版本为前置。路由交接是独立动作。"""
         state = self.state()
@@ -395,6 +435,9 @@ def main():
         fd = os.open(project.root, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if args.operation == "inspect-switch":
+                project.inspect_switch(args)
+                return
             project.check()
             project.apply(args)
             current = project.state()["current"]

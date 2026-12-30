@@ -10,7 +10,7 @@ on:
       operation:
         type: choice
         required: true
-        options: [build, publish, verify, rollback, recover, connect, disconnect, prepare, restore-cache]
+        options: [build, publish, verify, rollback, recover, inspect-switch, connect, disconnect, prepare, restore-cache]
       revision:
         description: 构建和发布填目标提交（留空用当前主干）；回退填目标；中断填未决目标；其他填在用版本
         type: string
@@ -106,6 +106,7 @@ jobs:
               ;;
             verify|connect|disconnect) test "$SHA" = "$EXPECTED" ;;
             rollback|recover) test "$SHA" != "$EXPECTED" ;;
+            inspect-switch) test "$PROJECT" = community && test "$EXPECTED" != none && test "$SHA" != "$EXPECTED" ;;
             *) exit 1 ;;
           esac
       - uses: actions/setup-python@v5
