@@ -1,7 +1,7 @@
 <template>
   <div
     class="desk-quick-bar"
-    :class="{ 'has-toolbar-palette': palette }"
+    :class="{ 'has-toolbar-palette': palette, 'has-login': showLogin }"
     :style="toolbarStyle"
     role="group"
     aria-label="工作台工具栏"
@@ -124,6 +124,7 @@
       </svg>
       <span>反馈</span>
     </button>
+    <a v-if="showLogin" :href="loginHref" class="quick-pill login-trigger">登录</a>
     <DeskFeedback v-if="showFeedback" @close="showFeedback = false" />
 
     <!-- 移出工具栏的模糊定位层，让手机上的面板固定到视口。 -->
@@ -263,7 +264,7 @@
 
         <div class="sync-actions">
           <template v-if="cloudSyncState.status === 'guest' || cloudSyncState.status === 'account_changed'">
-            <a href="/auth?redirect=/desk/" class="sync-btn primary">前往主站登录</a>
+            <a :href="loginHref" class="sync-btn primary">前往主站登录</a>
             <button type="button" class="sync-btn" @click="handleRecheckSync">重新检测登录态</button>
           </template>
 
@@ -387,6 +388,10 @@ const gamesLoading = ref(false)
 const gamesFailed = ref(false)
 let gamesReady = false
 let gameRequest: AbortController | null = null
+
+const loginHref = '/auth?redirect=/desk/'
+// 已登录但布局属于另一账号时，只在原同步菜单中保留换号入口。
+const showLogin = computed(() => cloudSyncState.status === 'guest')
 
 const syncIcon = computed(() => {
   switch (cloudSyncState.status) {

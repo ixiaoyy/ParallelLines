@@ -93,6 +93,16 @@
   color: white;
 }
 
+.login-trigger {
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:focus-visible {
+    outline: 2px solid var(--desk-toolbar-accent, #93c5fd);
+    outline-offset: 1px;
+  }
+}
+
 .sync-dialog-body {
   padding: 6px 14px 14px;
   display: flex;
@@ -399,14 +409,21 @@
   }
 }
 
-// 优先收起带图标的文字，给常驻闪卡和许愿树都留出点击空间。
-// 窄屏收起已有图标的文字，保证最右端的反馈不用横滑即可找到。
+// 游客工具栏优先保留右端的反馈和登录文字，先压缩已有图标的标签。
+@media (max-width: 680px) {
+  .has-login .sync-pill .pill-text { display: none; }
+}
+
 @media (max-width: 636px) {
   .sync-pill .pill-text { display: none; }
 }
 
 @media (max-width: 590px) {
   .pet-label { display: none; }
+}
+
+@media (max-width: 580px) {
+  .has-login .pill-text { display: none; }
 }
 
 @media (max-width: 465px) {
