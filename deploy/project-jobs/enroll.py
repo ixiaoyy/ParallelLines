@@ -12,7 +12,7 @@ import secrets
 import sys
 from urllib.parse import urlsplit
 
-HERE = Path(__file__).resolve().parent
+HERE = Path("/opt/parallellines/deploy/project-jobs") if __file__ == "<stdin>" else Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / ".github/scripts"), str(ROOT / "deploy/project-api"),
                 str(ROOT / "deploy/desk-api"), str(ROOT / "deploy/catalog-api")]
@@ -20,7 +20,7 @@ sys.path[:0] = [str(HERE), str(ROOT / ".github/scripts"), str(ROOT / "deploy/pro
 import release as project_release
 
 sys.modules["project_release"] = project_release  # 复用日常操作器的配置和挂载校验。
-from release_jobs import FLAGS, HOME, Worker, environment, require_platform_worker
+from release_jobs import FLAGS, HOME, Worker, require_platform_worker
 from release import BASE, persist, private, require, revision, run
 from backend_pool_release import _base
 from deploy_artifacts import read_release_state, running_release_containers
@@ -34,6 +34,17 @@ PASSWORD = re.compile(r"P[0-9a-f]{56}z9_")
 CACHE_KEY = "%R~parallellines:workspace:hot_list:v1:*"
 PARAMETERS = ("BACKGROUND_JOB_POLL_SECONDS", "BACKGROUND_JOB_BATCH_SIZE",
               "BACKGROUND_JOB_RETRY_DELAY_SECONDS")
+
+
+def environment(lines):
+    """读本角色 0600 配置；不依赖镜像切换器的局部解析逻辑，不输出原值。"""
+    values = {}
+    for line in lines:
+        key, sep, value = line.partition("=")
+        require(sep and key and key not in values and value and value == value.strip()
+                and value.isprintable(), "invalid_job_env")
+        values[key] = value
+    return values
 
 
 def platform(expected, project):

@@ -33,6 +33,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: deploy/project-jobs
       - name: Use the reviewed production entry without accepting commands or credentials as input
         env:
           ACTION: ${{ inputs.operation }}
@@ -47,15 +52,22 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$EXPECTED" "$GITHUB_SHA"
+          input=/dev/null
+          checkout="$EXPECTED"
           case "$ACTION:$PROJECT" in
             attach:platform|recover:platform)
-              test "$EXPECTED" = "$GITHUB_SHA"
+              git diff --quiet "$EXPECTED" "$GITHUB_SHA" -- deploy/project-jobs/admit.py
               invocation="deploy/project-jobs/admit.py $ACTION $EXPECTED" ;;
             prepare:afei|prepare:admin|prepare:desk)
-              test "$EXPECTED" = "$GITHUB_SHA"
-              invocation="deploy/project-jobs/enroll.py $ACTION $PROJECT $EXPECTED" ;;
+              # 审批版程序可修复首次准备入口，不为脚本修订重启主站和通用任务。
+              git diff --quiet "$EXPECTED" "$GITHUB_SHA" -- deploy/project-jobs/{permissions,release_jobs}.py
+              input=deploy/project-jobs/enroll.py
+              invocation="- $ACTION $PROJECT $EXPECTED" ;;
             restore-cache:admin)
-              invocation="deploy/project-jobs/enroll.py $ACTION admin $EXPECTED" ;;
+              checkout="$GITHUB_SHA"
+              input=deploy/project-jobs/enroll.py
+              invocation="- $ACTION admin $EXPECTED" ;;
             *) exit 1 ;;
           esac
           test "$(timeout 25 gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
@@ -72,6 +84,6 @@ jobs:
             -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
             -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/hosts" \
             "$DEPLOY_USER@$DEPLOY_HOST" "set -eu; cd /opt/parallellines; \
-              test \"\$(git rev-parse HEAD)\" = '$GITHUB_SHA'; \
+              test \"\$(git rev-parse HEAD)\" = '$checkout'; \
               test -z \"\$(git status --porcelain --untracked-files=no)\"; \
-              sudo -n python3 -I -B $invocation"
+              sudo -n python3 -I -B $invocation" < "$input"
