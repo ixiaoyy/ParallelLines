@@ -26,11 +26,13 @@ class BackgroundJobService:
     """Database-backed queue used by the single project worker runtime."""
 
     def __init__(
-        self, session: AsyncSession, *, exclude: tuple[str, str] | None = None
+        self, session: AsyncSession, *, exclude: tuple[str, str] | None = None,
+        delegated: frozenset[str] = frozenset(),
     ) -> None:
-        """exclude 只用于已交接的队列与任务对，默认不改变其他处理器及入队行为。"""
+        """exclude 保护原提醒归属；delegated 仅排除已交接或暂停的维护任务。"""
         self.session = session
         self.exclude = exclude
+        self.delegated = delegated
 
     async def enqueue(
         self,
@@ -149,6 +151,9 @@ class BackgroundJobService:
         if self.exclude is not None:
             queue, task = self.exclude
             eligible.append((BackgroundJob.queue != queue) | (BackgroundJob.task_name != task))
+        if self.delegated:
+            # 同一条件同时应用于候选排序前与原子领取，邮件队列不随研究检查一起转移。
+            eligible.append((BackgroundJob.queue != "maintenance") | BackgroundJob.task_name.not_in(self.delegated))
         candidate_ids = list(
             await self.session.scalars(
                 select(BackgroundJob.id).where(*eligible).order_by(
@@ -282,7 +287,7 @@ class BackgroundJobService:
             ("cleanup_expired_sessions", background_session_cleanup_interval_seconds),
         )
         for task_name, interval_seconds in schedules:
-            if interval_seconds <= 0:
+            if interval_seconds <= 0 or task_name in self.delegated:
                 continue
             bucket = _schedule_bucket(run_time, interval_seconds)
             jobs.append(

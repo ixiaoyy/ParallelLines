@@ -283,6 +283,9 @@ def recover(target: str) -> None:
             labels = candidate_image(versions["api"])["Config"].get("Labels") or {}
             if catalog and labels.get(BRIDGE_LABEL) != BRIDGE_VERSION:
                 raise ValueError("backend_pool_requires_catalog_bridge")
+    # 已交接的 worker 若退回不认识标记的镜像，会与独立进程同时调度和领取。
+    if "worker" in roles and (ROOT / ".deployment/project-jobs").exists():
+        candidate_image(versions["worker"])
     if "first_mount" in saved:
         # 仅带本次交接前像的恢复才撤回新增挂载，已分配独立名额后禁止回退旧平台。
         sys.path.insert(0, str(ROOT / "deploy/project-api"))

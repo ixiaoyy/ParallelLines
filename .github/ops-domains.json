@@ -11,6 +11,8 @@
         "catalog-site.yml",
         "catalog-api.yml",
         "project-api.yml",
+        "project-jobs.yml",
+        "project-jobs-admission.yml",
         "catalog-account.yml",
         "catalog-volume.yml",
         "catalog-stage.yml",

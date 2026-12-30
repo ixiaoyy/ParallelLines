@@ -442,6 +442,16 @@ select_parallellines_compose_files() {
         test -s deploy/docker-compose.project-routes.yml || return 1
         COMPOSE_FILES="$COMPOSE_FILES -f deploy/docker-compose.project-routes.yml"
     fi
+    # 交接后主站重建必须保留原任务归属，不能因挂载丢失重新消费已独立的任务。
+    if test -e .deployment/job-mount-pending.json || test -L .deployment/job-mount-pending.json; then
+        test "${DEPLOY_JOB:-}" = project-jobs-attach || return 1
+    fi
+    if test -e .deployment/project-jobs || test -L .deployment/project-jobs; then
+        test ! -L .deployment/project-jobs && test -d .deployment/project-jobs || return 1
+        sudo -n test -s .deployment/project-jobs/capacity.json || return 1
+        test -s deploy/project-jobs/platform.yml && test ! -L deploy/project-jobs/platform.yml || return 1
+        COMPOSE_FILES="$COMPOSE_FILES -f deploy/project-jobs/platform.yml"
+    fi
     # 提醒首切后每次重建 worker 都必须继承调度权控制；丢失标记时禁止双重领取。
     if test -e .deployment/desk-reminders || test -L .deployment/desk-reminders ||
        test -e .deployment/reminders-handoff.json || test -L .deployment/reminders-handoff.json ||

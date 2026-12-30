@@ -16,7 +16,7 @@ from release_preflight import ROOT, candidate_image, run, verify_pool
 
 
 def approve(expected: str):
-    """核对真实主 API 的镜像、只读挂载和 12 条连接上限；不得二次分配空间名额。"""
+    """核对真实主 API 的镜像、只读挂载和该代连接上限；不得二次分配空间名额。"""
     import fcntl
 
     require(os.geteuid() == 0 and sys.flags.isolated and Path.cwd() == ROOT, "unexpected_host")
@@ -42,9 +42,10 @@ def approve(expected: str):
                         and m["Source"] == str(ROUTES) for m in row["Mounts"]), "routing_not_ready")
         require(not run("docker", "ps", "-q", "--filter", "label=com.docker.compose.service=community-api"),
                 "legacy_space_in_use")
-        verify_pool("api", cid)
+        limit = verify_pool("api", cid)
         require(running_release_containers()["api"] == cid, "platform_changed")
-        persist(path, json.dumps(dict(version=expected, api=12, projects=6, reserve=4)).encode())
+        persist(path, json.dumps(dict(version=expected, api=limit, projects=6, reserve=4)).encode())
+        return limit
     finally:
         os.close(fd)
 

@@ -37,7 +37,7 @@ from app.services.integrations import IntegrationService
 from app.services.reminder_contract import REMINDER_QUEUE, REMINDER_TASK
 from app.services.search import SearchIndexService
 from app.services.uploads import UploadService
-from app.workers import worker_state
+from app.workers import job_control, worker_state
 
 # 单实例串行轮询只使用一个业务会话；不导入主站会话模块，也不改变外部注入的会话工厂。
 engine = create_role_engine(get_settings().database_url, "worker")
@@ -312,13 +312,17 @@ async def run_once(
     }
     processed_count = 0
     pool = engine if factory is AsyncSessionLocal else None
-    async with worker_state.batch_session(
-        factory, queues, pool, runtime_settings.workspace_todo_cloud_enabled
-    ) as (session, owns, lock):
+    # 本批次的调度、领取、状态提交必须使用同一份归属；提醒使用它原有的独立交接协议。
+    async with (
+        job_control.platform_exclusions() as delegated,
+        worker_state.batch_session(
+            factory, queues, pool, runtime_settings.workspace_todo_cloud_enabled
+        ) as (session, owns, lock),
+    ):
         if lock is not None:
             handlers[REMINDER_TASK] = _managed_delivery
         service = BackgroundJobService(
-            session, exclude=None if owns else (REMINDER_QUEUE, REMINDER_TASK)
+            session, exclude=None if owns else (REMINDER_QUEUE, REMINDER_TASK), delegated=delegated,
         )
         if enqueue_scheduled and not (stop and stop.is_set()):
             await service.enqueue_due_scheduled_jobs(
@@ -337,7 +341,9 @@ async def run_once(
                 if not worker_state.platform_owns():
                     # 控制权改变时立即停止新的提醒领取，其他原有队列不受影响。
                     owns = False
-                    service = BackgroundJobService(session, exclude=(REMINDER_QUEUE, REMINDER_TASK))
+                    service = BackgroundJobService(
+                        session, exclude=(REMINDER_QUEUE, REMINDER_TASK), delegated=delegated,
+                    )
             job = await service.run_next(
                 handlers,
                 worker_id=worker_id or _default_worker_id(),
@@ -352,6 +358,7 @@ async def run_once(
             enqueue_scheduled
             and not (stop and stop.is_set())
             and runtime_settings.admin_automation_enabled
+            and automation_jobs.TASK not in delegated
             and "maintenance" in queues
         ):
             await automation_jobs.enqueue_due(session, runtime_settings, utcnow())
@@ -373,6 +380,7 @@ async def run_once(
             enqueue_scheduled
             and not (stop and stop.is_set())
             and runtime_settings.workspace_research_enabled
+            and research_jobs.CHECK_TASK not in delegated
             and "maintenance" in queues
         ):
             await session.commit()

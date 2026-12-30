@@ -88,7 +88,7 @@ def attach(target):
     paths = run("git", "diff", "--no-renames", "--name-only", baseline, target, "--", "apps/api")
     require(paths == "apps/api/app/core/project_bridge.py", "mixed_backend_inputs")
     require(candidate_image(target)["Config"]["Labels"].get("io.parallellines.project-routing")
-            == "v1-pool12", "incompatible_image")
+            in ("v1-pool12", "v1-pool9"), "incompatible_image")
     print("phase=api_preimage", flush=True)
     saved = pool._snapshot(target, prior, ("api",))
     saved["first_mount"] = PENDING.stat().st_ino
@@ -106,14 +106,14 @@ def attach(target):
         pool._confirm(saved, versions, compose)
         pool._save_roles(saved, versions, target)
         print("phase=capacity_admission", flush=True)
-        admit.approve(target)
+        limit = admit.approve(target)
     except Exception:
         # 回执已持久化时不得再移走路由目录；其余失败由原角色快照精确恢复。
         if not os.path.lexists(ROUTES / "capacity.json"):
             pool.recover(target)
         raise
     pool._pending(target, clear=True)
-    print("project_capacity_verified=6 api_limit=12 worker_unchanged=true connected=0", flush=True)
+    print(f"project_capacity_verified=6 api_limit={limit} worker_unchanged=true connected=0", flush=True)
 
 
 if __name__ == "__main__":

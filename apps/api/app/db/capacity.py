@@ -4,17 +4,18 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import AsyncAdaptedQueuePool
 
-# 30 = 主 API 12 + 通用任务 1 + 内容任务 2 + 目录 2 + 工作台 3 + 项目 API 6 + 维护 4。
+# 30 = 主 API 9 + 通用任务 1 + 内容任务 2 + 目录 2 + 工作台 3 + 项目 API 6 + 业务任务 3 + 维护 4。
 # 圈子空间和其他圈子业务共用同一个角色，不能再额外启动独立空间实例。
 PROJECTS = ("community", "admin", "afei", "wish-star", "dongjing", "parallel-life")
 POOLS = {
-    "api": (5, 7),
+    "api": (5, 4),
     "worker": (1, 0),
     "community-content": (2, 0),
     "catalog-api": (2, 0),
     "desk-api": (2, 0),
     "desk-reminders": (1, 0),
     **{f"{name}-api": (1, 0) for name in PROJECTS},
+    **{f"{name}-jobs": (1, 0) for name in ("afei", "admin", "desk")},
 }
 MAINTENANCE_RESERVE = 4
 POOL_TIMEOUT = 30

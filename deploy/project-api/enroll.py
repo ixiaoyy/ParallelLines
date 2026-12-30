@@ -81,12 +81,12 @@ def main(action, expected):
         image = candidate_image(expected)
         row, = json.loads(run("docker", "inspect", "--type", "container", cid))
         require(row["Id"] == cid and row["Image"] == image["Id"] and row["State"]["Health"]["Status"] == "healthy"
-                and image["Config"]["Labels"].get("io.parallellines.project-routing") == "v1-pool12"
+                and image["Config"]["Labels"].get("io.parallellines.project-routing") in ("v1-pool12", "v1-pool9")
                 and "COMMUNITY_TRANSPORT=socket" not in row["Config"]["Env"], "unsupported_baseline")
         require(not run("docker", "ps", "-q", "--filter", "label=com.docker.compose.service=community-api"),
                 "legacy_space_in_use")
-        verify_pool("api", cid)
-        print("verified_platform=" + expected + " limit=12", flush=True)
+        limit = verify_pool("api", cid)
+        print(f"verified_platform={expected} limit={limit}", flush=True)
         phase("prepare_accounts")
         directory(HOME)
         prepare(row, expected, phase)

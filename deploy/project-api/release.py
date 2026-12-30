@@ -92,6 +92,8 @@ def persist(path, data):
 class Project:
     """目录与镜像均由固定项目名推导，工作流不能指定其他容器或任意运行文件。"""
 
+    command = COMMAND
+
     def __init__(self, name):
         self.name = name
         self.image = "parallellines-project-" + name
@@ -121,7 +123,8 @@ class Project:
         require(private(ROUTES / "enabled") == b"v1\n", "platform_not_prepared")
         # 只核对一次性分配回执，不实时探测主站。旧版 15 条连接预算不能与六个新池重叠。
         allocation = json.loads(private(ROUTES / "capacity.json"))
-        require(allocation == dict(version=revision(allocation["version"]), api=12, projects=6, reserve=4),
+        require(allocation["api"] in (9, 12)
+                and allocation == dict(version=revision(allocation["version"]), api=allocation["api"], projects=6, reserve=4),
                 "invalid_capacity")
         key = private(self.sock.parent / "key")
         require(re.fullmatch(rb"[a-f0-9]{64}", key), "invalid_key")
@@ -143,7 +146,7 @@ class Project:
     def state(self):
         """回执中只记录版本、镜像身份和配置绑定，不保存明文配置。"""
         if not os.path.lexists(self.receipt):
-            require(not os.path.lexists(self.marker), "missing_active_receipt")
+            require(self.marker is None or not os.path.lexists(self.marker), "missing_active_receipt")
             return {"current": None, "previous": None, "pending": None}
         saved = json.loads(private(self.receipt))
         require(set(saved) == {"current", "previous", "pending"}, "invalid_receipt")
@@ -165,7 +168,7 @@ class Project:
     def install(self, args):
         """只读取一次受限镜像流，确认单一标签和固定入口后才允许加载。"""
         def validate(config):
-            require(config["Labels"].get(LABEL) == self.name and config["Cmd"] == COMMAND
+            require(config["Labels"].get(LABEL) == self.name and config["Cmd"] == self.command
                     and config["User"] == "10001:10001" and not config.get("Entrypoint")
                     and not config.get("ExposedPorts") and not config.get("Volumes")
                     and not config.get("Healthcheck"), "invalid_image")
@@ -194,7 +197,7 @@ class Project:
         require(len(ids) == 1, "multiple_instances")
         row, = json.loads(run("docker", "inspect", "--type", "container", ids[0].decode()))
         conf = row["Config"]
-        require(conf["Labels"].get(LABEL) == self.name and conf["Cmd"] == COMMAND
+        require(conf["Labels"].get(LABEL) == self.name and conf["Cmd"] == self.command
                 and conf["User"] == "10001:10001" and row["Name"] == "/" + self.image
                 and row["HostConfig"]["ReadonlyRootfs"] and not row["HostConfig"].get("PortBindings")
                 and not row["HostConfig"]["Privileged"] and set(row["NetworkSettings"]["Networks"]) == {"parallellines_default"}
@@ -228,6 +231,11 @@ class Project:
                     raise
                 time.sleep(1.5)
 
+    def runtime_args(self, record):
+        """API 使用原上传及备份目录；独立任务只注入自己的运行标识。"""
+        return ["--env", "UPLOAD_STORAGE_PATH=/var/lib/parallellines/uploads",
+                "--env", "BACKUP_STORAGE_PATH=/var/lib/parallellines/backups"]
+
     def select(self, record, owned):
         """先排空唯一旧实例再启动保留镜像，不并行占池；空目标只用于撤销首装失败。"""
         if record:
@@ -243,8 +251,8 @@ class Project:
             require(stopped and stopped["Id"] == row["Id"] and stopped["State"]["Status"] in ("created", "exited"),
                     "drain_unconfirmed")
             run("docker", "rm", row["Id"])
-        sock = self.sock / "api.sock"
-        if os.path.lexists(sock):
+        sock = self.sock / "api.sock" if self.sock else None
+        if sock and os.path.lexists(sock):
             info = sock.lstat()
             require(any(owned) and stat.S_ISSOCK(info.st_mode) and info.st_uid == 10001
                     and info.st_nlink == 1, "unowned_socket")
@@ -261,8 +269,7 @@ class Project:
         run("docker", "run", "-d", "--name", self.image, "--pull", "never", "--restart", "unless-stopped",
             "--read-only", "--network", "parallellines_default", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges:true", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m",
-            "--env-file", str(self.env), "--env", "UPLOAD_STORAGE_PATH=/var/lib/parallellines/uploads",
-            "--env", "BACKUP_STORAGE_PATH=/var/lib/parallellines/backups", *options, tag, timeout=90)
+            "--env-file", str(self.env), *self.runtime_args(record), *options, tag, timeout=90)
         self.ready(record)
 
     def restore(self, state):
@@ -276,7 +283,7 @@ class Project:
         current, pending = state["current"], state["pending"]
         actual = current["revision"] if current else "none"
         require(args.expected == actual, "unexpected_current")
-        connected = os.path.lexists(self.marker)
+        connected = self.marker is not None and os.path.lexists(self.marker)
         if connected:
             require(private(self.marker) == b"v1\n", "unexpected_marker")
         if args.operation == "recover":
@@ -306,7 +313,7 @@ class Project:
             target = self.install(args)
         self.installed(target)
         self.owned([current])
-        require(current or not os.path.lexists(self.sock / "api.sock"), "orphan_socket")
+        require(current or self.sock is None or not os.path.lexists(self.sock / "api.sock"), "orphan_socket")
         armed = {**state, "pending": target}
         self.save(armed)
         try:
@@ -322,12 +329,14 @@ class Project:
             raise
 
 
-def operator():
+def operator(*, jobs=False):
     """受信操作器随调用送达，不要求主站工作树、镜像或代理在线。"""
     folder = Path(__file__).resolve().parents[2] / ".github/scripts"
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("project_release.py", Path(__file__).read_bytes())
+        if jobs:
+            archive.writestr("job_release.py", (folder.parents[1] / "deploy/project-jobs/release_jobs.py").read_bytes())
         for file in ("deploy_artifacts.py", "frontend_images.py"):
             archive.writestr(file, (folder / file).read_bytes())
     payload = base64.b64encode(output.getvalue()).decode("ascii")
@@ -338,8 +347,8 @@ with tempfile.TemporaryDirectory() as tmp:
     file=pathlib.Path(tmp)/"op.zip"
     file.write_bytes(base64.b64decode({payload!r},validate=True))
     sys.path.insert(0,str(file))
-    import project_release
-    project_release.main()
+    import {"job_release" if jobs else "project_release"} as entry
+    entry.main()
 """
     return shlex.join(["sudo", "-n", "python3", "-I", "-B", "-c", code])
 
@@ -377,5 +386,5 @@ def main():
 
 
 if __name__ == "__main__":
-    require(sys.argv[1:] == ["operator"], "operator_only")
-    print(operator())
+    require(sys.argv[1:] in (["operator"], ["job-operator"]), "operator_only")
+    print(operator(jobs=sys.argv[1] == "job-operator"))

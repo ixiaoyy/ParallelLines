@@ -1,0 +1,11 @@
+# 一次性接入队列归属。只给通用 worker 读三项标记，不挂载专户配置。
+services:
+  worker:
+    environment:
+      PROJECT_JOB_OWNERS: v1
+    volumes:
+      - type: bind
+        source: /opt/parallellines/.deployment/project-jobs/owners
+        target: /run/parallellines-job-owners
+        read_only: true
+        bind: {create_host_path: false}

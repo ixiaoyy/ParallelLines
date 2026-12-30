@@ -98,7 +98,10 @@ def runtime_env(entries):
 
 API_COMMAND = ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 WORKER_COMMAND = ["python", "-m", "app.workers.background_jobs"]
-ROLE_POOLS = {"api": (5, 7), "worker": (1, 0)}
+ROLE_POOLS = {"api": (5, 4), "worker": (1, 0)}
+JOB_ALLOCATION = ROOT / ".deployment/project-jobs/capacity.json"
+JOB_OVERLAY = "deploy/project-jobs/platform.yml"
+ROUTING_LABEL = "io.parallellines.project-routing"
 REVISION_LABEL = "org.opencontainers.image.revision"
 BRIDGE_LABEL = "io.parallellines.catalog-bridge"
 BRIDGE_VERSION = "r2-v1"
@@ -212,6 +215,33 @@ def check_control_mounts(unit, mounts, source, target, enabled):
         count += 1
     if count != int(enabled):
         raise ValueError(unit + "_mount_count")
+
+
+def job_role(role, env, mounts, labels, enabled):
+    """独立任务控制目录只挂通用 worker；旧版不得忽略交接后重新抢占业务任务。"""
+    managed = role == "worker" and enabled
+    if env.get("PROJECT_JOB_OWNERS", "embedded") != ("v1" if managed else "embedded"):
+        raise ValueError("job_owner_mode_mismatch")
+    if managed and labels is not None and labels.get("io.parallellines.job-ownership") != "v1":
+        raise ValueError("missing_job_owner_protocol")
+    check_control_mounts("job_owner", mounts, JOB_ALLOCATION.parent / "owners",
+                         Path("/run/parallellines-job-owners"), managed)
+
+
+def job_recipe(services, enabled, image=None):
+    """候选配方和在线容器分别验证，禁止把目录挂给 API 或改为可写。"""
+    for role in ROLE_POOLS:
+        service = services[role]
+        mounts = ((m.get("source"), m["target"], m["type"], m.get("read_only") is True)
+                  for m in service.get("volumes", []))
+        job_role(role, merged_env(service, {}), mounts, image["Config"]["Labels"] if image else None, enabled)
+
+
+def job_live(role, row, enabled):
+    """从容器实际挂载与镜像标签确认调度交接生效。"""
+    mounts = ((m.get("Source"), m["Destination"], m["Type"], m.get("RW") is False)
+              for m in row.get("Mounts", []))
+    job_role(role, runtime_env(row["Config"]["Env"]), mounts, row["Config"]["Labels"], enabled)
 
 
 def desk_recipe(services, enabled, image=None):
@@ -461,9 +491,13 @@ def candidate_image(target):
             or config.get("Entrypoint") or config.get("Cmd") != API_COMMAND):
         raise ValueError("backend_image_contract_invalid")
     # 独立项目已预留连接后，不得回退到吞掉独立配额或不识别路由开关的旧主 API。
-    if (ROOT / ".deployment/project-routes").exists() and (
-        config["Labels"].get("io.parallellines.project-routing") != "v1-pool12"
+    # 业务任务尚未预留连接时允许恢复原 12 连接前像。预留后不能回退到吞掉任务名额的版本。
+    generation = config["Labels"].get(ROUTING_LABEL)
+    if os.path.lexists(JOB_ALLOCATION) and (
+        generation != "v1-pool9" or config["Labels"].get("io.parallellines.job-ownership") != "v1"
     ):
+        raise ValueError("project_job_capacity_required")
+    if (ROOT / ".deployment/project-routes").exists() and generation not in ("v1-pool12", "v1-pool9"):
         raise ValueError("project_routing_version_required")
     # 单角色恢复也走本入口。仅核对已接管协议，不能靠启动不认识标记的旧镜像隐式交还流量。
     routes = ROOT / ".deployment/project-routes"
@@ -484,6 +518,8 @@ def guard_switch(live, services, target):
     check_catalog_recipe(services, enabled=enabled, image=image)
     desk = desk_mode() == "socket"
     desk_recipe(services, desk, image)
+    jobs = os.path.lexists(JOB_ALLOCATION)
+    job_recipe(services, jobs, image)
     current_api = None
     managed = reminders_mode() == "managed"
     reminders_recipe(services, managed, image)
@@ -493,6 +529,7 @@ def guard_switch(live, services, target):
             check_running_role(role, live[role], row)
             check_catalog_runtime(role, row, enabled=enabled)
             desk_live(role, row, desk)
+            job_live(role, row, jobs)
             reminders_live(role, row, managed)
             if role == "api":
                 current_api = row["Config"]
@@ -529,6 +566,13 @@ def verify_pool(role, container):
     size, overflow = ROLE_POOLS[role]
     result = json.loads(run("docker", "exec", "-i", container, "python", "-B", "-", role,
                             data=ROLE_PROBE, seconds=25))
+    if (role == "api" and isinstance(result, dict) and result.get("limit") == 12
+            and not os.path.lexists(JOB_ALLOCATION)):
+        # 兼容旧安装、初次交接和失败恢复，不把新镜像误配 12 连接当作旧版。
+        label = run("docker", "inspect", "--format", '{{index .Config.Labels "io.parallellines.project-routing"}}',
+                    container)
+        if label == "v1-pool12":
+            overflow = 7
     if not (
         isinstance(result, dict) and result.get("role") == role
         and all(type(result.get(key)) is int for key in ("pool_size", "max_overflow", "limit", "pool_timeout"))
@@ -537,6 +581,7 @@ def verify_pool(role, container):
         and result.get("pool_timeout") == 30 and result.get("pre_ping") is True
     ):
         raise ValueError(role + "_pool_contract_invalid")
+    return size + overflow
 
 
 def check_env(actual, desired, defaults):
@@ -569,6 +614,8 @@ def compose_args():
             raise ValueError("desk_overlay_selection_mismatch")
         if files.count(REMINDERS_OVERLAY) != int(reminders_mode() == "managed"):
             raise ValueError("reminders_overlay_mismatch")
+        if files.count(JOB_OVERLAY) != int(os.path.lexists(JOB_ALLOCATION)):
+            raise ValueError("job_overlay_mismatch")
     return ["docker", "compose", *files]
 
 
@@ -583,6 +630,7 @@ def check_backend(live, compose, policy=None, *, target=None):
     enabled = CATALOG_OVERLAY in compose
     check_catalog_recipe(services, enabled=enabled, image=candidate)
     desk_recipe(services, DESK_OVERLAY in compose, candidate)
+    job_recipe(services, JOB_OVERLAY in compose, candidate)
     reminders_recipe(services, REMINDERS_OVERLAY in compose, candidate)
     actual, defaults, issues = {}, {}, []
     images = {candidate["Id"]: candidate} if candidate else {}
@@ -594,6 +642,7 @@ def check_backend(live, compose, policy=None, *, target=None):
         check_running_role(name, live[name], row)
         check_catalog_runtime(name, row, enabled=enabled)
         desk_live(name, row, DESK_OVERLAY in compose)
+        job_live(name, row, JOB_OVERLAY in compose)
         reminders_live(name, row, REMINDERS_OVERLAY in compose)
         if enabled and name == "api" and (image["Config"].get("Labels") or {}).get(BRIDGE_LABEL) != BRIDGE_VERSION:
             raise ValueError("running_image_missing_catalog_bridge")
@@ -728,7 +777,10 @@ def main():
             current = running_release_containers()
             if any(current.get(role) != live[role] for role in ROLE_POOLS):
                 raise ValueError("backend_changed_during_verification")
-            print("backend_config_verified database_head_verified api_limit=12 worker_limit=1 catalog_reserved=2 project_reserved=6")
+            labels = candidate_image(args.target)["Config"]["Labels"]
+            limit = 9 if labels.get(ROUTING_LABEL) == "v1-pool9" else 12
+            print(f"backend_config_verified database_head_verified api_limit={limit} worker_limit=1 "
+                  "catalog_reserved=2 project_reserved=6")
 
 
 if __name__ == "__main__":
