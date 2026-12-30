@@ -40,7 +40,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          # 保留依赖锁的提交图；稀疏检出仍只展开后台入口和构建程序。
+          fetch-depth: 0
           persist-credentials: false
           # 主站、游戏和媒体资源不参与后台构建；共享源码另按 admin/source-lock.json 取回。
           sparse-checkout-cone-mode: false

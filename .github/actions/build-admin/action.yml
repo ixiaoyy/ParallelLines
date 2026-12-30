@@ -25,14 +25,22 @@ runs:
         revision=$(jq -er '.revision | select(type == "string")' "$lock")
         [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
         if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$revision^{commit}" 2>/dev/null; then
-          timeout 60 git fetch --quiet --depth=1 --no-tags --filter=blob:none origin "$revision"
+          timeout 60 git fetch --quiet --no-tags --filter=blob:none origin "$revision"
         fi
         mapfile -t paths < <(jq -r '.files[] | "apps/" + .' "$lock")
         (( ${#paths[@]} > 0 && ${#paths[@]} <= 1024 ))
         ids=$(git --literal-pathspecs ls-tree --format='%(objectmode) %(objectname)' "$revision" -- "${paths[@]}" |
-          awk -v count="${#paths[@]}" '$1 !~ /^100(644|755)$/ {exit 1} {print $2} END {if (NR != count) exit 1}')
-        timeout 60 git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules \
-          --filter=blob:none --stdin origin <<< "$ids"
+          awk -v count="${#paths[@]}" '$1 !~ /^100(644|755)$/ {exit 1} {print $2} END {if (NR != count) exit 1}' |
+          sort -u)
+        missing=$(mktemp "$RUNNER_TEMP/admin-missing-blobs.XXXXXX")
+        trap 'rm -f -- "$missing"' EXIT
+        GIT_NO_LAZY_FETCH=1 git cat-file --batch-check='%(objectname) %(objecttype)' <<< "$ids" |
+          awk '$2 == "missing" {print $1; next} $2 != "blob" {exit 1}' > "$missing"
+        if [[ -s "$missing" ]]; then
+          # 首次取提交树不取文件；这里请求的已是精确文件对象，不再套用无 blob 的筛选。
+          timeout 60 git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules \
+            --no-filter --stdin origin < "$missing"
+        fi
         # 保留逐项对象检查，随后的 prepare.mjs 仍按原清单校验路径、类型、数量和字节。
         GIT_NO_LAZY_FETCH=1 bash apps/browser-site/fetch-inputs.sh admin
     - shell: bash
