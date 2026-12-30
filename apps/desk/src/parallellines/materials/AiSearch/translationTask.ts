@@ -1,9 +1,20 @@
-import { toolboxUrl } from '../../shortcutCatalog'
+import { fileCenterUrl } from '../../shortcutCatalog'
 
 const targets = new Map([
   ['中文', 'zh'], ['简体中文', 'zh'], ['英文', 'en'], ['英语', 'en'], ['日文', 'ja'], ['日语', 'ja'],
   ['韩文', 'ko'], ['韩语', 'ko'], ['法文', 'fr'], ['法语', 'fr'], ['德文', 'de'], ['德语', 'de'], ['西班牙语', 'es']
 ])
+
+/** 判断接不接文档原件；具体范围、语言和可交付性留给唯一文件中心。 */
+export function documentTranslationIntent(input: string, files: File[] = []) {
+  const text = input.normalize('NFKC').trim()
+  return !!text &&
+    /翻译|翻成|译成|译为|(?:只|仅)翻|translate/i.test(text) &&
+    !/^(?:请\s*)?(?:帮我\s*)?(?:把这段(?:话|文字)\s*)?(?:翻译成|翻译为|翻成|译成|译为)\s*[\p{Script=Han}]+:\s*\S/u.test(text) &&
+    !/^(?:如何|怎么|怎样|为什么|请问|推荐|能否|能不能|how|what)|工具|教程|脚本|[?？]$/i.test(text) &&
+    (/文档|合同|协议|附件|原件|文件|pdf|word|docx|txt|markdown|\bdocument\b/i.test(text) ||
+      files.length>0 && files.every(file=>/\.(pdf|docx|txt|md)$/i.test(file.name)))
+}
 
 /** 只带入目标语言，不把待译正文或文档名写进地址。 */
 export function parseTranslationTask(input: string) {
@@ -30,7 +41,7 @@ export function parseTranslationTask(input: string) {
   const language = targets.get(name)
   // 没指定时允许在工具页手选，指定了未支持或多个语种则不能落入默认语言。
   if (name && !language) return clarify
-  const href = new URL('office/document-translate', toolboxUrl)
+  const href = new URL(fileCenterUrl)
   href.hash = 'desk-translation-v1' + (language ? '?target=' + language : '')
   const detail = language ? '译成' + name + '，逐段核对后导出 Word。' : '选择目标语言和待译段落，核对后导出 Word。'
   const translationOnly = action.includes('只保留译文')

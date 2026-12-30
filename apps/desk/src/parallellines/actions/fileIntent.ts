@@ -4,6 +4,7 @@ import { parsePdfTask } from '../materials/AiSearch/fileTask'
 import { parseSheetReconcileTask } from '../materials/AiSearch/sheetReconcileTask'
 import { parseSheetTask } from '../materials/AiSearch/sheetTask'
 import { parseMonthlyTask } from '../materials/AiSearch/monthlyTask'
+import { documentTranslationIntent } from '../materials/AiSearch/translationTask'
 
 /** 只在用户明确要把新附件接到上一版时保留 PDF；换批、否定或咨询不能引用旧文件。 */
 export function continuesPdf(text: string) {
@@ -41,7 +42,8 @@ export function wantsWorkspace(text:string,continuing=false,asking=false) {
 }
 
 /** 这里只判断缺不缺附件。具体工具、格式、列名和执行顺序均由同一个文件中心处理。 */
-export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheets' | 'images' | 'documents' | undefined {
+export function expectsFiles(value: string): 'pdf' | 'pages' | 'tables' | 'sheets' | 'images' | 'documents' | 'translation' | undefined {
+  if (documentTranslationIntent(value)) return 'translation'
   if (documentRequest(value)) return 'documents'
   // 保留重复记录是对数据的要求，不是否定转表或合并。只从入口判定中去掉这段，执行仍使用原话。
   const text = value.normalize('NFKC').toLowerCase().replace(/\s/g, '')

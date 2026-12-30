@@ -5,7 +5,8 @@ import { batchTurn, hasRevision, recordTurn } from './batchRevision'
 import { listIntent, listMessages, listQuery } from './listQuery'
 import { isResultAction, prepareResult, readResultPlan } from './resultPlan'
 import { folderText } from './folderSource'
-import { useFileHandoff } from './fileHandoff'
+import { useFileHandoff, type TranslationDraft } from './fileHandoff'
+import { documentTranslationIntent } from '../materials/AiSearch/translationTask'
 import { imageRepair } from './imageRepair'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import dayjs from 'dayjs'
@@ -31,6 +32,7 @@ export type Turn = {
   pendingMerge?: boolean
   mine?: boolean; text: string; files?: File[]
   transferable?: boolean
+  translation?: TranslationDraft
   attachment?: VersionLink
   wordFailed?:boolean
   listVersion?: number
@@ -423,6 +425,10 @@ export function useConversation(owner: string, close: () => void) {
   /** 可以先说要求再附文件。附件换批后不再用上批成品或列名填补缺项。 */
   async function withFiles(text: string, signal: AbortSignal) {
     if (text) fileHistory.push('用户：' + text)
+    if (needFiles && documentTranslationIntent(needFiles,files) && no.test(text)) {
+      needFiles=''
+      return say('已取消。')
+    }
     // 先提出追加要求时等新附件，不重复使用已处理过的原件。
     if (lastResult?.type === 'application/pdf' && (filePlan || files[0]===lastResult) && continuesPdf(text)) {
       needFiles = text
@@ -430,6 +436,17 @@ export function useConversation(owner: string, close: () => void) {
       return say('把文件发来吧。多张图片会按顺序合成一份 PDF。')
     }
     const request = needFiles && text ? needFiles + '，' + text : needFiles || text
+    const translationGoal = documentTranslationIntent(text,files) ? text : request
+    if (documentTranslationIntent(translationGoal,files)) {
+      // 翻译不进入文件规划或普通问答。交接由本人另点，模型也需在核对正文后确认。
+      needFiles=files.length?'':translationGoal
+      if (!files.length) return say('把要处理的文件发来吧。')
+      if (translationGoal.length>240 || /[\r\n\t]/.test(translationGoal) || files.length!==1 || !readable(files[0]) ||
+          !files[0].size || files[0].size>20*1024*1024)
+        return say('无法完成处理，请重新选择文件或重试。')
+      add({text:'文档翻译',translation:{file:files[0],goal:translationGoal}})
+      return
+    }
     const comparison=documentRequest(request,files)
     // 补齐正文前只等材料，不转普通问答；不支持的范围也不能交给清单规划器。
     if (comparison==='unsupported') { needFiles=''; return say(wholeBody) }
@@ -620,7 +637,8 @@ export function useConversation(owner: string, close: () => void) {
       awaitingRepeat=undefined
       // 仅当明确等第二份时拼接两次发送。一次发齐一组则始终替换，不能混入旧材料。
       const waiting=needFiles && documentRequest(needFiles,files)
-      if (!waiting && ((!incoming.length && files.length) || (text && repeatsTask(needFiles)))) needFiles = ''
+      const waitingTranslation=needFiles && documentTranslationIntent(needFiles,files)
+      if (!waiting && !waitingTranslation && ((!incoming.length && files.length) || (text && repeatsTask(needFiles)))) needFiles = ''
       if (incoming.length) {
         publication=undefined
         afterSheet=undefined
@@ -671,7 +689,7 @@ export function useConversation(owner: string, close: () => void) {
       // 先于按输出扩展名等附件：已有公开来源的任务无需用户自己找文件。
       const catalog=!files.length && !needFiles && catalogTask(text)
       if (catalog) return await prepareCatalog(text,catalog,active.signal)
-      if (files.length || waiting || expectsFiles(text)) await withFiles(text, active.signal)
+      if (files.length || waiting || waitingTranslation || expectsFiles(text)) await withFiles(text, active.signal)
       else await converse(text, active.signal)
     } catch (error) {
       afterSheet=undefined

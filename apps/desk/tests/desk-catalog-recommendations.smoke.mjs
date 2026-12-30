@@ -131,13 +131,13 @@ try {
   // 同一个「对照」在翻译请求里指双语排版，不能被前面的比对方案拦截。
   await input.fill('把 Word 翻译成英语，生成双语对照版')
   await input.press('Enter')
-  const translation=card.getByRole('region',{name:'文档翻译方案'})
-  assert.equal(await translation.getByRole('link').getAttribute('href'),toolsHost+'/office/document-translate#desk-translation-v1?target=en')
-  assert.match(await translation.innerText(),/原文与译文逐段对照/)
-  assert.equal(await comparison.count(),0)
+  const translation=page.getByRole('dialog',{name:'工作台对话'})
+  await translation.getByText('把要处理的文件发来吧。',{exact:true}).waitFor()
+  assert.equal(await translation.getByRole('link').count(),0)
+  await translation.getByRole('button',{name:'关闭对话'}).click()
+  await translation.waitFor({state:'hidden'})
 
   await find('找个能比对 PDF 的工具')
-  assert.equal(await translation.count(),0)
   assert.equal(await comparison.count(),0)
 
   await page.setViewportSize({width:390,height:850})

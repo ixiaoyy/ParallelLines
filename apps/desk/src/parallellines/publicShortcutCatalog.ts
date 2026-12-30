@@ -47,9 +47,10 @@ function parseToolIndex(payload: unknown): ShortcutEntry[] {
       : rawUrl)
     if (!url) throw new Error('Invalid toolbox search URL')
     const metadata = tool as Record<string, unknown>
-    // 旧索引中的压缩和文档比对页只作为检索依据，不能重新成为独立入口或擅自推断在线属性。
+    // 旧索引里的单项文件页只作为检索依据，不能恢复成独立入口或擅自推断在线属性。
     const legacy = url === toolboxUrl+'image-generic/compress' ? '压缩图片' :
-      url === toolboxUrl+'office/document-compare' ? '文档比对' : ''
+      url === toolboxUrl+'office/document-compare' ? '文档比对' :
+      url === toolboxUrl+'office/document-translate' ? '文档翻译' : ''
     const values = (key: string, allowed: readonly string[]) => {
       const value = metadata[key]
       return Array.isArray(value) && value.length > 0 &&

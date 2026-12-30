@@ -48,8 +48,8 @@ const resumeShortcuts: ShortcutEntry[] = import.meta.env?.VITE_RESUME_ENTRY_ENAB
 
 export const toolShortcuts: ShortcutEntry[] = [
   ...resumeShortcuts,
-  { title: '文件处理中心', desc: '压缩图片、调整尺寸和格式；合并 PDF、拆分选页、比对文档；合并 Excel 和 CSV，核对差异并生成月报', url: fileCenterUrl, icon: '文', color: '#2763e9',
-    category: 'tools', aliases: ['图片压缩','压缩图片','照片压缩','压图','按表头合并', 'Excel 按表头合并', '合并 Excel', 'Excel合并', '多表合并', '合并 CSV', '表格清洗', '数据核对', '两表数据核对', '两表比对', '文档比对', '文档对比', '合同比对', '对账', '合并 PDF', '拆分 PDF', 'PDF 合并', 'PDF 拆分', '合并PDF', '拆分PDF', 'PDF合并', 'PDF拆分', 'PDF'],
+  { title: '文件处理中心', desc: '压缩图片、调整尺寸和格式；合并 PDF、拆分选页、比对和翻译文档；合并 Excel 和 CSV，核对差异并生成月报', url: fileCenterUrl, icon: '文', color: '#2763e9',
+    category: 'tools', aliases: ['图片压缩','压缩图片','照片压缩','压图','按表头合并', 'Excel 按表头合并', '合并 Excel', 'Excel合并', '多表合并', '合并 CSV', '表格清洗', '数据核对', '两表数据核对', '两表比对', '文档比对', '文档对比', '合同比对', '文档翻译', 'PDF 翻译', 'Word 翻译', '双语排版', '对账', '合并 PDF', '拆分 PDF', 'PDF 合并', 'PDF 拆分', '合并PDF', '拆分PDF', 'PDF合并', 'PDF拆分', 'PDF'],
     keywords: '拼接 分页 选页 文件 merge split pdf 照片 缩图 JPG PNG WebP compress Excel CSV xlsx 合并表格 去重 月报 reconcile 版本差异 document diff DOCX Markdown' },
   { title: 'JSON 格式化', desc: '整理缩进，让 JSON 更易读', url: toolboxUrl + 'json/prettify', icon: '{}', color: '#6d28d9', category: 'tools', keywords: '美化 排版 formatter prettify' },
   { title: '二维码生成', desc: '把文字或链接生成二维码', url: toolboxUrl + 'image-generic/qr-code', icon: '码', color: '#0e7490', category: 'tools', keywords: 'QR 扫码' },

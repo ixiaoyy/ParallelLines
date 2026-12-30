@@ -22,6 +22,8 @@
           <button v-if="turn.details.length > (limits[i] || 20)" type="button" @click="limits[i] = (limits[i] || 20) + 20">显示更多</button>
         </details>
         <ChatDownload v-if="turn.attachment" :file="turn.attachment" @click="allowDownload" />
+        <button v-if="turn.translation" type="button" class="continue-file"
+          :disabled="busy" @click="openCenter(undefined,turn.translation)">在文件处理中心继续</button>
         <button v-if="turn.transferable && turn.attachment" type="button" class="continue-file"
           :disabled="busy" :aria-label="'在文件处理中心继续第 '+turn.attachment.version+' 版'"
           title="带入本批原件、已选来源、要求和这版之前的关联成品" @click="openCenter(turn.attachment)">

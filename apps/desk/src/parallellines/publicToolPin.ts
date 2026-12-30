@@ -45,7 +45,7 @@ function isAlreadyPinned(widget: ComponentOptions, request: PublicTool) {
         // 工具箱首页、目录等视图共享根路径，只按路径会误判。旧固定项不改写存储。
         const path = actual.pathname.replace(/\/$/, '') || '/'
         if (request.url === center.url) {
-          if (['/office/excel-merge','/image-generic/compress','/office/sheet-reconcile','/office/document-compare','/pdf/merge-pdf','/pdf/split-pdf'].includes(path) ||
+          if (['/office/excel-merge','/image-generic/compress','/office/sheet-reconcile','/office/document-compare','/office/document-translate','/pdf/merge-pdf','/pdf/split-pdf'].includes(path) ||
               path === '/' && actual.searchParams.get('view') === 'files') return true
         } else if (path === expected.pathname) return true
       } catch { /* Ignore existing malformed links. */ }
