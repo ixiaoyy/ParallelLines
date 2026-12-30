@@ -1,0 +1,13 @@
+[Unit]
+Description=Recover the registered ParallelLines Desk after Docker startup
+Requires=docker.service
+After=docker.service
+RequiresMountsFor=/opt/parallellines /data
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pingx-recover --project desk
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

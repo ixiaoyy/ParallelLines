@@ -173,14 +173,28 @@ def operate(args, sender):
     require(desk_mode() == "socket" and host.active(), "desk_inactive")
     state = release.read_state()
     current = state["current"]
-    if args.action == "restore-cache":
+    if args.action in ("restore-cache", "ensure-cache"):
         # 沿用首切身份，校验在用配置和专户。主站或目录下线不应妨碍仅恢复缓存 ACL。
+        ensure = args.action == "ensure-cache"
+        if ensure:
+            require(current and not state["pending"] and not os.path.lexists(PENDING), "service_pending")
         handoff = json.loads(private_file(account.HOME / "desk-handoff.json"))
         require(args.revision == handoff["platform"] and args.expected == handoff["previous"],
                 "different_account")
         cid, network = sql.database()
-        account.verify(cid, network, account.service("redis"), args.revision, restore=True)
-        print(f"desk_cache_restored account={args.revision}")
+        cache = account.service("redis")
+        if ensure and account.cache_exists(cache):
+            # 开机不干预未决交接。已存在的账号只比对原权限，不能覆盖同名或漂移账号。
+            try:
+                account.check_cache(cache, account.receipt(args.revision, network)["cache"])
+            except sql.Stop as exc:
+                if str(exc) == "cache_drift":
+                    require(False, "cache_drift")
+                raise
+            print("desk_cache=present")
+            return
+        account.verify(cid, network, cache, args.revision, restore=True)
+        print("desk_cache=restored" if ensure else f"desk_cache_restored account={args.revision}")
         return
     require(current and not state["pending"], "service_pending")
     pending = os.path.lexists(PENDING)
@@ -209,7 +223,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("prepare-extended", "connect-extended",
                                           "disconnect-extended", "restore-extended", "connect-ai", "disconnect-ai",
-                                          "connect-reader", "disconnect-reader", "restore-cache"))
+                                          "connect-reader", "disconnect-reader", "restore-cache", "ensure-cache"))
     parser.add_argument("--revision", required=True, type=revision)
     parser.add_argument("--expected", required=True, type=revision)
     parser.add_argument("--archive", type=Path)
@@ -222,7 +236,7 @@ def main():
     os.environ.clear()
     os.environ.update(PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", HOME="/root")
     coordination = nullcontext()
-    if args.action != "restore-cache":
+    if args.action not in ("restore-cache", "ensure-cache"):
         lock = runpy.run_path(str(HERE.parent / "nginx/run-deploy-with-tls-lock.py"))
         coordination = lock["existing_tls_lock"](lock["LOCK_FILE"])
     with coordination:

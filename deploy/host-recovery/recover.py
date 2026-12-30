@@ -27,6 +27,8 @@ AUTH_PENDING = BASE / "platform-auth/pending.json"
 PLATFORM_LOCK = Path("/opt/parallellines-tools/ops/tls.lock")
 ACCOUNT_LOCK = Path("/run/parallellines-account-projection.lock")
 CHAT = "pl-official-candidate-20261030"
+DESK_API = "parallellines-desk-api"
+DESK_ROOT = BASE / "desk-api"
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,7 @@ TARGETS = (
     *compose("games", "parallellines", ("games-web",)),
     Target("games", "parallellines-catalog-api", "parallellines-catalog", "catalog-api"),
     *compose("desk", "parallellines", ("desk-web",)),
-    Target("desk", "parallellines-desk-api", "parallellines-desk-api", "desk-api"),
+    Target("desk", DESK_API, DESK_API, "desk-api"),
     *compose("community", "parallellines", ("forum-web",)),
     Target("community", "parallellines-community-content", "parallellines", "api"),
     *compose("admin", "parallellines", ("admin-web",)),
@@ -86,10 +88,10 @@ FMT = ('[{{json .Name}},{{json .Id}},{{json .Image}},{{json .State.Status}},{{js
        '{{json (index .Config.Labels "org.opencontainers.image.revision")}}]')
 
 
-def trial(args, seconds=10):
+def trial(args, seconds=10, *, cwd=None):
     """只读/启动均有超时，Docker 原始输出仅在主机内部筛选。"""
     return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          text=True, timeout=seconds)
+                          text=True, timeout=seconds, cwd=cwd)
 
 
 def inspect(targets):
@@ -134,6 +136,20 @@ def inspect_identity(target, row):
         rec = read_release_state(ROOT)[target.receipt]
         if row and (not rec or row[1] != rec["containers"].get(target.service)):
             return "wrong_instance"
+    elif target.name == DESK_API:
+        if any(os.path.lexists(path) for path in (BASE / "desk-handoff-pending.json", DESK_ROOT / "extended-pending.json")):
+            return "handoff_pending"
+        marker = DESK_ROOT / "run/active"
+        if not os.path.lexists(marker):
+            return "not_enabled" if not os.path.lexists(BASE / "desk-handoff.json") else "wrong_instance"
+        if private(marker) != b"v1\n":
+            return "wrong_instance"
+        state = json.loads(private(DESK_ROOT / "state.json"))
+        if state.get("pending"):
+            return "handoff_pending"
+        current = state.get("current")
+        if not current or (row and (row[2], row[9]) != (current["image"], current["revision"])):
+            return "wrong_instance"
     if not row:
         return "missing"
     if target.project and (row[6], row[7]) != (target.project, target.service):
@@ -151,7 +167,8 @@ def lock_for(target):
             yield
         return
     path = (BASE / target.receipt / target.slot if target.receipt in ("project-jobs", "project-apis", "project-entry")
-            else PLATFORM_LOCK if target.receipt else ACCOUNT_LOCK if target.group == "chat" else None)
+            else PLATFORM_LOCK if target.receipt else ACCOUNT_LOCK if target.group == "chat"
+            else DESK_ROOT if target.name == DESK_API else None)
     if path is None:
         yield
         return
@@ -178,6 +195,18 @@ def observation(target, row):
         response = trial(["curl", "-q", "--silent", "--fail", "--noproxy", "*", "--connect-timeout", "1",
                           "--max-time", "2", "-o", "/dev/null", "http://127.0.0.1:13000/api/status"], 3)
         return "ready" if response.returncode == 0 else "unready"
+    if target.name == DESK_API and status in {"running_no_probe", "healthy", "starting", "unhealthy"}:
+        # 核对实收版本；仅探工作台私有就绪，不读取用户的云配置。
+        response = trial(["curl", "-q", "--silent", "--fail", "--noproxy", "*", "--include",
+                          "--unix-socket", str(DESK_ROOT / "run/api.sock"), "--connect-timeout", "1",
+                          "--max-time", "2", "--max-filesize", "2048", "http://localhost/readyz"], 3)
+        if response.returncode:
+            return "unready"
+        headers, _, body = response.stdout.partition("\n\n")
+        versions = [line.partition(":")[2].strip() for line in headers.splitlines()
+                    if line.partition(":")[0].lower() == "x-desk-api-revision"]
+        return ("ready" if versions == [row[9]] and json.loads(body) == {
+            "status": "ready", "service": DESK_API, "revision": row[9]} else "unready")
     if status != "running_no_probe" or target.receipt != "project-apis":
         return status
     sock = BASE / "project-routes" / target.slot / "run/api.sock"
@@ -210,6 +239,64 @@ def start(target, before):
             return "starting" if result.returncode == 0 else "unknown"
     except BlockingIOError:
         return "busy"
+    except subprocess.TimeoutExpired:
+        return "timeout"
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def recover_desk(target, before):
+    """只为现役工作台恢复原 ACL，保留已有容器，并有界等待它真正就绪。"""
+    try:
+        status = inspect_identity(target, before)
+        if status not in {"running_no_probe", "healthy", "starting", "unhealthy", "restarting", "exited"}:
+            return status
+        if before[4].startswith("0001-"):
+            return "not_previously_running"
+        handoff = json.loads(private(BASE / "desk-handoff.json"))
+        initial, previous = handoff["platform"], handoff["previous"]
+        if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (initial, previous)):
+            return "wrong_instance"
+
+        # Redis 动态权限恢复沿用原先的 MySQL 授权复核，故只等待这两个必要依赖。
+        deadline = time.monotonic() + 40
+        while True:
+            deps = trial(["docker", "inspect", "--type", "container", "--format",
+                          '{{with (index .State "Health")}}{{.Status}}{{end}}',
+                          "parallellines-redis-1", "parallellines-db-1"], 8)
+            if deps.returncode == 0 and deps.stdout.split() == ["healthy", "healthy"]:
+                break
+            if time.monotonic() >= deadline:
+                return "cache_dependencies_unready"
+            time.sleep(2)
+
+        result = trial([sys.executable, "-I", "-B", str(ROOT / "deploy/desk-api/extended.py"),
+                        "ensure-cache", "--revision", initial, "--expected", previous], 45, cwd=ROOT)
+        flag = result.stdout.strip()
+        if result.returncode or flag not in {"desk_cache=present", "desk_cache=restored"}:
+            reason = result.stderr.strip()
+            if re.fullmatch(r"desk_api_release_failed:[a-z0-9_]{1,80}", reason):
+                print(reason, flush=True)  # 只转交工作台操作器已脱敏的稳定错误码。
+            return "cache_restore_failed"
+        print(flag, flush=True)
+
+        row = inspect((target,)).get(target.name)
+        if not row or row[1] != before[1]:
+            return "wrong_instance"
+        if row[3] == "exited":
+            status = start(target, before)
+            if status not in {"starting", "restarting", "running_no_probe", "healthy", "unhealthy"}:
+                return status
+        # Docker 对连续失败的实例可能延迟一轮再启动；不要强制重启它。
+        deadline = time.monotonic() + 70
+        while True:
+            row = inspect((target,)).get(target.name)
+            if not row or row[1] != before[1]:
+                return "wrong_instance"
+            status = check(target, row)
+            if status not in {"starting", "restarting", "unready", "unhealthy"} or time.monotonic() >= deadline:
+                return status
+            time.sleep(2)
     except subprocess.TimeoutExpired:
         return "timeout"
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
@@ -264,11 +351,15 @@ def main():
     with ThreadPoolExecutor(max_workers=4) as pool:
         statuses = dict(zip((t.name for t in active), pool.map(lambda t: check(t, rows.get(t.name)), active)))
         if not args.status:
-            for phase in sorted({t.stage for t in active}):
-                batch = tuple(t for t in active if t.stage == phase and statuses[t.name] == "exited")
+            # 工作台等待 Redis 恢复与容器冷启动时，其余项目仍按自己的层级继续。
+            desk = next((t for t in active if t.name == DESK_API), None)
+            desk_task = pool.submit(recover_desk, desk, rows.get(DESK_API)) if desk else None
+            ordinary = tuple(t for t in active if t.name != DESK_API)
+            for phase in sorted({t.stage for t in ordinary}):
+                batch = tuple(t for t in ordinary if t.stage == phase and statuses[t.name] == "exited")
                 results = dict(zip((t.name for t in batch), pool.map(lambda t: start(t, rows.get(t.name)), batch)))
                 statuses.update(results)
-                waiting = tuple(t for t in active if t.stage == phase and statuses[t.name]
+                waiting = tuple(t for t in ordinary if t.stage == phase and statuses[t.name]
                                 in ("starting", "restarting", "unready"))
                 deadline = time.monotonic() + 28
                 while waiting:
@@ -279,6 +370,8 @@ def main():
                     if time.monotonic() >= deadline or not waiting:
                         break
                     time.sleep(2)
+            if desk_task:
+                statuses[DESK_API] = desk_task.result()
     statuses.update({name: "disabled" for name in held})
     return report(targets, statuses)
 
