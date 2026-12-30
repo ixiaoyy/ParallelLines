@@ -46,8 +46,9 @@ function parseToolIndex(payload: unknown): ShortcutEntry[] {
       : rawUrl)
     if (!url) throw new Error('Invalid toolbox search URL')
     const metadata = tool as Record<string, unknown>
-    // 旧索引中的压缩页只作为检索依据，不能重新成为独立入口或擅自推断在线属性。
-    const legacyImage = url === toolboxUrl+'image-generic/compress'
+    // 旧索引中的压缩和文档比对页只作为检索依据，不能重新成为独立入口或擅自推断在线属性。
+    const legacy = url === toolboxUrl+'image-generic/compress' ? '压缩图片' :
+      url === toolboxUrl+'office/document-compare' ? '文档比对' : ''
     const values = (key: string, allowed: readonly string[]) => {
       const value = metadata[key]
       return Array.isArray(value) && value.length > 0 &&
@@ -55,12 +56,12 @@ function parseToolIndex(payload: unknown): ShortcutEntry[] {
         ? value as string[] : undefined
     }
     return {
-      title: legacyImage ? '文件处理中心' : tool.title.trim(), url:legacyImage ? fileCenterUrl : url,
-      keywords:tool.keywords.join(' '), ...(legacyImage ? {aliases:[tool.title.trim(),'压缩图片']} : {}),
+      title: legacy ? '文件处理中心' : tool.title.trim(), url:legacy ? fileCenterUrl : url,
+      keywords:tool.keywords.join(' '), ...(legacy ? {aliases:[tool.title.trim(),legacy]} : {}),
       desc: '', icon: '工', color: '#1d4ed8', category: 'tools',
       // v1 原字段仍可单独使用；旧产物或未知枚举不会被默认当成可用条件。
       catalogFacts: {
-        description: legacyImage ? [tool.title,typeof metadata.description==='string' ? metadata.description : ''].join(' ').trim()
+        description: legacy ? [tool.title,typeof metadata.description==='string' ? metadata.description : ''].join(' ').trim()
           : typeof metadata.description === 'string' ? metadata.description.trim() : undefined,
         formats: values('formats', ['online', 'desktop', 'extension']),
         platforms: values('platforms', ['windows', 'macos', 'linux', 'chrome', 'edge', 'firefox', 'safari']),

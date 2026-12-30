@@ -94,11 +94,23 @@ export function compareProducts(previous: WorkProduct, current: WorkProduct): Di
   if (previous.title !== current.title) diff.changed.push(`标题从「${previous.title}」改为「${current.title}」`)
   if (previous.format !== current.format) diff.changed.push(`导出格式从 ${formats[previous.format]} 改为 ${formats[current.format]}`)
 
-  // 先找同名同内容的分节；名称变化时只在有相同条目序列的情况下判断为改名。
+  // 优先匹配同名同内容的分节，再按名称或完整条目顺序配对。
   const identity = (section: Section) => JSON.stringify(section.items.map(row => [row.source, row.url || row.title]))
   const { from, used, moved } = match(previous.sections, current.sections,
     part => JSON.stringify([part.name, part.items.map(row => [row.source, row.url, row.title])]), part => part.name,
     part => part.items.length ? identity(part) : undefined)
+  // 从单节清单继续筛选时，标题和条数可以同时变化。只有直接沿用同一条记录才补配，
+  // 不凭同名、同位置或相似内容猜测两批材料的对应关系。
+  let titleOnly=false
+  if (previous.format==='list' && current.format==='list' && previous.sections.length===1 &&
+      current.sections.length===1 && from[0]===-1) {
+    const originals=new Set(previous.sections[0].items)
+    if (current.sections[0].items.some(row=>originals.has(row))) {
+      from[0]=0
+      used[0]=true
+      titleOnly=previous.sections[0].name===previous.title && current.sections[0].name===current.title
+    }
+  }
   previous.sections.forEach((part, i) => {
     if (used[i]) return
     if (!part.items.length) diff.removed.push(`空分节：${part.name}`)
@@ -107,7 +119,7 @@ export function compareProducts(previous: WorkProduct, current: WorkProduct): Di
   current.sections.forEach((part, i) => {
     const old = previous.sections[from[i]]
     if (!old && !part.items.length) diff.added.push(`空分节：${part.name}`)
-    if (old && old.name !== part.name) diff.changed.push(`分节「${old.name}」改为「${part.name}」`)
+    if (old && old.name !== part.name && !titleOnly) diff.changed.push(`分节「${old.name}」改为「${part.name}」`)
     if (moved[i]) diff.changed.push(`${part.name} 从第 ${from[i] + 1} 节移到第 ${i + 1} 节`)
     compareItems(part.name, old?.items ?? [], part.items, diff)
   })

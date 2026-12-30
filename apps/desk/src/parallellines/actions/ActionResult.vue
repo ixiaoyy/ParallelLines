@@ -2,6 +2,7 @@
   <article>
     <div class="heading">
       <h3>{{ product.title }}</h3>
+      <span v-if="version" class="version">清单第 {{ version }} 版</span>
       <span v-if="failed" role="status">Word 导出失败，请重试或复制正文。</span>
     </div>
     <section v-for="(part, i) in product.sections" :key="i">
@@ -29,7 +30,7 @@
 import { ref } from 'vue'
 import type { WorkProduct } from './actionPlan'
 
-const props = defineProps<{ product: WorkProduct; failed?:boolean }>()
+const props = defineProps<{ product: WorkProduct; version?: number; failed?:boolean }>()
 const origin = { games: '游戏目录', tools: '工具目录', bookmarks: '我的书签', material: '补充材料', result:'查看来源' }
 const visible = ref(props.product.sections.map(()=>5))
 </script>
@@ -38,6 +39,7 @@ const visible = ref(props.product.sections.map(()=>5))
 article { min-width: 0; color: #28323e; font: 15px/1.65 system-ui, sans-serif; overflow-wrap: anywhere; }
 .heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 14px; }
 h3, h4, p, ol { margin: 0; }
+.version { color: #586578; font-size: 13px; white-space: nowrap; }
 h3 { font-size: 16px; font-weight: 600; }
 h4 { font-size: 15px; font-weight: 600; }
 section { margin-top: 9px; }

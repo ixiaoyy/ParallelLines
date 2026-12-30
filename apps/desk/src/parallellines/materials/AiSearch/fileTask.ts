@@ -70,33 +70,6 @@ export function parsePdfTask(input: string) {
   return { tool: 'pdf', kind: 'ready', title, pages, href: url.href } as const
 }
 
-/** 比对多版正文，不把请求原文、合同内容或文件名交给工具箱。 */
-function parseDocumentCompare(input: string) {
-  const text = input.normalize('NFKC').replace(/\s+/g, '')
-  if (!/文档|合同|协议|条款|word|docx|pdf|文本版本|txt|markdown/i.test(text) ||
-      !/对比|比对|比较|核对|对照|差异|改了|改过|不一样|区别|改动|条款变化|(?:哪些|什么|哪里)不同/.test(text) ||
-      /如何|怎么|怎样|教程|软件|推荐|工具|为什么/.test(text) ||
-      !/^(?:请|帮|把|将|比较|对比|比对|核对|对照|查|找|看|这|两|多|合同|文档|word|pdf|docx|txt|markdown|不要|别|不用|无需|只|仅)/i.test(text)) return null
-  const title = '文档比对'
-  // 仅支持整份、可读正文的比对。能定位原页不等于能按指定页、指定条款或版式筛选。
-  const nonBody = /页眉|页脚|批注|注释|版式|排版|格式(?:变化|改动|差异|有何区别)|字体|修订(?:记录|版|痕迹)|图片|印章|签名|扫描/.test(text)
-  const subset = /第[一二三四五六七八九十百\d至到、,-]+[页条章]|[只仅](?:看|比较|对比|核对|比对|保留)(?!正文|文字)/.test(text)
-  const extra = /不要|不用|无需|别(?:再|对比|比对|比较|核对)|合并|翻译|总结|摘要|提取|改写|自动修改|替换|审查|审核|法律意见|风险|签署|逐字校对/.test(text)
-  const output = /发送|发到|发给|发链接|邮件|邮箱|上传|(?:导出|保存|另存)(?:为|成)?(?:word|pdf|docx|excel)/i.test(text)
-  // 保留空白是默认状态。忽略选项由用户在工具页勾选，不能给反向指令展示相反的提示。
-  const rules = text.replace(/(?:不忽略|保留)(?:首尾和连续)?空(?:格|白)(?:差异)?/g, '')
-  const normalize = rules.includes('忽略首尾和连续空白')
-  const unsupported = /忽略|排除|跳过/.test(rules.replace(/忽略首尾和连续空白(?:差异)?/g, ''))
-  if (input.length > 200 || /[\r\n\t]/.test(input) || nonBody || subset || extra || output ||
-      unsupported || (normalize && rules !== text)) {
-    return { tool: 'documents', title, kind: 'clarify',
-      message: '本次只比对文字。请在工具箱选可读取正文的 PDF、DOCX 或文本，不自动审查或改写合同。' } as const
-  }
-  return { tool: 'documents', title, kind: 'ready', href: new URL('office/document-compare', toolboxUrl).href,
-    detail: '选一份基准，逐版对照新增、删除和修改候选，定位到原页或段落。' +
-      (normalize ? '开始比对前请勾选「忽略首尾和连续空白差异」。' : '') } as const
-}
-
 /** 只进入现有本地抠图，复合要求不要误判为已支持的自动操作。 */
 function parseCutoutTask(input: string) {
   const text=input.normalize('NFKC').trim()
@@ -124,7 +97,6 @@ const labels = {
   study: { button: '查看阅读方案', label: '文档阅读方案', link: '打开工具箱选文档' },
   translation: { button: '查看翻译方案', label: '文档翻译方案', link: '打开工具箱选文档' },
   docFields: { button: '查看提取方案', label: '文档提取方案', link: '打开工具箱选文档' },
-  documents: { button: '查看比对方案', label: '文档比对方案', link: '打开工具箱选文档' },
   monthly: { button: '查看分析方案', label: '月度分析方案', link: '打开工具箱选表格' },
   fields: { button: '查看提取方案', label: '字段提取方案', link: '打开工具箱粘贴原文' },
   list: { button: '查看核对方案', label: '名单核对方案', link: '打开工具箱粘贴名单' }
@@ -135,7 +107,7 @@ export function parseFileTask(input: string) {
   // 两份表里的合同编号、月度金额是字段，不能把核对需求变成合同对比或单表月报。
   // 翻译里的「双语对照」是排版，不是多版本比对。翻译规则会单独拦住多步要求。
   const task = parseSheetReconcileTask(input) ?? parseResumeFitTask(input) ?? parseTranslationTask(input) ??
-    parsePdfTask(input) ?? parseDocumentCompare(input) ?? parseStudyTask(input) ?? parseDocumentFields(input) ??
+    parsePdfTask(input) ?? parseStudyTask(input) ?? parseDocumentFields(input) ??
     parseMonthlyTask(input) ?? parseListTask(input) ?? parseSheetTask(input) ??
     parseExtractTask(input) ?? parseProductPhotosTask(input) ?? parseCutoutTask(input) ?? parseImageResizeTask(input)
   if (task) return { ...task, labels: labels[task.tool] }

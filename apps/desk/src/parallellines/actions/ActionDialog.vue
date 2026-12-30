@@ -14,7 +14,7 @@
         <ChatFiles v-if="turn.files?.length" :files="turn.files" />
         <p v-if="turn.text">{{ turn.text }}</p>
         <FileScope v-if="turn.scope" :context="turn.scope" />
-        <ActionResult v-if="turn.product" :product="turn.product" :failed="turn.wordFailed" />
+        <ActionResult v-if="turn.product" :product="turn.product" :version="turn.listVersion" :failed="turn.wordFailed" />
         <PhotoProof v-if="turn.attachment?.photos" :photos="turn.attachment.photos" :owned="owned" />
         <details v-if="turn.details?.length" class="evidence" :open="turn.pendingMerge || (!turn.product && !!turn.attachment && !turn.attachment.photos && turn.details.length <= 4)">
           <summary>{{ turn.product ? '与上次对照' : '查看明细' }}</summary>

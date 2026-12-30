@@ -1,3 +1,4 @@
+import { documentRequest, needDocuments, readable, wholeBody } from './documentIntent'
 import { prepareProduct, pdfContinuation, listPdf, usesPublishedFile } from './wordProduct'
 import { executeStages, nextBatch, repeatsTask, type Work, type Replay } from './resultReplay'
 import { batchTurn, hasRevision, recordTurn } from './batchRevision'
@@ -18,7 +19,7 @@ import { bookmarkChoices } from '../components/smart-collection/collectionSource
 import { conversationDecision, planningPrompt, type Available, type Execution, type WorkProduct } from './actionPlan'
 import { usePlanningRequest } from './usePlanningRequest'
 import { useConversationTodos } from './useConversationTodos'
-import { fileVersions, type VersionLink } from './fileVersions'
+import { fileVersions, listVersions, type VersionLink } from './fileVersions'
 import { processFiles } from './fileCenter'
 import { fileDecision, filePrompt, type FileContext, type Interpretation } from './fileInterpretation'
 import { continuesPdf, expectsFiles, wantsWorkspace } from './fileIntent'
@@ -31,6 +32,7 @@ export type Turn = {
   transferable?: boolean
   attachment?: VersionLink
   wordFailed?:boolean
+  listVersion?: number
   product?: WorkProduct; details?: string[]
 }
 const yes = /^(?:确认(?:保存|同步|添加)?|可以|好(?:的|呀|啊)?|同意|允许|是(?:的)?|没问题|行|继续|对|嗯|ok|yes)[。！!]*$/i
@@ -49,6 +51,7 @@ export function useConversation(owner: string, close: () => void) {
   const fileHistory: string[] = []
   const fileBatch:{upcoming?:string}={}
   const versions = fileVersions<Interpretation,FileRecipe>()
+  const lists = listVersions()
   let files: File[] = []
   let previous: Execution | undefined
   // 文件派生的清单与独立问答分开；列名来自用户本次要求，不从原件或成品反向填入提示词。
@@ -86,6 +89,7 @@ export function useConversation(owner: string, close: () => void) {
     live = false
     stop()
     versions.clear()
+    lists.clear()
     turns.value = []
     files = []
     afterSheet=awaitingRepeat=resultWork=undefined
@@ -209,7 +213,8 @@ export function useConversation(owner: string, close: () => void) {
     const attachment=publication && versions.record({files:[publication],last:publication,messages:[],summary:product.title})
     if (work) work.prior=execution
     else previous = execution
-    add({text:'',product:copy ? undefined : product,details:result.details,wordFailed:result.wordFailed,attachment,transferable:!!attachment})
+    const listVersion=lists.record(execution)
+    add({text:'',product:copy ? undefined : product,listVersion,details:result.details,wordFailed:result.wordFailed,attachment,transferable:!!attachment})
     if (post && publication) {
       usePublication(publication,post)
       await withFiles('同样处理',signal)
@@ -236,18 +241,20 @@ export function useConversation(owner: string, close: () => void) {
   }
 
   /** 用户说的话才是新材料。文件内容、列名、书签、待办清单和实际查询结果绝不作为历史发给模型。 */
-  async function converse(text: string, signal: AbortSignal) {
+  async function converse(text: string, signal: AbortSignal, selected?: Execution) {
     if (!session || !owner.startsWith('account:')) return say('登录后使用 AI')
     if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
     loadPublicSearchCatalog()
+    // 指向旧版的修改必须实际使用那版条目。只把新要求交给模型，不能改读原件或把指令当作新材料。
     const scope: Available = {
       games: projects.status === 'ready', tools: tools.status === 'ready', bookmarks: true,
-      material: text.split(/\r?\n/), previous: previous?.product.sections,
+      material: selected ? [] : text.split(/\r?\n/), previous: (selected ?? previous)?.product.sections,
+      delivery: selected ? {request:text,instructions:text,previousOnly:true} : undefined,
     }
-    const prior = previous && previousSteps(previous)
+    const prior = !selected && previous ? previousSteps(previous) : undefined
     const valid = () => owned() && !signal.aborted
     const input = { games: projects.entries, tools: tools.entries, bookmarks: () => bookmarkChoices(store) }
-    const goal = [...history.slice(-6), '用户：' + text].join('\n')
+    const goal = selected ? '用户：'+text : [...history.slice(-6), '用户：' + text].join('\n')
     const prompt = planningPrompt(goal, scope, dayjs().format('YYYY-MM-DD dddd'), prior)
     const reply = await ai.request(prompt, raw=>conversationDecision(raw,scope,input),valid)
     if (!reply || !valid()) return
@@ -260,6 +267,20 @@ export function useConversation(owner: string, close: () => void) {
       say('需要核对你工作台里的书签。允许读取本机的书签名称和链接吗？')
     } else if ('product' in reply) await show(reply)
     else answer(reply, history)
+  }
+
+  /** 从指定清单接着改。直接排版只取该版原条目；新条件单独确认，书签读取和待办写入仍需各自授权。 */
+  async function continueList(text:string, selected:Execution) {
+    const copy=listPdf(text,selected)
+    if (copy) return show(copy)
+    if (!selected.product.sections.some(section=>section.items.length)) return say('没有匹配结果')
+    if (ai.held.value) return say('上一笔请求请先核对本人钱包。')
+    const messages=listMessages(text,selected.product.sections)
+    add({scope:{messages,formats:[],last:null},text:'可以使用一次你的模型额度吗？只发送下方追问和清单分节数，不发送条目或原件。'})
+    permission=async()=>{
+      const signal=controller?.signal
+      if (signal && !signal.aborted && owned() && previous===selected) await converse(messages[0].slice(3),signal,selected)
+    }
   }
 
   /** 以交付版本或本批原件为只读来源，记录读取和下游任务共用一次规划。 */
@@ -374,16 +395,23 @@ export function useConversation(owner: string, close: () => void) {
       fileHistory.splice(0, fileHistory.length, '用户：' + text)
       return say('把文件发来吧。多张图片会按顺序合成一份 PDF。')
     }
+    const request = needFiles && text ? needFiles + '，' + text : needFiles || text
+    const comparison=documentRequest(request,files)
+    // 补齐正文前只等材料，不转普通问答；不支持的范围也不能交给清单规划器。
+    if (comparison==='unsupported') { needFiles=''; return say(wholeBody) }
+    if (comparison && files.length<2 && files.every(file=>readable(file) && file.size<=20*1024*1024)) {
+      needFiles=request
+      return say(needDocuments)
+    }
     if (!files.length) {
       needFiles = text
       const intent = expectsFiles(text)
       if (intent === 'pages' || intent === 'sheets' || intent === 'images') return say('把要处理的文件发来吧。')
       return say(intent === 'pdf' ? '把文件发来吧。多张图片会按顺序合成一份 PDF。' : '请把要核对的两份文件发来。')
     }
-    const request = needFiles && text ? needFiles + '，' + text : needFiles || text
     needFiles = ''
     if (!request && !filePlan) return say('你想怎么处理这些文件？')
-    if (!lastResult && !pendingMerge && files.every(file=>/\.(?:json|csv|xlsx|txt|docx|pdf)$/i.test(file.name)) &&
+    if (!comparison && !lastResult && !pendingMerge && files.every(file=>/\.(?:json|csv|xlsx|txt|docx|pdf)$/i.test(file.name)) &&
         wantsWorkspace(request,!!resultWork?.prior,resultWork?.asking)) return planFromResult(request,signal)
     if (resultWork?.asking) resultWork=undefined
     await perform(request, signal)
@@ -420,6 +448,24 @@ export function useConversation(owner: string, close: () => void) {
       // 在原成品的版本快照上继续，不能把打开窗口当成新一轮付费规划。
       if (!incoming.length && (lastResult || publication) && /^(?:请|帮我)?(?:去|转到|到|打开|在)?(?:工具箱的?)?文件处理中心(?:里)?(?:继续(?:处理|编辑|核对)?)?[。!！]?$/.test(text)) {
         handoff.open()
+        return
+      }
+      // 清单没有下载文件也能恢复。两个编号并存时，不带「清单」的旧指令仍然指文件。
+      const list=!incoming.length && lists.restore(text,!versions.current)
+      if (list) {
+        if (!list.item) return say(list.text)
+        // 从已交付的条目分支，不恢复旧批次文件、模型授权、待办、规则保存或未决操作。
+        naming=false
+        fileBatch.upcoming=undefined
+        afterSheet=awaitingRepeat=resultWork=undefined
+        publication=lastResult=filePlan=savable=undefined
+        pendingMerge=undefined
+        files=[]
+        needFiles=''
+        history.length=fileHistory.length=0
+        previous=list.item
+        add({text:'',product:previous.product,listVersion:list.index})
+        if (list.tail) await continueList(list.tail,previous)
         return
       }
       // 明确回到旧版时只恢复已交付材料。未决问题和用量确认绝不能随版本复活。
@@ -481,6 +527,9 @@ export function useConversation(owner: string, close: () => void) {
         if (/^(?:那就|先)?(?:调整|改|修改)(?:一下)?(?:条件|要求)[。！!]*$/.test(text)) return say('你想怎么处理这些文件？')
         if (!repeatsTask(text)) resultWork=undefined
       }
+      // 分两句提出的清单调整和跟在回退指令后的修改走同一授权边界。
+      if (!incoming.length && !files.length && !needFiles && previous && previous===lists.selected &&
+          (listIntent(text) || /书签|收藏|待办|排期|日程/.test(text))) return await continueList(text,previous)
       if (!incoming.length && !pendingMerge && !publication && !resultWork?.asking) {
         const copy=listPdf(text,files.length ? resultWork?.prior : previous)
         if (copy) {
@@ -532,7 +581,9 @@ export function useConversation(owner: string, close: () => void) {
         : !incoming.length && repeatsTask(text) ? awaitingRepeat : undefined
       const reuse=!!(text || needFiles)
       awaitingRepeat=undefined
-      if ((!incoming.length && files.length) || (text && repeatsTask(needFiles))) needFiles = ''
+      // 仅当明确等第二份时拼接两次发送。一次发齐一组则始终替换，不能混入旧材料。
+      const waiting=needFiles && documentRequest(needFiles,files)
+      if (!waiting && ((!incoming.length && files.length) || (text && repeatsTask(needFiles)))) needFiles = ''
       if (incoming.length) {
         publication=undefined
         afterSheet=undefined
@@ -540,7 +591,7 @@ export function useConversation(owner: string, close: () => void) {
         // 冲突授权只属于这一批，换件后不能按上次的取舍覆盖原行。
         pendingMerge = undefined
         resultWork=undefined
-        files = incoming
+        files = waiting && files.length===1 && incoming.length===1 ? [...files,...incoming] : incoming
         // 只给明确追加的请求传递上一版。旧计划引用的是上一批原件，不能拿来解释新附件。
         if (lastResult?.type === 'application/pdf' && continuesPdf(needFiles + text)) filePlan = undefined
         else lastResult = undefined
@@ -580,7 +631,7 @@ export function useConversation(owner: string, close: () => void) {
       // 转到清单、书签或待办时优先承接当前版本；在途文件问题仍由原任务处理。
       if (!incoming.length && !pendingMerge && lastResult &&
           isResultAction(text,filePlan,!!resultWork?.prior,resultWork?.asking)) return await planFromResult(text,active.signal,lastResult)
-      if (files.length || expectsFiles(text)) await withFiles(text, active.signal)
+      if (files.length || waiting || expectsFiles(text)) await withFiles(text, active.signal)
       else await converse(text, active.signal)
     } catch (error) {
       afterSheet=undefined

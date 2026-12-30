@@ -252,3 +252,11 @@ test('JSON 转 TXT 在请求模型前等原件，保留说明、脚本、否定�
     'JSON 转 TXT 吗？','JSON 转 TXT\n{"a":1}','说明 JSON 和 TXT 的区别'])
     assert.equal(expectsFiles(goal),undefined)
 })
+
+test('明确比对进入对话；保留表格核对、双语排版及普通咨询的分流',()=>{
+  for (const goal of ['帮我找出这两份 PDF 的差异','对比两版合同','只查这两份合同的付款条款','比较协议的印章'])
+    assert.equal(expectsFiles(goal),'documents')
+  assert.equal(expectsFiles('按合同编号核对两表的金额'),'tables')
+  for (const other of ['如何比较两份文档','找个能比对 PDF 的工具','把 Word 翻译成英语，生成双语对照版'])
+    assert.equal(expectsFiles(other),undefined)
+})
