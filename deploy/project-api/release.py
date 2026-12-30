@@ -27,6 +27,9 @@ from frontend_images import PROJECT_APIS, REVISION_LABEL, archive_identity, veri
 BASE = Path("/opt/parallellines/.deployment")
 ROUTES = BASE / "project-routes"
 LABEL = "io.parallellines.project"
+GAMES_LABEL = "io.parallellines.game-candidates"
+GAMES_DIR = Path("/opt/parallellines/var/standalone-games/accepted")
+GAMES_TARGET = "/run/accepted-games"
 COMMAND = ["uvicorn", "project_service:app", "--uds", "/run/project/api.sock", "--workers", "1",
            "--no-proxy-headers", "--no-access-log"]
 ACTIONS = ("publish", "verify", "rollback", "recover", "connect", "disconnect", "inspect-switch")
@@ -116,6 +119,15 @@ class Project:
                 self.read_only.add(dest)
         if name == "admin":
             self.mounts["/var/lib/parallellines/backups"] = Path("/data/backups/parallellines")
+            self.read_only.add(GAMES_TARGET)
+
+    def mounts_for(self, record):
+        """只按原始安装回执选取挂载；回退旧管理镜像不补挂新目录。"""
+        if "game_registry" not in record:
+            return self.mounts
+        require(self.image == "parallellines-project-admin" and record["game_registry"] == "accepted-v1",
+                "invalid_game_registry")
+        return {**self.mounts, GAMES_TARGET: GAMES_DIR}
 
     def check(self):
         """接管只认已核准的容量、独立账号和凭据。主机不代建配额或赋权。"""
@@ -181,6 +193,16 @@ class Project:
 
     def install(self, args):
         """只读取一次受限镜像流，确认单一标签和固定入口后才允许加载。"""
+        capabilities = {}
+
+        def validate(config):
+            """能力由本次已核对的镜像标签决定，旧版回退不继承额外挂载。"""
+            self.validate_image(config)
+            if GAMES_LABEL in config["Labels"]:
+                require(self.image == "parallellines-project-admin" and config["Labels"][GAMES_LABEL] == "accepted-v1",
+                        "unexpected_game_registry")
+                capabilities["game_registry"] = "accepted-v1"
+
         sha = args.revision
         with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             path = Path(tmp) / "image.tar.gz"
@@ -191,11 +213,11 @@ class Project:
                     out.write(chunk)
                     digest.update(chunk)
             require(args.digest == digest.hexdigest(), "archive_changed")
-            proof = archive_identity(path, sha, image=self.image, check_config=self.validate_image)
+            proof = archive_identity(path, sha, image=self.image, check_config=validate)
             if not run("docker", "image", "ls", "--no-trunc", "-q", self.image + ":" + sha).strip():
                 run("docker", "load", "-i", str(path), timeout=180)
             loaded = verify_loaded(sha, proof["image_config_digest"], proof, image=self.image)
-        return dict(revision=sha, image=loaded["native_image_id"], binding=self.check(), identity=proof)
+        return dict(revision=sha, image=loaded["native_image_id"], binding=self.check(), identity=proof, **capabilities)
 
     def owned(self, records):
         """只接管本项目登记的运行实例，拒绝同名外来实例、额外挂载或公开端口。"""
@@ -211,11 +233,11 @@ class Project:
                 and conf["User"] == self.user and row["Name"] == "/" + self.image
                 and row["HostConfig"]["ReadonlyRootfs"] and not row["HostConfig"].get("PortBindings")
                 and not row["HostConfig"]["Privileged"] and set(row["NetworkSettings"]["Networks"]) == {"parallellines_default"}
-                and registered,
+                and registered and registered.get("game_registry") == conf["Labels"].get(GAMES_LABEL),
                 "unknown_instance")
         mounts = {m["Destination"]: Path(m["Source"]) for m in row["Mounts"] if m["Type"] == "bind"
                   and m["RW"] == (m["Destination"] not in self.read_only)}
-        require(mounts == self.mounts and all(m["Destination"] in mounts or
+        require(mounts == self.mounts_for(registered) and all(m["Destination"] in mounts or
                 (m["Type"] == "tmpfs" and m["Destination"] == "/tmp") for m in row["Mounts"]), "mount_changed")
         return row
 
@@ -257,6 +279,23 @@ class Project:
         """先排空唯一旧实例再启动保留镜像，不并行占池；空目标只用于撤销首装失败。"""
         if record:
             tag = self.installed(record)
+            mounts = self.mounts_for(record)
+            if GAMES_TARGET in mounts:
+                # 第一次安装可先有空目录。后台换版不依赖任何游戏上线、在用数量或健康。
+                require(GAMES_DIR.parent.parent.resolve(strict=True) == GAMES_DIR.parent.parent,
+                        "unsafe_registry_root")
+                for directory in (GAMES_DIR.parent, GAMES_DIR):
+                    try:
+                        directory.mkdir(mode=0o755)
+                    except FileExistsError:
+                        pass  # 游戏也可以先创建，下面仍核对目录身份。
+                    else:
+                        directory.chmod(0o755)
+                    info = directory.lstat()
+                    require(stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o022,
+                            "unsafe_registry_directory")
+                require(GAMES_DIR.stat().st_uid == 0 and stat.S_IMODE(GAMES_DIR.stat().st_mode) == 0o755,
+                        "unsafe_registry_owner")
         row = self.owned(owned)
         if row:
             if record and row["Image"] == record["image"] and row["State"]["Running"]:
@@ -279,7 +318,7 @@ class Project:
         if not record:
             return
         options = []
-        for path, src in self.mounts.items():
+        for path, src in mounts.items():
             flags = ",readonly" if path in self.read_only else ""
             options.extend(["--mount", f"type=bind,source={src},target={path}{flags}"])
         run("docker", "run", "-d", "--name", self.image, "--pull", "never", "--restart", "unless-stopped",

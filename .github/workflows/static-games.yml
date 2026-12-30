@@ -20,10 +20,10 @@ on:
         required: true
       operation:
         type: choice
-        options: [prepare, publish, rollback]
+        options: [prepare, publish, rollback, register]
         required: true
       current:
-        description: Current revision for rollback
+        description: Current full revision for rollback or registration of an existing live game
         type: string
       restore:
         description: Previously installed revision for rollback
@@ -77,17 +77,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4
-        if: env.OPERATION != 'rollback'
+        if: env.OPERATION != 'rollback' && env.OPERATION != 'register'
         with:
           version: 11.1.1
       - uses: actions/setup-node@v4
-        if: env.OPERATION != 'rollback'
+        if: env.OPERATION != 'rollback' && env.OPERATION != 'register'
         with:
           node-version: '22'
           cache: pnpm
           cache-dependency-path: apps/games/pnpm-lock.yaml
       - name: Build only this game, without a Web or API build
-        if: env.OPERATION != 'rollback'
+        if: env.OPERATION != 'rollback' && env.OPERATION != 'register'
         run: |
           set -euo pipefail
           (cd apps/games && pnpm install --frozen-lockfile && pnpm run build "$GAME")
@@ -103,11 +103,11 @@ jobs:
           head="$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
           [[ "$head" =~ ^[0-9a-f]{40}$ ]]
           if [ "$head" != "$GAME_REVISION" ]; then
-            # 手动预置、发布、回退都必须来自最新主干，不自动沿用旧操作。
-            test "$GITHUB_EVENT_NAME" = push
+            # 手动与自动操作均只按本款版本、封面及操作器判断，不依赖其他项目是否发版。
             timeout 120 git fetch --quiet --no-tags --filter=blob:none --unshallow origin "$head"
             state="$(python3 -B .github/scripts/static_games.py current --target "$GAME_REVISION" --head "$head" --game "$GAME")"
             if [ "$state" = superseded ]; then
+              test "$GITHUB_EVENT_NAME" = push
               echo "::notice::Newer release inputs for $GAME; skipping this build."
               exit 0
             fi
@@ -116,12 +116,15 @@ jobs:
           if [ "$OPERATION" = rollback ]; then
             [[ "$CURRENT" =~ ^[0-9a-f]{40}$ && "$RESTORE" =~ ^[0-9a-f]{40}$ ]]
             python3 -B .github/scripts/static_games.py pack --game "$GAME" --revision "$RESTORE" --output "$RUNNER_TEMP/game-release.py"
+          elif [ "$OPERATION" = register ]; then
+            [[ "$CURRENT" =~ ^[0-9a-f]{40}$ && -z "$RESTORE" ]]
+            python3 -B .github/scripts/static_games.py pack --game "$GAME" --revision "$CURRENT" --output "$RUNNER_TEMP/game-release.py"
           else
             [[ -z "$CURRENT$RESTORE" ]]
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Require the existing catalog cover and dimensions
-        if: steps.version.outputs.ready == 'true' && env.OPERATION != 'rollback'
+        if: steps.version.outputs.ready == 'true' && env.OPERATION != 'rollback' && env.OPERATION != 'register'
         run: timeout 20 python3 -B .github/scripts/static_games.py cover --game "$GAME"
       - name: Switch only this game and verify its original URL
         if: steps.version.outputs.ready == 'true'
@@ -132,8 +135,9 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
-          [[ "$GAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && "$OPERATION" =~ ^(auto|prepare|publish|rollback)$ ]]
+          [[ "$GAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && "$OPERATION" =~ ^(auto|prepare|publish|rollback|register)$ ]]
           version="${RESTORE:-$GAME_REVISION}"
+          if [ "$OPERATION" = register ]; then version=$CURRENT; fi
           [[ "$version" =~ ^[0-9a-f]{40}$ && "${CURRENT:-none}" =~ ^(none|[0-9a-f]{40})$ ]]
           key=$(mktemp); known=$(mktemp)
           trap 'rm -f -- "$key" "$known"' EXIT

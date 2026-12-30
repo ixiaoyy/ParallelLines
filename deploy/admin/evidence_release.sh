@@ -24,8 +24,25 @@ route_delta=$(git diff --unified=0 "$target^" "$target" -- deploy/nginx/admin.co
 if printf '%s\n' "$route_delta" | grep -Fq '/api/v1/admin/performance$'; then
     test "$before" = "$(git rev-parse "$target^")"
 fi
+comparison="$before"
+# 游戏 API 和登记脚本无需重建平台，主机可能只差这一笔生产者交付。
+# 只允许跳过紧邻的单一游戏提交和固定文件；核准的 GET 规则仍由 pair() 单独检查。
+if printf '%s\n' "$route_delta" | grep -Fq '/api/v1/admin/game-candidates$'; then
+    parent=$(git rev-parse "$target^")
+    if test "$before" != "$parent"; then
+        test "$before" = "$(git rev-parse "$parent^")"
+        git diff --quiet --no-renames "$before" "$parent" -- . \
+            ':(exclude).github/scripts/static_games.py' \
+            ':(exclude).github/workflows/project-api.yml' ':(exclude).github/workflows/static-games.yml' \
+            ':(exclude)INDEPENDENT_DELIVERY.md' ':(exclude)README.md' ':(exclude)apps/games/DISCOVERY.md' \
+            ':(exclude)apps/project-api/admin/app/api/v1/game_candidates.py' \
+            ':(exclude)apps/project-api/admin/project_routes.py' ':(exclude)deploy/project-api/README.md' \
+            ':(exclude)deploy/project-api/release.py' ':(exclude)deploy/admin/evidence_release.sh'
+        comparison="$parent"
+    fi
+fi
 # 生产工作树可能落后一个仅含只读探针的提交。仅允许该探针及本次发布输入，拒绝累计发布。
-git diff --quiet --no-renames "$before" "$target" -- . \
+git diff --quiet --no-renames "$comparison" "$target" -- . \
     ':(exclude).github/workflows/read-capacity.yml' ':(exclude)deploy/catalog-api/check_covers.py' \
     ':(exclude).github/workflows/deploy.yml' ':(exclude)deploy/admin/evidence_release.py' \
     ':(exclude)deploy/admin/evidence_release.sh' ':(exclude)deploy/catalog-api/ACCESS.md' \

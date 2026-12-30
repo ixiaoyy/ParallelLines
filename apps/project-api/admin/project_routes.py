@@ -8,6 +8,7 @@ from app.api.v1 import (
     admin_automation,
     admin_performance,
     feedback,
+    game_candidates,
     integrations,
     migrations,
 )
@@ -20,3 +21,4 @@ router.include_router(admin_automation.router)
 router.include_router(migrations.router)
 router.include_router(integrations.router)
 router.include_router(feedback.admin_router)
+router.include_router(game_candidates.router)

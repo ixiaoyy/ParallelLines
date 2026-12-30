@@ -154,6 +154,7 @@ jobs:
           build-args: |
             PROJECT_NAME=${{ env.PROJECT }}
             PROJECT_REVISION=${{ env.SHA }}
+          labels: ${{ env.PROJECT == 'admin' && 'io.parallellines.game-candidates=accepted-v1' || '' }}
           tags: parallellines-project-${{ env.PROJECT }}:${{ env.SHA }}
           cache-from: |
             type=gha,scope=project-api-${{ env.PROJECT }}

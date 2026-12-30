@@ -3,13 +3,17 @@
 import argparse
 import base64
 import json
+import os
 from pathlib import Path
 import re
+import stat
+import tempfile
 import time
 
 from static_slots import MEDIA_TYPES, SHA, current, origin, read_tree, switch_version
 
 ROOT = Path("/opt/parallellines/var/standalone-games")
+ACCEPTED = ROOT / "accepted"
 MAIN = "pingxingxian.space"
 # 有上游许可的玩法必须交付与组件链接匹配的许可原文。
 LICENSED_GAMES = {"snake-escape", "flappy-dunk"}
@@ -64,8 +68,12 @@ def check_package(files, slug, revision):
         raise ValueError("oversized description or HTML")
     info = json.loads(files["game.json"])
     if (info["slug"] != slug or info["revision"] != revision
+            or any(not isinstance(info.get(k), str) or not info[k].strip() or len(info[k]) > limit
+                   for k, limit in (("name", 120), ("description", 300)))
+            or not isinstance(info.get("category"), str) or len(info["category"]) > 80
+            or not re.fullmatch("[a-z0-9]+(-[a-z0-9]+)*", info["category"])
             or not re.fullmatch(r"/catalog/\d{4}-\d{2}-\d{2}-v[1-9]\d*/covers/" + slug + r"\.webp", info["cover"])
-            or not 0 < info["cover_aspect"] <= 4_000_000):
+            or type(info["cover_aspect"]) not in (int, float) or not 0 < info["cover_aspect"] <= 4_000_000):
         raise ValueError("invalid game identity")
     html = files["index.html"].decode()
     prefix = f"/game-assets/{slug}/{revision}/"
@@ -123,9 +131,73 @@ def verify(slug, revision, files):
                     raise RuntimeError("game origin asset mismatch: " + name)
 
 
+def registration(slug, manifest):
+    """单款锁内同步已验收清单。换版前撤下本款旧登记，不枚举其他游戏或请求后台。"""
+    if ROOT.resolve(strict=True) != ROOT:
+        raise RuntimeError("unexpected game directory")
+    try:
+        ACCEPTED.mkdir(mode=0o755)
+    except FileExistsError:
+        pass  # 其他游戏或管理中心可提前创建，必须继续核对属主和权限。
+    else:
+        ACCEPTED.chmod(0o755)
+    directory = ACCEPTED.lstat()
+    if not stat.S_ISDIR(directory.st_mode) or directory.st_uid or stat.S_IMODE(directory.st_mode) != 0o755:
+        raise RuntimeError("unsafe game registry")
+    target = ACCEPTED / (check_slug(slug) + ".json")
+    if os.path.lexists(target):
+        meta = target.lstat()
+        if not stat.S_ISREG(meta.st_mode) or meta.st_uid or meta.st_nlink != 1:
+            raise RuntimeError("unsafe game registration")
+    if manifest is None:
+        target.unlink(missing_ok=True)
+    else:
+        with tempfile.TemporaryDirectory(dir=ACCEPTED) as tmp:
+            path = Path(tmp) / "game.json"
+            with path.open("xb") as stream:
+                stream.write(manifest)
+                os.fchmod(stream.fileno(), 0o644)
+                stream.flush()
+                os.fsync(stream.fileno())
+            path.replace(target)
+    fd = os.open(ACCEPTED, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def accept(slug, revision, files):
+    """只登记当前原域已完整验收的版本；发布失败后原版本复核成功也走这里。"""
+    verify(slug, revision, files)
+    if current(ROOT / slug) != revision:
+        raise RuntimeError("game changed during verification")
+    registration(slug, files["game.json"])
+    print(f"registered_game={slug} revision={revision}", flush=True)
+
+
+def register_current(slug, revision):
+    """旧版补登记：与本款发布互斥，仅复核指定在用版本，不安装或改变 current。"""
+    import fcntl
+
+    directory = ROOT / check_slug(slug)
+    if not SHA.fullmatch(revision) or directory.resolve(strict=True) != directory:
+        raise ValueError("invalid registration target")
+    with os.fdopen(os.open(directory / ".lock", os.O_RDWR | os.O_NOFOLLOW), "r+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if current(directory) != revision:
+            raise ValueError("registration preimage mismatch")
+        accept(slug, revision, load(directory / "versions" / revision, slug, revision))
+
+
 def activate(slug, action, revision, expected, files):
     """按单款根目录隔离游戏锁和回滚目标，不触碰目录站点的版本。"""
     check_slug(slug)
+    if action == "register":
+        if files or expected != revision:
+            raise ValueError("invalid registration payload")
+        register_current(slug, revision)
+        return
     # 首次推送仅预置，不能接管尚未挂载资源目录的旧 Web。后续只切换本款。
     if action == "auto":
         action = "publish" if current(ROOT / slug) else "prepare"
@@ -141,7 +213,9 @@ def activate(slug, action, revision, expected, files):
     switch_version(
         ROOT / slug, action, revision, expected, files,
         load=lambda path, ref: load(path, slug, ref),
-        verify=lambda ref, data: verify(slug, ref, data),
+        # prepare 也会设置 current，但只有正式切换并通过原域验收后才能供后台发现。
+        expose=None if action == "prepare" else lambda *_: registration(slug, None),
+        verify=lambda ref, data: accept(slug, ref, data),
     )
 
 
