@@ -29,6 +29,7 @@
     <DeskOfficePet v-if="officePetEnabled" @hide="setOfficePet(false)" />
     <div class="desk-widget-layer">
       <Layout @edit="showEditDialog" />
+      <footer class="desk-motto" lang="en">The hard thing to do and the right thing to do are often the same thing.</footer>
     </div>
     <DeskWidgetGallery
       v-if="widgetGalleryMounted"
@@ -366,6 +367,23 @@ onMounted(async () => {
 // 组件的自定义层级只在桌面内生效；右上角工具栏和挂到 body 的弹窗各保留原层级。
 .desk-widget-layer {
   isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+// 短页面用剩余空间推到页底，长页面跟在组件后面；两侧留出悬浮菜单的位置。
+.desk-motto {
+  margin-top: auto;
+  padding: 0 calc(3vw + 52px) max(36px, env(safe-area-inset-bottom));
+  color: var(--desk-theme-canvas-text, rgba(250, 252, 255, 0.84));
+  font: italic 16px / 25px Georgia, 'Times New Roman', serif;
+  text-align: center;
+  text-wrap: balance;
+  letter-spacing: 0.09px;
+  text-shadow: 0 1px 4px #08203699;
+}
+.has-desk-palette .desk-motto {
+  text-shadow: none;
 }
 .desk-brand-badge {
   position: fixed;
