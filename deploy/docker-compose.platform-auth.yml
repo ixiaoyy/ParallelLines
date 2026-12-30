@@ -1,0 +1,10 @@
+# 统一身份的签名密钥只进入受信的平台 API 和通用 worker，不继承给数据库或业务项目。
+services:
+  api:
+    env_file:
+      - path: ./.deployment/platform-auth/runtime.env
+        format: raw
+  worker:
+    env_file:
+      - path: ./.deployment/platform-auth/runtime.env
+        format: raw

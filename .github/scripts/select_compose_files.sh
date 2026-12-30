@@ -478,6 +478,16 @@ select_parallellines_compose_files() {
             *) return 1 ;;
         esac
     fi
+
+    # 签名一旦轮换，普通发布和恢复都必须加载平台私有配置，不再回到共享默认值。
+    if test -e .deployment/platform-auth-required || test -L .deployment/platform-auth-required; then
+        if test "$(id -u)" = 0; then
+            python3 -I -B deploy/platform-auth/rotate.py guard || return 1
+        else
+            sudo -n python3 -I -B deploy/platform-auth/rotate.py guard || return 1
+        fi
+        COMPOSE_FILES="$COMPOSE_FILES -f deploy/docker-compose.platform-auth.yml"
+    fi
 }
 
 select_parallellines_compose_files
