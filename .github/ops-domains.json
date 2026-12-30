@@ -13,6 +13,7 @@
         "project-api.yml",
         "project-jobs.yml",
         "project-jobs-admission.yml",
+        "project-entry-route.yml",
         "catalog-account.yml",
         "catalog-volume.yml",
         "catalog-stage.yml",
