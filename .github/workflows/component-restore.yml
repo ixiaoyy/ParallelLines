@@ -5,10 +5,10 @@ on:
       component:
         type: choice
         required: true
-        options: [resume, chat-ui, chat-api, issuer, gateway-web, gateway-api, element, synapse, roles]
+        options: [resume, chat-ui, chat-api, chat-start, issuer, gateway-web, gateway-api, gateway-start, element, synapse, roles]
       receipt:
         type: string
-        description: 发布回执编号；网关填当前完整提交-目标完整提交
+        description: 启动原容器填 existing；版本恢复填发布回执，网关回退填当前完整提交-目标完整提交
         required: true
 
 permissions:
@@ -60,6 +60,8 @@ jobs:
           [[ "$SLOT" =~ ^[a-z0-9-]+$ && "$KIND" =~ ^[a-z-]+$ ]]
           scripts=(.github/workflows/component-restore.yml .github/scripts/component_restore.py)
           case "$KIND" in
+            chat-start) ;;
+            gateway-start) scripts+=(.github/scripts/gateway_policy.py) ;;
             chat-*) scripts+=(.github/scripts/{chat_ops,chat_static_release,chat_component_release,chat-responses-op}.py) ;;
             issuer|roles|resume) scripts+=(.github/scripts/component_release.py) ;;
             element|synapse) scripts+=(.github/scripts/tavern_ci_deploy.py) ;;
