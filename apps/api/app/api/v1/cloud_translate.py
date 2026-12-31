@@ -111,10 +111,10 @@ async def cloud_translate(
         or (data.engine == "rapidapi" and data.source_lang == "auto")
     ):
         raise HTTPException(status_code=422)
-    # 在预扣额度前检查各厂商的单次字符限制；不拆分、不截断。
+    # 百度通用版按 UTF-8 字节，其余厂商按字符；预扣前拒绝超限请求，不拆分、不截断。
     if (
         text_bytes > TEXT_LIMIT_BYTES
-        or (data.engine == "baidu" and len(data.text) > 6000)
+        or (data.engine == "baidu" and text_bytes > 6000)
         or (data.engine in {"aliyun", "youdao"} and len(data.text) > 5000)
     ):
         raise HTTPException(status_code=413)

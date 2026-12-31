@@ -3,6 +3,9 @@ services:
   api:
     env_file:
       - ./.deployment/cloud-translate.env
+      # 百度通用文本翻译使用独立的开发者密钥，不覆盖其他厂商的运行配置。
+      - path: ./.deployment/baidu-translate.env
+        required: false
       # 独立登记扩展回调，不改写厂商凭据。未登记的环境沿用原白名单。
       - path: ./.deployment/extension-translate.env
         required: false

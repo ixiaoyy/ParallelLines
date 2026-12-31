@@ -4,7 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import { fetchCurrentUser } from "@/features/auth/api";
 import type { UserPublic } from "@/features/auth/model";
-import { apiGet, apiPost, isAuthenticationError } from "@/shared/api/client";
+import { apiPost, isAuthenticationError, publicApiGet } from "@/shared/api/client";
 import { ensureUnifiedForProtectedRoute } from "@/features/auth/unified/session";
 import UiButton from "@/shared/ui/Button.vue";
 
@@ -56,7 +56,8 @@ onMounted(async () => {
       client_id: clientId.value,
       redirect_uri: redirectUri.value,
     });
-    const check = await apiGet<{ valid: boolean }>(
+    // 回调白名单与账号无关；避免统一登录恢复期间误丢弃有效的公开校验结果。
+    const check = await publicApiGet<{ valid: boolean }>(
       `/auth/extension-translate/check?${query.toString()}`,
     );
     if (!check.valid) {

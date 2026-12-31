@@ -87,7 +87,7 @@ pnpm dev:web
 | 引擎 | 服务端配置项 |
 | --- | --- |
 | LibreTranslate | `CLOUD_TRANSLATE_LIBRETRANSLATE_URL`、`CLOUD_TRANSLATE_LIBRETRANSLATE_KEY`，自建部署见[正式接线说明](BROWSER_TRANSLATE_PRODUCTION.md#自建中英实例) |
-| 百度翻译 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_API_KEY`。开通[大模型文本翻译 API](https://fanyi-api.baidu.com/product/133)，实际请求指定机器翻译模式 `nmt`。 |
+| 百度[通用文本翻译](https://fanyi-api.baidu.com/product/11) | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_SECRET`，均取自[开发者信息](https://fanyi-api.baidu.com/manage/developer)。 |
 | 阿里云机器翻译 | `CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_ID`、`CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_SECRET`（需有 `TranslateGeneral` 权限，不复用短信凭据） |
 | 有道翻译 | `CLOUD_TRANSLATE_YOUDAO_APP_KEY`、`CLOUD_TRANSLATE_YOUDAO_APP_SECRET`（应用需绑定文本翻译服务） |
 | RapidAPI Text Translator | `CLOUD_TRANSLATE_RAPIDAPI_KEY`（应用需订阅 `text-translator2`） |

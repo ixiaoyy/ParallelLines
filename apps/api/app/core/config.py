@@ -82,7 +82,7 @@ class Settings(BaseSettings):
     cloud_translate_microsoft_region: str | None = None
     cloud_translate_rapidapi_key: SecretStr | None = None
     cloud_translate_baidu_app_id: str | None = None
-    cloud_translate_baidu_api_key: SecretStr | None = None
+    cloud_translate_baidu_secret: SecretStr | None = None
     cloud_translate_aliyun_access_key_id: str | None = None
     cloud_translate_aliyun_access_key_secret: SecretStr | None = None
     cloud_translate_youdao_app_key: str | None = None

@@ -13,7 +13,7 @@
 | 短时限额 | `CLOUD_TRANSLATE_REQUESTS_PER_MINUTE_PER_SOURCE` | 默认 10 次／来源／60 秒，各云引擎合计；IPv6 按同一 /64 归并。使用已有 Redis。 |
 | B 站免费入口 | `CLOUD_TRANSLATE_INDEX_ENABLED` | 需要时设为 `true`，日限额键名为 `indextranslate`。不填 Key。 |
 | LibreTranslate | `CLOUD_TRANSLATE_LIBRETRANSLATE_URL`、`CLOUD_TRANSLATE_LIBRETRANSLATE_KEY` | 仅允许 `http://libretranslate:5000` 或原官方默认值 `https://libretranslate.com`。程序追加 `/translate`，不允许客户端指定地址，不自动回退。日限额键名为 `libretranslate`，没有密钥不启用。 |
-| 百度 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_API_KEY` | 分别填[开发者信息](https://fanyi-api.baidu.com/manage/developer)里的 APP ID 和 [API Key 管理](https://fanyi-api.baidu.com/manage/apiKey)中创建的密钥值，不填密钥名称或 `Bearer` 前缀。日限额键名为 `baidu`。 |
+| 百度 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_SECRET` | 填写同一账号[开发者信息](https://fanyi-api.baidu.com/manage/developer)中的 APP ID 和密钥。日限额键名为 `baidu`。 |
 | 阿里 | `CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_ID`、`CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_SECRET` | 使用有机器翻译权限的 AccessKey，不复用短信凭据；日限额键名为 `aliyun`。 |
 | 有道 | `CLOUD_TRANSLATE_YOUDAO_APP_KEY`、`CLOUD_TRANSLATE_YOUDAO_APP_SECRET` | 用已开通文本翻译的应用；日限额键名为 `youdao`。 |
 | RapidAPI | `CLOUD_TRANSLATE_RAPIDAPI_KEY` | 用已订阅 Text Translator 的应用 Key；日限额键名为 `rapidapi`。 |
@@ -35,9 +35,9 @@ CLOUD_TRANSLATE_DAILY_LIMITS={"libretranslate":{"requests":1000,"utf8_bytes":100
 
 ## 多引擎配置
 
-在 `.deployment/cloud-translate.env`（root 所有、权限 600）配置上表的百度、阿里、有道和 RapidAPI 七项凭据及以下开关和限额。部署选择器在自建覆盖之后加载 `deploy/docker-compose.cloud-translate.yml`，只向 API 注入该文件。日限额整项替换，因此保留 LibreTranslate。准备文件不会自动生效；轮换或停用时通过正常发布流程重建 API，撤下此覆盖后恢复原自建配置。
+在 `.deployment/cloud-translate.env`（root 所有、权限 600）配置上表的阿里、有道和 RapidAPI 凭据及以下开关和限额。部署选择器在自建覆盖之后加载 `deploy/docker-compose.cloud-translate.yml`，只向 API 注入该文件。日限额整项替换，因此保留 LibreTranslate。准备文件不会自动生效；轮换或停用时通过正常发布流程重建 API，撤下此覆盖后恢复原自建配置。
 
-百度需开通[大模型文本翻译 API](https://fanyi-api.baidu.com/product/133)。主站固定使用机器翻译模式 `nmt`，不用默认大模型。单条原文同时受 6000 字符和 8 KiB UTF-8 限制。旧签名密钥不能当作 API Key。
+百度使用[通用文本翻译](https://fanyi-api.baidu.com/product/11)，在 API 专用的 `.deployment/baidu-translate.env`（root 所有、权限 600）填写上表两项。该文件在多引擎配置之后加载。大模型 API Key 不能代替开发者密钥，不自动切换产品。单次上限为 6000 个 UTF-8 字节，超限时缩小选区后重新提交，不自动拆分或预扣日额度。
 
 ```dotenv
 CLOUD_TRANSLATE_SERVER_ENABLED=true
