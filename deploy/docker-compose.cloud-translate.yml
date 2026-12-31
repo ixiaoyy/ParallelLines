@@ -3,3 +3,6 @@ services:
   api:
     env_file:
       - ./.deployment/cloud-translate.env
+      # 独立登记扩展回调，不改写厂商凭据。未登记的环境沿用原白名单。
+      - path: ./.deployment/extension-translate.env
+        required: false

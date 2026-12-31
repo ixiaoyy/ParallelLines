@@ -1,6 +1,6 @@
 # 浏览器翻译扩展 · 主站正式接线
 
-本说明对应 2.9.2。保持 2.9.0 的截图识别、原句收藏、字幕查词与浮窗功能，截图仍不上传。浏览器默认访问主站 HTTPS；管理员未启用或未给引擎设置上限时，浮窗不会尝试调用该引擎。
+本说明对应 2.9.3。解压发行包采用固定扩展 ID。保持原有截图识别、原句收藏、字幕查词与浮窗功能，截图仍不上传。浏览器默认访问主站 HTTPS；管理员未启用或未给引擎设置上限时，浮窗不会尝试调用该引擎。
 
 ## 配一次主站 API 环境
 
@@ -43,17 +43,25 @@ CLOUD_TRANSLATE_DAILY_LIMITS={"libretranslate":{"requests":1000,"utf8_bytes":100
 CLOUD_TRANSLATE_SERVER_ENABLED=true
 CLOUD_TRANSLATE_REQUESTS_PER_MINUTE_PER_SOURCE=10
 CLOUD_TRANSLATE_DAILY_LIMITS='{"libretranslate":{"requests":1000,"utf8_bytes":1000000},"baidu":{"requests":50,"utf8_bytes":10000},"aliyun":{"requests":50,"utf8_bytes":10000},"youdao":{"requests":50,"utf8_bytes":10000},"rapidapi":{"requests":20,"utf8_bytes":2500}}'
-# 获取实际 ID 后才登记，不使用占位符或通配符：
-# EXT_TRANSLATE_ALLOWED_REDIRECT_URIS='["https://<扩展ID>.chromiumapp.org/translate-auth"]'
 ```
 
 其它引擎按相同格式各加一项。次数与字节数任何一项到顶都直接停止；计数采用 UTC 日，先登记再调用厂商，请求到了厂商又失败也不退回或自动重发。这是平行线入口的上限，不代表厂商月赠额、模型成本或平台账单上限。
 
 本机翻译不用服务器。B 站免费入口不要求登录；包括 LibreTranslate 在内的项目 Key 引擎和平台 AI 复用一次平行线扩展授权。两类额度分别结算：项目 Key 使用项目厂商账户，平台 AI 使用登录用户自己的额度。登录不会改变默认引擎，不自动发送任何已选文本。
 
+## 扩展登录回调
+
+正式站通过多引擎覆盖在 API 最后加载 `.deployment/extension-translate.env`（root 所有、权限 600）。此文件只设置回调，整项替换该环境已有白名单。未部署此文件的环境保留原配置，默认为空。
+
+```dotenv
+EXT_TRANSLATE_ALLOWED_REDIRECT_URIS='["https://klmnopgolehpcekjfcblindghjljjmhj.chromiumapp.org/translate-auth"]'
+```
+
+同一发行公钥只登记一次，不按用户或安装目录登记。ID 是公开标识，不能代替用户授权；仍须通过主站会话、PKCE 和短期令牌校验。变更后按发布流程重建 API。回退时撤下回调文件并重建 API，保留厂商与自建翻译配置。旧版解压安装可能使用不同 ID，未登记的旧回调不放行。
+
 ## 上线前顺序
 
-1. 确认最终包的扩展 ID，并用扩展 Service Worker 中的 `chrome.identity.getRedirectURL('translate-auth')` 读取完整回调，只记录这个非敏感地址。解压安装位置变化可能导致 ID 变化；要向多人分发同一正式回调时，使用稳定 ID 的发行包，按 [Chrome 扩展 ID 说明](https://developer.chrome.com/docs/extensions/reference/manifest/key) 核对。不要为不固定的包放开任意回调。
+1. 用最终包的 Service Worker 执行 `chrome.identity.getRedirectURL('translate-auth')`，核对结果与登记值完全一致。通过 `GET /api/v1/auth/extension-translate/check` 核对客户标识 `parallellines-translate-ext` 和完整回调。若另行上架商店，按 [Chrome 扩展 ID 说明](https://developer.chrome.com/docs/extensions/reference/manifest/key) 重新核实商店版身份，不使用通配符。
 2. 确认主站 HTTPS 入口会覆盖 `X-Real-IP` 和 `X-Forwarded-Proto`，应用直连端口不暴露到公网；否则每来源限频没有可信依据。Redis 不可用时，正式云翻译拒绝请求；本机翻译不受影响。
 3. 用经过审核的配套版本部署主站 API 与登录授权页，按既有流程应用迁移 `0135_cloud_translate_daily`。迁移只新增 `cloud_translate_daily_usage`，按 UTC 日期和引擎记录两项用量计数，不保存原文、账号或 Key。先保持正式开关关闭。实际部署的健康和版本检查不发厂商翻译请求。
 4. 核对 `ENVIRONMENT=production`、凭据和限额后启用正式入口。沿用部署流程的 Compose 文件选择器与现有镜像重建 API 容器；仅重启旧容器不会重新读取环境文件。确认 `GET /api/v1/cloud-translate/providers` 只列出已配置服务与日上限的引擎。这个读接口不验证密钥也不消耗额度。
