@@ -404,6 +404,19 @@ select_parallellines_compose_files() {
         COMPOSE_FILES="$COMPOSE_FILES -f $lt_recipe"
     fi
 
+    # 项目 Key 只进入 API；在自建实例之后加载完整的多引擎日限额。
+    cloud_profile=.deployment/cloud-translate.env
+    if test -e "$cloud_profile" || test -L "$cloud_profile"; then
+        cloud_recipe=deploy/docker-compose.cloud-translate.yml
+        if test -L "$cloud_profile" || ! test -f "$cloud_profile" || ! test -s "$cloud_profile" ||
+           test "$(stat -c '%u:%a' "$cloud_profile")" != "0:600" ||
+           test -L "$cloud_recipe" || ! test -f "$cloud_recipe" || ! test -s "$cloud_recipe"; then
+            echo "[deploy] cloud translation requires a private API profile and Compose recipe" >&2
+            return 1
+        fi
+        COMPOSE_FILES="$COMPOSE_FILES -f $cloud_recipe"
+    fi
+
     # 目录配置由 root 独占，不能因部署用户看不到 active 退回本地写入；追加顺序与首切一致。
     if test -L .deployment || { test -d .deployment && ! test -x .deployment; }; then
         echo "[deploy] invalid or inaccessible release registrations" >&2

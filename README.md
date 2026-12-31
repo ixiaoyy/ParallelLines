@@ -82,12 +82,12 @@ pnpm dev:web
 
 如需使用 [B 站 Index-Translate](https://github.com/bilibili/Index-Translate#-free-public-api-quick-start)，额外设置 `CLOUD_TRANSLATE_INDEX_ENABLED=true`（默认关闭）。该选项不使用任何厂商 Key。只有用户手动选择并确认后，才由主站调用 B 站官方公开文本接口；失败时保留已有译文，不自动重发或切走其它服务。
 
-云翻译沿用主站 API 的配置入口。参照 [API 配置模板](apps/api/.env.example)，在未纳入 Git 的 `apps/api/.env` 或主站 API 的私有进程环境中一次性配置所需引擎。真实凭据不写入模板、代码或浏览器扩展。临时录入脚本只用于隔离验收。
+参照 [API 配置模板](apps/api/.env.example) 配置所需引擎。正式站的厂商凭据和合并日限额由 API 专用的 [多引擎配置](BROWSER_TRANSLATE_PRODUCTION.md#多引擎配置) 加载，不放进与 worker 共享的环境文件、代码或浏览器扩展。临时录入脚本只用于隔离验收。
 
 | 引擎 | 服务端配置项 |
 | --- | --- |
 | LibreTranslate | `CLOUD_TRANSLATE_LIBRETRANSLATE_URL`、`CLOUD_TRANSLATE_LIBRETRANSLATE_KEY`，自建部署见[正式接线说明](BROWSER_TRANSLATE_PRODUCTION.md#自建中英实例) |
-| 百度翻译 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_SECRET` |
+| 百度翻译 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_API_KEY`。开通[大模型文本翻译 API](https://fanyi-api.baidu.com/product/133)，实际请求指定机器翻译模式 `nmt`。 |
 | 阿里云机器翻译 | `CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_ID`、`CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_SECRET`（需有 `TranslateGeneral` 权限，不复用短信凭据） |
 | 有道翻译 | `CLOUD_TRANSLATE_YOUDAO_APP_KEY`、`CLOUD_TRANSLATE_YOUDAO_APP_SECRET`（应用需绑定文本翻译服务） |
 | RapidAPI Text Translator | `CLOUD_TRANSLATE_RAPIDAPI_KEY`（应用需订阅 `text-translator2`） |

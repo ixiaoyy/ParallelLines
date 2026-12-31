@@ -3,9 +3,8 @@
 import asyncio
 import re
 from datetime import UTC, datetime
-from hashlib import md5, sha256
+from hashlib import sha256
 from html import unescape
-from secrets import randbits
 from typing import Literal
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -25,7 +24,7 @@ TEXT_LIMIT_BYTES = 8 * 1024
 GOOGLE_URL = "https://translation.googleapis.com/language/translate/v2"
 MICROSOFT_URL = "https://api.cognitive.microsofttranslator.com/translate"
 _RAPIDAPI_HOST = "text-translator2.p.rapidapi.com"
-_BAIDU_URL = "https://fanyi-api.baidu.com/api/trans/vip/translate"
+_BAIDU_URL = "https://fanyi-api.baidu.com/ait/api/aiTextTranslate"
 _ALIYUN_HOST = "mt.cn-hangzhou.aliyuncs.com"
 _YOUDAO_URL = "https://openapi.youdao.com/api"
 LIBRETRANSLATE_DOCKER_URL = "http://libretranslate:5000"
@@ -49,7 +48,7 @@ _ENGINE_CREDENTIAL_FIELDS: dict[Engine, tuple[str, ...]] = {
     "google": ("cloud_translate_google_key",),
     "microsoft": ("cloud_translate_microsoft_key",),
     "rapidapi": ("cloud_translate_rapidapi_key",),
-    "baidu": ("cloud_translate_baidu_app_id", "cloud_translate_baidu_secret"),
+    "baidu": ("cloud_translate_baidu_app_id", "cloud_translate_baidu_api_key"),
     "aliyun": ("cloud_translate_aliyun_access_key_id", "cloud_translate_aliyun_access_key_secret"),
     "youdao": ("cloud_translate_youdao_app_key", "cloud_translate_youdao_app_secret"),
 }
@@ -199,20 +198,21 @@ async def _translate_rapidapi(
 async def _translate_baidu(
     client: httpx.AsyncClient, settings: Settings, data: CloudTranslateInput
 ) -> CloudTranslateOutput:
-    """按百度通用文本翻译文档签原文字节，再发送表单；整批失败不猜测译文。"""
+    """使用百度翻译开放平台的 API Key 鉴权，固定走机器翻译，不切换大模型。"""
     appid = _credential(settings.cloud_translate_baidu_app_id)
-    salt = str(randbits(63))
-    sign_input = appid + data.text + salt + _credential(settings.cloud_translate_baidu_secret)
+    api_key = _credential(settings.cloud_translate_baidu_api_key)
+    if not appid or not api_key:
+        raise ValueError("cloud_engine_unconfigured")
     response = await client.post(
         _BAIDU_URL,
-        data={
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={
             "q": data.text,
             "from": _BAIDU_LANGS.get(data.source_lang, data.source_lang),
             "to": _BAIDU_LANGS.get(data.target_lang, data.target_lang),
             "appid": appid,
-            "salt": salt,
-            # 厂商协议的签名格式；不作为我方账户、会话或密钥的密码保护。
-            "sign": md5(sign_input.encode("utf-8"), usedforsecurity=False).hexdigest(),
+            # 不传时百度默认使用 llm，不能隐式改变原机器翻译的计费类型。
+            "model_type": "nmt",
         },
     )
     response.raise_for_status()

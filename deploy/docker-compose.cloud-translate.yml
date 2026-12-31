@@ -1,0 +1,5 @@
+# 仅主站 API 使用项目翻译凭据，不向 worker、迁移任务或浏览器下发。
+services:
+  api:
+    env_file:
+      - ./.deployment/cloud-translate.env

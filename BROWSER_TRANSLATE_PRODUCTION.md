@@ -4,7 +4,7 @@
 
 ## 配一次主站 API 环境
 
-现有主站部署从仓库运行目录的 `apps/api/.env` 读取私有配置，部署流程中的位置是 `/opt/parallellines/apps/api/.env`。只添加或更新翻译有关的项，不用模板覆盖整份文件，不把秘密写进扩展，也不要修改现有登录密钥。
+正式站以 `/opt/parallellines` 为运行目录。翻译凭据只放在下述 API 专用环境文件，不写入共享的 `apps/api/.env`、扩展或仓库，不改现有登录密钥。
 
 | 用途 | 配置项 | 填写规则 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 | 短时限额 | `CLOUD_TRANSLATE_REQUESTS_PER_MINUTE_PER_SOURCE` | 默认 10 次／来源／60 秒，各云引擎合计；IPv6 按同一 /64 归并。使用已有 Redis。 |
 | B 站免费入口 | `CLOUD_TRANSLATE_INDEX_ENABLED` | 需要时设为 `true`，日限额键名为 `indextranslate`。不填 Key。 |
 | LibreTranslate | `CLOUD_TRANSLATE_LIBRETRANSLATE_URL`、`CLOUD_TRANSLATE_LIBRETRANSLATE_KEY` | 仅允许 `http://libretranslate:5000` 或原官方默认值 `https://libretranslate.com`。程序追加 `/translate`，不允许客户端指定地址，不自动回退。日限额键名为 `libretranslate`，没有密钥不启用。 |
-| 百度 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_SECRET` | 日限额键名为 `baidu`。 |
+| 百度 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_API_KEY` | 分别填[开发者信息](https://fanyi-api.baidu.com/manage/developer)里的 APP ID 和 [API Key 管理](https://fanyi-api.baidu.com/manage/apiKey)中创建的密钥值，不填密钥名称或 `Bearer` 前缀。日限额键名为 `baidu`。 |
 | 阿里 | `CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_ID`、`CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_SECRET` | 使用有机器翻译权限的 AccessKey，不复用短信凭据；日限额键名为 `aliyun`。 |
 | 有道 | `CLOUD_TRANSLATE_YOUDAO_APP_KEY`、`CLOUD_TRANSLATE_YOUDAO_APP_SECRET` | 用已开通文本翻译的应用；日限额键名为 `youdao`。 |
 | RapidAPI | `CLOUD_TRANSLATE_RAPIDAPI_KEY` | 用已订阅 Text Translator 的应用 Key；日限额键名为 `rapidapi`。 |
@@ -33,16 +33,18 @@ CLOUD_TRANSLATE_DAILY_LIMITS={"libretranslate":{"requests":1000,"utf8_bytes":100
 
 此文件的日限额整项覆盖共享环境。以后启用其他引擎应合并到同一个 JSON，并单独登记正式扩展回调。未登记回调时仍拒绝登录。变更配置或轮换 Key 后需要按发布流程重建 API；停用时撤下登记文件并重建 API，先确认共享环境没有另行启用官方服务。保留模型、密钥库与日计数。
 
-## 多引擎配置示例
+## 多引擎配置
 
-下面是已登记回调及准备好相应密钥后的启用示例。上限仅示范字段格式，不代表厂商赠额或价格。请按实际套餐下调或删除不用的引擎；JSON 保持单行，外层使用单引号：
+在 `.deployment/cloud-translate.env`（root 所有、权限 600）配置上表的百度、阿里、有道和 RapidAPI 七项凭据及以下开关和限额。部署选择器在自建覆盖之后加载 `deploy/docker-compose.cloud-translate.yml`，只向 API 注入该文件。日限额整项替换，因此保留 LibreTranslate。准备文件不会自动生效；轮换或停用时通过正常发布流程重建 API，撤下此覆盖后恢复原自建配置。
+
+百度需开通[大模型文本翻译 API](https://fanyi-api.baidu.com/product/133)。主站固定使用机器翻译模式 `nmt`，不用默认大模型。单条原文同时受 6000 字符和 8 KiB UTF-8 限制。旧签名密钥不能当作 API Key。
 
 ```dotenv
 CLOUD_TRANSLATE_SERVER_ENABLED=true
-CLOUD_TRANSLATE_INDEX_ENABLED=true
 CLOUD_TRANSLATE_REQUESTS_PER_MINUTE_PER_SOURCE=10
-CLOUD_TRANSLATE_DAILY_LIMITS='{"indextranslate":{"requests":100,"utf8_bytes":100000},"libretranslate":{"requests":50,"utf8_bytes":10000},"baidu":{"requests":50,"utf8_bytes":10000},"aliyun":{"requests":50,"utf8_bytes":10000},"youdao":{"requests":50,"utf8_bytes":10000},"rapidapi":{"requests":20,"utf8_bytes":2500}}'
-EXT_TRANSLATE_ALLOWED_REDIRECT_URIS='["https://<扩展ID>.chromiumapp.org/translate-auth"]'
+CLOUD_TRANSLATE_DAILY_LIMITS='{"libretranslate":{"requests":1000,"utf8_bytes":1000000},"baidu":{"requests":50,"utf8_bytes":10000},"aliyun":{"requests":50,"utf8_bytes":10000},"youdao":{"requests":50,"utf8_bytes":10000},"rapidapi":{"requests":20,"utf8_bytes":2500}}'
+# 获取实际 ID 后才登记，不使用占位符或通配符：
+# EXT_TRANSLATE_ALLOWED_REDIRECT_URIS='["https://<扩展ID>.chromiumapp.org/translate-auth"]'
 ```
 
 其它引擎按相同格式各加一项。次数与字节数任何一项到顶都直接停止；计数采用 UTC 日，先登记再调用厂商，请求到了厂商又失败也不退回或自动重发。这是平行线入口的上限，不代表厂商月赠额、模型成本或平台账单上限。
