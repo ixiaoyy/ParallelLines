@@ -21,7 +21,8 @@ def _event(name: str, data: dict) -> str:
 
 async def stream_reply(
     settings: Settings, claims: dict, prompt: str, *,
-    model: str | None = None, previous: tuple[str, str] | None = None, image: str | None = None,
+    model: str | None = None, previous: tuple[str, str] | None = None,
+    image: str | None = None, require_stop: bool = False,
 ) -> StreamingResponse:
     """仅接收服务端复核的会话声明。原样保留上一轮正文，单次占位、审核和释放。"""
     sub = claims["sub"]
@@ -80,7 +81,7 @@ async def stream_reply(
         try:
             async with ai_gateway.gateway_stream(broker, claims, wire) as upstream:
                 yield _event("model", {"id": model})
-                async for safe in reviewed_reply(upstream):
+                async for safe in reviewed_reply(upstream, require_stop=require_stop):
                     yield _event("delta", {"text": safe})
                 yield _event("done", {})
         except AppError as exc:

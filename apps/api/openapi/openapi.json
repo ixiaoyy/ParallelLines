@@ -2587,6 +2587,14 @@
         "additionalProperties": true,
         "type": "object"
       },
+      "ApiResponse_ExtApproveResponse_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ApiResponse_ExtTokenResponse_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ApiResponse_ExternalIntegrationEventResponse_": {
         "additionalProperties": true,
         "type": "object"
@@ -9083,6 +9091,144 @@
           "status"
         ],
         "title": "EventRsvpResponse",
+        "type": "object"
+      },
+      "ExtApproveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "code_challenge": {
+            "title": "Code Challenge",
+            "type": "string"
+          },
+          "code_challenge_method": {
+            "title": "Code Challenge Method",
+            "type": "string"
+          },
+          "expected_sub": {
+            "title": "Expected Sub",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "title": "Redirect Uri",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "redirect_uri",
+          "code_challenge",
+          "code_challenge_method",
+          "state",
+          "expected_sub"
+        ],
+        "title": "ExtApproveRequest",
+        "type": "object"
+      },
+      "ExtApproveResponse": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "redirect_url": {
+            "title": "Redirect Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "redirect_url"
+        ],
+        "title": "ExtApproveResponse",
+        "type": "object"
+      },
+      "ExtExchangeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "code_verifier": {
+            "title": "Code Verifier",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "title": "Redirect Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "code",
+          "code_verifier",
+          "redirect_uri"
+        ],
+        "title": "ExtExchangeRequest",
+        "type": "object"
+      },
+      "ExtGrantRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "grant_id": {
+            "title": "Grant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grant_id"
+        ],
+        "title": "ExtGrantRequest",
+        "type": "object"
+      },
+      "ExtTokenResponse": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "default_model": {
+            "title": "Default Model",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "integer"
+          },
+          "grant_id": {
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "sub": {
+            "title": "Sub",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "expires_at",
+          "grant_id",
+          "sub",
+          "display_name",
+          "default_model"
+        ],
+        "title": "ExtTokenResponse",
         "type": "object"
       },
       "ExternalIntegrationEventResponse": {
@@ -28673,6 +28819,241 @@
         ]
       }
     },
+    "/api/v1/auth/extension-translate/approve": {
+      "post": {
+        "description": "由主站已登录用户明确批准。核对展示账号后返回一次性审批码和已登记的回调地址。",
+        "operationId": "approve_api_v1_auth_extension_translate_approve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExtApproveResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Approve",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/extension-translate/check": {
+      "get": {
+        "description": "供主站授权页在渲染和取消跳转前核验扩展回调地址是否已登记。",
+        "operationId": "check_redirect_api_v1_auth_extension_translate_check_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "redirect_uri",
+            "required": true,
+            "schema": {
+              "title": "Redirect Uri",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__bool__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Redirect",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/extension-translate/exchange": {
+      "post": {
+        "description": "用一次性审批码和本次 PKCE 校验串换取仅供翻译使用的短期授权。",
+        "operationId": "exchange_api_v1_auth_extension_translate_exchange_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtExchangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExtTokenResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exchange",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/extension-translate/renew": {
+      "post": {
+        "description": "复核原主站会话与授权，续期不切换消费账号。",
+        "operationId": "renew_api_v1_auth_extension_translate_renew_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExtTokenResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Renew",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/extension-translate/revoke": {
+      "post": {
+        "description": "仅撤销当前扩展授权，不注销主站或其他设备。",
+        "operationId": "revoke_api_v1_auth_extension_translate_revoke_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__bool__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Revoke",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/fablespace/access": {
       "get": {
         "description": "Return baseline and optional elevated FableSpace capabilities for the current user.",
@@ -39818,6 +40199,121 @@
           }
         ],
         "summary": "Todo Draft",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspace/ai/translate": {
+      "post": {
+        "description": "仅接受扩展短期令牌，划词、查词、字幕复用本人 New API 钱包。",
+        "operationId": "translate_stream_api_v1_workspace_ai_translate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "cues": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "index": {
+                              "minimum": 0.0,
+                              "title": "Index",
+                              "type": "integer"
+                            },
+                            "text": {
+                              "title": "Text",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "index",
+                            "text"
+                          ],
+                          "title": "SubtitleCuePayload",
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Cues"
+                  },
+                  "mode": {
+                    "enum": [
+                      "translate",
+                      "word",
+                      "subtitle"
+                    ],
+                    "title": "Mode",
+                    "type": "string"
+                  },
+                  "source_lang": {
+                    "default": "auto",
+                    "title": "Source Lang",
+                    "type": "string"
+                  },
+                  "target_lang": {
+                    "default": "zh-CN",
+                    "enum": [
+                      "zh-CN",
+                      "zh-TW",
+                      "en",
+                      "ja",
+                      "ko",
+                      "fr",
+                      "de",
+                      "es"
+                    ],
+                    "title": "Target Lang",
+                    "type": "string"
+                  },
+                  "text": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Text"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "title": "TranslateInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Translate Stream",
         "tags": [
           "workspace"
         ]

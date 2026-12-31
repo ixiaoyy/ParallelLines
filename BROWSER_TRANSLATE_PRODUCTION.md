@@ -1,0 +1,43 @@
+# 浏览器翻译扩展 · 主站正式接线
+
+本说明对应 2.9.2。保持 2.9.0 的截图识别、原句收藏、字幕查词与浮窗功能，截图仍不上传。浏览器默认访问主站 HTTPS；管理员未启用或未给引擎设置上限时，浮窗不会尝试调用该引擎。
+
+## 配一次主站 API 环境
+
+现有主站部署从仓库运行目录的 `apps/api/.env` 读取私有配置，部署流程中的位置是 `/opt/parallellines/apps/api/.env`。只添加或更新翻译有关的项，不用模板覆盖整份文件，不把秘密写进扩展，也不要修改现有登录密钥。
+
+| 用途 | 配置项 | 填写规则 |
+| --- | --- | --- |
+| 正式入口 | `CLOUD_TRANSLATE_SERVER_ENABLED` | 默认 `false`。完成迁移、入口和配置核对后再明确启用。开发开关 `CLOUD_TRANSLATE_LOCAL_ENABLED` 不用于生产。 |
+| 日限额 | `CLOUD_TRANSLATE_DAILY_LIMITS` | JSON 对象，每个启用引擎都必须配置 `requests`（次数）和 `utf8_bytes`（选区原文的 UTF-8 字节数）两项正整数。缺上限的引擎保持关闭。 |
+| 短时限额 | `CLOUD_TRANSLATE_REQUESTS_PER_MINUTE_PER_SOURCE` | 默认 10 次／来源／60 秒，各云引擎合计；IPv6 按同一 /64 归并。使用已有 Redis。 |
+| B 站免费入口 | `CLOUD_TRANSLATE_INDEX_ENABLED` | 需要时设为 `true`，日限额键名为 `indextranslate`。不填 Key。 |
+| LibreTranslate 官方服务 | `CLOUD_TRANSLATE_LIBRETRANSLATE_KEY` | 固定发给 `https://libretranslate.com/translate`，无需配置 URL。日限额键名为 `libretranslate`，没有密钥不启用。 |
+| 百度 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_SECRET` | 日限额键名为 `baidu`。 |
+| 阿里 | `CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_ID`、`CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_SECRET` | 使用有机器翻译权限的 AccessKey，不复用短信凭据；日限额键名为 `aliyun`。 |
+| 有道 | `CLOUD_TRANSLATE_YOUDAO_APP_KEY`、`CLOUD_TRANSLATE_YOUDAO_APP_SECRET` | 用已开通文本翻译的应用；日限额键名为 `youdao`。 |
+| RapidAPI | `CLOUD_TRANSLATE_RAPIDAPI_KEY` | 用已订阅 Text Translator 的应用 Key；日限额键名为 `rapidapi`。 |
+| 统一登录回调 | `EXT_TRANSLATE_ALLOWED_REDIRECT_URIS` | JSON 数组，登记该版扩展实际生成的完整地址，例如 `https://<扩展ID>.chromiumapp.org/translate-auth`，不使用通配符。 |
+| 平行线 AI | 已有 `WORKSPACE_AI_GATEWAY_URL`、`WORKSPACE_AI_SERVICE_SECRET` | 沿用主站连接 New API 钱包的原配置，不另外填厂商翻译 Key。 |
+
+下面是已登记回调及准备好相应密钥后的启用示例。上限仅示范字段格式，不代表厂商赠额或价格。请按实际套餐下调或删除不用的引擎；JSON 保持单行，外层使用单引号：
+
+```dotenv
+CLOUD_TRANSLATE_SERVER_ENABLED=true
+CLOUD_TRANSLATE_INDEX_ENABLED=true
+CLOUD_TRANSLATE_REQUESTS_PER_MINUTE_PER_SOURCE=10
+CLOUD_TRANSLATE_DAILY_LIMITS='{"indextranslate":{"requests":100,"utf8_bytes":100000},"libretranslate":{"requests":50,"utf8_bytes":10000},"baidu":{"requests":50,"utf8_bytes":10000},"aliyun":{"requests":50,"utf8_bytes":10000},"youdao":{"requests":50,"utf8_bytes":10000},"rapidapi":{"requests":20,"utf8_bytes":2500}}'
+EXT_TRANSLATE_ALLOWED_REDIRECT_URIS='["https://<扩展ID>.chromiumapp.org/translate-auth"]'
+```
+
+其它引擎按相同格式各加一项。次数与字节数任何一项到顶都直接停止；计数采用 UTC 日，先登记再调用厂商，请求到了厂商又失败也不退回或自动重发。这是平行线入口的上限，不代表厂商月赠额、模型成本或平台账单上限。
+
+本机翻译不用服务器。B 站免费入口不要求登录；包括 LibreTranslate 在内的项目 Key 引擎和平台 AI 复用一次平行线扩展授权。两类额度分别结算：项目 Key 使用项目厂商账户，平台 AI 使用登录用户自己的额度。登录不会改变默认引擎，不自动发送任何已选文本。
+
+## 上线前顺序
+
+1. 确认最终包的扩展 ID，并用扩展 Service Worker 中的 `chrome.identity.getRedirectURL('translate-auth')` 读取完整回调，只记录这个非敏感地址。解压安装位置变化可能导致 ID 变化；要向多人分发同一正式回调时，使用稳定 ID 的发行包，按 [Chrome 扩展 ID 说明](https://developer.chrome.com/docs/extensions/reference/manifest/key) 核对。不要为不固定的包放开任意回调。
+2. 确认主站 HTTPS 入口会覆盖 `X-Real-IP` 和 `X-Forwarded-Proto`，应用直连端口不暴露到公网；否则每来源限频没有可信依据。Redis 不可用时，正式云翻译拒绝请求；本机翻译不受影响。
+3. 用经过审核的配套版本部署主站 API 与登录授权页，按既有流程应用迁移 `0135_cloud_translate_daily`。迁移只新增 `cloud_translate_daily_usage`，按 UTC 日期和引擎记录两项用量计数，不保存原文、账号或 Key。先保持正式开关关闭。实际部署的健康和版本检查不发厂商翻译请求。
+4. 核对 `ENVIRONMENT=production`、凭据和限额后启用正式入口。沿用部署流程的 Compose 文件选择器与现有镜像重建 API 容器；仅重启旧容器不会重新读取环境文件。确认 `GET /api/v1/cloud-translate/providers` 只列出已配置服务与日上限的引擎。这个读接口不验证密钥也不消耗额度。
+5. 若要验证真实厂商译文，先取得该次授权，用合成文本做定向验证；不要在推送、构建或部署流程里自动运行。异常时先关 `CLOUD_TRANSLATE_SERVER_ENABLED`，保留已记的日用量；不通过降库或清空计数恢复服务。

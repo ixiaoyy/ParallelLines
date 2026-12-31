@@ -1,5 +1,8 @@
 import asyncio
+import json
+import re
 import secrets
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Request, Response
@@ -11,6 +14,7 @@ from app.api.ai_stream import stream_reply
 from app.api.v1.dependencies import FunctionSessionDep, SettingsDep, TokenDep
 from app.core.exceptions import AppError
 from app.services import ai_gateway
+from app.services.ext_translate_auth import verify_ext_translate_claims
 from app.services.unified_auth import resolve_main_bearer_session
 from app.services.workspace_ai import (
     MAX_REPLY_BYTES,
@@ -190,6 +194,135 @@ async def todo_draft(
         ) from None
     finally:
         await broker.release(claims["sub"], owner)
+
+
+class SubtitleCuePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: int = Field(strict=True, ge=0)
+    text: str
+
+
+class TranslateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["translate", "word", "subtitle"]
+    text: str | None = None
+    cues: list[SubtitleCuePayload] | None = None
+    source_lang: str = "auto"
+    target_lang: str = "zh-CN"
+
+
+_PLATFORM_FULL_PROMPT_MAX_BYTES = 8 * 1024
+_SOURCE_LANG_RE = re.compile(r"^(?:auto|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,4})?)$")
+_LANG_NAMES = {
+    "zh-CN": "简体中文",
+    "zh-TW": "繁体中文",
+    "en": "英语",
+    "ja": "日语",
+    "ko": "韩语",
+    "fr": "法语",
+    "de": "德语",
+    "es": "西班牙语",
+}
+
+
+def _build_translate_prompt(data: TranslateInput) -> str:
+    """按操作校验材料并拼装完整提示，模型调用前按真实 UTF-8 字节数拒绝超长请求。"""
+    # 三种输入互斥，错误的混合材料不应在计费时被静默丢弃。
+    if (data.mode == "subtitle" and data.text is not None) or (
+        data.mode != "subtitle" and data.cues is not None
+    ):
+        raise AppError("workspace_ai_invalid_prompt", "翻译请求参数无效。", status_code=422)
+    if data.target_lang not in _LANG_NAMES:
+        raise AppError("workspace_ai_invalid_prompt", "不支持的目标语言。", status_code=422)
+    if not _SOURCE_LANG_RE.fullmatch(data.source_lang or ""):
+        raise AppError("workspace_ai_invalid_prompt", "源语言参数无效。", status_code=422)
+    target = _LANG_NAMES[data.target_lang]
+    if data.mode == "word":
+        text = (data.text or "").strip()
+        if not text or len(text.encode("utf-8")) > 256:
+            raise AppError("workspace_ai_invalid_prompt", "查词内容无效。", status_code=422)
+        prompt = (
+            f"你是精准的双语词典助手。请针对以下单词或短语输出 {target} 释义。\n"
+            "严格输出单个 JSON 对象，不要包含 Markdown 代码块或额外说明：\n"
+            '{"word":"原词","phonetic":"可靠国际音标，无则为空","senses":[{"pos":"词性","meaning":"简洁释义"}],'
+            '"example":{"phrase":"自然简短搭配","translation":"目标语言解释"},"fallbackTranslation":"直接译文"}\n'
+            f"待查词条：\n{text}"
+        )
+    elif data.mode == "subtitle":
+        if not data.cues or len(data.cues) > 12:
+            raise AppError("workspace_ai_invalid_prompt", "字幕批次无效。", status_code=422)
+        seen_indices: set[int] = set()
+        cleaned_cues: list[dict[str, object]] = []
+        for cue in data.cues:
+            if cue.index < 0 or cue.index in seen_indices:
+                raise AppError(
+                    "workspace_ai_invalid_prompt", "字幕编号重复或无效。", status_code=422
+                )
+            text_clean = cue.text.strip()
+            if not text_clean:
+                raise AppError("workspace_ai_invalid_prompt", "字幕内容不能为空。", status_code=422)
+            seen_indices.add(cue.index)
+            cleaned_cues.append({"index": cue.index, "text": text_clean})
+        encoded = json.dumps(cleaned_cues, ensure_ascii=False, separators=(",", ":"))
+        prompt = (
+            f"你是专业视频字幕翻译助手。请将下列字幕条目翻译为自然简洁的 {target}。\n"
+            '严格按原 index 返回 JSON 对象：{"items":[{"index":0,"translation":"译文"}]}，'
+            "不要包含 Markdown 代码块。\n"
+            f"字幕条目：\n{encoded}"
+        )
+    else:
+        text = (data.text or "").strip()
+        if not text:
+            raise AppError("workspace_ai_invalid_prompt", "翻译内容不能为空。", status_code=422)
+        prompt = (
+            f"你是专业翻译助手。请将以下文本准确、自然地翻译为 {target}，"
+            "保留原有分段，仅输出译文正文，不要添加解释或前后缀。\n\n"
+            f"{text}"
+        )
+    # 按完整 prompt（含系统指令与正文）的真实 UTF-8 字节数与工作台 8 KiB 上限核对，绝不静默截断。
+    if len(prompt.encode("utf-8")) > _PLATFORM_FULL_PROMPT_MAX_BYTES:
+        raise AppError("workspace_ai_request_too_large", "请求超过大小上限。", status_code=413)
+    return prompt
+
+
+def _translation_schema() -> dict:
+    """限长读取不自动生成请求文档，按现有流式接口约定内联字幕条目定义。"""
+    schema = TranslateInput.model_json_schema()
+    cue = schema.pop("$defs")["SubtitleCuePayload"]
+    schema["properties"]["cues"]["anyOf"][0]["items"] = cue
+    schema["properties"]["target_lang"]["enum"] = list(_LANG_NAMES)
+    return schema
+
+
+@router.post(
+    "/translate",
+    response_class=StreamingResponse,
+    openapi_extra={
+        "requestBody": {
+            "required": True, "content": {"application/json": {"schema": _translation_schema()}}
+        },
+        "responses": {"200": {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+    },
+)
+async def translate_stream(
+    request: Request,
+    settings: SettingsDep,
+    session: FunctionSessionDep,
+    token: TokenDep,
+):
+    """仅接受扩展短期令牌，划词、查词、字幕复用本人 New API 钱包。"""
+    claims = await verify_ext_translate_claims(session, settings, token)
+    await session.close()
+    body = await ai_gateway.read_json_body(request, 24 * 1024)
+    try:
+        data = TranslateInput.model_validate_json(body)
+    except ValidationError:
+        raise AppError(
+            "workspace_ai_invalid_prompt", "翻译请求参数无效。", status_code=422
+        ) from None
+    prompt = _build_translate_prompt(data)
+    # require_stop=True 确保上游达到长度上限（finish_reason=length）时不被当作完整译文成功返回。
+    return await stream_reply(settings, claims, prompt, require_stop=True)
 
 
 async def _read_prompt(request: Request, *, allow_image: bool, delegated: bool) -> Prompt:

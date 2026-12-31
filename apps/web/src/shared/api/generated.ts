@@ -540,6 +540,9 @@ export interface components {
     ApiResponse_EventRsvpResponse_: {
       [key: string]: unknown;
     };
+    ApiResponse_ExtApproveResponse_: {
+      [key: string]: unknown;
+    };
     ApiResponse_ExternalIntegrationEventResponse_: {
       [key: string]: unknown;
     };
@@ -547,6 +550,9 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_ExternalWebhookResponse_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_ExtTokenResponse_: {
       [key: string]: unknown;
     };
     ApiResponse_FableSpaceAccessStatusResponse_: {
@@ -961,6 +967,9 @@ export interface components {
       [key: string]: unknown;
     };
     ApiResponse_VoteStateResponse_: {
+      [key: string]: unknown;
+    };
+    ApiResponse_WebDocument_: {
       [key: string]: unknown;
     };
     ApiResponse_WebhookEndpointCreateResponse_: {
@@ -1912,6 +1921,18 @@ export interface components {
       user_id: string;
       username: string;
     };
+    ExtApproveRequest: {
+      client_id: string;
+      code_challenge: string;
+      code_challenge_method: string;
+      expected_sub: string;
+      redirect_uri: string;
+      state: string;
+    };
+    ExtApproveResponse: {
+      code: string;
+      redirect_url: string;
+    };
     ExternalIntegrationEventResponse: {
       action?: string | null;
       created_at: string;
@@ -1958,6 +1979,23 @@ export interface components {
       provider: string;
       retry_count?: number;
       status: string;
+    };
+    ExtExchangeRequest: {
+      client_id: string;
+      code: string;
+      code_verifier: string;
+      redirect_uri: string;
+    };
+    ExtGrantRequest: {
+      grant_id: string;
+    };
+    ExtTokenResponse: {
+      access_token: string;
+      default_model: string;
+      display_name: string;
+      expires_at: number;
+      grant_id: string;
+      sub: string;
     };
     FableSpaceAccessGrantUpdateRequest: {
       access_level: "access" | "creator" | "operator" | "admin";
@@ -3300,6 +3338,10 @@ export interface components {
       slug: string;
       topic_count: number;
     };
+    TextBlock: {
+      text: string;
+      type: "heading" | "paragraph";
+    };
     Ticket: {
       action: "review" | "prepare" | "publish" | "rollback" | "repair" | "refresh";
       batch: string;
@@ -3756,6 +3798,12 @@ export interface components {
       longitude: number;
       name: string;
     };
+    WebDocument: {
+      blocks: Array<components["schemas"]["TextBlock"] | components["schemas"]["WebTable"] | components["schemas"]["WebList"]>;
+      content_type?: "webpage";
+      source: string;
+      title: string;
+    };
     WebhookDeliveryResponse: {
       attempt_count: number;
       created_at: string;
@@ -3794,6 +3842,16 @@ export interface components {
       note?: string | null;
       updated_at: string;
       url: string;
+    };
+    WebList: {
+      items: Array<string>;
+      type?: "list";
+    };
+    WebTable: {
+      header_rows: number;
+      merged: boolean;
+      rows: Array<Array<string>>;
+      type?: "table";
     };
     WishItemPublic: {
       can_remove?: boolean;
@@ -4299,6 +4357,21 @@ export interface paths {
     };
     "/api/v1/auth/email-change/request": {
       post: { response: components["schemas"]["ApiResponse_EmailChangeStartResponse_"]; operationId: "request_email_change_api_v1_auth_email_change_request_post" };
+    };
+    "/api/v1/auth/extension-translate/approve": {
+      post: { response: components["schemas"]["ApiResponse_ExtApproveResponse_"]; operationId: "approve_api_v1_auth_extension_translate_approve_post" };
+    };
+    "/api/v1/auth/extension-translate/check": {
+      get: { response: components["schemas"]["ApiResponse_dict_str__bool__"]; operationId: "check_redirect_api_v1_auth_extension_translate_check_get" };
+    };
+    "/api/v1/auth/extension-translate/exchange": {
+      post: { response: components["schemas"]["ApiResponse_ExtTokenResponse_"]; operationId: "exchange_api_v1_auth_extension_translate_exchange_post" };
+    };
+    "/api/v1/auth/extension-translate/renew": {
+      post: { response: components["schemas"]["ApiResponse_ExtTokenResponse_"]; operationId: "renew_api_v1_auth_extension_translate_renew_post" };
+    };
+    "/api/v1/auth/extension-translate/revoke": {
+      post: { response: components["schemas"]["ApiResponse_dict_str__bool__"]; operationId: "revoke_api_v1_auth_extension_translate_revoke_post" };
     };
     "/api/v1/auth/fablespace/access": {
       get: { response: components["schemas"]["ApiResponse_FableSpaceAccessStatusResponse_"]; operationId: "get_fablespace_access_api_v1_auth_fablespace_access_get" };
@@ -4900,6 +4973,9 @@ export interface paths {
     "/api/v1/workspace/ai/todo-draft": {
       post: { response: components["schemas"]["TodoDraft"]; operationId: "todo_draft_api_v1_workspace_ai_todo_draft_post" };
     };
+    "/api/v1/workspace/ai/translate": {
+      post: { response: unknown; operationId: "translate_stream_api_v1_workspace_ai_translate_post" };
+    };
     "/api/v1/workspace/config": {
       get: { response: components["schemas"]["ApiResponse_WorkspaceConfigSnapshot_"]; operationId: "get_workspace_config_api_v1_workspace_config_get" };
       put: { response: components["schemas"]["ApiResponse_WorkspaceConfigSnapshot_"]; operationId: "put_workspace_config_api_v1_workspace_config_put" };
@@ -4950,6 +5026,9 @@ export interface paths {
     };
     "/api/v1/workspace/weather-city": {
       post: { response: components["schemas"]["ApiResponse_Union_WeatherCity__NoneType__"]; operationId: "weather_city_api_v1_workspace_weather_city_post" };
+    };
+    "/api/v1/workspace/web-materials/read": {
+      post: { response: components["schemas"]["ApiResponse_WebDocument_"]; operationId: "read_web_material_api_v1_workspace_web_materials_read_post" };
     };
     "/healthz": {
       get: { response: {

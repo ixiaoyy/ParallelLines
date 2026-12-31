@@ -35,6 +35,14 @@ export function resolveAuthReturn(value: unknown, origin: string, fallback = "/f
   const target = safeReturn(value, origin, fallback);
   try {
     const pathname = decodedPath(target, origin);
+    // 仅放行固定的扩展确认页。登录返回后仍需重新核验回调并由本人批准。
+    if (pathname === "/auth/extension-translate" && target.startsWith("/auth/extension-translate?")) {
+      const query = new URL(target, origin).searchParams;
+      const names = ["client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method"];
+      if (names.every(name => query.getAll(name).length === 1 && query.get(name))
+        && query.get("client_id") === "parallellines-translate-ext"
+        && query.get("code_challenge_method") === "S256") return target;
+    }
     if (pathname === "/auth" || (pathname.startsWith("/auth/") && pathname !== "/auth/chat" && pathname !== "/auth/unified")
       || pathname === "/api" || pathname.startsWith("/api/")) return fallback;
     return target;

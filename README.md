@@ -76,6 +76,28 @@ pnpm dev:web
 
 前端通过 `VITE_API_BASE_URL` 连接 API；本地默认是 `http://127.0.0.1:8000/api/v1`，Compose 构建使用同源的 `/api/v1`。
 
+### 浏览器扩展云翻译
+
+选区翻译仍默认本机引擎。[LibreTranslate](https://docs.libretranslate.com/guides/api_usage/) 只走官方托管接口，需在主站配置项目 Key，并在扩展登录后手动选择；不提供自定义实例地址。
+
+如需使用 [B 站 Index-Translate](https://github.com/bilibili/Index-Translate#-free-public-api-quick-start)，额外设置 `CLOUD_TRANSLATE_INDEX_ENABLED=true`（默认关闭）。该选项不使用任何厂商 Key。只有用户手动选择并确认后，才由主站调用 B 站官方公开文本接口；失败时保留已有译文，不自动重发或切走其它服务。
+
+云翻译沿用主站 API 的配置入口。参照 [API 配置模板](apps/api/.env.example)，在未纳入 Git 的 `apps/api/.env` 或主站 API 的私有进程环境中一次性配置所需引擎。真实凭据不写入模板、代码或浏览器扩展。临时录入脚本只用于隔离验收。
+
+| 引擎 | 服务端配置项 |
+| --- | --- |
+| LibreTranslate 官方服务 | `CLOUD_TRANSLATE_LIBRETRANSLATE_KEY` |
+| 百度翻译 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_SECRET` |
+| 阿里云机器翻译 | `CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_ID`、`CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_SECRET`（需有 `TranslateGeneral` 权限，不复用短信凭据） |
+| 有道翻译 | `CLOUD_TRANSLATE_YOUDAO_APP_KEY`、`CLOUD_TRANSLATE_YOUDAO_APP_SECRET`（应用需绑定文本翻译服务） |
+| RapidAPI Text Translator | `CLOUD_TRANSLATE_RAPIDAPI_KEY`（应用需订阅 `text-translator2`） |
+
+`CLOUD_TRANSLATE_LOCAL_ENABLED` 默认关闭，仅用于 `local/test` 环境的回环请求。正式入口另外受 `CLOUD_TRANSLATE_SERVER_ENABLED` 和每个引擎的日上限控制，预发布环境不开放。服务器环境项、迁移和启停顺序见[正式接线说明](BROWSER_TRANSLATE_PRODUCTION.md)。`GET /api/v1/cloud-translate/providers` 不探测实例、不调用厂商，也不代表调用者已获授权。
+
+本机和 B 站 Index-Translate 不需要登录。使用服务端厂商 Key 的引擎与平行线 AI 共用一次扩展登录授权：登录不改变当前引擎，仍须手动选服务并确认。服务器核验扩展授权后，普通厂商翻译使用项目配置的 Key，平行线 AI 仍使用登录用户自己的 New API 额度。厂商 Key 不下发扩展，扩展令牌不转发给厂商。退出或撤销后不能再用原授权提交需登录的请求，免费引擎不受影响。
+
+本机联调登录时，用 `EXT_TRANSLATE_DEV_ALLOWED_REDIRECT_URIS` 登记浏览器生成的完整 `/translate-auth` 回调（JSON 字符串数组，默认空）。不要把本机回调或测试凭据写入正式配置。
+
 ## 内容与图片
 
 管理员在 `/admin` 维护目录。隐藏项目不会出现在公开目录；游客投稿在审核通过前也不会公开。初始游戏及分类由 Alembic 数据迁移导入，之后可在后台调整。

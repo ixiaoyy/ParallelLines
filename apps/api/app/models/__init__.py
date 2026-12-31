@@ -16,6 +16,7 @@ from app.models.catalog_ai_rating import (
     AiRatingRule,
     AiRatingWeightScheme,
 )
+from app.models.cloud_translate import CloudTranslateDailyUsage
 from app.models.daily_report import (
     DailyReport,
     DailyReportMessage,
@@ -123,6 +124,7 @@ __all__ = [
     "CatalogProject",
     "CatalogRating",
     "CatalogSubmission",
+    "CloudTranslateDailyUsage",
     "Draft",
     "DailyReport",
     "DailyReportMessage",

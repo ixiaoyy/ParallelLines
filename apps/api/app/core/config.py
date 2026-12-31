@@ -1,10 +1,31 @@
 from datetime import UTC, datetime, time
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, computed_field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+CloudTranslateEngine = Literal[
+    "libretranslate", "indextranslate", "google", "microsoft",
+    "rapidapi", "baidu", "aliyun", "youdao",
+]
+
+
+class CloudTranslateDailyLimit(BaseModel):
+    """生产按引擎分配 UTC 日内请求和原文 UTF-8 字节上限。"""
+
+    model_config = ConfigDict(extra="forbid")
+    requests: Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
+    utf8_bytes: Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
 
 
 class Settings(BaseSettings):
@@ -39,6 +60,30 @@ class Settings(BaseSettings):
     workspace_ai_gateway_url: str | None = None
     workspace_ai_service_secret: SecretStr | None = None
     workspace_ai_vision_enabled: bool = False
+    # 浏览器扩展 AI 翻译可信回调白名单：正式与开发分开登记，缺省为空即默认拒绝。
+    ext_translate_allowed_redirect_uris: list[str] = Field(default_factory=list)
+    ext_translate_dev_allowed_redirect_uris: list[str] = Field(default_factory=list)
+    # 开发与正式开关独立；生产只列出已配置凭据或地址且有日上限的引擎。
+    cloud_translate_local_enabled: bool = False
+    cloud_translate_server_enabled: bool = False
+    cloud_translate_daily_limits: dict[CloudTranslateEngine, CloudTranslateDailyLimit] = Field(
+        default_factory=dict
+    )
+    cloud_translate_requests_per_minute_per_source: int = Field(default=10, ge=1, le=600)
+    # LibreTranslate 只调用官方托管接口，缺少项目密钥时关闭。
+    cloud_translate_libretranslate_key: SecretStr | None = None
+    # 仅在显式开启后提供 B 站公开免费文本翻译，不影响其它厂商的凭据。
+    cloud_translate_index_enabled: bool = False
+    cloud_translate_google_key: SecretStr | None = None
+    cloud_translate_microsoft_key: SecretStr | None = None
+    cloud_translate_microsoft_region: str | None = None
+    cloud_translate_rapidapi_key: SecretStr | None = None
+    cloud_translate_baidu_app_id: str | None = None
+    cloud_translate_baidu_secret: SecretStr | None = None
+    cloud_translate_aliyun_access_key_id: str | None = None
+    cloud_translate_aliyun_access_key_secret: SecretStr | None = None
+    cloud_translate_youdao_app_key: str | None = None
+    cloud_translate_youdao_app_secret: SecretStr | None = None
     # 待办解析单独启用；不影响手动待办或原有问答。
     workspace_ai_todo_enabled: bool = False
     # 待办云清单与 AI、布局分别启用。未配置推送凭证时仍可同步和使用本机提醒。

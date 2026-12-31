@@ -75,6 +75,11 @@ function siteRoutes({ web, forum }: SitePages): RouteRecordRaw[] {
       meta: { unifiedFlow: true, seo: { title: "退出登录", description: "退出平行线账号。", robots: NOINDEX_ROBOTS } },
     },
     {
+      path: "/auth/extension-translate", name: "extension-translate-auth",
+      component: () => import("@/pages/auth/ExtensionTranslateAuthPage.vue"),
+      meta: { seo: { title: "授权 AI 翻译扩展", description: "授权平行线 AI 翻译浏览器扩展。", robots: NOINDEX_ROBOTS } },
+    },
+    {
       path: IS_FORUM_SITE ? "/games" : "/",
       alias: IS_FORUM_SITE ? [] : "/games",
       name: "home",

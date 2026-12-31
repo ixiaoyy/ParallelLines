@@ -12,8 +12,10 @@ from app.api.v1 import (
     api_docs,
     auth,
     auth_chat_sso,
+    auth_ext_translate,
     auth_unified,
     boards,
+    cloud_translate,
     daily_reports,
     discussion,
     dongjing,
@@ -53,6 +55,7 @@ api_router.include_router(afei.router)
 api_router.include_router(api_docs.router)
 api_router.include_router(auth.router)
 api_router.include_router(auth_chat_sso.router)
+api_router.include_router(auth_ext_translate.router)
 api_router.include_router(auth_unified.router)
 api_router.include_router(email.router)
 api_router.include_router(events.router)
@@ -89,6 +92,7 @@ api_router.include_router(space.router)
 api_router.include_router(wish_tree.router)
 api_router.include_router(workspace.router)
 api_router.include_router(workspace_ai.router)
+api_router.include_router(cloud_translate.router)
 api_router.include_router(workspace_web.router)
 # 旧网址不变，简历和私网兑换各自挂载，工作台不再拥有它们的身份规则。
 api_router.include_router(resume_review.router)
