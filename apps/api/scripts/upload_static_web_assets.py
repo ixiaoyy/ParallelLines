@@ -40,6 +40,13 @@ CATALOG_ASTRA_ILLUSTRATION_KEYS = tuple(
 )
 
 CATALOG_ASSET_KEYS = (
+    # 0136 的六张正式封面按同一版本发布，神速保留作者页的 JPEG。
+    "catalog/2027-01-01-v1/covers/erba-beijing.webp",
+    "catalog/2027-01-01-v1/covers/harbor-shop.webp",
+    "catalog/2027-01-01-v1/covers/makimore.webp",
+    "catalog/2027-01-01-v1/covers/lingxi-tower-defense.webp",
+    "catalog/2027-01-01-v1/covers/godspeed.jpg",
+    "catalog/2027-01-01-v1/covers/neon-breach.webp",
     # 经典扫雷 v2 正式 3D 插画封面（640x480 WebP），保留 v1 用于兼容回退。
     "catalog/2026-12-25-v2/covers/minesweeper.webp",
     # 0133 只发布本地实玩截图的无损 WebP，保留 PNG 原件。
