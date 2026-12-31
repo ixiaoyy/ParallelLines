@@ -1,6 +1,5 @@
 """前端镜像交接：主站保留双标签，独立管理中心只交付不可变的提交标签。"""
 
-import gzip
 import hashlib
 import json
 import os
@@ -68,10 +67,11 @@ def config_identity(config: dict, sha: str) -> dict:
             "rootfs_diff_ids": layers, "image_revision": sha}
 
 
-def archive_identity(archive: Path, sha: str, image: str = WEB, *, check_config=None) -> dict:
-    """从 docker-save 归档原始 config bytes 取摘要，不解包、不重序列化 config。"""
+def archive_identity(archive: Path, sha: str, image: str = WEB, *, check_config=None, uncompressed=False) -> dict:
+    """从 Docker 原始 config 取摘要；只有增量平台制品显式指定未压缩 tar。"""
     revision(sha)
-    with tarfile.open(archive, "r:gz") as bundle:
+    # 目录交接使用相同镜像名但仍是 gzip，不能按镜像名推断封装。
+    with tarfile.open(archive, "r:" if uncompressed else "r:gz") as bundle:
         members = bundle.getmembers()
         names = [member.name for member in members]
         if len(names) != len(set(names)):
@@ -114,7 +114,7 @@ def platform_archive(*, seal: bool) -> None:
     sha = revision(os.environ["GITHUB_SHA" if seal else "DEPLOY_SHA"])
     source = os.environ["GITHUB_RUN_ID" if seal else "SOURCE_RUN_ID"]
     directory = Path(os.environ["RUNNER_TEMP"]) / "platform-image"
-    archive = directory / "backend.tar.gz"
+    archive = directory / "backend.tar"
     receipt = directory / "backend.json"
 
     def check_platform(config):
@@ -124,13 +124,9 @@ def platform_archive(*, seal: bool) -> None:
                 or labels.get("io.parallellines.catalog-bridge") != "r2-v1"):
             raise ValueError("platform_archive_bridge_mismatch")
 
-    # 压缩包仍按原提交和运行校验；差量传输额外绑定 Docker 原始 tar 的完整字节。
-    with gzip.open(archive, "rb") as stream:
-        tar_digest = hashlib.file_digest(stream, "sha256").hexdigest()
     data = {
         "revision": sha, "run_id": source, "archive_sha256": checksum(archive),
-        "tar_sha256": tar_digest,
-        "identity": archive_identity(archive, sha, BACKEND, check_config=check_platform),
+        "identity": archive_identity(archive, sha, BACKEND, check_config=check_platform, uncompressed=True),
     }
     if seal:
         write_json(receipt, data)

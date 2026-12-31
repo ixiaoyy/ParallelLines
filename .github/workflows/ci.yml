@@ -292,7 +292,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/platform-image"
-          docker save "parallellines-backend:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/platform-image/backend.tar.gz"
+          # OCI 层本身已压缩。直接交接 Docker 原包，核验和增量传输共用一份。
+          docker save "parallellines-backend:$GITHUB_SHA" -o "$RUNNER_TEMP/platform-image/backend.tar"
           python3 -B -c 'from frontend_images import platform_archive; platform_archive(seal=True)'
       - uses: actions/upload-artifact@v4
         with:

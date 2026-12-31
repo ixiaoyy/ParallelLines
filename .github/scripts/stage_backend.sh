@@ -20,7 +20,7 @@ finish_stage() {
   if [[ -S "$control" ]]; then
     timeout 10 ssh -S "$control" -O exit -p "$port" "$remote" || status=1
   fi
-  rm -f -- "$work/backend.tar" "$control"
+  rm -f -- "$control"
   rmdir -- "$work"
   exit "$status"
 }
@@ -84,18 +84,15 @@ fi
 
 if [[ -n "$basis" && "$basis" != full ]]; then
   # 保留旧层直到整个归档重建完毕，避免原地覆盖后无法匹配排在后面的相同层。
-  digest=$(jq -er '.tar_sha256' "$RUNNER_TEMP/platform-image/backend.json")
-  [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
-  gzip -dc -- "$archive" > "$work/backend.tar"
   echo "[deploy] prepared backend basis in $((SECONDS-start))s"
   # rsync 的远端 shell 仅复用本步已固定的连接，不经 shell 插入主机或私钥内容。
   # 连接丢失时直接失败，不使用其他身份或主机重新连接。
   [[ "$port" =~ ^[0-9]{1,5}$ && -S "$control" ]]
   timeout 900 rsync --no-whole-file --ignore-times --stats --timeout=90 \
     -e "ssh -S $control -o ProxyCommand=false -o BatchMode=yes -o StrictHostKeyChecking=yes -p $port" \
-    "$work/backend.tar" "$remote:$basis"
+    "$archive" "$remote:$basis"
   echo "[deploy] reconstructed backend in $((SECONDS-start))s; checking CI tar before load"
-  timeout 150 "${host[@]}" "set -eu; echo '$digest  $basis' | sha256sum -c -; sudo -n docker load -i '$basis'"
+  timeout 150 "${host[@]}" "set -eu; echo '$sha  $basis' | sha256sum -c -; sudo -n docker load -i '$basis'"
 else
   # 首次、无在用镜像、缺 rsync 或手动全栈仍走原完整包；差量失败不得重传或跳过校验。
   echo "[deploy] using full backend archive"

@@ -343,7 +343,7 @@ jobs:
           # 只传本次归档。先核对全部输入，再并行暂存；任何一路失败都不能换版。
           if [[ "$BACKEND" == true ]]; then
             if [[ "$PREBUILT" == true ]]; then
-              archive="$RUNNER_TEMP/platform-image/backend.tar.gz"
+              archive="$RUNNER_TEMP/platform-image/backend.tar"
               sha=$(cd .github/scripts && python3 -B -c 'from frontend_images import platform_archive; platform_archive(seal=False)')
             else
               archive="$RUNNER_TEMP/backend.tar.gz"

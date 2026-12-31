@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, a
 
 from app.core.logging import get_logger
 from app.db.reminder_owner import reminder_connection, require_lock
-from app.models.background_job import BackgroundJob
 from app.services.reminder_contract import (
     OWNER,
     REMINDER_QUEUE,
@@ -67,6 +66,9 @@ async def batch_session(
             yield session, True, None
         return
     if enabled and engine and (not queues or REMINDER_QUEUE in queues) and platform_owns():
+        # 只有实际接手提醒才需查询模型，发布读取心跳不应初始化全站模型。
+        from app.models.background_job import BackgroundJob
+
         async with reminder_connection(engine) as connection:
             if connection is not None:
                 async with AsyncSession(bind=connection, expire_on_commit=False) as session:

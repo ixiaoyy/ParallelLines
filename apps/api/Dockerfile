@@ -29,8 +29,6 @@ RUN --mount=type=cache,id=parallellines-uv-py312,target=/root/.cache/uv \
 # slim 标准库独立缓存；业务代码或迁移变化不再使这层失效。
 RUN python -m compileall -q -j 2 -x '/(site-packages|test|tests|ensurepip|tkinter|idlelib)/' /usr/local/lib/python3.12
 
-COPY alembic.ini ./
-COPY alembic ./alembic
 COPY app ./app
 # 主站保留登录、评论限频和个人空间接口；私有进程才需要独立数据库权限。
 COPY community_api/__init__.py community_api/bridge.py ./community_api/
@@ -48,7 +46,12 @@ COPY scripts/publish_dongjing.py scripts/dongjing_daily.py ./scripts/
 ENV PATH="/app/.venv/bin:$PATH"
 
 # 业务层只生成字节码，不导入应用或执行迁移。
-RUN python -m compileall -q -j 2 app alembic catalog_api desk_api community_api
+RUN python -m compileall -q -j 2 app catalog_api desk_api community_api
+
+# 单独追加迁移不再使上方整层应用字节码失效。实际升级仍只由 API 启动入口负责。
+COPY alembic.ini ./
+COPY alembic ./alembic
+RUN python -m compileall -q -j 2 alembic
 
 EXPOSE 8000
 
