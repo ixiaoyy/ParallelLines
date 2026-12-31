@@ -1,6 +1,12 @@
 // 正式封面真实宽高比，供分类横排在图片下载前计算容量和固定混排。
 // 新增或替换正式封面时同步此清单；不包含后台自定义上传图，也不推测未知图片形状。
 export const CATALOG_COVER_ASPECTS_BY_PATH: Readonly<Record<string, number>> = {
+  "/catalog/2027-01-01-v1/covers/erba-beijing.webp": 630 / 500,
+  "/catalog/2027-01-01-v1/covers/harbor-shop.webp": 630 / 500,
+  "/catalog/2027-01-01-v1/covers/makimore.webp": 630 / 500,
+  "/catalog/2027-01-01-v1/covers/lingxi-tower-defense.webp": 640 / 480,
+  "/catalog/2027-01-01-v1/covers/godspeed.jpg": 794 / 496,
+  "/catalog/2027-01-01-v1/covers/neon-breach.webp": 630 / 499,
   "/catalog/2026-12-25-v2/covers/minesweeper.webp": 640 / 480,
   "/catalog/2026-12-25-v1/covers/minesweeper.webp": 640 / 480,
   "/catalog/2026-12-12-v2/covers/sunhop.webp": 640 / 480,
