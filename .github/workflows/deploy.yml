@@ -495,7 +495,7 @@ jobs:
             STEP_STARTED_AT=$(date +%s)
             git reset --hard "$DEPLOY_REVISION"
             test "$(git rev-parse HEAD)" = "$DEPLOY_REVISION"
-            if [ "$DEPLOY_JOB" = deploy-backend ] || [ "$DEPLOY_JOB" = deploy-full-stack ]; then
+            if [ "$DEPLOY_JOB" = deploy-full-stack ]; then
               sudo -n python3 -B .github/scripts/release_preflight.py guard
             fi
             STEP_FINISHED_AT=$(date +%s)
@@ -538,12 +538,18 @@ jobs:
             fi
 
             STEP_STARTED_AT=$(date +%s)
+            # 增量后端的两路只读检查共享发布锁；任一路失败都不能标记待发布或切换服务。
+            if [ "$DEPLOY_JOB" = deploy-backend ]; then
+              sudo -n python3 -B .github/scripts/release_preflight.py guard & guard_pid=$!
+              trap 'wait "$guard_pid"' EXIT
+            fi
             if sudo docker compose version >/dev/null 2>&1; then
               COMPOSE="sudo docker compose"
             else
               COMPOSE="sudo docker-compose"
             fi
             . .github/scripts/select_compose_files.sh
+            if [ "$DEPLOY_JOB" = deploy-backend ]; then trap - EXIT; wait "$guard_pid"; fi
             STEP_FINISHED_AT=$(date +%s)
             echo "[deploy] compose detection took $((STEP_FINISHED_AT - STEP_STARTED_AT))s"
 

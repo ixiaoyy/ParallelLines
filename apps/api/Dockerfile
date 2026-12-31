@@ -26,6 +26,9 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,id=parallellines-uv-py312,target=/root/.cache/uv \
     UV_LINK_MODE=copy uv sync --frozen --no-dev --compile-bytecode
 
+# slim 标准库独立缓存；业务代码或迁移变化不再使这层失效。
+RUN python -m compileall -q -j 2 -x '/(site-packages|test|tests|ensurepip|tkinter|idlelib)/' /usr/local/lib/python3.12
+
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
@@ -44,9 +47,8 @@ COPY scripts/publish_dongjing.py scripts/dongjing_daily.py ./scripts/
 
 ENV PATH="/app/.venv/bin:$PATH"
 
-# slim 镜像也未预编译标准库。排除已单独处理的第三方包，不导入应用或执行迁移。
-RUN python -m compileall -q -j 2 -x '/(site-packages|test|tests|ensurepip|tkinter|idlelib)/' \
-    /usr/local/lib/python3.12 app alembic catalog_api desk_api community_api
+# 业务层只生成字节码，不导入应用或执行迁移。
+RUN python -m compileall -q -j 2 app alembic catalog_api desk_api community_api
 
 EXPOSE 8000
 
