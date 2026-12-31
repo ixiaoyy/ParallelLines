@@ -1,5 +1,6 @@
 """前端镜像交接：主站保留双标签，独立管理中心只交付不可变的提交标签。"""
 
+import gzip
 import hashlib
 import json
 import os
@@ -123,8 +124,12 @@ def platform_archive(*, seal: bool) -> None:
                 or labels.get("io.parallellines.catalog-bridge") != "r2-v1"):
             raise ValueError("platform_archive_bridge_mismatch")
 
+    # 压缩包仍按原提交和运行校验；差量传输额外绑定 Docker 原始 tar 的完整字节。
+    with gzip.open(archive, "rb") as stream:
+        tar_digest = hashlib.file_digest(stream, "sha256").hexdigest()
     data = {
         "revision": sha, "run_id": source, "archive_sha256": checksum(archive),
+        "tar_sha256": tar_digest,
         "identity": archive_identity(archive, sha, BACKEND, check_config=check_platform),
     }
     if seal:

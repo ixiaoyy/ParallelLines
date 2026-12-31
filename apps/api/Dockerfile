@@ -44,8 +44,9 @@ COPY scripts/publish_dongjing.py scripts/dongjing_daily.py ./scripts/
 
 ENV PATH="/app/.venv/bin:$PATH"
 
-# 只编译平台公共源码，不导入应用、不连接数据库、不执行迁移。
-RUN python -m compileall -q -j 2 app alembic catalog_api desk_api community_api
+# slim 镜像也未预编译标准库。排除已单独处理的第三方包，不导入应用或执行迁移。
+RUN python -m compileall -q -j 2 -x '/(site-packages|test|tests|ensurepip|tkinter|idlelib)/' \
+    /usr/local/lib/python3.12 app alembic catalog_api desk_api community_api
 
 EXPOSE 8000
 

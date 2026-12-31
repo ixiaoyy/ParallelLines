@@ -333,6 +333,7 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           BACKEND: ${{ steps.plan.outputs.backend == 'true' || steps.plan.outputs.compose == 'true' }}
           PREBUILT: ${{ steps.platform_image.outcome == 'success' }}
+          BACKEND_BASE: ${{ steps.backend_role.outputs.baseline }}
           WEB: ${{ steps.plan.outputs.web_required }}
           FORUM: ${{ steps.plan.outputs.forum_shell }}
           GAMES: ${{ steps.plan.outputs.games_enabled }}
@@ -367,8 +368,7 @@ jobs:
           fi
           pids=()
           if [[ "$BACKEND" == true ]]; then
-            timeout 1200 "${SSH_BASE[@]}" "set -eu; a=\$(mktemp); trap 'rm -f \"\$a\"' EXIT; cat > \"\$a\"; \
-              echo '$sha  '\"\$a\" | sha256sum -c -; sudo -n docker load -i \"\$a\"" < "$archive" &
+            ( . .github/scripts/stage_backend.sh ) &
             pids+=("$!")
           fi
           if [[ "$WEB" == true ]]; then

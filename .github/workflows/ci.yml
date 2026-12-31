@@ -24,6 +24,7 @@ on:
       - '.github/scripts/frontend_images.py'
       - '.github/scripts/release_preflight.py'
       - '.github/scripts/release_ssh.sh'
+      - '.github/scripts/stage_backend.sh'
       - '.github/actions/apply-main-release/**'
       - '.github/workflows/architecture-guards.yml'
       - '.github/workflows/browser-site.yml'
