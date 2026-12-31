@@ -109,7 +109,7 @@ def archive_identity(archive: Path, sha: str, image: str = WEB, *, check_config=
 
 
 def platform_archive(*, seal: bool) -> None:
-    """封存或复核主干混合发布的后端制品；仅允许工作台已接管的 platform 配方。"""
+    """封存或复核主干增量发布的后端制品；仅允许工作台已接管的 platform 配方。"""
     sha = revision(os.environ["GITHUB_SHA" if seal else "DEPLOY_SHA"])
     source = os.environ["GITHUB_RUN_ID" if seal else "SOURCE_RUN_ID"]
     directory = Path(os.environ["RUNNER_TEMP"]) / "platform-image"

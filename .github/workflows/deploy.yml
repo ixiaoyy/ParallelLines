@@ -1,4 +1,5 @@
 name: Deploy
+run-name: ${{ github.event_name == 'workflow_run' && format('Deploy · CI {0}', github.event.workflow_run.id) || 'Deploy · manual' }}
 
 on:
   workflow_dispatch:
@@ -90,7 +91,8 @@ jobs:
           VITE_UNIFIED_AUTH_ENABLED: ${{ vars.VITE_UNIFIED_AUTH_ENABLED || 'false' }}
         if: steps.target.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
         run: python3 .github/scripts/deploy_artifacts.py plan --platform-only --output "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" --github-output "$GITHUB_OUTPUT"
-      - name: Read the platform baseline or switch only the approved admin route
+      - name: Reconcile release scope alongside production preflight
+        id: plan
         if: steps.target.outputs.ready == 'true' || steps.target.outputs.evidence == 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -99,47 +101,34 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
-          # 仅 Deploy 读取私有回执；CI 不接触生产凭据或运行态。
-          key="$(mktemp)"
-          known_hosts="$(mktemp)"
-          trap 'rm -f "$key" "$known_hosts"' EXIT
-          chmod 600 "$key"
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
-          PORT="${DEPLOY_PORT:-22}"
-          ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" > "$known_hosts" 2>/dev/null
-          test "$(ssh-keygen -lf "$known_hosts" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
+          . .github/scripts/release_ssh.sh
           if [ "${{ steps.target.outputs.evidence }}" = true ]; then
-            bash deploy/admin/evidence_release.sh "$key" "$known_hosts" "$PORT"
+            bash deploy/admin/evidence_release.sh "$key" "$known" "$port"
             exit 0
           fi
-          # 手动全栈恢复仍可没有旧主站回执；只确认独立后台是否已登记，不能顺手开站。
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            timeout 90 ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-              -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts" \
-              "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n python3 -B - release-state --registration-only --repo /opt/parallellines' \
-              < .github/scripts/deploy_artifacts.py > "$RUNNER_TEMP/parallellines-release-state.json"
-            exit 0
+          # 容器、配置和迁移探测期间即可按独立回执补齐历史提交并计算范围。两路成功前不传包、不换版。
+          state="$RUNNER_TEMP/parallellines-release-state.json"
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            (python3 -B .github/scripts/release_preflight.py pack --target "$DEPLOY_SHA" |
+              timeout 110 "${SSH_BASE[@]}" 'sudo -n python3 -B - probe' >/dev/null) & probe=$!
+            read_state='release-state --platform-only'
+          else
+            # 手动全栈仍可从无回执状态恢复，不能要求预先存在在用的四个组件。
+            read_state='release-state --registration-only'
           fi
-          # 不将生产权限交给 CI。非本机推送并发核实配置/迁移与发布基线，缩短只读探测耗时。
-          SSH_BASE=(ssh -T -p "$PORT" -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
-            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known_hosts"
-            "$DEPLOY_USER@$DEPLOY_HOST")
-          (python3 -B .github/scripts/release_preflight.py pack --target "$DEPLOY_SHA" |
-            timeout 110 "${SSH_BASE[@]}" 'sudo -n python3 -B - probe' >/dev/null) & p_probe=$!
-          timeout 90 "${SSH_BASE[@]}" 'sudo -n python3 -B - release-state --platform-only --repo /opt/parallellines' \
-            < .github/scripts/deploy_artifacts.py > "$RUNNER_TEMP/parallellines-release-state.json" & p_state=$!
-          status=0; wait "$p_probe" || status=$?; wait "$p_state" || status=$?; exit "$status"
-      - name: Reconcile the CI target with successfully released components
-        id: plan
-        if: steps.target.outputs.ready == 'true'
-        run: |
-          set -euo pipefail
-          # 核对提交身份和路径范围，按各组件实际发布版本计算差异，不把范围标记当作测试结果。
-          if ! python3 .github/scripts/deploy_artifacts.py resolve-deploy --platform-only \
+          status=0
+          if timeout 90 "${SSH_BASE[@]}" "sudo -n python3 -B - $read_state --repo /opt/parallellines" \
+              < .github/scripts/deploy_artifacts.py > "$state"; then
+            python3 .github/scripts/deploy_artifacts.py resolve-deploy --platform-only \
               --source "$RUNNER_TEMP/parallellines-plan/deploy-plan.json" \
-              --release-state "$RUNNER_TEMP/parallellines-release-state.json" --github-output "$GITHUB_OUTPUT"; then
+              --release-state "$state" --github-output "$GITHUB_OUTPUT" || status=$?
+          else
+            status=$?
+          fi
+          if [[ -n "${probe:-}" ]]; then wait "$probe" || status=$?; fi
+          if (( status )); then
             echo "::error::Release pending. Resolve the reported baseline or missing artifact first. For admin-only recovery see apps/admin/RELEASE.md; a manual full-stack Deploy is a separate operation."
-            exit 1
+            exit "$status"
           fi
           # 确认来源和基线后再用同一轮 CI 的 platform；旧组合站继续按原配方构建。
           if [[ "$GITHUB_EVENT_NAME" == workflow_run ]] &&
@@ -171,7 +160,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ env.SOURCE_RUN_ID }}
       - name: Download the CI Games Web image
-        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && github.event_name == 'workflow_run'
+        if: steps.target.outputs.ready == 'true' && steps.plan.outputs.web_required == 'true' && steps.plan.outputs.games_enabled == 'true' && github.event_name == 'workflow_run'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -346,18 +335,10 @@ jobs:
           PREBUILT: ${{ steps.platform_image.outcome == 'success' }}
           WEB: ${{ steps.plan.outputs.web_required }}
           FORUM: ${{ steps.plan.outputs.forum_shell }}
+          GAMES: ${{ steps.plan.outputs.games_enabled }}
         run: &transfer_images |
           set -euo pipefail
-          key=$(mktemp); known=$(mktemp)
-          trap 'rm -f "$key" "$known"' EXIT
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
-          unset DEPLOY_SSH_KEY
-          port=${DEPLOY_PORT:-22}
-          ssh-keyscan -T 10 -t ed25519 -p "$port" "$DEPLOY_HOST" > "$known" 2>/dev/null
-          test "$(ssh-keygen -lf "$known" | awk '{print $2}')" = "SHA256:kM9wqwNPMslsgV/Cu1NgOf09iUkjCAm+oUVJmxBG9HA"
-          options=(-i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15
-            -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$known")
-          remote="$DEPLOY_USER@$DEPLOY_HOST"
+          . .github/scripts/release_ssh.sh
           # 只传本次归档。先核对全部输入，再并行暂存；任何一路失败都不能换版。
           if [[ "$BACKEND" == true ]]; then
             if [[ "$PREBUILT" == true ]]; then
@@ -373,31 +354,38 @@ jobs:
           if [[ "$WEB" == true ]]; then
             ARTIFACT="$RUNNER_TEMP/parallellines-web-image/parallellines-web-$DEPLOY_SHA"
             cp "$RUNNER_TEMP/parallellines-web-image/web-image.json" "${ARTIFACT}.image.json"
-            files=("${ARTIFACT}.tar.gz" "${ARTIFACT}.tar.gz.sha256" "${ARTIFACT}.image-id" "${ARTIFACT}.image-config-digest" "${ARTIFACT}.image.json")
+            web_files=("${ARTIFACT}.tar.gz" "${ARTIFACT}.tar.gz.sha256" "${ARTIFACT}.image-id" "${ARTIFACT}.image-config-digest" "${ARTIFACT}.image.json")
+            extra=()
             for site in games-web forum-web; do
               if [[ "$site" == forum-web && "$FORUM" != true ]]; then continue; fi
+              if [[ "$site" == games-web && "$GAMES" != true ]]; then continue; fi
               dir="$RUNNER_TEMP/parallellines-$site-image"
               base="parallellines-$site-$DEPLOY_SHA.tar.gz"
               (cd "$dir" && test -s "$base" && sha256sum "$base" | cmp - "$base.sha256")
-              files+=("$dir/$base" "$dir/$base.sha256")
+              extra+=("$dir/$base")
             done
           fi
           pids=()
           if [[ "$BACKEND" == true ]]; then
-            timeout 1200 ssh -T -p "$port" "${options[@]}" "$remote" "set -eu; a=\$(mktemp); trap 'rm -f \"\$a\"' EXIT; cat > \"\$a\"; \
+            timeout 1200 "${SSH_BASE[@]}" "set -eu; a=\$(mktemp); trap 'rm -f \"\$a\"' EXIT; cat > \"\$a\"; \
               echo '$sha  '\"\$a\" | sha256sum -c -; sudo -n docker load -i \"\$a\"" < "$archive" &
             pids+=("$!")
           fi
           if [[ "$WEB" == true ]]; then
-            timeout 900 scp -P "$port" "${options[@]}" "${files[@]}" "$remote:/tmp/" &
+            # 三个站点各传自己的同版归档及回执，最多并发三路 Web 和一路后端。
+            timeout 900 scp -P "$port" "${options[@]}" "${web_files[@]}" "$remote:/tmp/" &
             pids+=("$!")
+            for archive in "${extra[@]}"; do
+              timeout 900 scp -P "$port" "${options[@]}" "$archive" "$archive.sha256" "$remote:/tmp/" &
+              pids+=("$!")
+            done
           fi
           status=0
           for pid in "${pids[@]}"; do wait "$pid" || status=$?; done
           exit "$status"
       - name: Deploy selected backend roles
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.backend == 'true' && steps.plan.outputs.compose != 'true'
-        uses: appleboy/ssh-action@v1.0.3
+        uses: ./.github/actions/apply-main-release
         env:
           MAIN_DEPLOY_MODE: deploy-backend
         with: &apply_main_release
@@ -494,6 +482,14 @@ jobs:
               sudo -n python3 -B - release-state --platform-only --repo "$PWD" >/dev/null <<RECHECK_LIVE
             $RELEASE_HELPER
             RECHECK_LIVE
+              # 暂存后游戏站开关变化时停止，不得误用 /tmp 中另一轮遗留的同名归档。
+              if [ "${{ steps.plan.outputs.web_required }}" = true ]; then
+                games_active=false
+                if test -e .deployment/games-enabled || test -L .deployment/games-enabled; then games_active=true; fi
+                test "$games_active" = "${{ steps.plan.outputs.games_enabled }}" || {
+                  echo "::error::Games registration changed during release."; exit 1
+                }
+              fi
             fi
 
             STEP_STARTED_AT=$(date +%s)
@@ -511,7 +507,7 @@ jobs:
             STEP_FINISHED_AT=$(date +%s)
             echo "[deploy] $DIRECTORY_PHASE took $((STEP_FINISHED_AT - STEP_STARTED_AT))s"
 
-            # 只在 Web 两路仍先记待发布并加载归档；后端/网关仍要先核已有网关。
+            # 只在 Web 两路先固定恢复前像并登记待发布，归档在核实启用站点后并行加载。
             if [ "$DEPLOY_JOB" = deploy-full-stack ] || [ "$DEPLOY_JOB" = deploy-frontend ]; then
               STEP_STARTED_AT=$(date +%s)
               if [ "$DEPLOY_JOB" = deploy-full-stack ]; then
@@ -538,7 +534,7 @@ jobs:
               WEB_SOURCE_RUN_ID="${{ env.SOURCE_RUN_ID }}"
               prepare_web "$@"
               STEP_FINISHED_AT=$(date +%s)
-              echo "[deploy] $LOAD_PHASE took $((STEP_FINISHED_AT - STEP_STARTED_AT))s"
+              echo "[deploy] Web handoff preparation took $((STEP_FINISHED_AT - STEP_STARTED_AT))s"
             fi
 
             STEP_STARTED_AT=$(date +%s)
@@ -574,30 +570,27 @@ jobs:
                 record_release "$@"
                 ;;
               deploy-full-stack|deploy-frontend)
-                load_pids=""
+                # 每路只加载自己的标签，不能在首路失败时提前释放锁或切换运行别名。
+                load_primary_web & load_pids="$!"
                 if [ "$FORUM_ENABLED" = true ] && [ "${{ steps.plan.outputs.forum_shell }}" = true ]; then
-                  (
-                    FORUM_IMAGE_ARCHIVE="/tmp/parallellines-forum-web-$DEPLOY_REVISION.tar.gz"
-                    test -f "$FORUM_IMAGE_ARCHIVE" && test -f "${FORUM_IMAGE_ARCHIVE}.sha256" || { echo "::error::Release pending: enabled Forum has no exact artifact for $DEPLOY_REVISION."; exit 1; }
-                    (cd /tmp && sha256sum -c "${FORUM_IMAGE_ARCHIVE}.sha256")
-                    sudo docker load -i "$FORUM_IMAGE_ARCHIVE"
-                    sudo docker tag "parallellines-forum-web:$DEPLOY_REVISION" "parallellines-forum-web:$FORUM_IMAGE_TAG"
-                    sudo docker tag "parallellines-forum-web:$DEPLOY_REVISION" "parallellines-forum-web:local"
-                    rm -f "$FORUM_IMAGE_ARCHIVE" "${FORUM_IMAGE_ARCHIVE}.sha256"
-                  ) & load_pids="$load_pids $!"
+                  load_site_web forum-web & load_pids="$load_pids $!"
                 fi
                 if [ "$GAMES_ENABLED" = true ]; then
-                  (
-                    GAMES_IMAGE_ARCHIVE="/tmp/parallellines-games-web-$DEPLOY_REVISION.tar.gz"
-                    test -f "$GAMES_IMAGE_ARCHIVE" && test -f "${GAMES_IMAGE_ARCHIVE}.sha256" || { echo "::error::Release pending: enabled Games has no exact artifact for $DEPLOY_REVISION."; exit 1; }
-                    (cd /tmp && sha256sum -c "${GAMES_IMAGE_ARCHIVE}.sha256")
-                    sudo docker load -i "$GAMES_IMAGE_ARCHIVE"
-                    sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:$GAMES_IMAGE_TAG"
-                    sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:local"
-                    rm -f "$GAMES_IMAGE_ARCHIVE" "${GAMES_IMAGE_ARCHIVE}.sha256"
-                  ) & load_pids="$load_pids $!"
+                  load_site_web games-web & load_pids="$load_pids $!"
                 fi
-                for p in $load_pids; do wait "$p"; done
+                failed=0
+                for p in $load_pids; do wait "$p" || failed=1; done
+                test "$failed" = 0
+                echo "[deploy] $LOAD_PHASE took $(($(date +%s) - STEP_STARTED_AT))s"
+                STEP_STARTED_AT=$(date +%s)
+                if [ "$FORUM_ENABLED" = true ] && [ "$FORUM_SHELL" = true ]; then
+                  sudo docker tag "parallellines-forum-web:$DEPLOY_REVISION" "parallellines-forum-web:$FORUM_IMAGE_TAG"
+                  sudo docker tag "parallellines-forum-web:$DEPLOY_REVISION" "parallellines-forum-web:local"
+                fi
+                if [ "$GAMES_ENABLED" = true ]; then
+                  sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:$GAMES_IMAGE_TAG"
+                  sudo docker tag "parallellines-games-web:$DEPLOY_REVISION" "parallellines-games-web:local"
+                fi
                 ;;
             esac
 
@@ -643,7 +636,7 @@ jobs:
                   sudo -n python3 -B .github/scripts/backend_pool_release.py ready "$DEPLOY_REVISION"
                 fi
                 if test -f .deployment/admin-operations-enabled; then
-                  sudo -n python3 -B deploy/admin/idle.py
+                  wait_worker_idle worker
                 fi
                 $COMPOSE $COMPOSE_FILES up -d --no-deps --no-build --wait --wait-timeout 90 worker
                 PHASE="backend deploy"
@@ -732,21 +725,21 @@ jobs:
 
       - name: Deploy full stack (compose)
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.compose == 'true'
-        uses: appleboy/ssh-action@v1.0.3
+        uses: ./.github/actions/apply-main-release
         env:
           MAIN_DEPLOY_MODE: deploy-full-stack
         with: *apply_main_release
 
       - name: Deploy frontend (web)
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.frontend == 'true' && steps.plan.outputs.compose != 'true'
-        uses: appleboy/ssh-action@v1.0.3
+        uses: ./.github/actions/apply-main-release
         env:
           MAIN_DEPLOY_MODE: deploy-frontend
         with: *apply_main_release
 
       - name: Deploy nginx edge
         if: steps.target.outputs.ready == 'true' && steps.plan.outputs.nginx == 'true' && steps.plan.outputs.compose != 'true'
-        uses: appleboy/ssh-action@v1.0.3
+        uses: ./.github/actions/apply-main-release
         env:
           MAIN_DEPLOY_MODE: deploy-nginx
         with: *apply_main_release
@@ -755,7 +748,7 @@ jobs:
         if: >-
           steps.target.outputs.ready == 'true' && steps.plan.outputs.host_runner == 'true' &&
           (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
-        uses: appleboy/ssh-action@v1.0.3
+        uses: ./.github/actions/apply-main-release
         env:
           MAIN_DEPLOY_MODE: deploy-host-runner
         with: *apply_main_release

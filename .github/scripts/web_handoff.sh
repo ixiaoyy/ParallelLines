@@ -47,6 +47,10 @@ prepare_web() {
         trap 'exit 1' HUP TERM
     fi
     record_release "$@"
+}
+
+# 持锁期间仅加载本次主站镜像；与另两个独立标签的外壳并行，父进程等待全组核验结果。
+load_primary_web() {
     WEB_IMAGE_BASE="/tmp/parallellines-web-$DEPLOY_REVISION"
     WEB_IMAGE_ARCHIVE="$WEB_IMAGE_BASE.tar.gz"
     # 保留归档和跨 classic/containerd 的 config 身份核验。
@@ -57,4 +61,17 @@ prepare_web() {
         --expected-config-digest "$(cat "$WEB_IMAGE_BASE.image-config-digest")"
     rm -f "${WEB_IMAGE_ARCHIVE}" "${WEB_IMAGE_ARCHIVE}.sha256" "$WEB_IMAGE_BASE.image-id" \
         "$WEB_IMAGE_BASE.image-config-digest" "$WEB_IMAGE_BASE.image.json"
+}
+
+# 圈子与游戏站只按提交标签核验，全部任务成功后由调用方统一切换运行别名。
+load_site_web() {
+    archive="/tmp/parallellines-$1-$DEPLOY_REVISION.tar.gz"
+    test -s "$archive" && test -s "$archive.sha256" || {
+        echo "::error::Release pending: missing $1 archive for $DEPLOY_REVISION."
+        return 1
+    }
+    (cd /tmp && sha256sum --strict -c "$archive.sha256")
+    sudo docker load -i "$archive"
+    test "$(sudo docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "parallellines-$1:$DEPLOY_REVISION")" = "$DEPLOY_REVISION"
+    rm -f "$archive" "$archive.sha256"
 }

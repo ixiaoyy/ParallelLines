@@ -1,0 +1,42 @@
+name: Apply main release
+description: Run the existing locked deployment through the runner's pinned OpenSSH client.
+inputs:
+  host:
+    required: true
+    description: Deployment host
+  port:
+    required: false
+    description: SSH port
+  username:
+    required: true
+    description: Deployment account
+  key:
+    required: true
+    description: Ephemeral deployment identity
+  fingerprint:
+    required: true
+    description: Approved ECDSA host fingerprint
+  command_timeout:
+    required: true
+    description: Existing full or incremental release deadline
+  script:
+    required: true
+    description: Fixed deployment commands supplied by Deploy
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        DEPLOY_HOST: ${{ inputs.host }}
+        DEPLOY_PORT: ${{ inputs.port }}
+        DEPLOY_USER: ${{ inputs.username }}
+        DEPLOY_SSH_KEY: ${{ inputs.key }}
+        DEPLOY_APPLY_PIN: ${{ inputs.fingerprint }}
+        DEADLINE: ${{ inputs.command_timeout }}
+        REMOTE_SCRIPT: ${{ inputs.script }}
+      run: |
+        set -euo pipefail
+        # 沿用原切换入口的主机指纹、脚本和总时限；无需每次先构建 SSH 工具镜像。
+        [[ "$DEADLINE" == 20m || "$DEADLINE" == 30m ]]
+        . .github/scripts/release_ssh.sh apply
+        timeout "$DEADLINE" "${SSH_BASE[@]}" "$REMOTE_SCRIPT" </dev/null

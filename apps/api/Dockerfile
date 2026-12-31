@@ -22,9 +22,9 @@ WORKDIR /app
 RUN pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock ./
-# 只缓存依赖下载；环境继续按锁文件创建，复制安装避免跨缓存挂载点链接。
+# 在可复用的依赖层编译字节码。迁移、API、worker 和只读探针共用同一份，不在启动时重复编译。
 RUN --mount=type=cache,id=parallellines-uv-py312,target=/root/.cache/uv \
-    UV_LINK_MODE=copy uv sync --frozen --no-dev
+    UV_LINK_MODE=copy uv sync --frozen --no-dev --compile-bytecode
 
 COPY alembic.ini ./
 COPY alembic ./alembic
@@ -43,6 +43,9 @@ COPY desk_api/embedded/ ./desk_api/embedded/
 COPY scripts/publish_dongjing.py scripts/dongjing_daily.py ./scripts/
 
 ENV PATH="/app/.venv/bin:$PATH"
+
+# 只编译平台公共源码，不导入应用、不连接数据库、不执行迁移。
+RUN python -m compileall -q -j 2 app alembic catalog_api desk_api community_api
 
 EXPOSE 8000
 

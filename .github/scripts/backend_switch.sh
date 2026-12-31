@@ -14,9 +14,30 @@ case "$BACKEND_ROLE" in
   *) exit 1 ;;
 esac
 
-# 在替换前等待维护队列空闲；旧环境不依赖新表和控制开关。
+# 参数指明即将换版的角色。受管 worker 核对本代心跳，其他环境继续按维护窗口等待。
+wait_worker_idle() {
+    start_idle=$(date +%s)
+    case " $COMPOSE_FILES " in
+        *" -f deploy/desk-reminders/platform.yml "*)
+            idle_id=$(sudo -n python3 -B deploy/admin/idle.py --managed)
+            # API 就绪前不停止旧任务。最终交接只通知刚核对过的实例，禁止超时转强杀。
+            if [ "$1" = api ]; then
+                previous_worker=$idle_id
+            else
+                test "$1" = worker && test "$idle_id" = "$previous_worker" || {
+                    echo "::error::Worker changed during API deployment."; return 1
+                }
+                timeout 145 sudo -n docker stop --timeout -1 "$idle_id" >/dev/null
+            fi
+            ;;
+        *) sudo -n python3 -B deploy/admin/idle.py ;;
+    esac
+    echo "[deploy] queue handoff before $1 took $(($(date +%s) - start_idle))s"
+}
+
+# 切 API 和交接 worker 前分别读取当前队列，不能沿用上一次的空闲结果。
 if test -f .deployment/admin-operations-enabled; then
-  sudo -n python3 -B deploy/admin/idle.py
+  wait_worker_idle api
 fi
 # 只有已核实两份镜像、当前健康、无迁移且仅改变连接池时才自动回退。
 pool_mode=$(sudo -n python3 -B .github/scripts/backend_pool_release.py prepare "$DEPLOY_REVISION")

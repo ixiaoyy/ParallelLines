@@ -1,0 +1,84 @@
+name: Deploy timing
+
+# 完成事件包含排队、切换和收尾后的实际耗时。只读运行元数据，不占用生产锁，不检出业务代码。
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+
+jobs:
+  timing:
+    if: >-
+      github.repository == 'ixiaoyy/ParallelLines' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report full deployment time and bottlenecks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from datetime import datetime
+          from pathlib import Path
+
+          run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          budget = 120
+
+          def metadata(endpoint):
+              """只读取当前仓库指定运行和该次尝试的步骤，不下载日志或制品。"""
+              return json.loads(subprocess.check_output(
+                  ["gh", "api", "--hostname", "github.com", f"repos/{repo}/actions/runs/{endpoint}"],
+                  timeout=20,
+              ))
+
+          def elapsed(start, end):
+              """与 Actions 的 UTC 起止时间对齐，按秒计算实际经过时间。"""
+              return int((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds())
+
+          # 单独列出排队及收尾，不把制品准备或生产锁等待排除在 Deploy 之外。
+          run_id, attempt = int(run["id"]), int(run["run_attempt"])
+          jobs = metadata(f"{run_id}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+          total = elapsed(run["run_started_at"], run["updated_at"])
+          stages = []
+          scopes = []
+          for job in jobs:
+              if not job["started_at"] or job["conclusion"] == "skipped":
+                  continue
+              stages.append(("等待执行器", elapsed(run["run_started_at"], job["started_at"])))
+              for step in job["steps"]:
+                  if not step.get("completed_at") or not step.get("started_at") or step["conclusion"] == "skipped":
+                      continue
+                  name = step["name"]
+                  stages.append((name, elapsed(step["started_at"], step["completed_at"])))
+                  if name in ("Deploy frontend (web)", "Deploy selected backend roles", "Deploy full stack (compose)"):
+                      scopes.append(name)
+          stages.sort(key=lambda item: item[1], reverse=True)
+          status = run["conclusion"]
+          summary = [f"## [Deploy #{run_id}]({run['html_url']}) · {status} · {total} s / {budget} s",
+                     "、".join(scopes) or "未进入主站前后端切换"]
+          if total > budget:
+              slow = "，".join(f"{name} {seconds}s" for name, seconds in stages[:3])
+              print(f"::warning title=Deploy 超时::{total}s > {budget}s，主要耗时：{slow}")
+              summary.append(f"**超过预算 {total - budget} 秒**：{slow}")
+          # 只认 Deploy 标题绑定的原 CI，不能按同一提交猜测其他运行或重跑的来源。
+          source = re.fullmatch(r"Deploy · CI ([0-9]+)", run["display_title"])
+          if source and run["event"] == "workflow_run":
+              ci = metadata(source[1])
+              duration = elapsed(ci["created_at"], run["updated_at"])
+              summary.append(f"从 [CI]({ci['html_url']}) 创建至 Deploy 结束：{duration} 秒（含排队）")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              print("\n\n".join(summary), file=output)
+              print("\n| 阶段 | 秒 |\n|---|---:|", file=output)
+              for name, seconds in stages:
+                  print(f"| {name} | {seconds} |", file=output)
+          PY

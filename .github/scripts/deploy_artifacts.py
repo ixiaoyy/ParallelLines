@@ -528,9 +528,11 @@ def record_release(repo: Path, components: list[str], target: str | None, *,
                     ) for service, status in zip(ordered, statuses)
                 ):
                     break
-            if time.monotonic() >= deadline:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 raise ValueError("deploy_release_readiness_timeout")
-            time.sleep(5)
+            # 前端启动期只加快读取 Docker 状态，不增加业务请求或放宽就绪条件。
+            time.sleep(min(remaining, 1 if "frontend" in components and remaining > RELEASE_READY_SECONDS - 15 else 5))
         for component in components:
             entries[component] = {
                 "revision": target,
@@ -748,6 +750,7 @@ def main() -> None:
                                      "admin_before": state.get("admin_revision") or "",
                                      "sha": value["revision"], "source_run_id": value["run_id"],
                                      "web_required": needs_web, "forum_shell": shell,
+                                     "games_enabled": state.get("games_enabled", True),
                                      "forum_handoff": first_mount, "desk_socket": state.get("desk_socket", False),
                                      "forum_enabled": forum_enabled, "host_runner": host_runner})
     elif args.command == "admin-tag":
@@ -776,6 +779,9 @@ def main() -> None:
             state = admin_snapshot(args.repo) if args.admin_only else release_snapshot(
                 args.repo, platform_only=args.platform_only
             )
+            # 自动发布只传已登记的游戏站。手动全栈恢复仍准备所有外壳。
+            if args.platform_only:
+                state["games_enabled"] = os.path.lexists(args.repo / ".deployment/games-enabled")
             if state["admin_revision"]:
                 state["admin_recipes"] = admin_recipes(args.repo, state["admin_redirects"])
             print(json.dumps(state))

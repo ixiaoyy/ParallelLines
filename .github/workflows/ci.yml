@@ -18,10 +18,13 @@ on:
     paths-ignore:
       - '.github/workflows/ci.yml'
       - '.github/workflows/deploy.yml'
+      - '.github/workflows/deploy-timing.yml'
       - '.github/scripts/deploy_artifacts.py'
       - '.github/scripts/browser_sites.py'
       - '.github/scripts/frontend_images.py'
       - '.github/scripts/release_preflight.py'
+      - '.github/scripts/release_ssh.sh'
+      - '.github/actions/apply-main-release/**'
       - '.github/workflows/architecture-guards.yml'
       - '.github/workflows/browser-site.yml'
       - 'deploy/desk-api/ci_access.py'
@@ -238,8 +241,8 @@ jobs:
                    else . + {catalog_build_only:true} end' "$plan" > "$plan.candidate"
             mv "$plan.candidate" "$plan"
           fi
-          # 混合发布时把平台后端候选与静态外壳同时构建；CI 不推断生产接管状态。
-          if [[ "$GITHUB_EVENT_NAME" == push ]] && jq -e '.scopes.frontend and .scopes.backend and (.scopes.compose | not)' "$plan" >/dev/null; then
+          # 纯后端和混合增量都提前准备 platform 镜像；只有 Deploy 核实接管状态后才能选用。
+          if [[ "$GITHUB_EVENT_NAME" == push ]] && jq -e '.scopes.backend and (.scopes.compose | not)' "$plan" >/dev/null; then
             jq '. + {platform_archive: true}' "$plan" > "$plan.with-backend"
             mv "$plan.with-backend" "$plan"
             echo 'platform_archive=true' >> "$GITHUB_OUTPUT"
@@ -268,7 +271,7 @@ jobs:
             apps/api
             .github/scripts
       - uses: docker/setup-buildx-action@v3
-      - name: Prepare the platform image alongside Web
+      - name: Prepare the incremental platform image
         uses: docker/build-push-action@v6
         with:
           context: ./apps/api

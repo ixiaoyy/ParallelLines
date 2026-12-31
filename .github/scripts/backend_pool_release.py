@@ -160,11 +160,13 @@ def _pending(target, *, create=False, clear=False):
             marker.unlink()
 
 
-def _up(compose, name):
-    """只使用已装载镜像重建一个角色，绝不启动其依赖或拉取新标签。"""
+def _up(compose, name, *, idle_worker=None):
+    """只重建选中的角色；传入空闲前像时，停止前须再次核实 worker 身份。"""
     if name == "worker" and REMINDERS_OVERLAY in compose:
         # 托管 worker 捕获 TERM，在当前事务结束后自行退出；超时不能升级为强杀。
         cid = running_release_containers().get("worker")
+        if idle_worker is not None and cid != idle_worker:
+            raise ValueError("backend_pool_changed_instances")
         if cid:
             run("docker", "stop", "--timeout", "-1", cid, seconds=145)
     run(*compose, "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
@@ -213,8 +215,10 @@ def _save_roles(saved, versions, covered):
         record_release(ROOT, ["backend"], saved["common"], role_versions=versions, covered=covered)
 
 
-def _idle_worker():
-    """旧任务未排空时停止发布，不通过手动领取或重放来清空队列。"""
+def _idle_worker(*, managed=False):
+    """受管单角色换版返回空闲容器 ID；恢复、密钥轮换等原入口仍只等维护窗口。"""
+    if managed:
+        return run("python3", "-B", "deploy/admin/idle.py", "--managed", seconds=135)
     run("python3", "-B", "deploy/admin/idle.py", seconds=135)
 
 
@@ -229,15 +233,19 @@ def release_one(target, baseline, role):
     run("git", "merge-base", "--is-ancestor", baseline, target)
     saved = _snapshot(target, prior, (role,))
     compose = compose_args()
+    idle_worker = None
     if role == "worker":
-        _idle_worker()
+        # 不能将另一实例的心跳当作本次交接许可。
+        idle_worker = _idle_worker(managed=REMINDERS_OVERLAY in compose)
+        if idle_worker is not None and idle_worker != prior["containers"]["worker"]:
+            raise ValueError("backend_pool_changed_instances")
     _arm(saved)
     _pending(target, create=True)
     try:
         record_release(ROOT, ["backend"], None)
         _unchanged(saved)
         run("docker", "tag", saved["new_image"], "parallellines-" + role + ":latest")
-        _up(compose, role)
+        _up(compose, role, idle_worker=idle_worker)
         versions = {**saved["versions"], role: target}
         _confirm(saved, versions, compose)
         _save_roles(saved, versions, target)
