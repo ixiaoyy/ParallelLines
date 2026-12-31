@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.v1.dependencies import FunctionSessionDep, OptionalTokenDep, SettingsDep
 from app.services.ai_gateway import read_json_body
 from app.services.cloud_translate import (
+    LIBRETRANSLATE_DOCKER_URL,
     TEXT_LIMIT_BYTES,
     CloudTranslateInput,
     CloudTranslateOutput,
@@ -64,7 +65,9 @@ def require_cloud_translate(request: Request, settings: SettingsDep) -> None:
 async def cloud_client() -> AsyncIterator[httpx.AsyncClient]:
     """使用固定超时，不跟随重定向，凭据只发给选定的服务主机。"""
     async with httpx.AsyncClient(
-        timeout=httpx.Timeout(8, connect=3), follow_redirects=False
+        timeout=httpx.Timeout(8, connect=3), follow_redirects=False,
+        # 内网请求直接使用默认传输，禁止把原文和 Key 送往环境代理。
+        mounts={LIBRETRANSLATE_DOCKER_URL: None},
     ) as client:
         yield client
 
@@ -120,6 +123,13 @@ async def cloud_translate(
     requires_login = uses_project_translation_key(data.engine)
     if requires_login and token is None:
         raise HTTPException(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    # 自建实例只加载中英模型；不支持的语种在日额度预扣前拒绝。
+    if (
+        data.engine == "libretranslate"
+        and settings.cloud_translate_libretranslate_url == LIBRETRANSLATE_DOCKER_URL
+        and (data.source_lang not in {"auto", "en", "zh-CN"} or data.target_lang not in {"en", "zh-CN"})
+    ):
+        raise HTTPException(status_code=422)
     try:
         if settings.environment == "production":
             # 先限频再打开数据库事务。真实来源由主站 Nginx 覆盖；公网不可直连应用端口。

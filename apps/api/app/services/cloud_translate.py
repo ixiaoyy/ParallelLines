@@ -28,7 +28,7 @@ _RAPIDAPI_HOST = "text-translator2.p.rapidapi.com"
 _BAIDU_URL = "https://fanyi-api.baidu.com/api/trans/vip/translate"
 _ALIYUN_HOST = "mt.cn-hangzhou.aliyuncs.com"
 _YOUDAO_URL = "https://openapi.youdao.com/api"
-_LIBRETRANSLATE_URL = "https://libretranslate.com/translate"
+LIBRETRANSLATE_DOCKER_URL = "http://libretranslate:5000"
 _INDEX_URL = "https://index-translate.bilibili.com/v1/chat/completions"
 _INDEX_MODEL = "Index-Translate-35B-A3B"
 _INDEX_LANGS = {
@@ -114,12 +114,12 @@ def _result(translation: str, source: str) -> CloudTranslateOutput:
 async def _translate_libretranslate(
     client: httpx.AsyncClient, settings: Settings, data: CloudTranslateInput
 ) -> CloudTranslateOutput:
-    """项目密钥只放在官方 HTTPS 请求体内，不透传用户令牌或使用自定义地址。"""
+    """仅向部署选定的实例发送项目 Key；不透传登录令牌，失败不切换实例。"""
     key = _credential(settings.cloud_translate_libretranslate_key)
     if not key:
         raise ValueError("libretranslate_unconfigured")
     response = await client.post(
-        _LIBRETRANSLATE_URL,
+        f"{settings.cloud_translate_libretranslate_url}/translate",
         json={
             "api_key": key,
             "q": data.text,
@@ -136,6 +136,9 @@ async def _translate_libretranslate(
     source = data.source_lang
     if source == "auto" and isinstance(detected, dict):
         source = detected.get("language") or source
+    # 自建实例的自动检测可能返回简体中文的 ISO 别名。
+    if source == "zh-Hans":
+        source = "zh-CN"
     return _result(result["translatedText"], _source_language(source, _LIBRETRANSLATE_LANGS))
 
 

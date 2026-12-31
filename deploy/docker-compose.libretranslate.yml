@@ -1,0 +1,18 @@
+# 只将主站 API 接入现有模型网络，不发布端口，也不把密钥传给 worker。
+services:
+  api:
+    env_file:
+      - /opt/libretranslate-selfhost/.env.local
+      - ./.deployment/libretranslate.env
+    environment:
+      # 覆盖宿主机回环地址，容器内通过 Docker DNS 直连。
+      CLOUD_TRANSLATE_LIBRETRANSLATE_URL: http://libretranslate:5000
+    networks:
+      default: {}
+      libretranslate:
+        gw_priority: -1
+
+networks:
+  libretranslate:
+    external: true
+    name: libretranslate-selfhost_default

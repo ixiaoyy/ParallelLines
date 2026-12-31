@@ -78,7 +78,7 @@ pnpm dev:web
 
 ### 浏览器扩展云翻译
 
-选区翻译仍默认本机引擎。[LibreTranslate](https://docs.libretranslate.com/guides/api_usage/) 只走官方托管接口，需在主站配置项目 Key，并在扩展登录后手动选择；不提供自定义实例地址。
+选区翻译仍默认本机引擎。正式站的 LibreTranslate 由主站 API 经 Docker 内网调用自建中英实例，扩展登录后手动选择。Key 只保存在服务器，内网失败时不会切换到官方服务。
 
 如需使用 [B 站 Index-Translate](https://github.com/bilibili/Index-Translate#-free-public-api-quick-start)，额外设置 `CLOUD_TRANSLATE_INDEX_ENABLED=true`（默认关闭）。该选项不使用任何厂商 Key。只有用户手动选择并确认后，才由主站调用 B 站官方公开文本接口；失败时保留已有译文，不自动重发或切走其它服务。
 
@@ -86,7 +86,7 @@ pnpm dev:web
 
 | 引擎 | 服务端配置项 |
 | --- | --- |
-| LibreTranslate 官方服务 | `CLOUD_TRANSLATE_LIBRETRANSLATE_KEY` |
+| LibreTranslate | `CLOUD_TRANSLATE_LIBRETRANSLATE_URL`、`CLOUD_TRANSLATE_LIBRETRANSLATE_KEY`，自建部署见[正式接线说明](BROWSER_TRANSLATE_PRODUCTION.md#自建中英实例) |
 | 百度翻译 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_SECRET` |
 | 阿里云机器翻译 | `CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_ID`、`CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_SECRET`（需有 `TranslateGeneral` 权限，不复用短信凭据） |
 | 有道翻译 | `CLOUD_TRANSLATE_YOUDAO_APP_KEY`、`CLOUD_TRANSLATE_YOUDAO_APP_SECRET`（应用需绑定文本翻译服务） |

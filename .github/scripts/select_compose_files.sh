@@ -389,6 +389,21 @@ select_parallellines_compose_files() {
         fi
     fi
 
+    # 仅已登记的自建翻译实例需要本机密钥文件和专网，缺失时禁止回退到官方地址。
+    lt_profile=.deployment/libretranslate.env
+    if test -e "$lt_profile" || test -L "$lt_profile"; then
+        lt_env=/opt/libretranslate-selfhost/.env.local
+        lt_recipe=deploy/docker-compose.libretranslate.yml
+        if test -L "$lt_profile" || ! test -f "$lt_profile" || ! test -s "$lt_profile" ||
+           test -L "$lt_recipe" || ! test -s "$lt_recipe" || ! test -f "$lt_recipe" ||
+           sudo test -L "$lt_env" || ! sudo test -f "$lt_env" || ! sudo test -s "$lt_env" ||
+           ! timeout 10 sudo docker network inspect libretranslate-selfhost_default >/dev/null; then
+            echo "[deploy] LibreTranslate requires the registered profile, private env and network" >&2
+            return 1
+        fi
+        COMPOSE_FILES="$COMPOSE_FILES -f $lt_recipe"
+    fi
+
     # 目录配置由 root 独占，不能因部署用户看不到 active 退回本地写入；追加顺序与首切一致。
     if test -L .deployment || { test -d .deployment && ! test -x .deployment; }; then
         echo "[deploy] invalid or inaccessible release registrations" >&2

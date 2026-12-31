@@ -70,7 +70,10 @@ class Settings(BaseSettings):
         default_factory=dict
     )
     cloud_translate_requests_per_minute_per_source: int = Field(default=10, ge=1, le=600)
-    # LibreTranslate 只调用官方托管接口，缺少项目密钥时关闭。
+    # 只允许官方地址或部署约定的 Docker 服务名，禁止把项目 Key 发往任意地址。
+    cloud_translate_libretranslate_url: Literal[
+        "https://libretranslate.com", "http://libretranslate:5000"
+    ] = "https://libretranslate.com"
     cloud_translate_libretranslate_key: SecretStr | None = None
     # 仅在显式开启后提供 B 站公开免费文本翻译，不影响其它厂商的凭据。
     cloud_translate_index_enabled: bool = False

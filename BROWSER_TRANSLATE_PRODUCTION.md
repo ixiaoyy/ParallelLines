@@ -12,13 +12,28 @@
 | 日限额 | `CLOUD_TRANSLATE_DAILY_LIMITS` | JSON 对象，每个启用引擎都必须配置 `requests`（次数）和 `utf8_bytes`（选区原文的 UTF-8 字节数）两项正整数。缺上限的引擎保持关闭。 |
 | 短时限额 | `CLOUD_TRANSLATE_REQUESTS_PER_MINUTE_PER_SOURCE` | 默认 10 次／来源／60 秒，各云引擎合计；IPv6 按同一 /64 归并。使用已有 Redis。 |
 | B 站免费入口 | `CLOUD_TRANSLATE_INDEX_ENABLED` | 需要时设为 `true`，日限额键名为 `indextranslate`。不填 Key。 |
-| LibreTranslate 官方服务 | `CLOUD_TRANSLATE_LIBRETRANSLATE_KEY` | 固定发给 `https://libretranslate.com/translate`，无需配置 URL。日限额键名为 `libretranslate`，没有密钥不启用。 |
+| LibreTranslate | `CLOUD_TRANSLATE_LIBRETRANSLATE_URL`、`CLOUD_TRANSLATE_LIBRETRANSLATE_KEY` | 仅允许 `http://libretranslate:5000` 或原官方默认值 `https://libretranslate.com`。程序追加 `/translate`，不允许客户端指定地址，不自动回退。日限额键名为 `libretranslate`，没有密钥不启用。 |
 | 百度 | `CLOUD_TRANSLATE_BAIDU_APP_ID`、`CLOUD_TRANSLATE_BAIDU_SECRET` | 日限额键名为 `baidu`。 |
 | 阿里 | `CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_ID`、`CLOUD_TRANSLATE_ALIYUN_ACCESS_KEY_SECRET` | 使用有机器翻译权限的 AccessKey，不复用短信凭据；日限额键名为 `aliyun`。 |
 | 有道 | `CLOUD_TRANSLATE_YOUDAO_APP_KEY`、`CLOUD_TRANSLATE_YOUDAO_APP_SECRET` | 用已开通文本翻译的应用；日限额键名为 `youdao`。 |
 | RapidAPI | `CLOUD_TRANSLATE_RAPIDAPI_KEY` | 用已订阅 Text Translator 的应用 Key；日限额键名为 `rapidapi`。 |
 | 统一登录回调 | `EXT_TRANSLATE_ALLOWED_REDIRECT_URIS` | JSON 数组，登记该版扩展实际生成的完整地址，例如 `https://<扩展ID>.chromiumapp.org/translate-auth`，不使用通配符。 |
 | 平行线 AI | 已有 `WORKSPACE_AI_GATEWAY_URL`、`WORKSPACE_AI_SERVICE_SECRET` | 沿用主站连接 New API 钱包的原配置，不另外填厂商翻译 Key。 |
+
+## 自建中英实例
+
+正式站通过 `.deployment/libretranslate.env` 登记。部署选择器加载 `deploy/docker-compose.libretranslate.yml`，仅 API 加入现有 `libretranslate-selfhost_default` 网络。保留实例的宿主机回环绑定，不将 5000 端口发布到公网。仅支持英语、简体中文和自动检测原文。
+
+实例的 `/opt/libretranslate-selfhost/.env.local` 只存宿主机地址和生成的 Key。API 直接加载此文件，并由 Compose 覆盖地址为容器服务名；不要复制 Key 到主站共享环境或仓库。两个环境文件均为 root 专用、权限 600。登记文件内容如下：
+
+```dotenv
+CLOUD_TRANSLATE_SERVER_ENABLED=true
+CLOUD_TRANSLATE_DAILY_LIMITS={"libretranslate":{"requests":1000,"utf8_bytes":1000000}}
+```
+
+此文件的日限额整项覆盖共享环境。以后启用其他引擎应合并到同一个 JSON，并单独登记正式扩展回调。未登记回调时仍拒绝登录。变更配置或轮换 Key 后需要按发布流程重建 API；停用时撤下登记文件并重建 API，先确认共享环境没有另行启用官方服务。保留模型、密钥库与日计数。
+
+## 多引擎配置示例
 
 下面是已登记回调及准备好相应密钥后的启用示例。上限仅示范字段格式，不代表厂商赠额或价格。请按实际套餐下调或删除不用的引擎；JSON 保持单行，外层使用单引号：
 
